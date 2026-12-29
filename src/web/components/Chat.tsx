@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type Activity, api, type ConversationView } from '../api.ts';
 import type { useDraft } from '../drafts.ts';
+import { joinPublications } from '../publicaciones.ts';
 import { Markdown } from '../ui.tsx';
 import { Actividad, Escribiendo } from './Actividad.tsx';
 import { AttachButton, DraftAttachments, SentAttachments, useAttachments } from './Adjuntos.tsx';
@@ -8,6 +9,7 @@ import { Boton } from './Boton.tsx';
 import { Dictado } from './Dictado.tsx';
 import { Icono } from './Icono.tsx';
 import { DraftMentions, MentionMenu, useMentions } from './Menciones.tsx';
+import { Publicacion } from './Publicacion.tsx';
 import { type OpenPiece, Tarjeta } from './Tarjetas.tsx';
 import './Chat.css';
 
@@ -245,6 +247,8 @@ type MessagesProps = {
   thread: ConversationView;
   /** Cómo va la respuesta del último mensaje, más al día que el hilo; sin ella vale la que trae él. */
   live: Activity | null;
+  /** La pieza que está abierta en el panel. */
+  piece?: string;
   onOpen: OpenPiece;
   onRetry: (message: number) => void;
   /** Algo cambió desde una tarjeta: el hilo se vuelve a pedir. */
@@ -252,8 +256,9 @@ type MessagesProps = {
 };
 
 /** Los mensajes de un hilo. Solo el último se puede reintentar. */
-export function Messages({ thread: { profile_id: profile, messages }, live, onOpen, onRetry, onChanged }: MessagesProps) {
+export function Messages({ thread: { profile_id: profile, messages }, live, piece, onOpen, onRetry, onChanged }: MessagesProps) {
   const last = messages.at(-1);
+  const cards = joinPublications(messages);
   return (
     <div role="log" aria-label="Mensajes" className="sq-chat-mensajes">
       {messages.map((message) => {
@@ -291,9 +296,13 @@ export function Messages({ thread: { profile_id: profile, messages }, live, onOp
             </div>
             {activity && <Actividad activity={activity} status={message.status} />}
             {waiting && activity && <Escribiendo text={activity.text} />}
-            {message.cards.map((card) => (
-              <Tarjeta key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
-            ))}
+            {cards.get(message.id)?.map((card) =>
+              card.type === 'publicacion' ? (
+                <Publicacion key={card.id} card={card} profile={profile} opened={card.item === piece} onOpen={onOpen} onDone={onChanged} />
+              ) : (
+                <Tarjeta key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
+              ),
+            )}
             {message.status === 'fallido' && (
               <Fallo action={message === last ? 'Reintentar' : undefined} onAction={() => onRetry(message.id)}>
                 {message.error}

@@ -20,7 +20,7 @@ import { ownPiece, requirePiece, versionOfPiece } from './pieces.ts';
 import * as profiles from './profiles.ts';
 import { useRecording } from './recordings.ts';
 import { saveResource } from './resource-saving.ts';
-import { confirmOutput } from './scheduling.ts';
+import { confirmOutput, publicationOf } from './scheduling.ts';
 import { channelOfPiece } from './texts.ts';
 import { changeVoice } from './voiceover.ts';
 
@@ -351,9 +351,9 @@ export function reviewable(ctx: Context, item: Item): CopyRef | null {
   return text ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number } : null;
 }
 
-/** Si la tarjeta de un archivo terminado muestra algo que ya no es lo que saldría, o a algún destino le falta un dato. */
+/** Si la tarjeta de una publicación muestra algo que ya no es lo que saldría, o a algún destino le falta un dato. */
 const outdated = (ctx: Context, { kind, status, profile_id, payload, expected_version }: ActionProposal, item: Item | null): boolean =>
-  kind === 'publicar' && status === 'propuesta' && !!item?.final_file && (missing(ctx, item).length > 0 || ACTION_KINDS[kind]?.version?.(ctx, profile_id, payload) !== expected_version);
+  kind === 'publicar' && status === 'propuesta' && !!item && (missing(ctx, item).length > 0 || ACTION_KINDS[kind]?.version?.(ctx, profile_id, payload) !== expected_version);
 
 export function card(ctx: Context, proposal: ActionProposal): Card {
   const { id, kind, summary, outcome, profile_id, item_id } = proposal;
@@ -364,5 +364,8 @@ export function card(ctx: Context, proposal: ActionProposal): Card {
   const copy = text
     ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number }
     : item && work && !work.busy ? reviewable(ctx, item) : null;
-  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work };
+  // Una vez decidida vale la fecha de la pieza, que se pudo mover después.
+  const offered = !item || status === 'propuesta' || status === 'confirmando';
+  const publication = kind === 'publicar' && item_id ? publicationOf(ctx, profile_id, item_id, offered ? (proposal.payload as { at: string }).at : null) : null;
+  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work, publication };
 }

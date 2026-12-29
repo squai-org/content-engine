@@ -77,6 +77,7 @@ import {
   unrequestedSlideChanges,
   spokenSlides,
   withSlides,
+  type AgentTrace,
   type Usage,
   withRegenerated,
   type MusicTrack,
@@ -172,6 +173,8 @@ export type ExecutorInput = AgentSettings & {
   onSession?: (id: string) => void;
   /** Costo y consumo de un intento, también si falló. Se suman en la ejecución. */
   onUsage?: (usage: Usage) => void;
+  /** Cómo respondió, llamada por llamada, al terminar y también si falló. */
+  onTrace?: (trace: AgentTrace) => void;
 };
 export type Executor = (input: ExecutorInput) => Promise<unknown>;
 
@@ -842,28 +845,49 @@ function pieceInstructions({ ctx, job, profile }: Run, agent: string): string | 
  * `skillsKey`: la clave del manifiesto con que se eligieron las skills, si no es la de la pieza. `drafts`: si el agente
  * tiene dónde escribir borradores, o la carpeta donde los guarda quien llama. `limits`: topes en lugar de los de su archivo.
  */
-type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'withoutMemory' | 'web' | 'session' | 'media' | 'onSession' | 'onUsage' | 'onWriting' | 'signal'>;
+type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'withoutMemory' | 'web' | 'session' | 'media' | 'onSession' | 'onUsage' | 'onTrace' | 'onWriting' | 'signal'> & {
+  /** Por qué esta respuesta no retoma la sesión que había. */
+  rebuilt?: string;
+};
 
 /** `agent`: quien responde, si no es el agente de la ejecución. */
 export async function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, withoutMemory, web, session, media, onSession, onUsage, onWriting, signal = run.signal, skillsKey, drafts, limits }: AskOptions = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, withoutMemory, web, session, media, onSession, onUsage, onTrace, onWriting, signal = run.signal, skillsKey, drafts, limits, rebuilt }: AskOptions = {},
 ): Promise<T> {
   const folder = drafts === true ? draftsFolder(run) : drafts || null;
   const message = folder ? `${prompt}\n\n${draftsBrief(folder)}` : prompt;
   log(run, 'prompt', agent, message);
+  if (rebuilt) log(run, 'step', 'Sesión rehecha', rebuilt);
   const available = [...(servers ?? []), ...resourceServers(run)];
   const instructions = pieceInstructions(run, agent);
   const skills = noTools ? null : skillFolder(run, agent, skillsKey);
+  const settings = { ...run.ctx.workspace.agentSettings(agent), ...limits };
+  const started = Date.now();
+  let trace: AgentTrace | null = null;
+  let used: Usage | null = null;
+  const record = (ok: boolean) => {
+    // Sin noticias de Claude no hay nada que contar: la ejecución ya guarda el error.
+    if (!trace && !used) return;
+    try {
+      run.ctx.store.agentRuns.add(run.job.id, {
+        agent, model: trace?.model || (settings.model ?? ''), effort: settings.effort ?? '', version: trace?.version ?? '',
+        session: !session ? 'sin-sesion' : session.resume ? 'retomada' : rebuilt ? 'rehecha' : 'nueva', reason: rebuilt ?? '', ok,
+        retries: trace?.retries ?? 0, cost_usd: used?.cost_usd ?? 0, duration_ms: used?.duration_ms || Date.now() - started, output_tokens: used?.output_tokens ?? 0, calls: trace?.calls ?? [],
+      });
+    } catch (error) {
+      // El seguimiento nunca cuesta una respuesta.
+      run.ctx.log.error('agente.seguimiento', String(error), { job_id: run.job.id });
+    }
+  };
   const answer = run.ctx.executor({
     agent,
     ...(instructions ? { instructions } : {}),
     prompt: withContract(message, schema),
     schema,
-    ...run.ctx.workspace.agentSettings(agent),
-    ...limits,
+    ...settings,
     ...(tools ? { tools } : {}),
     cwd: run.ctx.workspace.root,
     profile: run.profile,
@@ -885,10 +909,18 @@ export async function ask<T>(
       if (web) (run.seen ??= []).push(event);
     },
     onUsage: (usage) => {
+      used = usage;
       run.ctx.store.addJobUsage(run.job.id, usage);
       onUsage?.(usage);
     },
-  }) as Promise<T>;
+    onTrace: (value) => {
+      trace = value;
+      onTrace?.(value);
+    },
+  }).then(
+    (output) => { record(true); return output as T; },
+    (error: unknown) => { record(false); throw error; },
+  );
   return folder && drafts === true ? answer.finally(() => rmSync(folder, { recursive: true, force: true })) : answer;
 }
 
@@ -919,10 +951,11 @@ function pieceSession(run: PieceRun, item: Pick<Item, 'id'>, agent: string, cont
   const fingerprint = createHash('sha256').update(`${definition}\n${context}\n${run.ctx.store.memory.epoch(run.profile)}`).digest('hex');
   let told: string | null = null;
   return async <T>({ request, news }: SessionMessage, schema: object, options: AskOptions = {}) => {
-    const turn = async (parts: (string | null | undefined)[], resume: ProviderSession | null) => {
+    const turn = async (parts: (string | null | undefined)[], resume: ProviderSession | null, rebuilt?: string) => {
       const answer = await ask<T>(run, parts.filter(Boolean).join('\n\n'), schema, {
         ...options,
         agent,
+        rebuilt,
         session: { resume: resume?.id ?? null, spentUsd: resume?.spent_usd ?? 0 },
         onSession: (id) => sessions.open(owner, { id, context: fingerprint, spent_usd: resume?.spent_usd ?? 0 }),
         onUsage: ({ cost_usd }) => sessions.spend(owner, cost_usd),
@@ -931,16 +964,17 @@ function pieceSession(run: PieceRun, item: Pick<Item, 'id'>, agent: string, cont
       return answer;
     };
     const saved = sessions.get(owner);
+    let rebuilt = saved ? 'Cambió lo que rige la pieza: sus bases, sus skills, las instrucciones del agente o la memoria.' : undefined;
     if (saved?.context === fingerprint) {
       try {
         return await turn(news && told === request ? [news] : [request, news], saved);
       } catch (error) {
         if (!(error instanceof SessionLostError)) throw error;
-        log(run, 'step', 'Sesión no disponible', 'El trabajo se rehace desde lo guardado.');
+        rebuilt = 'La sesión ya no estaba disponible. El trabajo se rehace desde lo guardado.';
       }
     }
     sessions.forget(owner);
-    return turn([context, request, news], null);
+    return turn([context, request, news], null, rebuilt);
   };
 }
 

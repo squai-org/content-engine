@@ -29,7 +29,7 @@ export function Queue({ onOpenRun, onChanged, onShowLogs }: Props) {
     return () => clearInterval(timer);
   }, [loadJobs]);
 
-  const { job, events, error: loadError } = useConversation(selected);
+  const { job, events, runs, error: loadError } = useConversation(selected);
   const scroll = useAutoScroll(events.length);
 
   async function act(path: string) {
@@ -96,7 +96,7 @@ export function Queue({ onOpenRun, onChanged, onShowLogs }: Props) {
           {!jobs.length && <p className="empty">La Cola está vacía.</p>}
         </div>
         <div className="chat" ref={scroll.ref} onScroll={scroll.onScroll}>
-          {job && <Conversation job={job} events={events} />}
+          {job && <Conversation job={job} events={events} runs={runs} />}
           {!job && <p className="empty">Elige una ejecución del planner.</p>}
         </div>
       </div>

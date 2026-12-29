@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type ServerSnapshot } from '../api.ts';
+import { type AgentSummary, api, duration, type ServerSnapshot, usd } from '../api.ts';
 import { Icon, Ring, Segmented, Sparkline } from '../ui.tsx';
 import { Logs, type LogsScope } from './Logs.tsx';
 
@@ -143,7 +143,48 @@ function Machine() {
   );
 }
 
-type Tab = 'maquina' | 'registros';
+/** Qué hizo cada agente en los últimos días. Se consulta al abrirla, no se refresca sola. */
+function Agents() {
+  const [data, setData] = useState<{ days: number; agents: AgentSummary[] } | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api<{ days: number; agents: AgentSummary[] }>('/server/agents').then(setData, (failure: Error) => setError(failure.message));
+  }, []);
+
+  if (!data) return <p className="empty">{error || 'Cargando…'}</p>;
+  if (!data.agents.length) return <p className="empty">Todavía no hay respuestas de agentes en los últimos {data.days} días.</p>;
+  return (
+    <div className="scroll">
+      <div className="list-section">
+        <h2>Últimos {data.days} días</h2>
+        <div className="list">
+          {data.agents.map(({ agent, runs, failed, retries, cost_usd, median_ms, cached, rebuilt }) => (
+            <div key={agent} className="list-row static">
+              <Icon name="agent" size={16} />
+              <span className="list-main">
+                <b>{agent}</b>
+                <span className="muted">
+                  {[
+                    `${runs} ${runs === 1 ? 'respuesta' : 'respuestas'}`,
+                    failed ? `${failed} sin terminar` : 'todas terminadas',
+                    `lo normal es ${duration(median_ms)}`,
+                    `${Math.round(cached * 100)} % leído de caché`,
+                    ...(rebuilt ? [`${rebuilt} ${rebuilt === 1 ? 'sesión rehecha' : 'sesiones rehechas'}`] : []),
+                    ...(retries ? [`${retries} ${retries === 1 ? 'reintento' : 'reintentos'} de Claude`] : []),
+                  ].join(' · ')}
+                </span>
+              </span>
+              <span className="muted">{usd(cost_usd)}</span>
+            </div>
+          ))}
+        </div>
+        <p className="muted note">El costo es el que estima Claude Code. El detalle de cada respuesta está en su ejecución.</p>
+      </div>
+    </div>
+  );
+}
+
+type Tab = 'maquina' | 'agentes' | 'registros';
 
 export function Server({ logs }: { logs?: LogsScope }) {
   const [tab, setTab] = useState<Tab>(logs ? 'registros' : 'maquina');
@@ -156,12 +197,13 @@ export function Server({ logs }: { logs?: LogsScope }) {
           value={tab}
           options={[
             { value: 'maquina', label: 'Máquina' },
+            { value: 'agentes', label: 'Agentes' },
             { value: 'registros', label: 'Registros' },
           ]}
           onChange={setTab}
         />
       </header>
-      {tab === 'maquina' ? <Machine /> : <Logs scope={logs} />}
+      {tab === 'maquina' ? <Machine /> : tab === 'agentes' ? <Agents /> : <Logs scope={logs} />}
     </section>
   );
 }

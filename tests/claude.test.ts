@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { AgentEvent } from '../src/server/agents.ts';
 import type { Usage } from '../src/server/domain.ts';
-import { agentEvents, claudeArgs, claudeExecutor, claudeStream } from '../src/server/claude.ts';
+import { agentEvents, claudeArgs, claudeExecutor, claudeStream, missingWeb } from '../src/server/claude.ts';
 import { deniedReads, deniedWrites } from '../src/server/isolation.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { LimitReachedError, ProviderAuthError, SAFE_TOOLS } from '../src/server/domain.ts';
@@ -209,6 +209,15 @@ test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en troz
   );
   await assert.rejects(fakeClaude('is-error'), (error) => !(error instanceof LimitReachedError));
   await assert.rejects(fakeClaude('max-turns'), LimitReachedError);
+});
+
+test('quien lee la web conserva WebFetch, y se nota si Claude arrancó sin ella', () => {
+  const args = claudeArgs({ agent: 'planner', prompt: 'p', schema: SCHEMA, tools: ['Read', 'WebSearch', 'WebFetch'], noTools: true, web: true }, 3);
+  assert.ok(args.includes('Agent(web-fetch)'), 'sin su ayudante, Claude Code deja WebFetch a quien la pidió');
+  assert.deepEqual(missingWeb(args, ['WebSearch', 'Agent']), ['WebFetch']);
+  assert.deepEqual(missingWeb(args, ['WebSearch', 'WebFetch']), []);
+  const composer = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read', 'WebFetch'], writable: '/data/pieza' }, 3);
+  assert.ok(!composer.includes('Agent(web-fetch)') && !composer.includes('WebFetch'), 'quien compone sigue sin web');
 });
 
 test('claudeExecutor entrega un pedido largo íntegro por stdin', posixOnly, async () => {
