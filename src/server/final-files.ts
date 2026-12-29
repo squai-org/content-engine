@@ -37,14 +37,28 @@ const COMMENT_GRANT = 'instagram_manage_comments';
 
 const spokenSeconds = (seconds: number) => (seconds < 60 ? `${Math.round(seconds * 10) / 10} s`.replace('.', ',') : `${Math.round(seconds / 6) / 10} min`.replace('.', ','));
 
+/** Si la red no recibe esa imagen como está y hay que darle una copia en JPG, que reciben todas. */
+export const needsJpeg = (network: Network, asset: string): boolean => !isVideo(asset) && !ACCEPTS[network].includes(extname(asset));
+
+/** La copia en JPG que recibe un destino en lugar de la imagen original, si le hace falta y ya está hecha. */
+export const jpegFor = ({ assets, final_file }: Pick<Item, 'assets' | 'final_file'>, network: Network) =>
+  assets.length && needsJpeg(network, assets[0]) ? final_file?.jpeg : undefined;
+
+/** Los archivos que recibe cada red de una pieza. */
+export const filesFor = (item: Pick<Item, 'assets' | 'final_file'>, network: Network): string[] => {
+  const jpeg = jpegFor(item, network);
+  return jpeg ? [jpeg.asset] : item.assets;
+};
+
 /** Por qué la red no recibe ese archivo con ese formato, o null. */
 export function fileProblem(network: Network, story: boolean, file: Pick<FinalFile, 'bytes' | 'size' | 'seconds'>, asset: string): string | null {
   const extension = extname(asset);
   const kind = extension.slice(1).toUpperCase();
   const name = NETWORK_LABEL[network];
   if (!ACCEPTS[network].includes(extension)) {
+    if (!isVideo(asset)) return `${name} no recibe ${kind} y falta su copia en JPG: vuelve a pedirlo en el chat.`;
     const accepted = ACCEPTS[network].filter(isVideo).map((each) => each.slice(1).toUpperCase());
-    return `${name} no recibe ${kind}: ${!isVideo(asset) ? 'hace falta convertirla a JPG' : `hace falta el video en ${accepted.join(' o ')}`}.`;
+    return `${name} no recibe ${kind}: hace falta el video en ${accepted.join(' o ')}.`;
   }
   if (file.seconds !== null) {
     const { min, max } = story ? STORY_VIDEO : FEED_VIDEO[network];
@@ -96,7 +110,7 @@ export function missing({ store }: Checked, item: Item, only?: ChannelKey): stri
     if (publication.status === 'publicada' || publication.status === 'publicando' || (only && channelId(only) !== channelId(publication))) return [];
     const { profile_id, network, copy, first_comment } = publication;
     const story = formatIn(item, publication) === 'story';
-    const problems: (string | null)[] = [fileProblem(network, story, file, item.assets[0])];
+    const problems: (string | null)[] = [fileProblem(network, story, { ...file, ...jpegFor(item, network) }, filesFor(item, network)[0])];
     if (story) {
       if (copy.trim() || first_comment.trim()) problems.push('Una story sale sin copy ni primer comentario, y este destino los tiene: hay que quitarlos o cambiar el formato.');
     } else {

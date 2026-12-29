@@ -352,7 +352,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   {
     name: 'preparar_archivo',
     description:
-      'Prepara para publicar una imagen o un video ya terminado que la persona adjuntó en este hilo, sin producirlo ni cambiarlo. Se usa también para completar o corregir lo que falte, con la misma pieza. Guarda lo que se sabe y dice qué falta; cuando no falta nada, muestra la tarjeta para confirmar. No aprueba, programa ni publica.',
+      'Prepara para publicar una imagen o un video ya terminado que la persona adjuntó en este hilo, sin producirlo. Si una red no recibe la imagen, le prepara una copia en JPG y la tarjeta lo dice. Se usa también para completar o corregir lo que falte, con la misma pieza. Guarda lo que se sabe y dice qué falta; cuando no falta nada, muestra la tarjeta para confirmar. No aprueba, programa ni publica.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -379,9 +379,8 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
           },
         },
         quitar: { type: 'array', items: string, description: 'Los canales que la persona retiró, como `perfil/red`.' },
-        convertir_a_jpg: { type: 'boolean', description: 'true solo si la persona aceptó convertir la imagen a JPG.' },
       },
-      required: ['pieza', 'adjunto', 'titulo', 'cuando', 'destinos', 'quitar', 'convertir_a_jpg'],
+      required: ['pieza', 'adjunto', 'titulo', 'cuando', 'destinos', 'quitar'],
       additionalProperties: false,
     },
     run(turn, args) {

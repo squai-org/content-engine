@@ -17,7 +17,8 @@ La persona puede adjuntar una imagen o un video ya hecho y pedir que se publique
 
 ## Consecuencias
 
-- Instagram documenta solo JPG para imágenes. Un PNG no se convierte en silencio: el coordinador lo explica y la persona acepta la conversión o quita ese destino.
+- Instagram documenta solo JPG para imágenes. Si un destino no recibe la imagen original, el servidor le prepara una copia en JPG sin preguntar, y la tarjeta de confirmación lo dice (decisión del 2026-12-29; antes la persona tenía que aceptarla). La transparencia queda sobre blanco.
+- La copia es solo para los destinos que la necesitan: los demás reciben el original, que se conserva. Por eso sumar o quitar Instagram no cambia el archivo ni la aprobación de otro destino. Se hace la primera vez que hace falta y se descarta al cambiar el archivo.
 - La aprobación sigue siendo por destino, como en las demás piezas. Un destino confirmado sale a su hora aunque después se sume otro al que le falte algo; el coordinador lo avisa.
 - Una pieza tiene una sola fecha. El mismo archivo en dos redes a distinta hora son dos piezas.
 - Un video que la red no admite no se recodifica: se pide otro archivo.

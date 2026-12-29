@@ -67,7 +67,7 @@ import * as channels from './channels.ts';
 import { type Files, mediaFolder, readBackdrop, type StagedRecording } from './media.ts';
 import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
-import { missing, updateFile } from './final-files.ts';
+import { filesFor, missing, updateFile } from './final-files.ts';
 import * as facts from './memory-facts.ts';
 import { MEMORY_AGENT } from './memory-notes.ts';
 import { storyPhotoHtml } from './render.ts';
@@ -634,7 +634,7 @@ function linkOutput(ctx: Context, item: Item): void {
   for (const publication of ctx.store.listPublications(item.id)) {
     if (publication.status === 'publicada') continue;
     ctx.store.updatePublication(item.id, publication.profile_id, publication.network, {
-      assets: item.assets,
+      assets: filesFor(item, publication.network),
       ...approval(ctx, publication),
       ...(publication.status === 'error' ? { status: 'programada', error: null } : {}),
     });
@@ -989,7 +989,7 @@ export async function publishDue(ctx: Context): Promise<void> {
         continue;
       }
       // La salida queda fijada en la publicación: los reintentos y la reconexión envían ese mismo archivo.
-      const assets = publication.assets ?? publishing.assets;
+      const assets = publication.assets ?? filesFor(publishing, publication.network);
       ctx.store.updatePublication(item.id, publication.profile_id, publication.network, {
         status: 'publicando',
         attempts: publication.attempts + 1,
@@ -1099,7 +1099,7 @@ export function activateChannel(ctx: Context, id: string, profile: string, netwo
   if (refused) throw new LifecycleError(refused, 409);
   ctx.store.addPublication(id, profile, network);
   // Lo que se suma a una pieza ya aprobada lleva la misma salida que sus demás destinos, pero nadie lo confirmó todavía.
-  if (item.status === 'aprobada' || item.status === 'error') ctx.store.updatePublication(id, profile, network, { assets: item.assets, withdrawn: true });
+  if (item.status === 'aprobada' || item.status === 'error') ctx.store.updatePublication(id, profile, network, { assets: filesFor(item, network), withdrawn: true });
   ctx.store.addEvent(id, 'canal', `Sale también en ${target.name} en ${NETWORK_LABEL[network]}`);
   return item;
 }
@@ -1343,7 +1343,7 @@ export function purgeFinished(ctx: Context, items = ctx.store.listItems({ status
 function clean(ctx: Context, item: Item, video: boolean): void {
   const media = mediaFolder(ctx.config);
   const publications = ctx.store.listPublications(item.id);
-  const received = publications.length ? publications.flatMap((publication) => publication.assets ?? item.assets) : item.assets;
+  const received = publications.length ? publications.flatMap((publication) => publication.assets ?? filesFor(item, publication.network)) : item.assets;
   // Lo que muestra la pieza es algo que salió de verdad: un archivo que ningún destino recibió no se conserva.
   const assets = video && !item.assets.every((asset) => received.includes(asset)) ? (publications[0].assets ?? item.assets) : item.assets;
   const credits = video ? soundCredits(ctx, item, received) : [];
@@ -1423,9 +1423,9 @@ function publicationAssets(ctx: Context, id: string): string[] {
   return ctx.store.listPublications(id).flatMap((publication) => publication.assets ?? []);
 }
 
-/** Lo que no se borra al cambiar de versión: lo que tiene cada publicación y las láminas de cada versión, para compararlas. */
+/** Lo que no se borra al cambiar de versión: lo que tiene cada publicación, la copia en JPG y las láminas de cada versión, para compararlas. */
 const keptAssets = (ctx: Context, id: string): string[] =>
-  [...publicationAssets(ctx, id), ...ctx.store.listItemVersions(id).flatMap(({ assets }) => assets.filter((asset) => !isVideo(asset)))];
+  [...publicationAssets(ctx, id), ...[ctx.store.getItem(id)?.final_file?.jpeg?.asset ?? []].flat(), ...ctx.store.listItemVersions(id).flatMap(({ assets }) => assets.filter((asset) => !isVideo(asset)))];
 
 /**
  * Guarda la versión siguiente de la pieza. En este orden: renderiza, se detiene si la ejecución
