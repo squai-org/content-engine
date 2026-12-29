@@ -90,6 +90,7 @@ test('con el teclado se citan dos piezas que se llaman igual, y una que dejó de
     await box.press('Enter');
     await step(`queda ${name}`, true, async () => (await box.inputValue()).endsWith(`${name} `));
   }
+  await step('la lista no se abre sola tras elegir', false, () => list.isVisible());
   await box.pressSequentially('solo el fondo.');
   const request = 'Conserva la estructura de @Guía de agentes y toma de @Guía de agentes (2) solo el fondo.';
   await step('Intro eligió y no envió', [request, 2], async () => [await box.inputValue(), await chips.count()]);
@@ -130,6 +131,18 @@ test('un enlace propio se cita, uno desconocido se queda como enlace, y un fallo
   await page.getByText('No es de una pieza ni de un recurso de este perfil.').waitFor();
   await shot('desconocido-oscuro');
 
+  // Un nombre que empieza como otro ya citado se puede citar.
+  await box.fill('');
+  await box.pressSequentially('@Guía de agentes');
+  await step('salen las dos', 2, async () => (await offered()).length);
+  await box.press('Enter');
+  await box.pressSequentially('y @Guía de agentes');
+  await step('la lista sigue ahí con el nombre ya citado', 2, async () => (await offered()).length);
+  await box.press('ArrowDown');
+  await box.press('Enter');
+  await step('son dos citas', [2, '@Guía de agentes y @Guía de agentes (2) '], async () => [await chips.count(), await box.inputValue()]);
+  for (let left = 2; left; left -= 1) await chips.first().getByRole('button').click();
+
   await box.fill('');
   await page.route('**/mentions?*', (route) => route.fulfill({ status: 500, json: { error: 'Falló la búsqueda.' } }));
   await box.pressSequentially('@guia');
@@ -151,7 +164,7 @@ test('en el teléfono se cita al tacto y la lista cabe en la pantalla', options,
   await shot('lista-telefono-oscuro');
   await option.tap();
   await step('queda citado el recurso', [1, 'Usa @guia-fondo.svg '], async () => [await chips.count(), await box.inputValue()]);
-  await step('el nombre se lee entero', true, () => chips.first().locator('span').first().evaluate((name) => name.scrollWidth <= name.clientWidth));
+  await step('el nombre se lee entero', true, () => chips.first().locator('div span').first().evaluate((name) => name.scrollWidth <= name.clientWidth));
   const remove = chips.first().getByRole('button');
   await step('quitarla se toca bien', true, async () => { const size = await remove.boundingBox(); return Boolean(size && size.width >= 44 && size.height >= 44); });
   await step('el campo no dibuja borde ni anillo', ['0px', 'none', 'none'], () => box.evaluate((area) => { const { borderTopWidth, boxShadow, outlineStyle } = getComputedStyle(area); return [borderTopWidth, boxShadow, outlineStyle]; }));

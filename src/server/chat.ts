@@ -102,7 +102,9 @@ function joinReferences(chosen: Reference[], written: Reference[]): Reference[] 
   const named = chosen.map((ref) => ({ ...ref, ...(!ref.name && { name: written.find(({ id }) => id === ref.id)?.name }) }));
   const same = (a: Reference) => (b: Reference) => a.id === b.id && a.version === b.version;
   const rest = written.filter((ref, index) => !chosen.some(same(ref)) && written.findIndex(same(ref)) === index);
-  return [...named, ...rest].slice(0, MAX_REFS);
+  const all = [...named, ...rest];
+  if (all.length > MAX_REFS) throw new InputError(`Un mensaje admite hasta ${MAX_REFS} citas, contando las que van en el texto.`);
+  return all;
 }
 
 function question(ctx: Context, profile: string, body: unknown): Question {

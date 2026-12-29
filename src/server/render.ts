@@ -34,9 +34,9 @@ export type MediaTools = {
   listen: (path: string, signal?: AbortSignal) => Promise<string>;
   /** Unos fotogramas repartidos por el video, como imágenes en `folder`: para mirarlo de un vistazo. */
   glance: (video: string, folder: string) => Promise<string[]>;
-  seconds: (video: string) => Promise<number>;
+  seconds: (video: string, signal?: AbortSignal) => Promise<number>;
   /** Deja en `target` la imagen del segundo `at`, sin marcas. */
-  still: (video: string, at: number, target: string) => Promise<void>;
+  still: (video: string, at: number, target: string, signal?: AbortSignal) => Promise<void>;
   /** Extrae y marca un frame del video por instante, en `folder`, en el mismo orden, con la zona segura y la franja de `zone`. */
   frames: (video: string, instants: FrameInstant[], folder: string, zone: VideoZone, signal?: AbortSignal) => Promise<MarkedFrame[]>;
 };

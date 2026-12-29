@@ -35,12 +35,11 @@
 }
 
 /* El nombre es lo que distingue dos citas: se lee entero aunque no quepa en una línea. */
-.sq-chat-cita.sq-menciones-cita {
+.sq-menciones-texto {
+  display: flex;
   flex-wrap: wrap;
-  height: auto;
-}
-
-.sq-chat-cita.sq-menciones-cita > span:first-child {
+  column-gap: var(--espacio-8);
+  min-width: 0;
+  padding-block: var(--espacio-4);
   overflow-wrap: anywhere;
-  white-space: normal;
 }

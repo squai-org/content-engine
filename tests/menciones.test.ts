@@ -177,11 +177,22 @@ test('lo que no es del perfil no se puede citar, y sin esa cita el mismo pedido 
 });
 
 test('un identificador o un enlace que no es del perfil se le dice al coordinador sin contar nada de él', async () => {
-  const { make, send, coordinator } = await world();
-  const foreign = await make('Secreta de Ana', 'carrusel', 'ana');
+  const { make, send, coordinator, publish, call, producer, notices } = await world();
+  const foreign = publish(await make('Secreta de Ana', 'carrusel', 'ana'), 'https://www.instagram.com/p/DeAna/');
   await send(`Como ${cite(foreign)}`);
   assert.ok(coordinator[0].prompt.includes(`{"mencion":"${cite(foreign)}","disponible":false}`));
   assert.ok(!coordinator[0].prompt.includes('Secreta'));
+
+  // Un enlace de otro perfil se trata igual que uno de nadie: no se sabe que existe.
+  for (const link of ['https://www.instagram.com/p/DeAna/', UNKNOWN]) {
+    await send(`Como ${link}`);
+    assert.ok(!coordinator.at(-1)?.prompt.includes('"disponible":false'), link);
+    producer.length = 0;
+    const item = await make('Nueva', 'carrusel', 'squai', `Como ${link}`);
+    assert.ok(!producer[0].prompt.includes('no están disponibles') && !/No se usó/.test(notices(item.id)), link);
+  }
+  const many = await call('POST', '/profiles/squai/conversations', { key: crypto.randomUUID(), text: Array.from({ length: 11 }, (_, version) => `pieza:${foreign.id}-v${version}`).join(' '), refs: [], attachments: [] });
+  assert.equal(many.status, 201, 'lo que no es del perfil no cuenta como cita');
 });
 
 test('una publicación cuyos temporales ya se borraron sirve por su resultado final, y no se copia a la Biblioteca', async () => {

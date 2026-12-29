@@ -22,7 +22,10 @@ const day = (at: string) => (at ? new Intl.DateTimeFormat('es', { day: 'numeric'
 const aboutOf = (mention: Mention) => [typeOf(mention), mention.owner].join(' · ');
 const detailOf = (mention: Mention) => [aboutOf(mention), versionOf(mention.version), mention.status && STATUS_LABEL[mention.status], day(mention.at)].filter(Boolean).join(' · ');
 
-const same = (a: Pick<DraftReference, 'id'>, b: Pick<DraftReference, 'id'>) => a.id === b.id;
+type Identity = Pick<DraftReference, 'id' | 'version'>;
+/** Dos versiones de una pieza son dos citas. */
+const keyOf = ({ id, version }: Identity) => `${id}-${version}`;
+const same = (a: Identity, b: Identity) => keyOf(a) === keyOf(b);
 
 /** Dónde empieza una mención en `text`, sin confundir `@Guía` con `@Guía (2)` ni con `@Guía nueva`. */
 function placesOf(name: string, text: string, refs: DraftReference[]): number[] {
@@ -57,7 +60,8 @@ function typedAt(text: string, caret: number, refs: DraftReference[]): { at: num
   if (at < 0 || (at > 0 && !/[\s(«"]/.test(before[at - 1]))) return null;
   const query = before.slice(at + 1);
   if (query.length > MAX_QUERY || /\n/.test(query) || /^\s/.test(query)) return null;
-  return refs.some(({ name }) => name && before.startsWith(name, at)) ? null : { at, query };
+  // Lo ya citado no se vuelve a buscar. Si su nombre está otra vez en el texto, puede ser el comienzo de otro.
+  return refs.some(({ name }) => name && before.startsWith(name, at) && placesOf(name, text, refs).length === 1) ? null : { at, query };
 }
 
 type Args = {
@@ -83,7 +87,7 @@ export function useMentions({ profile, draft, change, area, box, locked }: Args)
   const [invalid, setInvalid] = useState<string[]>([]);
   const next = useRef<number | null>(null);
 
-  const typed = focused && !locked ? typedAt(draft.text, caret, draft.refs) : null;
+  const typed = focused && !locked && !pasting ? typedAt(draft.text, caret, draft.refs) : null;
   // Escape vale para esa arroba: si se borra, la siguiente vuelve a buscar.
   if (closed !== null && focused && typed?.at !== closed) setClosed(null);
   const query = typed && typed.at !== closed ? typed.query : null;
@@ -122,7 +126,7 @@ export function useMentions({ profile, draft, change, area, box, locked }: Args)
 
   function insert(mention: Mention, from: number, to: number) {
     change(({ text, refs }) => {
-      const before = refs.find((ref) => same(ref, mention));
+      const before = refs.find((ref) => same(ref, mention) || (ref.id === mention.id && ref.version === undefined));
       if (!before && refs.length >= MAX_REFS) {
         setProblem(`Un mensaje admite hasta ${MAX_REFS} citas.`);
         return {};
@@ -136,7 +140,8 @@ export function useMentions({ profile, draft, change, area, box, locked }: Args)
       const ref: DraftReference = { ...before, kind, id: cited, version, title, name, about: aboutOf(mention) };
       return { text: text.slice(0, from) + written + rest, refs: before ? refs.map((each) => (each === before ? ref : each)) : [...refs, ref] };
     });
-    setInvalid((all) => all.filter((each) => each !== mention.id));
+    setClosed(from);
+    setInvalid((all) => all.filter((each) => each !== keyOf(mention)));
   }
 
   function choose(mention: Mention) {
@@ -213,13 +218,13 @@ export function useMentions({ profile, draft, change, area, box, locked }: Args)
     remove(ref: DraftReference) {
       change((now) => withoutReference(now, ref));
       setProblem('');
-      setInvalid((all) => all.filter((each) => each !== ref.id));
+      setInvalid((all) => all.filter((each) => each !== keyOf(ref)));
     },
     /** Tras un envío rechazado, qué citas dejaron de servir. */
     async check() {
       const checked = await Promise.all(
         draft.refs.map(async ({ kind = 'pieza', id: cited, version }) =>
-          (await search(profile, version === undefined ? cited : `${kind}:${cited}-v${version}`)).length ? [] : [cited]),
+          (await search(profile, version === undefined ? cited : `${kind}:${cited}-v${version}`)).length ? [] : [keyOf({ id: cited, version })]),
       ).catch(() => []);
       setInvalid(checked.flat());
     },
@@ -288,25 +293,27 @@ export function DraftMentions({ mentions, refs, locked, onRemoved }: { mentions:
       {refs.length > 0 && (
         <ul className="sq-chat-citas" aria-label="Piezas citadas">
           {refs.map((ref) => {
-            const gone = mentions.invalid.includes(ref.id);
+            const gone = mentions.invalid.includes(keyOf(ref));
             const name = ref.name?.replace(/^@/, '') ?? ref.title;
             return (
-              <li key={ref.id} className={`sq-chat-cita sq-menciones-cita nota${gone ? ' sq-menciones-perdida' : ''}`}>
-                <span>{name}</span>
-                {gone ? (
-                  <span className="sq-chat-version">No disponible</span>
-                ) : (
-                  <>
-                    {ref.about && <span className="sq-chat-version">{ref.about}</span>}
-                    {ref.slide && <span className="sq-chat-version">Lámina {ref.slide}</span>}
-                    {(ref.copy || ref.version !== undefined) && <span className="sq-chat-version">{versionOf(ref.copy?.number ?? ref.version ?? 0)}</span>}
-                  </>
-                )}
+              <li key={keyOf(ref)} className={`sq-chat-cita nota${gone ? ' sq-menciones-perdida' : ''}`}>
+                <div className="sq-menciones-texto">
+                  <span>{name}</span>
+                  {gone ? (
+                    <span className="sq-chat-version">No disponible</span>
+                  ) : (
+                    <>
+                      {ref.about && <span className="sq-chat-version">{ref.about}</span>}
+                      {ref.slide && <span className="sq-chat-version">Lámina {ref.slide}</span>}
+                      {(ref.copy || ref.version !== undefined) && <span className="sq-chat-version">{versionOf(ref.copy?.number ?? ref.version ?? 0)}</span>}
+                    </>
+                  )}
+                </div>
                 <button
                   type="button"
                   className="sq-chat-quitar"
                   aria-label={`Quitar ${name}`}
-                  disabled={locked}
+                  disabled={locked || mentions.pasting}
                   onClick={() => {
                     mentions.remove(ref);
                     onRemoved();

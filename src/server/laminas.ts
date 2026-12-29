@@ -88,7 +88,7 @@ type Material = {
   cited: string[];
 };
 
-/** Los que nombró la persona y no están entre los vigentes: una versión anterior, o un recurso retirado. */
+/** Deja aparte los recursos que nombró la persona, en la versión que citó, y los devuelve en una línea cada uno. */
 export function stageCited(dir: string, { resources }: ProfileFiles, cited: string[]): string[] {
   return cited.flatMap((key) => {
     try {

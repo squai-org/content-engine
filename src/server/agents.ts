@@ -1212,14 +1212,9 @@ export function revisionRequest(
 
 const BROKEN_PROPOSAL = 'La propuesta incumple reglas';
 
-/**
- * Pide una propuesta y la revisa con las reglas de siempre. `scope` recorta la respuesta antes
- * de revisarla (en una regeneración, a la propuesta actual con la parte pedida): se revisa y se
- * devuelve lo que se guarda.
- */
 /** Trabaja con las piezas que cita el encargo a mano; al terminar no queda copia de ellas. */
 async function withReferences<T>(run: Run, item: Item, work: (references: References) => Promise<T>): Promise<T> {
-  const references = await prepareReferences(run.ctx, item, message);
+  const references = await prepareReferences(run.ctx, item, message, run.signal);
   try {
     return await work(references);
   } finally {
@@ -1227,6 +1222,11 @@ async function withReferences<T>(run: Run, item: Item, work: (references: Refere
   }
 }
 
+/**
+ * Pide una propuesta y la revisa con las reglas de siempre. `scope` recorta la respuesta antes
+ * de revisarla (en una regeneración, a la propuesta actual con la parte pedida): se revisa y se
+ * devuelve lo que se guarda.
+ */
 async function propose<T extends Proposal>(
   run: Run,
   item: Item,
@@ -1956,7 +1956,7 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
     spec: { ...(item.spec as Spec), template: '', sounds: chosen.map((track) => track.id) },
     render: async (files) => {
       const output = files.path(files.video);
-      const references = await prepareReferences(ctx, item, message);
+      const references = await prepareReferences(ctx, item, message, run.signal);
       try {
         const resources = stageCited(dir, owner(ctx, item), citedResources(item));
         const request = nativeRequest(ctx, item, dir, staged, [
@@ -2276,8 +2276,13 @@ function keepImages(ctx: Context, item: Item, only: number[], assets: string[]):
 const onlyBrief = (numbers: number[]) =>
   `Solo cambia${numbers.length === 1 ? '' : 'n'} ${spokenSlides(numbers)}: las demás quedan como están, aunque las toques, y también los archivos que comparten. Lo que ${numbers.length === 1 ? 'necesite' : 'necesiten'} de más va en su HTML o en archivos nuevos.`;
 
+type ProducedSlides = { updated: Item; answer: SlidesAnswer; version: Proposal };
+
 /** Compone o corrige las láminas de la pieza en su carpeta y guarda la versión con lo que se dibujó. */
-async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Promise<{ updated: Item; answer: SlidesAnswer; version: Proposal }> {
+const produceSlides = (run: PieceRun, stored: Item, task: SlidesTask): Promise<ProducedSlides> =>
+  withReferences(run, stored, (references) => composeSlides(run, stored, task, references));
+
+async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, references: References): Promise<ProducedSlides> {
   const { ctx } = run;
   stored = lifecycle.withSlidesSkill(ctx, stored);
   const item = forOwner(stored);
@@ -2307,7 +2312,6 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   // Una búsqueda que quedó en curso termina con la composición.
   const finished = new AbortController();
   const searching = run.signal ? AbortSignal.any([run.signal, finished.signal]) : finished.signal;
-  const references = await prepareReferences(ctx, item, message);
   const request = joined([
     ...task.request,
     item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
@@ -2418,7 +2422,6 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   } finally {
     finished.abort();
     close();
-    references.cleanup();
   }
   folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies: saved.copies, video: null, without: [...unusedDrawings(dir), ...writtenSlides(dir).filter((number) => number > version.slides.length).map(slideFile)] });
   const review = task.review?.(answer);

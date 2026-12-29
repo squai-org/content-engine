@@ -31,11 +31,14 @@ function placeOf(link: string): string {
 /** Una cita escrita en un texto. Sin `version` es de una pieza publicada; `permalink`, el destino que nombra un enlace. */
 export type PieceCite = { cite: string; id: string; version?: number; permalink?: string };
 
-/** Las citas de piezas de un texto, sin repetir. Una dirección que no es de una publicación registrada no es una cita. */
-export function pieceCites(ctx: Context, text: string): PieceCite[] {
+/**
+ * Las citas de piezas de un texto, sin repetir. Una dirección que no es de una publicación de este perfil no es una cita,
+ * y no se distingue si es de otro perfil o de nadie.
+ */
+export function pieceCites(ctx: Context, profile: string, text: string): PieceCite[] {
   const found = new Map<string, PieceCite>();
   const add = (cite: PieceCite) => void (found.has(cite.cite) || found.set(cite.cite, cite));
-  const permalinks = ctx.store.listPermalinks();
+  const permalinks = ctx.store.listPermalinks().filter(({ item_id }) => ownPiece(ctx, profile, item_id));
   const publicationOf = (link: string) =>
     permalinks.find(({ permalink }) => permalink === link) ?? permalinks.find(({ permalink }) => !permalink.includes('?') && placeOf(permalink) === placeOf(link));
   let rest = text.replace(PIECE, (_, id: string, version: string) => {
@@ -90,7 +93,7 @@ export const isOpen = (found: CitedPiece | Unavailable): found is CitedPiece => 
 
 /** Las piezas que cita un texto. `self`: la pieza que se trabaja; nombrarla sin versión no es citarla. */
 export function citedPieces(ctx: Context, profile: string, text: string, self?: string): { found: CitedPiece[]; unavailable: Unavailable[] } {
-  const all = pieceCites(ctx, text)
+  const all = pieceCites(ctx, profile, text)
     .filter(({ id, version }) => id !== self || version !== undefined)
     .map((cite) => openCite(ctx, profile, cite));
   const found = new Map<string, CitedPiece>();
@@ -111,7 +114,7 @@ export function requireCited(ctx: Context, profile: string, text: string, self?:
 
 /** Un texto para la persona: cada pieza y cada recurso citado, por su nombre. Dos con el mismo nombre llevan su fecha. */
 export function withCitedNames(ctx: Context, profile: string, text: string): string {
-  const cited = pieceCites(ctx, text).flatMap(({ cite, id, version }) => {
+  const cited = pieceCites(ctx, profile, text).flatMap(({ cite, id, version }) => {
     const piece = version === undefined ? null : ownPiece(ctx, profile, id);
     return piece ? [{ cite, piece, version }] : [];
   });
@@ -176,7 +179,7 @@ export const titleOfReference = (ctx: Context, profile: string, ref: Reference):
 
 /** Las piezas de este perfil que un mensaje nombra por su cita, su identificador o su enlace. */
 export function writtenReferences(ctx: Context, profile: string, text: string): Reference[] {
-  return pieceCites(ctx, text).flatMap(({ cite, id, version }) => {
+  return pieceCites(ctx, profile, text).flatMap(({ cite, id, version }) => {
     try {
       return [checkReference(ctx, profile, { kind: 'pieza', id, version, name: cite })];
     } catch (error) {
@@ -189,7 +192,7 @@ export function writtenReferences(ctx: Context, profile: string, text: string): 
 /** Lo que un mensaje nombra como pieza y no es una de este perfil, o ya no conserva esa versión. */
 export const unknownCites = (ctx: Context, profile: string, text: string): string[] => {
   const known = new Set(writtenReferences(ctx, profile, text).map(({ name }) => name));
-  return pieceCites(ctx, text).map(({ cite }) => cite).filter((cite) => !known.has(cite));
+  return pieceCites(ctx, profile, text).map(({ cite }) => cite).filter((cite) => !known.has(cite));
 };
 
 function pieceMention(ctx: Context, item: Item, version = item.iteration): Mention {

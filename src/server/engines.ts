@@ -270,8 +270,8 @@ export function mediaTools(config: Config): MediaTools {
       }),
 
     glance: (video, folder) => videoFrames(config.ffmpegPath, video, folder),
-    seconds: (video) => videoSeconds(config.ffmpegPath, video),
-    still: (video, at, target) => videoStill(config.ffmpegPath, video, at, target),
+    seconds: (video, signal) => videoSeconds(config.ffmpegPath, video, signal),
+    still: (video, at, target, signal) => videoStill(config.ffmpegPath, video, at, target, signal),
 
     async listen(path, signal) {
       const streams = await probe(config, path, ['-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0'], signal);

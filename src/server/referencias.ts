@@ -26,7 +26,7 @@ export type References = { brief: string; dirs: string[]; servers: HttpServer[];
 /** Lo que la persona escribió en el encargo: el mensaje y las anotaciones. */
 const written = (item: Item): string => [item.message, ...item.annotations.map(({ text }) => text)].filter(Boolean).join('\n');
 
-function momentsTool(ctx: Context, folder: string, videos: Video[]): Tool {
+function momentsTool(ctx: Context, folder: string, videos: Video[], signal?: AbortSignal): Tool {
   return {
     name: 'fotogramas',
     description: 'Muestra un video de referencia en los segundos que elijas, de toda su duración. Puedes volver a llamarla para mirar otros momentos o más de cerca.',
@@ -49,7 +49,7 @@ function momentsTool(ctx: Context, folder: string, videos: Video[]): Tool {
       const content: McpContent[] = [];
       for (const at of segundos as number[]) {
         const target = join(folder, `momento-${String(video)}-${at}.jpg`);
-        await ctx.media.still(path, Math.min(at, Math.max(0, seconds - END)), target);
+        await ctx.media.still(path, Math.min(at, Math.max(0, seconds - END)), target, signal);
         const image = imageContent(readFileSync(target), 'image/jpeg');
         content.push({ type: 'text', text: `Video ${String(video)}, segundo ${at} de ${seconds}:` }, image ?? { type: 'text', text: 'La imagen es demasiado grande para mostrarla.' });
       }
@@ -78,7 +78,7 @@ function briefOf(prepared: Prepared[], unavailable: Unavailable[]): string {
  * Prepara lo que cita el encargo de `item`. Cada referencia que no se pueda usar queda como aviso en la pieza, que es lo
  * que la persona ve en el hilo. La pieza citada no se toca ni se copia a la Biblioteca.
  */
-export async function prepareReferences(ctx: Context, item: Item, explain: (error: unknown) => string): Promise<References> {
+export async function prepareReferences(ctx: Context, item: Item, explain: (error: unknown) => string, signal?: AbortSignal): Promise<References> {
   const { found, unavailable } = citedPieces(ctx, item.profile_id, written(item), item.id);
   const dir = join(ctx.config.dataDir, 'cache', 'referencias', item.id);
   let close = () => {};
@@ -100,7 +100,8 @@ export async function prepareReferences(ctx: Context, item: Item, explain: (erro
         const copy = join(folder, extension === '.mp4' ? `final-${position + 1}.mp4` : `imagen-${position + 1}${extension}`);
         if (extension === '.mp4') {
           copyFileSync(file, copy);
-          const seconds = await ctx.media.seconds(copy).catch(() => null);
+          const seconds = await ctx.media.seconds(copy, signal).catch(() => null);
+          signal?.throwIfAborted();
           if (seconds === null) continue;
           videos.push({ path: copy, seconds });
           ready.videos.push({ path: copy, seconds, number: videos.length });
@@ -113,7 +114,7 @@ export async function prepareReferences(ctx: Context, item: Item, explain: (erro
       else prepared.push(ready);
     }
     for (const { cite, why } of unavailable) ctx.store.addEvent(item.id, 'aviso', `No se usó la referencia ${cite}: ${why}.`);
-    const served = videos.length ? await serveTools(REFERENCE_SERVER, [momentsTool(ctx, dir, videos)], explain) : null;
+    const served = videos.length ? await serveTools(REFERENCE_SERVER, [momentsTool(ctx, dir, videos, signal)], explain) : null;
     if (served) close = served.close;
     return { brief: briefOf(prepared, unavailable), dirs: prepared.length ? [dir] : [], servers: served ? [served.server] : [], cleanup };
   } catch (error) {
