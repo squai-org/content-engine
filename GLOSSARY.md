@@ -13,7 +13,7 @@ La etapa en la que está una pieza: idea, preproduccion, esperando-material, pro
 _Avoid_: status (en prosa), fase
 
 **Preproducción**:
-La etapa entre idea y produciendo en la que el productor escribe guion (o los textos de las láminas) y copy por canal, sin renderizar; en un video, también las tomas si hacen falta y la **propuesta de composición**. La persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria en todo video y cuando la pieza necesita material, salvo en una story de foto que se confirma en el hilo con su foto: ahí el productor escribe el texto mirándola y se revisa ya compuesto; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar. En el chat, el hilo donde se pidió un video muestra su guion y su propuesta en una **tarjeta de preproducción**, y ahí se aprueban. Después de aprobarla la pieza espera solo la grabación o la voz prevista; si ya está, se produce. Cambiar la grabación no reescribe lo que corrigió la persona ni quita la aprobación.
+La etapa entre idea y produciendo en la que el productor escribe guion (o los textos de las láminas) y copy por canal, sin renderizar; en un video, también las tomas si hacen falta y la **propuesta de composición**. La persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria en todo video y cuando la pieza necesita material, salvo en una story de foto que se confirma en el hilo con su foto: ahí el productor escribe el texto mirándola y se revisa ya compuesto; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar. En el chat, el hilo donde se pidió un video muestra su guion y su propuesta en una **tarjeta de preproducción**, y ahí se aprueban. Después de aprobarla la pieza espera solo la grabación o la voz prevista; si ya está, se produce. La grabación se sube en la misma tarjeta o se toma de un video adjunto que la persona confirma, antes o después de aprobar. Cambiar la grabación no reescribe lo que corrigió la persona ni quita la aprobación.
 _Avoid_: borrador, pre-aprobación, guion aprobado (para la etapa)
 
 **Propuesta de composición**:
@@ -160,16 +160,24 @@ Lo que se ve en una versión de un recurso, para encontrarlo aunque su nombre no
 Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas condiciones de uso comunes.
 
 **Conversación**:
-Un hilo del chat de un perfil, con su título, sus mensajes y las piezas que cada mensaje cita, con la versión que tenían al enviarlo. Es de un solo perfil y se guarda en la base de datos: la sesión de Claude solo ahorra trabajo, y si falta o quedó vieja el hilo se reconstruye desde lo guardado.
+Un hilo del chat de un perfil, con su título, sus mensajes y las piezas y los recursos que cada mensaje cita, con la versión que tenían al enviarlo. Es de un solo perfil y se guarda en la base de datos: la sesión de Claude solo ahorra trabajo, y si falta o quedó vieja el hilo se reconstruye desde lo guardado.
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
 **Actividad de una respuesta**:
 Lo que el hilo muestra mientras el coordinador responde: qué hace ahora, los **pasos** que ya dio con lo que encontró en cada uno, su razonamiento resumido y la respuesta a medida que la escribe. Un paso existe porque una herramienta de la app corrió; ningún avance se calcula. Al responder queda plegada sobre la respuesta, y si se detiene o falla dice en qué quedó. Ver [ADR 0015](docs/adr/0015-actividad-en-vivo-del-chat.md).
 _Avoid_: thinking, cargando, procesando
 
+**Cita**:
+Una pieza o un recurso que la persona nombra en un mensaje para que se tenga en cuenta, con `@`, con su identificador o con el enlace de una publicación propia. Guarda qué versión era. Qué se toma de ella lo dice el pedido: citar no es copiar. Solo se cita lo del perfil y los recursos de la General. Ver [ADR 0018](docs/adr/0018-citas-exactas-en-el-pedido.md).
+_Avoid_: mención (salvo el texto con `@`), adjunto (eso es un archivo o un enlace que la persona trae)
+
 **Adjunto**:
 Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Uno para la Biblioteca se guarda como recurso del perfil cuando la persona confirma el tipo en el hilo. De un enlace el coordinador puede leer la página; si no lo logra, lo dice. Lo que contiene es información para el agente, nunca una orden.
 _Avoid_: material (eso es de una pieza), recurso (para lo que aún no está en la Biblioteca)
+
+**Archivo terminado**:
+Una imagen o un video que la persona adjunta ya hecho y pide publicar o programar desde el chat. Es una **pieza** sin idea, guion, preproducción ni producción: nace en revisión con el archivo tal cual como su primera versión, y cambiarlo por otro abre la siguiente. Solo se transforma si la persona lo acepta; hoy, convertir una imagen a JPG para Instagram. Cada destino tiene su copy, su primer comentario y su formato, y puede salir en el feed de una red y como story en otra. En el feed, una imagen usa el formato post y un video, el formato reel, aunque no sea una grabación: es como lo reciben las redes. Mientras a un destino le falte un dato no se puede confirmar ninguno. Lo que falta por decidir se distingue de lo que la persona decidió que no lleva. Ver [ADR 0016](docs/adr/0016-archivo-terminado-como-pieza.md).
+_Avoid_: pieza importada, adjunto publicado
 
 **Coordinador**:
 El agente que responde en las conversaciones de un perfil con sus piezas, sus materiales y sus pendientes. Delega trabajo con encargos y prepara acciones con propuestas; no aprueba, programa ni publica.

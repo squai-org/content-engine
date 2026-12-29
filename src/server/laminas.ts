@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { CAPTURES, DRAFTS, filesUnder } from './composicion.ts';
-import { plainText, resourceKey, type Slide, slug, type VisualResource } from './domain.ts';
+import { InputError, plainText, resourceKey, type Slide, slug, type VisualResource } from './domain.ts';
 import type { ProfileFiles } from './insumos.ts';
 import type { McpContent, McpResult, Tool } from './mcp.ts';
 import { imageContent } from './resource-tools.ts';
@@ -38,7 +38,7 @@ export type Measure = { usual: Size; fixed: boolean; instagram: boolean };
 /** Lo que Chromium dibuja sin problemas y una red acepta como imagen. */
 const PIXELS = { min: 320, max: 4096 };
 /** Instagram, al publicar por su API: de 4:5 a 1.91:1. Con aire para el redondeo de medidas como 1200×628. */
-const INSTAGRAM = { min: 0.8, max: 1.92, text: 'de 4:5 a 1.91:1' };
+export const INSTAGRAM = { min: 0.8, max: 1.92, text: 'de 4:5 a 1.91:1' };
 
 /** Lo que miden ahora las láminas de la carpeta. */
 export function slideSize(dir: string, { usual, fixed }: Omit<Measure, 'instagram'>): Size {
@@ -88,14 +88,20 @@ type Material = {
   cited: string[];
 };
 
-/** Los que nombró la persona y no están entre los vigentes: una versión anterior, o un recurso retirado. */
-function citedElsewhere({ resources }: ProfileFiles, cited: string[]): VisualResource[] {
-  const listed = new Set(resources.list().map(resourceKey));
-  return cited.filter((key) => !listed.has(key)).flatMap((key) => {
+/** Deja aparte los recursos que nombró la persona, en la versión que citó, y los devuelve en una línea cada uno. */
+export function stageCited(dir: string, { resources }: ProfileFiles, cited: string[]): string[] {
+  return cited.flatMap((key) => {
     try {
-      return [resources.read(key).resource];
-    } catch {
-      return []; // Ya no existe: la pieza lo avisó al fijar sus insumos.
+      const { resource, bytes } = resources.read(key);
+      const extension = EXTENSION[resource.mime];
+      if (!extension) return [];
+      // Con su versión en el nombre: otra corrección puede pedir otra.
+      const path = `marca/pedidos/${key}${extension}`;
+      offer(join(dir, path), () => bytes);
+      return [`\`${path}\`: ${resource.kind} «${resource.name}», versión ${resource.version}. Es \`recurso:${key}\`, que nombra la persona.`];
+    } catch (error) {
+      if (error instanceof InputError) return []; // Ya no existe: la pieza lo avisó al fijar sus insumos.
+      throw error;
     }
   });
 }
@@ -118,14 +124,9 @@ export function stageSlides(dir: string, { workspace, profile, templates, cited 
     offer(join(dir, 'marca', `${name}${extension}`), () => profile.resources.read(resourceKey(resource)).bytes);
     lines.push(`\`marca/${name}${extension}\`: ${resource.kind} «${resource.name}».${isCited(resource)}`);
   }
-  for (const resource of citedElsewhere(profile, cited)) {
-    const extension = EXTENSION[resource.mime];
-    if (!extension) continue;
-    // Con su versión en el nombre: otra corrección puede pedir otra.
-    const path = `marca/pedidos/${resourceKey(resource)}${extension}`;
-    offer(join(dir, path), () => resources.read(resourceKey(resource)).bytes);
-    lines.push(`\`${path}\`: ${resource.kind} «${resource.name}», versión ${resource.version}.${isCited(resource)}`);
-  }
+  // Los que no están entre los vigentes: una versión anterior, o un recurso retirado.
+  const listed = new Set(resources.list().map(resourceKey));
+  lines.push(...stageCited(dir, profile, cited.filter((key) => !listed.has(key))));
 
   const common = profile.commonResources();
   for (const path of common) offer(join(dir, 'recursos', path), () => readFileSync(join(workspace.root, VIDEO_ASSETS, path)));

@@ -24,7 +24,7 @@ const ASSIGNMENT_STATUS: Record<Assignment['status'], [string, Tono]> = {
 /** Cómo se llama en el hilo lo que se encargó, mientras no tiene título propio. */
 const ASSIGNMENT_NAME: Record<string, string> = {
   'guion-youtube': 'Selección de tomas', 'corte-youtube': 'Vista previa del montaje', 'final-youtube': 'Video final de YouTube',
-  idea: 'Idea nueva', texto: 'Texto nuevo', correccion: 'Otra versión del texto', investigacion: 'Investigación', plan: 'Plan de contenido' };
+  idea: 'Idea nueva', texto: 'Texto nuevo', correccion: 'Otra versión del texto', copy: 'Texto para publicar', investigacion: 'Investigación', plan: 'Plan de contenido' };
 /** Un plan no es una pieza: su estado va en masculino. */
 const PLAN_STATUS = { ...ASSIGNMENT_STATUS, hecho: ['Listo', 'exito'], cancelado: ['Detenido', 'neutra'] } satisfies typeof ASSIGNMENT_STATUS;
 const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
@@ -134,6 +134,8 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
   if (card.type === 'propuesta') {
     const { id, kind, summary, status, error, outcome, piece, copy, work } = card;
     const done = piece && work && !work.busy;
+    // De un archivo ya hecho no hay nada que revisar en otra parte: se confirma, se descarta o se corrige en el chat.
+    const asIs = status === 'propuesta' && !!summary.output?.file;
     const path = `/profiles/${profile}/proposals/${id}`;
     const acts: Act[] =
       status === 'propuesta'
@@ -143,7 +145,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
           ]
         : [];
     return (
-      <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
+      <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={asIs ? null : piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
         {!done && <p className="sq-tarjeta-pedido cuerpo">{kind === 'montaje' ? summary.detail : outcome ?? summary.detail}</p>}
         {kind === 'montaje' && outcome && <p className="nota">{outcome}</p>}
         {work?.notices.map((notice) => <p key={notice} className="sq-tarjeta-pedido cuerpo">{notice}</p>)}

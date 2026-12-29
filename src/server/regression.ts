@@ -84,7 +84,7 @@ function itemOf(fixture: Fixture): Item {
     approved_at: null,
     insumos: null,
     finished_at: null,
-    cleaned_at: null,
+    cleaned_at: null, final_file: null,
     music_id: null,
     target_seconds: null,
     spec: proposal ? { template: proposal.template, slides: proposal.slides, script: proposal.script ?? '' } : null,
@@ -113,7 +113,7 @@ function publicationOf(fixture: Fixture): Publication {
     permalink: null,
     error: null,
     attempts: 0,
-    assets: null, copy_version: null, withdrawn: false, approved_account: null,
+    assets: null, copy_version: null, withdrawn: false, format: null, approved_account: null,
     created_at: AT,
     updated_at: AT,
   };

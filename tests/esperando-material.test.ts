@@ -74,7 +74,7 @@ test('la actualización 121 da al motion el contexto del reel animado en el mani
 
 function upload(ctx: Context, id: string, name = '.mov') {
   const media = mediaFolder(ctx.config);
-  return lifecycle.replaceFootage(ctx, id, () => media.saveFootage(id, name, new Blob(['video']).stream() as ReadableStream));
+  return lifecycle.replaceFootage(ctx, id, () => media.stageFootage(id, name, new Blob(['video']).stream() as ReadableStream));
 }
 
 function rejects(fn: () => unknown, code: number, message: RegExp): void {

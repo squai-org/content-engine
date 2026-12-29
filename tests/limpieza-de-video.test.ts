@@ -9,7 +9,7 @@ import type { Item, ItemView, Network } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import * as profiles from '../src/server/profiles.ts';
-import { resolveReferences } from '../src/server/referencias.ts';
+import { citedPieces } from '../src/server/citas.ts';
 import * as sounds from '../src/server/sounds.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
@@ -91,16 +91,9 @@ async function approved(env: Awaited<ReturnType<typeof world>>, seed: Partial<It
   for (const network of networks) lifecycle.activateChannel(ctx, created.id, 'ana', network);
   lifecycle.approve(ctx, created.id);
   if (ctx.store.getItem(created.id)?.status === 'esperando-material') {
-    const write = async () => {
-      const asset = `${created.id}/material-original.mov`;
-      const path = join(ctx.config.dataDir, 'media', asset);
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, 'grabación de la persona');
-      return asset;
-    };
     if (seed.voiceover) {
       await lifecycle.replaceVoice(ctx, created.id, () => mediaFolder(ctx.config).stageVoice(created.id, '.mp3', new Response(MP3).body as ReadableStream));
-    } else await lifecycle.replaceFootage(ctx, created.id, write);
+    } else await lifecycle.replaceFootage(ctx, created.id, () => mediaFolder(ctx.config).stageFootage(created.id, '.mov', new Response('grabación de la persona').body as ReadableStream));
   }
   await ctx.queue.work();
   const item = ctx.store.getItem(created.id) as Item;
@@ -211,7 +204,7 @@ test('cada destino conserva el MP4 que recibió, con sus textos, enlaces, costes
     assert.equal(await played.text(), readFileSync(join(ctx.config.dataDir, 'media', asset), 'utf8'));
   }
   // Sigue sirviendo de referencia, por identificador y por enlace, con el archivo de ese destino.
-  const cite = (message: string) => resolveReferences(ctx, { ...done, id: 'otra', message, annotations: [] }).found.map((entry) => entry.video);
+  const cite = (message: string) => citedPieces(ctx, done.profile_id, message).found.flatMap(({ files }) => files);
   assert.deepEqual(cite(`Como ${item.id}`), [join(ctx.config.dataDir, 'media', item.assets[0])]);
   assert.deepEqual(cite('Como https://www.linkedin.com/feed/update/urn:li:share:1/'), [join(ctx.config.dataDir, 'media', corrected.assets[0])]);
 });

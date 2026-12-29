@@ -6,6 +6,7 @@ import type { Context } from './context.ts';
 import { SQUAI, type Taxonomy } from './domain.ts';
 import { isMigrated } from './editorial.ts';
 import { importLegacy } from './learnings.ts';
+import { offerWhenReady } from './final-file-preparation.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as memory from './memory-run.ts';
 import { RESTARTED } from './proposals.ts';
@@ -31,7 +32,8 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
       now: parts.now,
       run: (job, signal) => {
         if (job.action === 'chat') return chat.answerTurn({ ctx, job, signal });
-        if (job.action === 'encargo' || job.action === 'montaje') return assignments.runAssignment({ ctx, job, signal });
+        if (job.action === 'encargo') return assignments.runAssignment({ ctx, job, signal }).then(() => offerWhenReady(ctx, job));
+        if (job.action === 'montaje') return assignments.runAssignment({ ctx, job, signal });
         if (job.action === 'memoria') return memory.tidy({ ctx, job, signal });
         return runJob({ ctx, job, signal });
       },

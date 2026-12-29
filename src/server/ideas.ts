@@ -35,7 +35,7 @@ export const IDEA = {
   required: ['title', 'message', 'format'],
   properties: {
     ...PLANNED.properties,
-    message: { type: 'string', description: 'De qué trata y qué debe lograr. Si se apoya en un dato externo, el dato y la dirección de su página: quien la produce no ve tu investigación.' },
+    message: { type: 'string', description: 'De qué trata y qué debe lograr. Si se apoya en un dato externo, el dato y la dirección de su página: quien la produce no ve tu investigación. Si el encargo cita `pieza:…` o `recurso:…`, repite aquí esa cita tal cual y lo que se pide de ella: es lo único que recibe quien la produce.' },
   },
 };
 export const REFERENCES_SCHEMA = {
@@ -104,13 +104,13 @@ export function usedOf(run: Run, { referencias = [], fuentes }: Cited, opened: M
 
 export const idea: AssignmentKind = {
   agent: 'planner',
-  async run(run, assignment, server, opened) {
+  async run(run, assignment, materials, opened) {
     const { ctx } = run;
     const { profile_id, conversation_id, message_id } = assignment;
     const target = planTarget(ctx, profile_id);
     if (!target) throw new InputError('El perfil ya no existe.', 404);
-    const prompt = [`Propón una idea de contenido para ${target.profile.name}, según este encargo del coordinador.`, ...planningBrief(run, assignment, target)].join('\n\n');
-    const answer = await ask<Answer>(run, prompt, IDEA_SCHEMA, answersOnly(server));
+    const prompt = [`Propón una idea de contenido para ${target.profile.name}, según este encargo del coordinador.`, ...planningBrief(run, assignment, target), materials.references.brief].filter(Boolean).join('\n\n');
+    const answer = await ask<Answer>(run, prompt, IDEA_SCHEMA, answersOnly(materials));
     const question = answer?.aclaracion?.trim();
     if (question) return { question };
     if (!answer?.idea) throw new Error('El planner no devolvió una idea ni una pregunta.');

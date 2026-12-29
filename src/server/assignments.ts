@@ -5,6 +5,7 @@
  */
 import { assignmentNow } from './activity.ts';
 import { type Execution, log, type Run } from './agents.ts';
+import { citeOf, missingNotice } from './citas.ts';
 import { identify, type Opened, readTools } from './catalog.ts';
 import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
@@ -13,23 +14,30 @@ import { agendaTool } from './agenda.ts';
 import { cleanupEdit, youtubeAssignments } from './youtube.ts';
 import { idea } from './ideas.ts';
 import { investigacion, plan, planView } from './plans.ts';
+import { copyDeArchivo } from './final-file-copy.ts';
 import { correccion, texto } from './texts.ts';
 import { LifecycleError } from './lifecycle.ts';
-import { type HttpServer, serveTools } from './mcp.ts';
+import { serveTools } from './mcp.ts';
+import { openReferences, type References } from './referencias.ts';
+import { type Materials } from './web-sources.ts';
 
 /** Lo que dura un encargo si su agente no declara `maxMinutes`: acota también cuánto retiene un despliegue. */
 const ASSIGNMENT_MINUTES = 10;
 const MAX_BRIEF = 4000;
+/** Cuántos encargos puede abrir un solo mensaje. */
+const MAX_PER_MESSAGE = 5;
 const MAX_REFS = 10;
 /** El servidor de herramientas propias: llegan al agente como `mcp__contenido__<herramienta>`. */
 export const TOOLS_SERVER = 'contenido';
 
 export type AssignmentKind = {
   agent: string;
-  /** `server` trae las herramientas de consulta del perfil; `opened`, lo que el agente abrió con ellas. */
-  run(run: Run, assignment: Assignment, server: HttpServer, opened: Map<string, Opened>): Promise<Outcome | { more: true }>;
+  /** Los turnos de codificación no necesitan copiar de nuevo los videos de referencia. */
+  needsReferences?(ctx: Context, assignment: Assignment): boolean;
+  /** `opened`: lo que el agente abrió con las herramientas de consulta. */
+  run(run: Run, assignment: Assignment, materials: Materials, opened: Map<string, Opened>): Promise<Outcome | { more: true }>;
 };
-export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan, ...youtubeAssignments };
+export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan, copy: copyDeArchivo, ...youtubeAssignments };
 
 /** Lo que el agente lee de una herramienta que falló: lo que puede corregir, nunca el detalle interno. */
 export const toolError = (ctx: Context) => (error: unknown) => {
@@ -48,6 +56,12 @@ function text(value: unknown, name: string): string {
 }
 
 type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
+
+/** Comprueba que el mensaje todavía puede abrir esos encargos. */
+export function requireRoom(ctx: Context, { conversation_id, message_id }: Origin, more = 1): void {
+  const open = ctx.store.coordination.assignments(conversation_id).filter((assignment) => assignment.message_id === message_id).length;
+  if (open + more > MAX_PER_MESSAGE) throw new InputError(`Un mensaje admite hasta ${MAX_PER_MESSAGE} encargos.`);
+}
 
 export function assign(ctx: Context, origin: Origin, kind: string, input: { brief: unknown; refs: unknown; target?: Assignment['target'] }): Assignment {
   const brief = text(input.brief, 'el encargo');
@@ -100,6 +114,15 @@ function explain(error: unknown, late: boolean): string {
 }
 
 /** Corre el encargo de una ejecución de la cola. Si ya terminó (un reinicio justo después de guardar), no repite nada. */
+/** Lo que cita el encargo, y lo que citó la persona en el mensaje que lo pidió. La pieza que se corrige ya va aparte. */
+function citedText(ctx: Context, assignment: Assignment): string {
+  const { brief, conversation_id, message_id, target, kind } = assignment;
+  if (ASSIGNMENT_KINDS[kind].needsReferences?.(ctx, assignment) === false) return '';
+  const refs = ctx.store.conversations.messages(conversation_id).find(({ id }) => id === message_id)?.refs ?? [];
+  // Una idea sin producir no tiene resultado que abrir: su ficha llega con los materiales.
+  return [brief, ...refs.filter(({ kind, id, version }) => kind === 'pieza' && id !== target?.item_id && version > 0).map(citeOf)].join('\n');
+}
+
 export async function runAssignment({ ctx, job, signal }: Execution): Promise<void> {
   const { coordination } = ctx.store;
   const assignment = coordination.assignmentOfJob(job.id);
@@ -110,15 +133,19 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
   const run: Run = { ctx, job, profile, signal: signal ? AbortSignal.any([signal, limit]) : limit };
   const opened = new Map<string, Opened>();
   const { server, close } = await serveTools(TOOLS_SERVER, [...readTools({ ctx, profile, opened }), agendaTool(ctx, profile)], toolError(ctx));
+  let references: References | null = null;
   try {
-    const outcome = await ASSIGNMENT_KINDS[assignment.kind].run(run, assignment, server, opened);
+    const { unavailable, ...ready } = await openReferences(ctx, { id: assignment.id, profile, text: citedText(ctx, assignment), self: assignment.target?.item_id }, toolError(ctx), run.signal);
+    references = ready;
+    const outcome = await ASSIGNMENT_KINDS[assignment.kind].run(run, assignment, { server, references }, opened);
     run.signal?.throwIfAborted();
     if ('more' in outcome) {
       // Un tramo terminado cede el carril. Sigue siendo el mismo encargo, con el mismo botón de detener.
       coordination.resume(assignment.id, assignment.brief, enqueue(ctx, assignment.kind));
       return;
     }
-    coordination.finish(assignment.id, outcome);
+    const missing = unavailable.map((each) => `No se usó una referencia: ${missingNotice(ctx, assignment.conversation_id, each)}.`);
+    coordination.finish(assignment.id, 'question' in outcome ? outcome : { ...outcome, note: [outcome.note, ...missing].filter(Boolean).join('\n\n') });
     if ('montage' in outcome && assignment.kind === 'final-youtube') {
       try { cleanupEdit(ctx, assignment.id); }
       catch (error) { ctx.log.error('montaje', String(error)); }
@@ -131,6 +158,7 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
     throw new FinalError(error instanceof Error ? error.message : String(error));
   } finally {
     close();
+    references?.cleanup();
   }
 }
 

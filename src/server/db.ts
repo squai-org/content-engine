@@ -385,7 +385,7 @@ const ZERO_USAGE: Usage = {
   duration_ms: 0,
   session_id: '',
 };
-const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'withdrawn', 'approved_account'] as const;
+const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'withdrawn', 'approved_account', 'format'] as const;
 export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
@@ -419,6 +419,7 @@ const ITEM_COLUMNS = [
   'insumos',
   'finished_at',
   'cleaned_at',
+  'final_file',
 ] as const;
 
 export type ItemPatch = Partial<Pick<Item, (typeof ITEM_COLUMNS)[number]>>;
@@ -430,6 +431,7 @@ function toItem(row: Row): Item {
     assets: JSON.parse(row.assets as string) as string[],
     annotations: JSON.parse(row.annotations as string) as Annotation[],
     voiceover: row.voiceover === 1,
+    final_file: row.final_file ? (JSON.parse(row.final_file as string) as Item['final_file']) : null,
   };
 }
 
@@ -695,6 +697,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'publications', 'withdrawn', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'publications', 'approved_account', 'TEXT');
   addColumn(db, 'publications', 'copy_version', 'INTEGER', () => firstCopies(db));
+  addColumn(db, 'publications', 'format', 'TEXT');
+  addColumn(db, 'items', 'final_file', 'TEXT');
   addColumn(db, 'assignments', 'target', 'TEXT');
   addColumn(db, 'assignments', 'plan', 'TEXT');
   for (const column of [...USAGE_SUMS, 'session_id']) {
@@ -899,7 +903,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         if (!(column in patch)) continue;
         const value = patch[column];
         sets.push(`${column} = ?`);
-        if (column === 'spec') params.push(value ? JSON.stringify(value) : null);
+        if (column === 'spec' || column === 'final_file') params.push(value ? JSON.stringify(value) : null);
         else if (column === 'assets' || column === 'annotations') params.push(JSON.stringify(value));
         else if (column === 'voiceover') params.push(value ? 1 : 0);
         else params.push(value as string | number | null);

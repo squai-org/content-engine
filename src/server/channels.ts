@@ -18,6 +18,11 @@ import {
   type ProfileIdentity,
 } from './domain.ts';
 
+/** Dónde sale algo: el perfil en la red. */
+export function where({ store }: Pick<Context, 'store'>, { profile_id, network }: ChannelKey): string {
+  return `${store.getProfile(profile_id)?.name ?? profile_id} en ${NETWORK_LABEL[network]}`;
+}
+
 const INSIGHTS_TTL_MS = 15 * 60 * 1000;
 
 type Deps = Pick<Context, 'store' | 'networks' | 'now'>;

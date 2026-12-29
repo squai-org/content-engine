@@ -4,7 +4,7 @@
  * hilo y el mensaje salen del turno, nunca de los argumentos.
  */
 import type { Run } from './agents.ts';
-import { assign, resume } from './assignments.ts';
+import { assign, requireRoom, resume } from './assignments.ts';
 import { agendaTool } from './agenda.ts';
 import { OPEN_CHARS, type Opened, readTools } from './catalog.ts';
 import * as connections from './connections.ts';
@@ -12,17 +12,16 @@ import { consultResults } from './coordinator-results.ts';
 import { type Assignment, FORMATS, InputError, type Message, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
 import { checkLinks, type Page, sentLink } from './links.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
+import { PLACES, prepareFile, TEXT_MODES } from './final-file-preparation.ts';
 import { copyToCorrect } from './lifecycle.ts';
 import { requirePiece } from './pieces.ts';
 import { createPieces } from './plans.ts';
 import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
+import { RECORDED_FORMATS } from './recordings.ts';
 import { channelOfPiece } from './texts.ts';
 import { footage, scriptPath } from './youtube-material.ts';
 import { VOICES } from './voiceover.ts';
-
-/** Cuántos encargos puede abrir un solo mensaje. */
-const MAX_ASSIGNMENTS = 5;
 
 export type Turn = {
   run: Run;
@@ -57,6 +56,12 @@ function proposed(turn: Turn, kind: string, args: Record<string, unknown>) {
   return { propuesta: id, estado: status, titulo: summary.title };
 }
 
+/** El material de una pieza sale de este hilo: un adjunto de otro no es lo que la persona está entregando aquí. */
+function requireSentHere({ run: { ctx }, message }: Turn, attachment: unknown, what: string): void {
+  const id = typeof attachment === 'string' ? attachment.trim() : '';
+  if (id && !ctx.store.conversations.hasAttachment(message.conversation_id, id)) throw new InputError(`${what} no se envió en este hilo. Pide que lo adjunten aquí.`);
+}
+
 /** Quien recibe un encargo navega: solo lleva enlaces de la persona o de las fuentes del hilo. */
 function checkBrief({ run: { ctx }, message: { conversation_id } }: Turn, brief: unknown) {
   const sources = ctx.store.coordination.assignments(conversation_id).flatMap(({ used }) => used.flatMap(({ url }) => url ?? []));
@@ -68,12 +73,10 @@ function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, targ
   const { ctx } = turn.run;
   const before = once(turn, kind, brief);
   if (before) return { encargo: before.id, estado: before.status, pedido: before.brief, ya_existia: true };
-  if (ctx.store.coordination.assignments(turn.message.conversation_id).filter(({ message_id }) => message_id === turn.message.id).length >= MAX_ASSIGNMENTS) {
-    throw new InputError(`Un mensaje admite hasta ${MAX_ASSIGNMENTS} encargos.`);
-  }
+  requireRoom(ctx, originOf(turn));
   checkBrief(turn, brief);
   // Las piezas que citó la persona van siempre: son su versión de trabajo.
-  const cited = turn.message.refs.map(({ id }) => `piezas:${id}`);
+  const cited = turn.message.refs.map(({ kind, id }) => `${kind === 'recurso' ? 'recursos' : 'piezas'}:${id}`);
   const refs = kind === 'guion-youtube' ? asked : [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])];
   const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target });
   return { encargo: id, estado: status };
@@ -213,7 +216,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       const { ctx } = turn.run;
       const id = String(pieza);
       const item = requirePiece(ctx, turn.profile, id);
-      if (item.format === 'story') throw new InputError(`«${item.title}» sale sin copy: su texto está en lo que se ve. Cámbialo con \`proponer_ajuste\`.`, 409);
+      if (item.format === 'story') throw new InputError(`«${item.title}» sale sin copy${item.final_file ? '.' : ': su texto está en lo que se ve. Cámbialo con `proponer_ajuste`.'}`, 409);
       // Si la persona citó una versión de esta pieza, se corrige esa y no otra.
       const cited = turn.message.refs.filter((ref) => ref.id === id).flatMap(({ copy }) => copy ?? []);
       const from = cited.length === 1 ? cited[0] : { ...channelOfPiece(ctx, id, canal), number: Number(version) || null };
@@ -304,7 +307,28 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       return proposed(turn, 'voz', args);
       },
     },
-    {
+  {
+    name: 'proponer_grabacion',
+    description:
+      'Prepara el uso de un video que adjuntó la persona como la grabación de un reel o una story de video, y se lo muestra para que lo confirme. Sirve para una pieza que ya existe, antes o después de aprobar su guion, y para hacer una nueva con ese video. Sin adjunto prepara una nueva por grabar: primero se escribe su guion. No la produce ni la publica.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id del reel o la story de video, si ya existe; vacío para una nueva.' },
+        adjunto: { ...string, description: 'El id del adjunto con el video grabado; vacío en una pieza nueva que todavía no grabó.' },
+        formato: { ...string, enum: ['', ...RECORDED_FORMATS], description: 'En una pieza nueva, `reel` o `story`; vacío si ya existe.' },
+        titulo: { ...string, description: 'En una pieza nueva, unas palabras para reconocerla. No se publica.' },
+        encargo: { ...string, description: 'En una pieza nueva, qué pide la persona, con sus palabras: quien escribe no ve la conversación. Vacío si no pide nada más.' },
+      },
+      required: ['pieza', 'adjunto', 'formato', 'titulo', 'encargo'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      requireSentHere(turn, args.adjunto, 'Ese video');
+      return proposed(turn, 'grabacion', args);
+    },
+  },
+  {
     name: 'proponer_story_de_foto',
     description:
       'Prepara una story de foto con la foto que adjuntó la persona en este chat y se la muestra para que la confirme. También pone o cambia la foto de una story que ya existe. No la hace ni la publica. No sirve para un video.',
@@ -320,11 +344,48 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       additionalProperties: false,
     },
     run(turn, args) {
-      const photo = typeof args.adjunto === 'string' && args.adjunto.trim();
-      if (photo && !turn.run.ctx.store.conversations.hasAttachment(turn.message.conversation_id, photo)) {
-        throw new InputError('Esa foto no se envió en este hilo. Pide que la adjunten aquí.');
-      }
+      requireSentHere(turn, args.adjunto, 'Esa foto');
       return proposed(turn, 'story-de-foto', args);
+    },
+  },
+  {
+    name: 'preparar_archivo',
+    description:
+      'Prepara para publicar una imagen o un video ya terminado que la persona adjuntó en este hilo, sin producirlo ni cambiarlo. Se usa también para completar o corregir lo que falte, con la misma pieza. Guarda lo que se sabe y dice qué falta; cuando no falta nada, muestra la tarjeta para confirmar. No aprueba, programa ni publica.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza que ya preparaste con ese archivo; vacío la primera vez.' },
+        adjunto: { ...string, description: 'El id del adjunto. Vacío si la pieza sigue con el mismo; otro id lo reemplaza.' },
+        titulo: { ...string, description: 'La primera vez, unas palabras para reconocerla. No se publica.' },
+        cuando: { ...string, description: '«ahora», o la fecha y la hora locales que dijo la persona, como AAAA-MM-DD HH:MM. Vacío si no lo dijo o no cambia.' },
+        destinos: {
+          type: 'array',
+          description: 'Solo los destinos nuevos o que cambian. Los demás quedan igual.',
+          items: {
+            type: 'object',
+            properties: {
+              canal: { ...string, description: 'Como `perfil/red`; basta la red si es de este perfil.' },
+              formato: { ...string, enum: [...PLACES], description: '`story` solo si la pidió; `feed` si la quiere en el feed; vacío para dejar el que tiene. Un destino nuevo va al feed.' },
+              copy_estado: { ...string, enum: [...TEXT_MODES], description: '`dado`: la persona lo escribió para este destino. `redactar`: pidió que se escriba. `ninguno`: pidió que salga sin él. `pendiente`: falta que decida. `igual`: no cambia.' },
+              copy: { ...string, description: 'Con `dado`, su texto exacto, sin corregirlo; vacío en los demás.' },
+              comentario_estado: { ...string, enum: [...TEXT_MODES], description: 'Lo mismo para el primer comentario. `igual` si nadie lo mencionó.' },
+              comentario: { ...string, description: 'Con `dado`, su texto exacto; vacío en los demás.' },
+              indicacion: { ...string, description: 'Con `redactar`, lo que pidió la persona y los datos que dio: quien escribe ve el archivo, no la conversación. Vacío si no dijo nada.' },
+            },
+            required: ['canal', 'formato', 'copy_estado', 'copy', 'comentario_estado', 'comentario', 'indicacion'],
+            additionalProperties: false,
+          },
+        },
+        quitar: { type: 'array', items: string, description: 'Los canales que la persona retiró, como `perfil/red`.' },
+        convertir_a_jpg: { type: 'boolean', description: 'true solo si la persona aceptó convertir la imagen a JPG.' },
+      },
+      required: ['pieza', 'adjunto', 'titulo', 'cuando', 'destinos', 'quitar', 'convertir_a_jpg'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      for (const destination of Array.isArray(args.destinos) ? args.destinos : []) checkBrief(turn, destination?.indicacion ?? '');
+      return prepareFile(turn.run.ctx, originOf(turn), args);
     },
   },
   {
@@ -351,7 +412,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       type: 'object',
       properties: {
         pieza: { ...string, description: 'El id de la pieza.' },
-        indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación. Un recurso se cita con la `ref` que devuelve `abrir`.' },
+        indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación. Un recurso se cita con la `ref` que devuelve `abrir`. Lo que citó la persona lleva su `cita` y qué se toma de ella.' },
         laminas: {
           type: 'array',
           items: { type: 'integer', minimum: 1 },

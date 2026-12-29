@@ -48,7 +48,7 @@ import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
-import { AUDIO_EXTENSIONS, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
+import { AUDIO_EXTENSIONS, BACKDROP_EXTENSIONS, FOOTAGE_EXTENSIONS, mediaFolder } from './media.ts';
 import { compositionFolder } from './composicion.ts';
 import { isProposal } from './preproduccion.ts';
 import { sharedAsset } from './media-access.ts';
@@ -57,6 +57,7 @@ import { preview, previewComponent } from './rendering.ts';
 import { register as registerAttachments } from './routes/attachments.ts';
 import { register as registerConnections } from './routes/connections.ts';
 import { register as registerConversations } from './routes/conversations.ts';
+import { register as registerMentions } from './routes/mentions.ts';
 import { register as registerCoordination } from './routes/coordination.ts';
 import { register as registerPreproduction } from './routes/preproduction.ts';
 import { register as registerCopies } from './routes/copies.ts';
@@ -78,7 +79,6 @@ const TEXT_FIELDS = [
   'message',
   'keep_visible',
 ] as const;
-const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
 
 /** Las correcciones de la preproducción que trae el cuerpo: guion, tomas, propuesta y láminas. Null si no tienen forma. */
 function preproductionEdit(body: Record<string, unknown>): lifecycle.PreproductionEdit | null {
@@ -568,7 +568,7 @@ export function createApp(ctx: Context): Hono {
     }
     const id = c.req.param('id');
     const updated = await lifecycle.replaceFootage(ctx, id, () =>
-      media.saveFootage(id, extension, body as import('node:stream/web').ReadableStream),
+      media.stageFootage(id, extension, body as import('node:stream/web').ReadableStream),
     );
     return c.json(lifecycle.view(ctx, updated));
   });
@@ -623,6 +623,7 @@ export function createApp(ctx: Context): Hono {
 
   registerProfiles(app, ctx);
   registerConversations(app, ctx);
+  registerMentions(app, ctx);
   registerConnections(app, ctx, rememberState);
   registerDictation(app, ctx);
   registerAttachments(app, ctx);

@@ -6,18 +6,21 @@ import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import { promisify } from 'node:util';
+import type { Page } from 'playwright-core';
 import type { Config } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type SoundSource } from './domain.ts';
 import { BACKDROP_TYPES } from './media.ts';
 import { mp4Index } from './mp4.ts';
-import { videoFrames } from './video-frames.ts';
+import { videoFrames, videoSeconds, videoStill } from './video-frames.ts';
 import { CAPTURES, deliveryProblems, ENTRY, type FolderRenderer, type FolderReviewer, NOT_COMPOSITION, RenderFailure, type ReviewReport } from './composicion.ts';
 import { fpsNumber, outputRate, renderRate } from './video-output.ts';
 import {
   decodesImage,
+  encodeJpeg,
   type MediaTools,
   type Photos,
   markFrames,
+  measureImage,
   renderEnvironment,
   withBrowser,
 } from './render.ts';
@@ -187,6 +190,10 @@ async function measure(config: Config, path: string, what: string, signal?: Abor
 export function mediaTools(config: Config): MediaTools {
   const frameRate = (path: string, signal?: AbortSignal) =>
     probe(config, path, ['-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0'], signal);
+  /** Le pasa una imagen del disco a una página vacía y sin red. */
+  const inBrowser = <T>(path: string, look: (page: Page, data: string, mime: string) => Promise<T>) =>
+    withBrowser(headlessShell(config), async (browser) =>
+      look(await browser.newPage({ offline: true }), readFileSync(path).toString('base64'), BACKDROP_TYPES[extname(path).toLowerCase()]?.mime ?? ''));
   return {
     frameRate,
 
@@ -263,13 +270,20 @@ export function mediaTools(config: Config): MediaTools {
       return measure(config, target, 'audio', signal);
     },
 
-    opensImage: (path) =>
-      withBrowser(headlessShell(config), async (browser) => {
-        const page = await browser.newPage({ offline: true });
-        return decodesImage(page, readFileSync(path).toString('base64'), BACKDROP_TYPES[extname(path).toLowerCase()]?.mime ?? '');
-      }),
+    opensImage: (path) => inBrowser(path, decodesImage),
+    imageSize: (path) => inBrowser(path, measureImage),
+
+    async toJpeg(source, target) {
+      const jpeg = Buffer.from(await inBrowser(source, encodeJpeg), 'base64');
+      if (!jpeg.length) throw new Error('El navegador no pudo convertir la imagen.');
+      writeFileSync(target, jpeg);
+    },
+
+    videoSeconds: (path) => measure(config, path, 'video'),
 
     glance: (video, folder) => videoFrames(config.ffmpegPath, video, folder),
+    seconds: (video, signal) => videoSeconds(config.ffmpegPath, video, signal),
+    still: (video, at, target, signal) => videoStill(config.ffmpegPath, video, at, target, signal),
 
     async listen(path, signal) {
       const streams = await probe(config, path, ['-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0'], signal);

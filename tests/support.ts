@@ -183,6 +183,8 @@ export function setup(
     soundSource?: SoundSource;
     readPage?: PageReader;
     frames?: MediaTools['frames'];
+    seconds?: MediaTools['seconds'];
+    still?: MediaTools['still'];
     voice?: MediaTools['normalizeVoice'];
     transcribe?: MediaTools['transcribe'];
     listen?: MediaTools['listen'];
@@ -263,6 +265,9 @@ export function setup(
     readPage: ports.readPage ?? (async () => { throw new InputError('No se pudo abrir la página.'); }),
     media: {
       opensImage: async () => true,
+      imageSize: async () => ({ width: 1080, height: 1350 }),
+      toJpeg: async (source, target) => writeFileSync(target, `jpg:${readFileSync(source).toString('base64')}`),
+      videoSeconds: async () => 20,
       inspectVideo: async () => standardVideo,
       frameRate: async () => '30/1',
       normalize: async (source, target) => {
@@ -277,6 +282,8 @@ export function setup(
       transcribe: ports.transcribe ?? (async () => transcript),
       listen: ports.listen ?? (async () => 'Nivel RMS del audio del MP4 por tramos de 0.5 s:\n0.0 s: -24 dB\n0.5 s: -18 dB'),
       glance: async () => [],
+      seconds: ports.seconds ?? (async () => 20),
+      still: ports.still ?? (async (_video, at, target) => writeFileSync(target, `jpg:${at}`)),
       // Los frames marcados, donde el motor los dejaría, sin caras.
       frames:
         ports.frames ??

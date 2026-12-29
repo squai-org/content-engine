@@ -63,13 +63,13 @@ async function scene(t: TestContext, long = false) {
     assert.equal(response.status, 201);
     return id;
   };
-  const start = async (files: string[], use = 'publicar', selected = files, script?: string) => {
+  const start = async (files: string[], use = 'publicar', selected = files, script?: string, refs: object[] = []) => {
     ids = selected;
     guionArchivo = script;
     const attachments = files.map(id => ({ id, use }));
     if (script) attachments.push({ id: script, use: 'referencia' });
     const res = await request('squai/conversations', 'POST', JSON.stringify({
-      key: randomUUID(), text: 'Editar para YouTube', attachments,
+      key: randomUUID(), text: 'Editar para YouTube', attachments, refs,
     }));
     assert.equal(res.status, 201);
     const { id } = await res.json();
@@ -110,6 +110,36 @@ test('el final de la imagen no autoriza alargar un micrófono más corto', { ski
   await ctx.queue.work();
   assert.deepEqual(ctx.store.coordination.proposals(id), []);
   assert.match(ctx.store.coordination.assignments(id)[0].error ?? '', /fuera de la grabación/);
+});
+
+test('la mención de Biblioteca conserva la versión citada sin tratarla como toma y se valida al confirmar', { skip: !media }, async t => {
+  const { ctx, start, upload, request } = await scene(t);
+  const library = ctx.workspace.profile('squai').resources;
+  const save = (color: string, id?: string) => library.save([{
+    kind: 'imagen', name: 'guia.svg', mime: 'image/svg+xml',
+    bytes: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="${color}"/></svg>`),
+  }], id)[0];
+  const ref = save('navy');
+  const clip = recorded(join(ctx.config.dataDir, 'fuente.mp4'), 'blue');
+  const files = [await upload(clip), await upload(clip)];
+  const { id } = await start(files, 'publicar', files, undefined, [{ kind: 'recurso', id: ref.id, version: ref.version, name: '@guia.svg' }]);
+  save('gold', ref.id);
+  const initial = ctx.executor;
+  ctx.executor = async input => {
+    const result = await initial(input);
+    const list = JSON.parse(readFileSync(join(input.dirs![0], 'biblioteca.json'), 'utf8')) as { key: string }[];
+    const key = ref.id + '-v' + ref.version;
+    assert.deepEqual(list.filter(entry => entry.key.startsWith(ref.id)).map(entry => entry.key), [key]);
+    return { ...result as object, recursos: [key] };
+  };
+  await ctx.queue.work();
+  const proposal = ctx.store.coordination.proposals(id)[0];
+  assert.ok(proposal, JSON.stringify(ctx.store.coordination.assignments(id)));
+  assert.match(proposal.summary.detail, /guia.svg/);
+  library.retire(ref.id);
+  await request('squai/proposals/' + proposal.id + '/confirm', 'POST');
+  assert.match(ctx.store.coordination.proposals(id)[0].error ?? '', /ya no está disponible/);
+  assert.equal(await ctx.queue.work(), false);
 });
 
 test('una corrección deja sin efecto el guion anterior y una duda no autoriza el montaje', { skip: !media }, async t => {

@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
-import { cardPiece, durationKey, guionText, InputError, type Item, type Message, materialNeed, missingMaterial, type PreproductionCard } from './domain.ts';
+import { cardPiece, durationKey, guionText, InputError, type Item, type Message, materialNeed, missingMaterial, type PreproductionCard, storyMaterial } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { requirePiece } from './pieces.ts';
 import { asksPreproduction, reviewable } from './proposals.ts';
@@ -49,6 +49,7 @@ export function card(ctx: Context, item: Item): PreproductionCard | null {
     type: 'preproduccion',
     id: `preproduccion-${item.id}`,
     piece: cardPiece(item),
+    kind: storyMaterial(item) ? 'story de video' : (item.format as 'motion' | 'reel'),
     version: createHash('sha256').update(JSON.stringify(shown)).digest('hex').slice(0, 16),
     status,
     ...shown,
@@ -80,11 +81,12 @@ export function cards(ctx: Context, conversation: string): { message_id: number;
 }
 
 /** La tarjeta como la lee el agente. */
-function forAgent({ piece, status, guion, tomas, parts, material, error }: PreproductionCard) {
+function forAgent({ piece, kind, status, guion, tomas, parts, material, error }: PreproductionCard) {
   const pending = status === 'por-aprobar' || status === 'esperando';
   return {
     pieza: piece.id,
     titulo: piece.title,
+    tipo: kind,
     estado: status,
     falta: material && !material.ready ? material.kind : null,
     error,

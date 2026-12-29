@@ -6,17 +6,19 @@
 import { approveEdit } from './youtube.ts';
 import { pieceOf } from './assignments.ts';
 import { changeLogo } from './brand.ts';
+import { citedPieces, missingNotice, requireCited, retiredResources, withCitedNames } from './citas.ts';
 import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
 import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, isVisual, type Item, NETWORK_LABEL, spokenSlides } from './domain.ts';
 import { changeFiles } from './file-changes.ts';
+import { missing } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { undoMemory } from './memory.ts';
 import { photoStory } from './photo-stories.ts';
 import { ownPiece, requirePiece, versionOfPiece } from './pieces.ts';
 import * as profiles from './profiles.ts';
+import { useRecording } from './recordings.ts';
 import { saveResource } from './resource-saving.ts';
-import { resourceRefs, withResourceNames } from './resources.ts';
 import { confirmOutput } from './scheduling.ts';
 import { channelOfPiece } from './texts.ts';
 import { changeVoice } from './voiceover.ts';
@@ -56,13 +58,18 @@ const produce: ActionKind<{ item: string }> = {
     if (!allowed.runs.includes('produce') || working?.status === 'queued' || working?.status === 'running') {
       throw new InputError(`«${item.title}» no se puede producir ahora: está en ${item.status}.`, 409);
     }
+    const { unavailable } = citedPieces(ctx, profile, item.message, item.id);
+    const missing = [
+      ...unavailable.map((each) => ` Se hará sin una referencia: ${missingNotice(ctx, item.conversation_id, each)}.`),
+      ...(retiredResources(ctx, profile, item.message).length ? [' Cita un recurso que ya se retiró de la Biblioteca: se usará la versión que se citó.'] : []),
+    ].join('');
     return {
       payload: { item: item.id },
       target: item.id,
       item_id: item.id,
       summary: {
         title: `Producir «${item.title}»`,
-        detail: lifecycle.preproduces(item) ? 'Se escriben el guion y la propuesta. Los apruebas en este hilo antes de producir el video.' : 'Los agentes trabajan en la pieza. Podrás revisarla antes de aprobarla.',
+        detail: (lifecycle.preproduces(item) ? 'Se escriben el guion y la propuesta. Los apruebas en este hilo antes de producir el video.' : 'Los agentes trabajan en la pieza. Podrás revisarla antes de aprobarla.') + missing,
         confirm: 'Producir',
       },
     };
@@ -132,8 +139,7 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
     if (!text) throw new InputError('Falta la indicación para la pieza.');
     const way = adjustable(ctx, item);
     if (!way) throw new InputError(`«${item.title}» no se puede ajustar ahora: está en ${item.status}.`, 409);
-    const { resources } = ctx.workspace.profile(profile);
-    for (const key of resourceRefs(text)) resources.read(key);
+    requireCited(ctx, profile, text, item.id);
     const slides = slidesAsked(item, laminas);
     if (way === 'version' && slides.length && item.annotations.some(({ target }) => typeof target !== 'number' || !slides.includes(target))) {
       throw new InputError('Hay anotaciones pendientes fuera de esas láminas. Aplícalas o retíralas antes de pedir este cambio.', 409);
@@ -145,7 +151,7 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
       item_id: item.id,
       summary: {
         title,
-        detail: `${withResourceNames(text, resources)}\n${keeps}`,
+        detail: `${withCitedNames(ctx, profile, text)}\n${keeps}`,
         confirm: 'Ajustar la pieza',
       },
     };
@@ -155,6 +161,8 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
     const item = ctx.store.getItem(id);
     const way = item && adjustable(ctx, item);
     if (!way) throw new InputError('La pieza ya no se puede ajustar.', 409);
+    // Entre proponerlo y confirmarlo una referencia pudo dejar de estar.
+    requireCited(ctx, item.profile_id, text, id);
     if (way === 'version') {
       lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : [{ target: 'general' as const, text }])] });
     } else {
@@ -243,7 +251,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
+export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -311,7 +319,7 @@ export function discard(ctx: Context, profile: string, id: string): Card {
 }
 
 /** Las acciones con que un video llega a su preproducción o la cambia. */
-const PREPRODUCING = ['producir', 'ajustar', 'voz'];
+const PREPRODUCING = ['producir', 'ajustar', 'voz', 'grabacion'];
 
 /** Si la propuesta puso a escribir la preproducción de un video, y no a producir lo aprobado. */
 export const asksPreproduction = ({ kind, status, confirmed_at }: ActionProposal, item: Item): boolean =>
@@ -330,7 +338,8 @@ export function workOf(ctx: Context, proposal: ActionProposal, item: Item): Extr
   const until = ctx.store.coordination.nextConfirmed(proposal);
   if (!until && lifecycle.busy(ctx, item.id)) return { busy: true, error: null, notices: [] };
   const notices = ctx.store.listEvents(item.id).filter(({ kind, at }) => kind === 'aviso' && at >= confirmed_at && (!until || at < until)).map(({ detail }) => detail);
-  return { busy: false, error: until ? null : item.error, notices };
+  // Escribir la preproducción y producirla pueden avisar de lo mismo.
+  return { busy: false, error: until ? null : item.error, notices: [...new Set(notices)] };
 }
 
 /** El texto con que se abre en el visor una pieza terminada: el del perfil si sale en varios canales. */
@@ -341,10 +350,15 @@ export function reviewable(ctx: Context, item: Item): CopyRef | null {
   return text ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number } : null;
 }
 
+/** Si la tarjeta de un archivo terminado muestra algo que ya no es lo que saldría, o a algún destino le falta un dato. */
+const outdated = (ctx: Context, { kind, status, profile_id, payload, expected_version }: ActionProposal, item: Item | null): boolean =>
+  kind === 'publicar' && status === 'propuesta' && !!item?.final_file && (missing(ctx, item).length > 0 || ACTION_KINDS[kind]?.version?.(ctx, profile_id, payload) !== expected_version);
+
 export function card(ctx: Context, proposal: ActionProposal): Card {
-  const { id, kind, summary, status, error, outcome, profile_id, item_id } = proposal;
+  const { id, kind, summary, outcome, profile_id, item_id } = proposal;
   const text = summary.output?.destinations.find(({ copy_version }) => copy_version !== null);
   const item = ownPiece(ctx, profile_id, item_id);
+  const [status, error] = outdated(ctx, proposal, item) ? ['vencida' as const, STALE] : [proposal.status, proposal.error];
   const work = item && workOf(ctx, proposal, item);
   const copy = text
     ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number }

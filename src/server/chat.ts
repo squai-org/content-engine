@@ -10,6 +10,7 @@ import { attachmentLabel, attachmentView, deliver, requested } from './attachmen
 import * as brand from './brand.ts';
 import { partialText } from './claude-writing.ts';
 import * as connections from './connections.ts';
+import { checkReference, citeOf, resourceForAgent, titleOfReference, unknownCites, writtenReferences } from './citas.ts';
 import type { Context } from './context.ts';
 import { resultsCards } from './coordinator-results.ts';
 import { coordinatorTools, type Turn } from './coordinator-tools.ts';
@@ -19,6 +20,7 @@ import {
   type Assignment,
   type Card,
   type Conversation,
+  channelId,
   type ConversationView,
   FinalError,
   InputError,
@@ -37,6 +39,7 @@ import {
   type Reference,
 } from './domain.ts';
 import * as editorial from './editorial.ts';
+import * as finalFiles from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { ideas, repeats } from './memory-notes.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
@@ -75,7 +78,7 @@ type Reply = { respuesta?: unknown; piezas?: unknown };
 
 function pendingReason(ctx: Context, item: ItemView): string | null {
   if (item.status === 'error') return 'Resolver el error';
-  if (item.status === 'revision') return 'Revisar la versión';
+  if (item.status === 'revision') return item.final_file && finalFiles.missing(ctx, item).length ? 'Completar los datos para publicarla' : 'Revisar la versión';
   if (item.status === 'preproduccion') return item.allowed.approve ? 'Aprobar la preproducción' : null;
   if (item.status === 'esperando-material') return 'Subir el material';
   if (item.active_channels.some(({ status }) => status === 'error' || status === 'esperando-reconexion')) return 'Revisar la publicación';
@@ -96,26 +99,41 @@ export function pending(ctx: Context, profile: string): Pending[] {
 
 const reference = (item: Item): Reference => ({ kind: 'pieza', id: item.id, version: item.iteration });
 
+/** Lo que la persona eligió y lo que nombró en el texto, sin repetir. De una misma pieza manda lo que eligió, con el nombre que lleva en el texto. */
+function joinReferences(chosen: Reference[], written: Reference[]): Reference[] {
+  const named = chosen.map((ref) => ({ ...ref, ...(!ref.name && { name: written.find(({ id }) => id === ref.id)?.name }) }));
+  const same = (a: Reference) => (b: Reference) => a.id === b.id && a.version === b.version && a.link === b.link;
+  const rest = written.filter((ref, index) => !chosen.some(same(ref)) && written.findIndex(same(ref)) === index);
+  const all = [...named, ...rest];
+  if (all.length > MAX_REFS) throw new InputError(`Un mensaje admite hasta ${MAX_REFS} citas, contando las que van en el texto.`);
+  return all;
+}
+
 function question(ctx: Context, profile: string, body: unknown): Question {
   const { text, key, refs = [], attachments = [] } = (body ?? {}) as Record<string, unknown>;
   if (typeof text !== 'string' || !text.trim()) throw new InputError('Escribe un mensaje.');
   if (text.length > MAX_TEXT) throw new InputError(`El mensaje supera los ${MAX_TEXT} caracteres.`);
   if (typeof key !== 'string' || !/^[a-z0-9-]{8,64}$/i.test(key)) throw new InputError('Falta la clave del mensaje.');
-  if (!Array.isArray(refs) || refs.length > MAX_REFS || refs.some((ref) => ref?.kind !== 'pieza' || typeof ref.id !== 'string')) {
+  if (!Array.isArray(refs) || refs.length > MAX_REFS || refs.some((ref) => !['pieza', 'recurso'].includes(ref?.kind) || typeof ref.id !== 'string')) {
     throw new InputError('Referencias inválidas.');
   }
+  // Un envío repetido devuelve el mensaje que ya se guardó, aunque algo de lo que cita ya no esté.
+  if (ctx.store.conversations.withKey(key)) return { key, text: text.trim(), refs: [], attachments: [] };
+  const links = Array.isArray(attachments) ? attachments.map((attachment) => String(attachment?.url ?? '')) : [];
   return {
     key,
     text: text.trim(),
-    refs: refs.map(({ id, copy: cited, slide }: { id: string; copy?: unknown; slide?: unknown }) => {
+    refs: joinReferences(refs.map(({ copy: cited, slide, ...ref }: { kind: unknown; id: string; version?: unknown; name?: unknown; link?: unknown; copy?: unknown; slide?: unknown }) => {
+      const reference = checkReference(ctx, profile, ref);
+      if (reference.kind === 'recurso') return reference;
+      const { id } = reference;
       const item = requirePiece(ctx, profile, id);
       const copy = readCopyRef(cited);
       if (copy && !ctx.store.copies.find({ item_id: id, ...copy }, copy.number)) throw new InputError('Esa versión del texto ya no está.', 404);
       if (slide !== undefined && !item.spec?.slides[Number(slide) - 1]) throw new InputError('La pieza no tiene esa lámina.');
-      return { ...reference(item), ...(copy && { copy }), ...(slide !== undefined && { slide: Number(slide) }) };
-    }),
-    // En un envío repetido los adjuntos ya están en su mensaje, que es el que se devuelve.
-    attachments: ctx.store.conversations.withKey(key) ? [] : requested(ctx, profile, attachments),
+      return { ...reference, ...(copy && { copy }), ...(slide !== undefined && { slide: Number(slide) }) };
+    }), writtenReferences(ctx, profile, [text, ...links].join('\n'))),
+    attachments: requested(ctx, profile, attachments),
   };
 }
 
@@ -146,7 +164,7 @@ export function view(ctx: Context, profile: string, id: string): ConversationVie
     ...message,
     // Las tarjetas van con la respuesta; mientras no la hay, con la pregunta.
     cards: saved.some((other) => other.reply_to === message.id) ? [] : (cards.get(reply_to ?? message.id) ?? []),
-    refs: message.refs.map((ref) => ({ ...ref, title: ownPiece(ctx, profile, ref.id)?.title ?? null })),
+    refs: message.refs.map((ref) => ({ ...ref, title: titleOfReference(ctx, profile, ref) })),
     attachments: message.attachments.map(attachmentView),
     activity: message.status === 'pendiente' ? activity.current(ctx, message.id) : message.activity,
   }));
@@ -216,13 +234,15 @@ function piecesText(ctx: Context, profile: string): string {
   const pieces = [...all.filter((item) => item.status !== 'publicada'), ...published.slice(0, MAX_PUBLISHED)].slice(0, MAX_PIECES);
   const lines = pieces.map((piece) => {
     const item = lifecycle.view(ctx, piece);
-    const need = item.status === 'publicada' ? null : materialNeed(item);
+    const need = item.status === 'publicada' || item.final_file ? null : materialNeed(item);
     return JSON.stringify({
       id: item.id,
       titulo: item.title,
       formato: item.format,
       estado: item.status,
       espera_de_la_persona: pendingReason(ctx, item),
+      // Un archivo ya hecho: qué se pidió con él y qué falta para confirmarlo.
+      archivo_terminado: item.final_file ? { nombre: item.final_file.name, adjunto: item.final_file.attachment, pedida_para: item.final_file.when, destinos: item.active_channels.map(channelId), falta: finalFiles.missing(ctx, item) } : undefined,
       // Lo que aporta la persona, para no pedirle otra vez lo que ya entregó.
       material: need ? { tipo: need, entregado: !missingMaterial(item) } : undefined,
       fecha: item.scheduled_at && localTime(ctx, new Date(item.scheduled_at)),
@@ -235,23 +255,32 @@ function piecesText(ctx: Context, profile: string): string {
   return [lines.join('\n') || 'El perfil no tiene piezas.', ...(missing ? [`Faltan ${missing} piezas en esta lista.`] : [])].join('\n');
 }
 
-function referencesText(ctx: Context, profile: string, refs: Reference[]): string {
+/** Lo que cita el mensaje. `mencion`: cómo lo nombra su texto; `cita`: cómo se pasa a quien trabaja con ello. */
+function referencesText(ctx: Context, profile: string, { text, refs }: Message): string {
+  const missing = (mencion?: string) => JSON.stringify({ mencion, disponible: false });
   return refs
-    .flatMap(({ id, version, copy, slide }) => {
+    .map((ref) => {
+      const { id, version, copy, slide, name: mencion } = ref;
+      if (ref.kind === 'recurso') {
+        const resource = resourceForAgent(ctx, profile, ref);
+        return resource ? JSON.stringify({ mencion, cita: citeOf(ref), ...resource }) : missing(mencion);
+      }
       const item = ownPiece(ctx, profile, id);
-      if (!item) return [];
+      if (!item) return missing(mencion);
       const { title, message, status, error, annotations, spec, iteration } = item;
       const cited = copy && ctx.store.copies.find({ item_id: id, ...copy }, copy.number);
       const texto_citado = cited ? { canal: `${cited.profile_id}/${cited.network}`, version: cited.number, copy: cited.copy } : undefined;
       const copies = copiesForAgent(ctx, id);
-      return [JSON.stringify({ id, version, lamina_citada: slide, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies })];
+      const enlaces = ctx.store.listPublications(id).flatMap(({ status: sent, permalink }) => (sent === 'publicada' && permalink ? [permalink] : []));
+      return JSON.stringify({ mencion, cita: citeOf(ref), id, version, enlaces: enlaces.length ? enlaces : undefined, lamina_citada: slide, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies });
     })
+    .concat(unknownCites(ctx, profile, text).map(missing))
     .join('\n');
 }
 
 /** Si un mensaje, o el que le responde, trata de una pieza que el perfil ya no tiene. */
 function withdrawn(ctx: Context, profile: string, history: Message[]): (message: Message) => boolean {
-  const gone = (message?: Message) => message?.refs.some(({ id }) => !ownPiece(ctx, profile, id)) ?? false;
+  const gone = (message?: Message) => message?.refs.some(({ kind, id }) => kind === 'pieza' && !ownPiece(ctx, profile, id)) ?? false;
   return (message) =>
     gone(message) || gone(message.author === 'persona' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to));
 }
@@ -360,7 +389,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     ...section('Encargos y propuestas del hilo', workText(ctx, profile, id)),
     ...section('Videos en el hilo', preproduction.forConversation(ctx, message)),
     ...section('Conexión en el hilo', connection ? JSON.stringify(connection) : ''),
-    ...section('Piezas citadas en el mensaje', referencesText(ctx, profile, message.refs)),
+    ...section('Piezas y recursos citados en el mensaje', referencesText(ctx, profile, message)),
     ...section('Adjuntos del mensaje', lines.join('\n')),
     ...section('Mensaje de la persona', message.text),
   ];

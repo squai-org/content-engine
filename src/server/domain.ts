@@ -271,10 +271,33 @@ export type Item = {
    * el archivo que usan sus publicaciones: enseguida en un video, pasado `FIN_DE_VIDA_MS` en lo demás. Null mientras sigue viva.
    */
   finished_at: string | null;
+  /** El archivo terminado que adjuntó la persona, si la pieza es ese archivo; null en las que se producen. */
+  final_file: FinalFile | null;
   /** Cuándo se borraron sus insumos y archivos intermedios: desde entonces sus versiones no se reproducen. */
   cleaned_at: string | null;
   created_at: string;
   updated_at: string;
+};
+
+/** Un texto de un destino: el copy o su primer comentario. */
+export type TextField = 'copy' | 'first_comment';
+/**
+ * Un archivo que la persona adjuntó ya hecho y sale tal cual, sin producción. Guarda lo que se midió al recibirlo y lo
+ * que se pidió y falta por confirmar.
+ */
+export type FinalFile = {
+  /** El adjunto del que salió. */
+  attachment: string;
+  name: string;
+  bytes: number;
+  /** Las medidas de una imagen; null en un video. */
+  size: { width: number; height: number } | null;
+  /** La duración de un video; null en una imagen. */
+  seconds: number | null;
+  /** Cuándo pidió la persona que saliera, sin confirmar: «ahora» o la fecha y la hora locales. Null si no dijo o ya se confirmó. */
+  when: string | null;
+  /** Los textos que faltan, con lo que decían al pedirlos: el que ya dice otra cosa dejó de faltar. */
+  waiting: { channel: ChannelId; field: TextField; was: string }[];
 };
 
 /** Lo que espera una pieza terminada que no es de video antes de borrar sus insumos y archivos intermedios: reintentos y restauraciones. */
@@ -1077,6 +1100,8 @@ export type Publication = {
   assets: string[] | null;
   /** Cuál de las versiones guardadas del texto es `copy`; null si el canal todavía no tiene texto. */
   copy_version: number | null;
+  /** Con qué formato sale por aquí un archivo terminado, si no es el de la pieza. */
+  format: Format | null;
   /** Lo que sale por aquí cambió, o se sumó, después de aprobarse la pieza: no sale hasta que se apruebe otra vez. */
   withdrawn: boolean;
   /** La cuenta para la que se aprobó; null si no había ninguna conectada o se aprobó antes de guardarla. */
@@ -1084,6 +1109,9 @@ export type Publication = {
   created_at: string;
   updated_at: string;
 };
+
+/** El formato con que sale la pieza por una publicación. */
+export const formatIn = (item: Pick<Item, 'format'>, publication: Pick<Publication, 'format'>): Format => publication.format ?? item.format;
 
 /** Una versión del texto de una pieza en un canal. Se numeran por canal, desde 1. */
 export type CopyVersion = {
@@ -1107,12 +1135,14 @@ export type CopyRef = Pick<CopyVersion, 'profile_id' | 'network' | 'number'>;
 export type CopyText = Pick<Publication, 'copy' | 'first_comment'>;
 
 /** Una cuenta donde falta que salga la pieza, con el texto exacto que recibiría. */
-export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean };
+export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean; format: Format };
 /** Lo que saldría de una pieza si la persona lo confirma: el archivo, su versión y cada cuenta con su texto. */
 export type Output = Pick<Item, 'title' | 'format' | 'iteration' | 'assets' | 'scheduled_at'> & {
   /** El perfil dueño. */
   owner: string;
   destinations: OutputDestination[];
+  /** Cómo se llama el archivo que adjuntó la persona, si la pieza es ese archivo. */
+  file: string | null;
   /** La zona en que se lee la hora. */
   timezone: string;
   /** Cambia con cualquier dato de los de arriba. Quien confirma dice cuál vio. */
@@ -1563,7 +1593,7 @@ export function normalizeNewItem(input: unknown): NewItemResult {
 
 const EMOJI = /\p{Extended_Pictographic}/gu;
 export const MAX_CAPTION = 2200;
-const MAX_HASHTAGS = 30;
+export const MAX_HASHTAGS = 30;
 
 /** "un emoji", "2 emojis": la cantidad con su palabra, en singular si es una. */
 function counted(count: number, one: string, many: string): string {
@@ -2080,8 +2110,14 @@ export type Attachment = {
 /** Un adjunto como lo entrega la API: los usos que admite y qué no podrá leer el agente. */
 export type AttachmentView = Omit<Attachment, 'profile_id' | 'message_id'> & { uses: AttachmentUse[]; notice: string | null };
 
-/** Lo que un mensaje cita, con la versión que tenía al enviarlo. Con `copy`, cita una versión del texto de un canal. */
-export type Reference = { kind: 'pieza'; id: string; version: number; copy?: CopyRef; slide?: number };
+/**
+ * Lo que un mensaje cita, con la versión que tenía al enviarlo. Con `copy`, cita una versión del texto de un canal.
+ * `name`: cómo lo nombra el texto del mensaje (`@Guía`, un enlace), para saber qué se pide de cada cita. `link`: la
+ * publicación concreta que se citó, porque cada destino pudo recibir otro archivo.
+ */
+export type Reference = { kind: 'pieza' | 'recurso'; id: string; version: number; copy?: CopyRef; slide?: number; name?: string; link?: string };
+/** Algo que se puede citar desde el chat de un perfil. `type`: el formato de la pieza o la clase del recurso. */
+export type Mention = Pick<Reference, 'kind' | 'id' | 'version' | 'link'> & { title: string; type: Format | ResourceKind; owner: string; status: Status | null; at: string };
 /** Un paso del coordinador: algo que hizo con una herramienta de la app, dicho para la persona. */
 export type ActivityStep = { id: number; text: string; status: 'en-curso' | 'hecho' | 'fallido' };
 /** Lo que hizo el coordinador para responder un mensaje, mientras responde o ya guardado. */
@@ -2160,8 +2196,11 @@ export type Assignment = {
   brief: string;
   /** Los materiales del catálogo. En montaje, ids de adjuntos del hilo o la propuesta confirmada. */
   refs: string[];
-  /** El texto que corrige, si corrige uno: la pieza, la versión de la que parte y cuál estaba en uso al pedirlo. */
-  target: (CopyRef & { item_id: string; working: number | null }) | null;
+  /**
+   * El texto que corrige, si corrige uno: la pieza, la versión de la que parte y cuál estaba en uso al pedirlo. Con
+   * `fields`, los textos que escribe por primera vez para ese canal; entonces no parte de ninguna versión.
+   */
+  target: (CopyRef & { item_id: string; working: number | null; fields?: TextField[] }) | null;
   status: 'pendiente' | 'aclaracion' | 'hecho' | 'fallido' | 'cancelado';
   job_id: string;
   /** Lo que el especialista necesita saber para seguir. */
@@ -2262,6 +2301,7 @@ export type PreproductionCard = {
   type: 'preproduccion';
   id: string;
   piece: CardPiece;
+  kind: 'motion' | 'reel' | 'story de video';
   /** De qué contenido es lo que se muestra: se aprueba ese o ninguno. */
   version: string;
   /** `esperando`: aprobada, solo le falta el material de la persona. `lista`: ya tiene su primera versión. */

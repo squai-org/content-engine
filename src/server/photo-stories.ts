@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { attachmentFile } from './attachments.ts';
+import { requireCited, withCitedNames } from './citas.ts';
 import type { Context } from './context.ts';
 import { composesOnPhoto, hasBackdrop, InputError, type Item, slideLines } from './domain.ts';
 import { sha256 } from './insumos.ts';
@@ -13,7 +14,6 @@ import * as lifecycle from './lifecycle.ts';
 import { BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { requirePiece, versionOfPiece } from './pieces.ts';
 import type { ActionKind, Prepared } from './proposals.ts';
-import { resourceRefs, withResourceNames } from './resources.ts';
 
 type Payload = { profile: string; item: string | null; attachment: string | null; title: string; brief: string };
 type Photo = { name: string; path: string };
@@ -84,9 +84,8 @@ export const photoStory: ActionKind<Payload> = {
     const photo = attachment ? attachedPhoto(ctx, profile, attachment) : null;
     if (item && !photo && step === 'cambiar') throw new InputError(`«${title}»: ${otherWay(item)}`, 409);
     if (!photo && !(item && hasBackdrop(item))) throw new InputError('Falta la foto.');
-    const { resources } = ctx.workspace.profile(profile);
-    for (const key of resourceRefs(brief)) resources.read(key);
-    const request = withResourceNames(brief, resources);
+    requireCited(ctx, profile, brief, item?.id);
+    const request = withCitedNames(ctx, profile, brief);
     const repeated = photo ? madeWith(ctx, profile, photo) : [];
     if (item && step === 'cambiar' && item.status !== 'error' && repeated.some(({ id }) => id === item.id)) throw new InputError(`«${title}» ya tiene esa foto.`, 409);
     return {
@@ -106,6 +105,7 @@ export const photoStory: ActionKind<Payload> = {
     if (!(await ctx.media.opensImage(photo.path))) throw new InputError(`«${photo.name}» no se puede abrir: puede estar dañada. Adjunta la foto otra vez.`);
   },
   async run(ctx, { profile, item: id, attachment, title, brief }, proposal) {
+    requireCited(ctx, profile, brief, id ?? undefined);
     const photo = attachment ? attachedPhoto(ctx, profile, attachment) : null;
     const save = (item: string) => mediaFolder(ctx.config).copyBackdrop(item, photo!.path);
     if (!id) {

@@ -36,7 +36,7 @@ test('podar conserva la versión actual y el video grabado; borrar la pieza quit
   const current = media.version('p1', 2).images(1);
   writeFileSync(media.path(current[0]), 'y');
   media.prune('p1', current);
-  assert.deepEqual(readdirSync(join(media.root, 'p1')).sort(), ['material-original.mov', 'v2-1.jpg']);
+  assert.deepEqual(readdirSync(join(media.root, 'p1')).sort(), ['material-original.mov', 'material.sha256', 'v2-1.jpg']);
   media.prune('nada', []);
   media.remove('p1');
   assert.equal(existsSync(join(media.root, 'p1')), false);
@@ -47,7 +47,7 @@ test('el video grabado reemplaza al anterior, se normaliza una vez y su transcri
   assert.equal(await media.saveFootage('p1', '.webm', stream('a')), 'p1/material-original.webm');
   const original = await media.saveFootage('p1', '.mov', stream('b'));
   assert.equal(original, 'p1/material-original.mov');
-  assert.deepEqual(readdirSync(join(media.root, 'p1')), ['material-original.mov']);
+  assert.deepEqual(readdirSync(join(media.root, 'p1')).sort(), ['material-original.mov', 'material.sha256']);
   assert.equal(media.footage('p1'), 'p1/material.mp4');
 
   const normalized: string[][] = [];
@@ -71,7 +71,7 @@ test('el video grabado reemplaza al anterior, se normaliza una vez y su transcri
   assert.equal(transcribed, 1);
   assert.equal(existsSync(join(media.root, 'p1', 'material.json')), true);
   media.prune('p1', []);
-  assert.deepEqual(readdirSync(join(media.root, 'p1')).sort(), ['material.json', 'material.mp4']);
+  assert.deepEqual(readdirSync(join(media.root, 'p1')).sort(), ['material.json', 'material.mp4', 'material.sha256']);
 });
 
 test('las muestras se nombran por su contenido y solo quedan las seis más nuevas', () => {
