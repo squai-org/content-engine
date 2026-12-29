@@ -12,7 +12,8 @@ export function useGrabacion(profile: string, item: string, onDone: () => void) 
   const limit = useVideoLimit(profile);
   const input = useRef<HTMLInputElement>(null);
   return {
-    progress: <VideoProgress upload={upload} limit={limit} />,
+    /** Una carga que falló se ofrece otra vez solo mientras la pieza siga esperando su grabación. */
+    progress: (wanted: boolean) => (wanted || upload.busy) && <VideoProgress upload={upload} limit={limit} />,
     button: (main: boolean) => (
       <>
         <Boton tone={main ? 'principal' : 'neutro'} disabled={upload.busy} onClick={() => input.current?.click()}>

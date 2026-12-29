@@ -291,12 +291,12 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   {
     name: 'proponer_grabacion',
     description:
-      'Prepara el uso de un video que adjuntó la persona como la grabación de un reel o una story de video, y se lo muestra para que lo confirme. Sirve para una pieza que ya existe, antes o después de aprobar su guion, y para hacer una nueva con ese video. No la produce ni la publica.',
+      'Prepara el uso de un video que adjuntó la persona como la grabación de un reel o una story de video, y se lo muestra para que lo confirme. Sirve para una pieza que ya existe, antes o después de aprobar su guion, y para hacer una nueva con ese video. Sin adjunto prepara una nueva por grabar: primero se escribe su guion. No la produce ni la publica.',
     inputSchema: {
       type: 'object',
       properties: {
         pieza: { ...string, description: 'El id del reel o la story de video, si ya existe; vacío para una nueva.' },
-        adjunto: { ...string, description: 'El id del adjunto con el video grabado.' },
+        adjunto: { ...string, description: 'El id del adjunto con el video grabado; vacío en una pieza nueva que todavía no grabó.' },
         formato: { ...string, enum: ['', ...RECORDED_FORMATS], description: 'En una pieza nueva, `reel` o `story`; vacío si ya existe.' },
         titulo: { ...string, description: 'En una pieza nueva, unas palabras para reconocerla. No se publica.' },
         encargo: { ...string, description: 'En una pieza nueva, qué pide la persona, con sus palabras: quien escribe no ve la conversación. Vacío si no pide nada más.' },

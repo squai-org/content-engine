@@ -12,6 +12,8 @@ Un reel y una story de video ya se aprobaban en el hilo, pero la grabación se s
 
 - **Dos entradas, un mismo recorrido.** La tarjeta sube el video con la carga reanudable de siempre. Un video adjunto lo prepara el coordinador con `proponer_grabacion` y la persona lo confirma. Las dos guardan la grabación igual y siguen el estado de la pieza.
 - **Un adjunto no es la grabación hasta que la persona lo confirma.** También puede ser una referencia o un video terminado. Tiene que haberse enviado en ese hilo.
+- **Una pieza por grabar también empieza en el hilo.** Sin adjunto, `proponer_grabacion` crea el reel o la story de video y escribe su guion. Así una story de video no depende de elegir su material en la ventana de la pieza.
+- **La confirmación caduca si cambió la grabación o el video, no si avanzó la pieza.** Aprobar el guion entre la propuesta y la confirmación no obliga a pedirla otra vez.
 - **Lo aprobado no se reescribe.** Si el guion ya está escrito, la grabación solo se guarda; si ya se aprobó, el video se produce. Solo una pieza que nace de una grabación escribe su guion a partir de lo que se dijo en ella.
 - **El formato se elige al crear y no cambia por el archivo.** Un reel sale en los canales del perfil que lo admiten. Una story de video sale solo en Instagram, como story.
 - **La grabación se reconoce por su huella.** El mismo archivo otra vez no interrumpe ni repite la producción, salvo que la pieza estuviera detenida: entonces la retoma. La voz en off ya funcionaba así y ahora comparten el código.

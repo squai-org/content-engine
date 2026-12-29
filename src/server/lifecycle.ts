@@ -263,17 +263,20 @@ export async function createPhotoStory(ctx: Context, input: ItemSeed, write: (id
 }
 
 /**
- * Crea un reel o una story de video con la grabación que confirmó la persona y pone a escribir su guion y su propuesta a
- * partir de ella: es lo único que falta aprobar.
+ * Crea un reel o una story de video y pone a escribir su guion y su propuesta: a partir de la grabación que confirmó la
+ * persona o, si `write` es null, para que grabe con ellos.
  */
-export async function createRecorded(ctx: Context, input: ItemSeed, channels: ChannelKey[], write: (id: string) => Promise<string>): Promise<Item> {
+export async function createRecorded(ctx: Context, input: ItemSeed, channels: ChannelKey[], write: ((id: string) => Promise<string>) | null): Promise<Item> {
   agentFor(ctx, 'produce');
-  const created = ctx.store.createItem(input, channels);
-  const item = await bornWith(ctx, created, 'video', (id) => {
+  let item = ctx.store.createItem(input, channels);
+  try {
+    requireVideoSkills(ctx, item);
+  } catch (error) {
     // Sin las skills no se podría escribir nada: la pieza no queda y se puede confirmar otra vez.
-    requireVideoSkills(ctx, created);
-    return write(id);
-  });
+    ctx.store.deleteItem(item.id);
+    throw error;
+  }
+  if (write) item = await bornWith(ctx, item, 'video', write);
   queueRun(ctx, 'produce', item);
   return ctx.store.getItem(item.id) as Item;
 }
@@ -1483,8 +1486,9 @@ export const replaceFootage = (ctx: Context, id: string, receive: () => Promise<
 export const replaceVoice = (ctx: Context, id: string, receive: () => Promise<StagedRecording>): Promise<Item> =>
   receiveRecording(ctx, id, 'voz', receive);
 
-/** Los estados en que la misma grabación, otra vez, pone en marcha la pieza que quedó sin avanzar. */
-const RESUMED_BY_RECORDING: Status[] = ['idea', 'error', 'esperando-material'];
+/** Si la pieza quedó sin avanzar: entonces la misma grabación, otra vez, la retoma. */
+export const stalled = (ctx: Context, item: Item): boolean =>
+  !busy(ctx, item.id) && (['idea', 'error', 'esperando-material'].includes(item.status) || (item.status === 'preproduccion' && !item.spec));
 
 async function receiveRecording(ctx: Context, id: string, need: 'video' | 'voz', receive: () => Promise<StagedRecording>): Promise<Item> {
   recordingTarget(ctx, id, need);
@@ -1492,7 +1496,7 @@ async function receiveRecording(ctx: Context, id: string, need: 'video' | 'voz',
   const recording = await receive();
   try {
     const current = recordingTarget(ctx, id, need);
-    if (!RESUMED_BY_RECORDING.includes(current.status) && recording.sameAs(current.footage)) return current;
+    if (!stalled(ctx, current) && recording.sameAs(current.footage)) return current;
     return await replaceRecording(ctx, id, need, recording.save);
   } finally {
     recording.discard();

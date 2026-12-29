@@ -18,7 +18,7 @@ import { basename, extname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
-import { InputError, PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type Transcript } from './domain.ts';
+import { DAY_MS, InputError, PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type Transcript } from './domain.ts';
 import { hashFile } from './insumos.ts';
 
 /** Asset names of one output (a version of a pieza, or a sample) and where each lives on disk. */
@@ -154,15 +154,22 @@ export function mediaFolder(config: { dataDir: string }) {
   const transcriptPath = (id: string) => path(`${id}/${FOOTAGE}.json`);
   // La huella de la grabación recibida: al normalizarla se borra el original y sin ella un reenvío parecería otra toma.
   const digestPath = (id: string) => path(`${id}/${FOOTAGE}.sha256`);
-  const sameRecording = (id: string, current: string, digest: string) =>
-    current !== '' && existsSync(path(current)) && existsSync(digestPath(id)) && readFileSync(digestPath(id), 'utf8') === digest;
+  const recordingPrint = (id: string, current: string): string | null =>
+    current !== '' && existsSync(path(current)) && existsSync(digestPath(id)) ? readFileSync(digestPath(id), 'utf8') : null;
+  /** Lo que dejó a medias un servidor que se detuvo mientras recibía una grabación. */
+  const dropAbandoned = (id: string) => {
+    const dir = folderOf(id);
+    for (const name of readdirSync(dir)) {
+      if (name.endsWith('.incoming') && statSync(join(dir, name)).mtimeMs < Date.now() - DAY_MS) rmSync(join(dir, name), { force: true });
+    }
+  };
   /** Una grabación ya recibida en `incoming`, que no reemplaza a la de la pieza hasta `save`. */
   const stagedRecording = (id: string, extension: string, incoming: string) => {
     const dir = folderOf(id);
     const asset = `${id}/${FOOTAGE}-original${extension}`;
     const digest = hashFile(incoming);
     return {
-      sameAs: (current: string) => sameRecording(id, current, digest),
+      sameAs: (current: string) => recordingPrint(id, current) === digest,
       save() {
         renameSync(incoming, path(asset));
         for (const name of readdirSync(dir)) {
@@ -219,8 +226,8 @@ export function mediaFolder(config: { dataDir: string }) {
       return asset;
     },
 
-    /** Si la grabación guardada de la pieza (`current`) es el archivo con esa huella (`hashFile`). */
-    sameRecording,
+    /** La huella (`hashFile`) del archivo que se recibió como grabación de la pieza; null si no tiene o se guardó sin ella. */
+    recordingPrint,
 
     /** Stores a new recorded video as the original footage, dropping the previous one and its transcript. */
     async saveFootage(id: string, extension: string, body: ReadableStream): Promise<string> {
@@ -229,6 +236,7 @@ export function mediaFolder(config: { dataDir: string }) {
 
     /** Recibe el video grabado sin reemplazar todavía el anterior. El tamaño lo limita quien lo sube. */
     async stageFootage(id: string, extension: string, body: ReadableStream): Promise<StagedRecording> {
+      dropAbandoned(id);
       return stagedRecording(id, extension, await receive(join(folderOf(id), FOOTAGE), body, Number.POSITIVE_INFINITY, '', () => {}));
     },
 
@@ -237,6 +245,7 @@ export function mediaFolder(config: { dataDir: string }) {
      * Se valida antes de reemplazar nada: si falla, queda la voz anterior con su transcripción.
      */
     async stageVoice(id: string, extension: string, body: ReadableStream): Promise<StagedRecording> {
+      dropAbandoned(id);
       const incoming = await receive(join(folderOf(id), VOICE), body, AUDIO_MAX_BYTES, `El audio pesa más de ${AUDIO_MAX_BYTES / 1024 / 1024} MB.`, (head) => {
         if (!AUDIO_TYPES[extension]?.matches(head)) throw new InputError(`El archivo no es audio ${extension}.`);
       });

@@ -166,7 +166,7 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
           )}
         </div>
       )}
-      {recording.progress}
+      {recording.progress(wantsVideo)}
       {(failure || error) && (
         <p className="sq-tarjeta-error cuerpo" role="alert">
           {failure || error}

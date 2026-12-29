@@ -141,6 +141,50 @@ for (const { name, seed, formato, kind } of FORMATS) {
   });
 }
 
+for (const { name, formato, kind } of FORMATS) {
+  test(`${name}: se empieza por grabar desde el hilo, sin video y sin elegir nada en la ventana de la pieza`, async () => {
+    const env = await scene();
+    const path = await env.say('Quiero grabarme', env.use({ formato, titulo: TITLE, encargo: 'Sobre el equipo.' }));
+    const [card] = await env.cards(path);
+    assert.match(card.summary.detail, /por hacer[\s\S]*Sobre el equipo/);
+    await env.decide(card.id, 'confirm');
+    await env.drain();
+    const plan = await env.plan(path);
+    assert.deepEqual([plan.status, plan.kind, plan.material], ['por-aprobar', kind, { kind: 'video', ready: false }]);
+    await env.approve(path);
+    await env.record(plan.piece.id);
+    await env.drain();
+    assertProduced(env, plan.piece.id);
+  });
+}
+
+test('la confirmación sigue valiendo si la pieza avanzó, y caduca si llegó otra grabación', async () => {
+  const env = await scene();
+  const { id, path } = await env.planned({ format: 'reel' });
+  const [first, second] = [await env.attach(), await env.attach(OTHER_CLIP)];
+  const [one] = await env.cards(await env.say('Esta es', env.use({ pieza: id, adjunto: first }), [env.own(first)]));
+  await env.approve(path);
+  assert.equal((await env.decide(one.id, 'confirm')).body.status, 'confirmada');
+  await env.drain();
+  assertProduced(env, id);
+
+  const other = await env.planned({ format: 'reel', title: 'Otro' });
+  const [late] = await env.cards(await env.say('Esta es', env.use({ pieza: other.id, adjunto: second }), [env.own(second)]));
+  await env.record(other.id);
+  assert.equal((await env.decide(late.id, 'confirm')).status, 409, 'no pisa la que subió después');
+});
+
+test('con el guion escrito y la preproducción en error, la grabación adjunta solo se guarda, como en la tarjeta', async () => {
+  const env = await scene();
+  const { id } = await env.planned({ format: 'reel' });
+  env.ctx.store.setStatus(id, 'error', 'Se detuvo.');
+  const clip = await env.attach();
+  await env.agree('Esta es', env.use({ pieza: id, adjunto: clip }), [env.own(clip)]);
+  await env.drain();
+  assert.equal(env.written().length, 1, 'el guion no se reescribe');
+  assert.ok(env.item(id).footage);
+});
+
 test('un video adjunto se usa en la pieza que lo espera solo cuando la persona lo confirma', async () => {
   const env = await scene();
   const { id, path } = await env.planned({ format: 'reel' });
