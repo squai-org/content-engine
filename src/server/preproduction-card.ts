@@ -18,8 +18,9 @@ function requireVideo(ctx: Context, profile: string, id: string): Item {
   return item;
 }
 
-/** En qué va la primera versión de un video; null si todavía nadie escribe su preproducción. */
+/** En qué va la primera versión de un video; null si todavía nadie escribe su preproducción o es un archivo terminado, que no la tiene. */
 function stage(ctx: Context, item: Item): PreproductionCard['status'] | null {
+  if (item.final_file) return null;
   if (item.iteration > 0) return 'lista';
   if (item.status === 'preproduccion') return lifecycle.busy(ctx, item.id) ? 'escribiendo' : item.spec && 'por-aprobar';
   if (item.status === 'esperando-material') return 'esperando';

@@ -11,12 +11,23 @@ import {
   formatFits,
   performanceOf,
   type Insights,
+  InputError,
   isConnected,
+  isNetwork,
   type Network,
   NETWORK_LABEL,
   NETWORKS,
   type ProfileIdentity,
 } from './domain.ts';
+
+/** El destino que nombró el agente: `perfil/red`, o solo la red si es del perfil del hilo. */
+export function readChannel(profile: string, value: unknown): ChannelKey {
+  const named = typeof value === 'string' ? value : '';
+  const [first, second] = named.trim().split('/');
+  const key = second === undefined ? { profile_id: profile, network: first } : { profile_id: first, network: second };
+  if (!key.profile_id || !isNetwork(key.network)) throw new InputError(`«${named}» no es un canal: escríbelo como \`perfil/red\`, con instagram o linkedin.`);
+  return { profile_id: key.profile_id, network: key.network };
+}
 
 /** Dónde sale algo: el perfil en la red. */
 export function where({ store }: Pick<Context, 'store'>, { profile_id, network }: ChannelKey): string {

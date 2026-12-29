@@ -6,7 +6,7 @@ import { type Browser, chromium, type Page } from 'playwright-core';
 import { NOT_COMPOSITION } from './composicion.ts';
 import type { Size, SlidesRenderer } from './laminas.ts';
 import type { VideoInfo } from './video-output.ts';
-import { type Face, type FrameInstant, type Slide, slidePosition, type VideoZone } from './domain.ts';
+import { type Face, type FrameInstant, type Slide, slidePosition, type VideoFacts, type VideoZone } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
@@ -26,7 +26,10 @@ export type MediaTools = {
   /** Guarda en `target` la misma imagen como JPG, con sus medidas y sobre blanco si era transparente. */
   toJpeg: (source: string, target: string) => Promise<void>;
   /** Cuánto dura un video, en segundos. */
-  videoSeconds: (path: string) => Promise<number>;
+  /** Las medidas de un video terminado, como llegó. Falla si no se puede abrir. */
+  videoFacts: (path: string) => Promise<VideoFacts & { seconds: number }>;
+  /** Deja en `target` un tramo del video, o todo, en H.264 y AAC: con su proporción, hasta 1920 px de ancho y sin pasar de `maxBytes`. */
+  adaptVideo: (source: string, target: string, cut: { from: number; seconds: number; maxBytes: number }, signal?: AbortSignal) => Promise<void>;
   frameRate: (path: string, signal?: AbortSignal) => Promise<string>;
   inspectVideo: (path: string) => Promise<VideoInfo>;
   normalize: (source: string, target: string, signal?: AbortSignal) => Promise<number>;

@@ -3,6 +3,7 @@
  * temporal y una herramienta para mirar un video en los momentos que elija. Nunca se descarga nada, y lo que no se pueda
  * usar se avisa. Qué se toma de cada referencia lo dice el encargo; cómo se trabaja con ellas, `productor.md`.
  */
+import { randomUUID } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { citedPieces, type CitedPiece, missingNotice, type Unavailable } from './citas.ts';
@@ -26,6 +27,21 @@ export type References = { brief: string; dirs: string[]; servers: HttpServer[];
 /** Lo que la persona escribió en el encargo: el mensaje y las anotaciones. */
 const written = (item: Item): string => [item.message, ...item.annotations.map(({ text }) => text)].filter(Boolean).join('\n');
 
+/** Lo que se ve de un video en los segundos pedidos. `name` es como lo conoce quien mira. */
+export async function showMoments(ctx: Context, folder: string, { path, seconds }: Video, name: string, moments: unknown, signal?: AbortSignal): Promise<McpResult> {
+  if (!Array.isArray(moments) || !moments.length || moments.length > MAX_MOMENTS) throw new InputError(`Pide entre 1 y ${MAX_MOMENTS} momentos.`);
+  const outside = moments.filter((at) => typeof at !== 'number' || !(at >= 0 && at <= seconds));
+  if (outside.length) throw new InputError(`${name} dura ${seconds} s: no tiene ${outside.join(', ')}.`);
+  const content: McpContent[] = [];
+  for (const [index, at] of (moments as number[]).entries()) {
+    const target = join(folder, `momento-${randomUUID()}-${index}.jpg`);
+    await ctx.media.still(path, Math.min(at, Math.max(0, seconds - END)), target, signal);
+    const image = imageContent(readFileSync(target), 'image/jpeg');
+    content.push({ type: 'text', text: `${name}, segundo ${at} de ${seconds}:` }, image ?? { type: 'text', text: 'La imagen es demasiado grande para mostrarla.' });
+  }
+  return { content, isError: false };
+}
+
 function momentsTool(ctx: Context, folder: string, videos: Video[], signal?: AbortSignal): Tool {
   return {
     name: 'fotogramas',
@@ -42,18 +58,7 @@ function momentsTool(ctx: Context, folder: string, videos: Video[], signal?: Abo
     async run({ video, segundos }): Promise<McpResult> {
       const chosen = videos[Number(video) - 1];
       if (!chosen) throw new InputError(`No hay un video ${String(video)}: hay ${videos.length}.`);
-      const { path, seconds } = chosen;
-      if (!Array.isArray(segundos) || !segundos.length || segundos.length > MAX_MOMENTS) throw new InputError(`Pide entre 1 y ${MAX_MOMENTS} momentos.`);
-      const outside = segundos.filter((at) => typeof at !== 'number' || !(at >= 0 && at <= seconds));
-      if (outside.length) throw new InputError(`El video ${String(video)} dura ${seconds} s: no tiene ${outside.join(', ')}.`);
-      const content: McpContent[] = [];
-      for (const at of segundos as number[]) {
-        const target = join(folder, `momento-${String(video)}-${at}.jpg`);
-        await ctx.media.still(path, Math.min(at, Math.max(0, seconds - END)), target, signal);
-        const image = imageContent(readFileSync(target), 'image/jpeg');
-        content.push({ type: 'text', text: `Video ${String(video)}, segundo ${at} de ${seconds}:` }, image ?? { type: 'text', text: 'La imagen es demasiado grande para mostrarla.' });
-      }
-      return { content, isError: false };
+      return showMoments(ctx, folder, chosen, `El video ${String(video)}`, segundos, signal);
     },
   };
 }

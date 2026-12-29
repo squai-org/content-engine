@@ -113,6 +113,8 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_story_de_foto: () => prepares('una story con tu foto'),
   proponer_publicacion: ({ pieza }, title) => prepares(`la publicación de ${title(pieza)}`),
   preparar_archivo: ({ pieza }, title) => prepares(text(pieza) ? title(pieza) : 'tu archivo para publicarlo'),
+  mirar_video: ({ pieza }, title) => ({ doing: `Mirando ${title(pieza)}`, done: () => `Miró ${title(pieza)}`, looks: true }),
+  proponer_version_de_video: ({ pieza }, title) => prepares(`otra versión del video de ${title(pieza)}`),
   proponer_ajuste: ({ pieza }, title) => prepares(`un ajuste en ${title(pieza)}`),
   proponer_cambio: ({ cambios }) => prepares(`un cambio en ${count(new Set(Array.isArray(cambios) ? cambios.map((change: Args) => change?.archivo) : []).size, 'archivo', 'archivos')}`),
   proponer_deshacer_memoria: () => prepares('deshacer un orden de la memoria'),

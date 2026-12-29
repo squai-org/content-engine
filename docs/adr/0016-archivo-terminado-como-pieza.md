@@ -21,4 +21,7 @@ La persona puede adjuntar una imagen o un video ya hecho y pedir que se publique
 - La copia es solo para los destinos que la necesitan: los demás reciben el original, que se conserva. Por eso sumar o quitar Instagram no cambia el archivo ni la aprobación de otro destino. Se hace la primera vez que hace falta y se descarta al cambiar el archivo.
 - La aprobación sigue siendo por destino, como en las demás piezas. Un destino confirmado sale a su hora aunque después se sume otro al que le falte algo; el coordinador lo avisa.
 - Una pieza tiene una sola fecha. El mismo archivo en dos redes a distinta hora son dos piezas.
-- Un video que la red no admite no se recodifica: se pide otro archivo.
+- Si una red no admite un video, el chat dice el motivo con el límite y lo que mide el archivo, y propone salidas en lugar de pedir otro (decisión del 2026-12-29). Si dura de más, se puede cortar un tramo; si es el formato, el códec, el peso o las medidas, se puede convertir. Lo elige la persona.
+- El corte y la conversión tienen su propia tarjeta (`version-de-video`). Al confirmarla, la cola prepara el video y después aparece la tarjeta de publicar con el resultado. Son dos confirmaciones: una para tocar el video y otra para publicarlo.
+- La versión es de los destinos elegidos (`final_file.versions`); los demás reciben el original, que se conserva. Se descarta al quitar el destino o cambiar el archivo.
+- Qué tramo conviene lo dicen las instrucciones del coordinador. El servidor solo comprueba los límites de cada red.

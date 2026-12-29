@@ -56,6 +56,8 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Un archivo terminado no se produce ni se edita | `src/server/lifecycle.ts` · `FINAL` | Permiso: la persona pidió publicarlo tal cual |
 | Un archivo terminado no se confirma mientras falte un dato de algún destino | `src/server/final-files.ts` · `missing` | Permiso: la persona aprueba lo que ve completo |
 | El archivo cumple lo que admite cada red; la red que no recibe la imagen original recibe una copia en JPG, y la tarjeta lo dice | `src/server/final-files.ts` · `fileProblem` | Técnico: la red lo rechazaría |
+| Un video terminado se corta o se convierte solo cuando la persona confirma su tarjeta | `src/server/final-video.ts` · `adaptVideo` | Permiso: el archivo es suyo |
+| Un tramo dura lo que recibe cada uno de sus destinos | `src/server/final-video.ts` · `cutOf` | Técnico: la red lo rechazaría |
 
 ## Composición
 

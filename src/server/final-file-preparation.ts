@@ -10,7 +10,7 @@ import { assign, cancel, requireRoom, resume } from './assignments.ts';
 import { attachmentFile } from './attachments.ts';
 import * as channels from './channels.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Assignment, type ChannelId, channelId, type ChannelKey, type FinalFile, type Format, formatIn, InputError, isNetwork, isVideo, type Item, type Job, type Network, NETWORK_LABEL, type Publication, type TextField } from './domain.ts';
+import { type ActionProposal, type Assignment, type ChannelId, channelId, type ChannelKey, type FinalFile, type Format, formatIn, InputError, isVideo, type Item, type Job, type Network, NETWORK_LABEL, type Publication, type TextField } from './domain.ts';
 import { isWaiting, missing, needsJpeg, STORED_AS, TEXT_FIELDS, textNames, updateFile } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
@@ -35,14 +35,6 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '');
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const same = (one: ChannelKey, other: ChannelKey) => channelId(one) === channelId(other);
 
-/** El destino que nombró el agente: `perfil/red`, o solo la red si es del perfil del hilo. */
-function readChannel(profile: string, value: unknown): ChannelKey {
-  const [first, second] = text(value).trim().split('/');
-  const key = second === undefined ? { profile_id: profile, network: first } : { profile_id: first, network: second };
-  if (!key.profile_id || !isNetwork(key.network)) throw new InputError(`«${text(value)}» no es un canal: escríbelo como \`perfil/red\`, con instagram o linkedin.`);
-  return { profile_id: key.profile_id, network: key.network };
-}
-
 function readText(mode: unknown, value: unknown, name: string): Asked {
   const known = TEXT_MODES.find((each) => each === mode);
   if (!known) throw new InputError(`Di qué pasa con ${name}: ${TEXT_MODES.join(', ')}.`);
@@ -56,7 +48,7 @@ function readDestination(profile: string, entry: unknown): Destination {
   const place = PLACES.find((each) => each === text(input.formato));
   if (place === undefined) throw new InputError('El formato de un destino es `feed` o `story`.');
   return {
-    key: readChannel(profile, input.canal),
+    key: channels.readChannel(profile, input.canal),
     story: place === '' ? null : place === 'story',
     texts: { copy: readText(input.copy_estado, input.copy, 'el copy'), first_comment: readText(input.comentario_estado, input.comentario, 'el primer comentario') },
     request: text(input.indicacion).trim(),
@@ -71,7 +63,7 @@ function sourceOf(ctx: Context, profile: string, id: string): Source {
 }
 
 /** Mide el archivo que se va a guardar: abrirlo es también comprobar que no está dañado. */
-async function measured(ctx: Context, path: string, name: string): Promise<Pick<FinalFile, 'bytes' | 'size' | 'seconds'>> {
+async function measured(ctx: Context, path: string, name: string): Promise<Pick<FinalFile, 'bytes' | 'size' | 'seconds' | 'video'>> {
   const damaged = new InputError(`«${name}» no se puede abrir: puede estar dañado. Pide que lo adjunten otra vez.`);
   const { size: bytes } = statSync(path, { throwIfNoEntry: false }) ?? {};
   if (!bytes) throw damaged;
@@ -80,8 +72,11 @@ async function measured(ctx: Context, path: string, name: string): Promise<Pick<
     if (!size) throw damaged;
     return { bytes, size, seconds: null };
   }
-  const seconds = await ctx.media.videoSeconds(path).catch(() => { throw damaged; });
-  return { bytes, size: null, seconds };
+  const { seconds, ...video } = await ctx.media.videoFacts(path).catch((error: Error) => {
+    ctx.log.error('archivo', error.message);
+    throw damaged;
+  });
+  return { bytes, size: null, seconds, video };
 }
 
 /** Pone el archivo como versión nueva de la pieza. Lo que ya estaba aprobado deja de estarlo: era para otro archivo. */
@@ -104,7 +99,7 @@ async function place(ctx: Context, item: Item, source: Source): Promise<Item> {
   if (!mediaFolder(ctx.config).has(asset)) throw new InputError('No se pudo guardar el archivo.');
   if (placed.status !== 'revision') ctx.store.setStatus(item.id, 'revision', null);
   ctx.store.addEvent(item.id, 'archivo', source.name);
-  return updateFile(ctx, item.id, { ...kept, jpeg: undefined, attachment: source.attachment, name: source.name });
+  return updateFile(ctx, item.id, { video: undefined, ...kept, jpeg: undefined, versions: undefined, making: undefined, attachment: source.attachment, name: source.name });
 }
 
 /**
@@ -266,7 +261,7 @@ export async function prepareFile(ctx: Context, origin: Origin, input: Record<st
   if (attachment && !ctx.store.conversations.hasAttachment(conversation_id, attachment)) throw new InputError('Ese archivo no se envió en este hilo. Pide que lo adjunten aquí; no uses otro en su lugar.');
   const source = attachment ? sourceOf(ctx, owner, attachment) : null;
   const destinations = list(input.destinos).map((entry) => readDestination(owner, entry));
-  const removed = list(input.quitar).map((entry) => readChannel(owner, entry));
+  const removed = list(input.quitar).map((entry) => channels.readChannel(owner, entry));
   if (new Set([...destinations.map(({ key }) => key), ...removed].map(channelId)).size !== destinations.length + removed.length) throw new InputError('Hay un destino repetido.');
   const known = text(input.pieza).trim() ? requirePiece(ctx, owner, text(input.pieza).trim()) : alreadyOpen(ctx, origin, attachment, destinations);
   if (known && !known.final_file) throw new InputError(`«${known.title}» no es un archivo terminado: usa \`proponer_publicacion\`.`, 409);
@@ -344,14 +339,26 @@ function newPiece(ctx: Context, { profile_id, conversation_id, message_id }: Ori
   return ctx.store.updateItem(id, { final_file: { attachment: source.attachment, name: source.name, bytes: 0, size: null, seconds: null, when: when || null, waiting: [] } });
 }
 
+/** Al terminar otra versión del video, ofrece la tarjeta con el resultado o dice qué falta todavía. */
+export function offerVersion(ctx: Context, job: Job): void {
+  const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
+  if (!item?.final_file || item.conversation_id === null) return;
+  const message_id = lastAsked(ctx, item.conversation_id);
+  if (message_id === undefined) return;
+  const { proposal, problems } = offer(ctx, { profile_id: item.profile_id, conversation_id: item.conversation_id, message_id }, item);
+  if (!proposal && problems.length && !ctx.store.coordination.textsInProgress(item.id).length) ctx.store.addEvent(item.id, 'aviso', `Para confirmarla todavía falta algo. ${problems.join(' ')}`);
+}
+
+/** El último mensaje de la persona: la tarjeta va con lo último que se habló en el hilo. */
+const lastAsked = (ctx: Context, conversation: string) => ctx.store.conversations.messages(conversation).filter(({ author }) => author === 'persona').at(-1)?.id;
+
 /** Al terminar un texto de un archivo terminado, ofrece la tarjeta si era lo último que faltaba. Repetirlo no la duplica. */
 export function offerWhenReady(ctx: Context, job: Job): void {
-  const { coordination, conversations } = ctx.store;
+  const { coordination } = ctx.store;
   const assignment = coordination.assignmentOfJob(job.id);
   const item = assignment?.status === 'hecho' && assignment.target ? ctx.store.getItem(assignment.target.item_id) : null;
   if (!assignment || !item?.final_file) return;
-  // La tarjeta va con lo último que se habló en el hilo.
-  const message_id = conversations.messages(assignment.conversation_id).filter(({ author }) => author === 'persona').at(-1)?.id ?? assignment.message_id;
+  const message_id = lastAsked(ctx, assignment.conversation_id) ?? assignment.message_id;
   const { proposal, problems } = offer(ctx, { ...assignment, message_id }, item);
   // Lo que todavía escribe otro encargo lo dirá el suyo.
   if (!proposal && problems.length && !coordination.textsInProgress(item.id).length) coordination.addNote(assignment.id, problems.join(' '));

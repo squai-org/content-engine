@@ -179,6 +179,20 @@ async function probe(config: Config, path: string, entries: string[], signal?: A
   }
 }
 
+/** El video y el audio que reciben las redes, con el índice al principio. */
+const networkCodecs = (fps: string) => [
+  '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', String(Math.round(fpsNumber(fps))),
+  '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2',
+  '-movflags', '+faststart',
+];
+/** El tope de datos por segundo de un video que se corta o se convierte: Instagram admite hasta 25 Mbps. */
+const MAX_VIDEO_BPS = 12_000_000;
+
+function missingFfmpeg(error: NodeJS.ErrnoException): never {
+  if (error.code === 'ENOENT') throw new Error('Falta ffmpeg en el servidor. Instálalo o define FFMPEG_PATH.');
+  throw error;
+}
+
 /** La duración en segundos de un archivo ya normalizado, según ffmpeg. */
 async function measure(config: Config, path: string, what: string, signal?: AbortSignal): Promise<number> {
   const probe = await run(config.ffmpegPath, ['-hide_banner', '-i', path], { signal });
@@ -229,20 +243,49 @@ export function mediaTools(config: Config): MediaTools {
           '-i', source,
           '-map', '0:v:0', '-map', '0:a:0?',
           '-vf', `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${fps}`,
-          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', String(Math.round(fpsNumber(fps))),
-          '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2',
-          '-movflags', '+faststart',
+          ...networkCodecs(fps),
           target,
         ],
         { signal },
-      ).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') throw new Error('Falta ffmpeg en el servidor. Instálalo o define FFMPEG_PATH.');
-        throw error;
-      });
+      ).catch(missingFfmpeg);
       if (result.code !== 0 || !existsSync(target)) {
         throw new Error(`No pude leer el video subido: ${result.output.trim().slice(-400)}`);
       }
       return measure(config, target, 'video', signal);
+    },
+
+    async videoFacts(path) {
+      const { streams, format } = JSON.parse(await probe(config, path, [
+        '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate:stream_side_data=rotation', '-of', 'json',
+      ])) as { streams: { codec_type: string; codec_name: string; width: number; height: number; avg_frame_rate: string; side_data_list?: { rotation?: number }[] }[]; format: { duration?: string } };
+      const video = streams.find((stream) => stream.codec_type === 'video');
+      const seconds = Number(format.duration);
+      if (!video || !(seconds > 0)) throw new Error('El archivo no tiene un video que se pueda medir.');
+      // Un teléfono guarda el video acostado y anota cuánto girarlo: la medida es la que se ve.
+      const turned = video.side_data_list?.some(({ rotation = 0 }) => Math.abs(rotation) % 180 === 90);
+      const [width, height] = turned ? [video.height, video.width] : [video.width, video.height];
+      return { seconds, width, height, codec: video.codec_name, audio: streams.find((stream) => stream.codec_type === 'audio')?.codec_name ?? null, fps: Math.round(fpsNumber(video.avg_frame_rate) * 100) / 100 };
+    },
+
+    async adaptVideo(source, target, { from, seconds, maxBytes }, signal) {
+      mkdirSync(dirname(target), { recursive: true });
+      const fps = outputRate(await frameRate(source, signal));
+      // Lo que cabe en el peso máximo, con un margen para el audio y el contenedor.
+      const rate = Math.min(MAX_VIDEO_BPS, Math.floor((maxBytes * 8 * 0.9) / seconds) - 128_000);
+      const result = await run(
+        config.ffmpegPath,
+        [
+          '-y', '-hide_banner',
+          '-ss', String(from), '-i', source, '-t', String(seconds),
+          '-map', '0:v:0', '-map', '0:a:0?',
+          '-vf', `scale='trunc(min(1920,iw)/2)*2':-2,fps=${fps}`,
+          ...networkCodecs(fps),
+          '-maxrate', String(rate), '-bufsize', String(rate),
+          target,
+        ],
+        { signal },
+      ).catch(missingFfmpeg);
+      if (result.code !== 0 || !existsSync(target)) throw new Error(`No pude preparar el video: ${result.output.trim().slice(-400)}`);
     },
 
     // Voz sola, en AAC: sin graves de ruido, con reducción de ruido leve y el volumen nivelado a la mezcla del perfil.
@@ -279,7 +322,6 @@ export function mediaTools(config: Config): MediaTools {
       writeFileSync(target, jpeg);
     },
 
-    videoSeconds: (path) => measure(config, path, 'video'),
 
     glance: (video, folder) => videoFrames(config.ffmpegPath, video, folder),
     seconds: (video, signal) => videoSeconds(config.ffmpegPath, video, signal),
