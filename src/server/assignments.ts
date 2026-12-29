@@ -10,7 +10,7 @@ import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
 import { type Assignment, type Card, cardPiece, FinalError, InputError, type Item, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
 import { agendaTool } from './agenda.ts';
-import { youtubeAssignments } from './youtube.ts';
+import { cleanupEdit, youtubeAssignments } from './youtube.ts';
 import { idea } from './ideas.ts';
 import { investigacion, plan, planView } from './plans.ts';
 import { correccion, texto } from './texts.ts';
@@ -52,6 +52,7 @@ type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
 export function assign(ctx: Context, origin: Origin, kind: string, input: { brief: unknown; refs: unknown; target?: Assignment['target'] }): Assignment {
   const brief = text(input.brief, 'el encargo');
   const asked = Array.isArray(input.refs) ? input.refs.map(String) : [];
+  if (kind === 'guion-youtube' && asked.length > MAX_REFS) throw new InputError(`Señala hasta ${MAX_REFS} archivos. Puedes pegar el guion en el chat.`);
   if (kind === 'guion-youtube') return ctx.store.coordination.assign({ ...origin, kind, brief, refs: asked, target: null }, enqueue(ctx, kind));
   const refs = identify(ctx, origin.profile_id, asked).map(({ id }) => id);
   const missing = asked.filter((id) => !refs.includes(id));
@@ -118,6 +119,10 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
       return;
     }
     coordination.finish(assignment.id, outcome);
+    if ('montage' in outcome && assignment.kind === 'final-youtube') {
+      try { cleanupEdit(ctx, assignment.id); }
+      catch (error) { ctx.log.error('montaje', String(error)); }
+    }
     if (!('question' in outcome)) log(run, 'step', 'Encargo terminado', outcome.used.map(({ title }) => title).join('\n'));
   } catch (error) {
     if (signal?.aborted) throw error;

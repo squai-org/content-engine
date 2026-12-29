@@ -6,6 +6,8 @@ import { log, type Run } from './agents.ts';
 import type { Context } from './context.ts';
 import { InputError, type Transcript } from './domain.ts';
 import { inspect, type Plan, type Source, validate } from './youtube-plan.ts';
+import type { Tool } from './mcp.ts';
+import { renderRate } from './video-output.ts';
 
 const execute = promisify(execFile);
 export const outputOf = (ctx: Context, id: string) => join(ctx.config.dataDir, 'montajes', id + '.mp4');
@@ -28,6 +30,31 @@ export async function checkOutput(run: Run, path: string, duration: number, widt
 }
 
 export type Mix = { lufs: number; pico: number };
+export class InvalidComposition extends InputError {}
+
+export function frameTool(run: Run, sources: Source[], dir: string): Tool {
+  let busy = false;
+  return {
+    name: 'fotograma',
+    description: 'Extrae una captura local de una pista original para abrirla con Read. Tiempo en segundos.',
+    inputSchema: { type: 'object', properties: { archivo: { type: 'integer' }, segundo: { type: 'number' } },
+      required: ['archivo', 'segundo'], additionalProperties: false },
+    async run({ archivo, segundo }) {
+      const source = typeof archivo === 'number' && Number.isInteger(archivo) ? sources[archivo - 1] : null;
+      if (!source?.image || typeof segundo !== 'number' || !Number.isFinite(segundo)
+        || segundo < source.image.start || segundo >= source.image.end) throw new InputError('Revisa la pista y el instante.');
+      if (busy) throw new InputError('Espera a que termine la captura anterior.');
+      const path = join(dir, `pista-${archivo}-${segundo}.jpg`);
+      busy = true;
+      try {
+        await ffmpeg(run, ['-protocol_whitelist', 'file,pipe', '-threads', '1', '-ss', String(segundo), '-i', source.path,
+          '-map', '0:v:0', '-frames:v', '1', '-threads', '1', path]);
+        if (!existsSync(path)) throw new InputError('No hay imagen en ese instante.');
+        return { path };
+      } finally { busy = false; }
+    },
+  };
+}
 
 // La versión instalada de HyperFrames admite --start/--end en SDR a estas frecuencias enteras.
 const RANGE_FPS = [24, 25, 30, 60];
@@ -48,7 +75,7 @@ export async function renderWindow(run: Run, dir: string, cache: string, plan: P
     await ctx.renderFolder({ dir, output: temp, signal, fps: plan.fps, workers: 1, span });
     const actual = await inspect(run, temp);
     if (actual.width !== plan.ancho || actual.height !== plan.alto || Math.abs(actual.duration - (span ? end - start : duration)) > 0.1) {
-      throw new InputError('La composición cambió las dimensiones o la duración del corte aprobado.');
+      throw new InvalidComposition('La composición cambió las dimensiones o la duración del corte aprobado.');
     }
     renameSync(temp, join(cache, pieces[index]));
     if (index + 1 < pieces.length) return null;
@@ -61,11 +88,15 @@ export async function renderWindow(run: Run, dir: string, cache: string, plan: P
   return output;
 }
 
-/** Conserva el reloj de la mezcla aprobada aunque el navegador entregue video sin pista de audio. */
-export async function finish(run: Run, picture: string, recording: string, output: string, mix: Mix | null, plan: Plan, duration: number) {
+export function validateMix(mix: Mix | null) {
   if (mix && (!Number.isFinite(mix.lufs) || mix.lufs < -70 || mix.lufs > -5 || !Number.isFinite(mix.pico) || mix.pico < -9 || mix.pico > 0)) {
     throw new InputError('Los niveles solicitados quedan fuera del rango de FFmpeg.');
   }
+}
+
+/** Conserva el reloj de la mezcla aprobada aunque el navegador entregue video sin pista de audio. */
+export async function finish(run: Run, picture: string, recording: string, output: string, mix: Mix | null, plan: Plan, duration: number) {
+  validateMix(mix);
   const audio = mix ? ['-af', `loudnorm=I=${mix.lufs}:TP=${mix.pico}`, '-ar', '48000', '-c:a', 'aac', '-aac_coder', 'fast'] : ['-c:a', 'copy'];
   const temp = output + '.tmp.mp4';
   mkdirSync(dirname(output), { recursive: true });
@@ -133,7 +164,7 @@ export async function assemble(run: Run, task: string, sources: Source[], plan: 
       await ffmpeg(run, [
         ...input(cut.video, cut.inicio), ...cut.audios.flatMap(track => input(track.archivo, track.inicio)),
         '-filter_complex', [...filters, mix + '[out]'].join(';'), '-map', '0:v:0', '-map', '[out]',
-        '-vf', `setpts=PTS-STARTPTS,fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:${plan.fondo},setsar=1,tpad=stop_mode=clone:stop_duration=${seconds}`,
+        '-vf', `setpts=PTS-STARTPTS,fps=${renderRate(fps)},scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:${plan.fondo},setsar=1,tpad=stop_mode=clone:stop_duration=${seconds}`,
         '-t', String(seconds), '-threads', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast',
         '-c:a', 'pcm_s16le', '-ac', '2', '-ar', '48000', join(dir, 'pendiente.mkv'),
       ]);

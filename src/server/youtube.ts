@@ -3,14 +3,15 @@ import { join } from 'node:path';
 import { ask, contextBrief, type Run } from './agents.ts';
 import type { AssignmentKind } from './assignments.ts';
 import type { Context } from './context.ts';
+import type { NewProposal } from './coordination-store.ts';
 import { type Assignment, InputError, type Job, resourceKey } from './domain.ts';
-import type { HttpServer } from './mcp.ts';
+import { type HttpServer, serveTools } from './mcp.ts';
 import type { ActionKind } from './proposals.ts';
 import { compositionFolder, deliveryProblems, RECORDING, RECORDING_TRANSCRIPT } from './composicion.ts';
 import { gsapPath } from './render.ts';
 import { reviewServer } from './revision.ts';
 import { VIDEO_ASSETS } from './workspace.ts';
-import { assemble, finish, type Mix, outputOf, renderWindow, stageAngles, WINDOW_SECONDS } from './youtube-render.ts';
+import { assemble, finish, frameTool, InvalidComposition, type Mix, outputOf, renderWindow, stageAngles, validateMix, WINDOW_SECONDS } from './youtube-render.ts';
 import { footage, scriptPath } from './youtube-material.ts';
 import { analyze, type Plan, scriptSchema, syncHints, validate } from './youtube-plan.ts';
 
@@ -46,16 +47,16 @@ function requireCurrent(ctx: Context, profile: string, id: string) {
   return script;
 }
 
-function proposeEdit(ctx: Context, assignment: Assignment, edit: Edit, detail: string) {
+function proposeEdit(ctx: Context, assignment: Assignment, edit: Edit, detail: string): NewProposal {
   const { profile_id, conversation_id, message_id } = assignment;
   requireCurrent(ctx, profile_id, edit.script);
-  ctx.store.coordination.propose({
+  return {
     profile_id, conversation_id, message_id, kind: 'montaje', target: 'youtube', expected_version: edit.script,
     item_id: null, payload: edit,
     summary: edit.preview
       ? { title: 'Corte completo de YouTube', detail, confirm: 'Aprobar corte y componer' }
       : { title: 'Guion de montaje de YouTube', detail, confirm: 'Aprobar guion y montar' },
-  });
+  };
 }
 
 /** Solo el trabajador del montaje propone y solo la confirmación humana encola la etapa siguiente. */
@@ -77,9 +78,9 @@ export const approveEdit: ActionKind<Edit> = {
 
 function instructions(run: Run, profile: string) {
   const files = run.ctx.workspace.profile(profile);
-  const skill = files.read('skills', 'edicion-youtube');
-  if (!skill) throw new InputError('Falta edicion-youtube. Recupérala desde Biblioteca.');
-  return [contextBrief(run.ctx, run.job.agent, null, profile, 'youtube'), skill, files.read('bases', 'DESIGN.md')].filter(Boolean).join('\n\n');
+  const [skill] = files.stepSkills('youtube');
+  if (!skill?.markdown) throw new InputError('Falta la skill de montaje. Revisa la entrada youtube del productor en el manifiesto.');
+  return [contextBrief(run.ctx, run.job.agent, null, profile, 'youtube'), skill.markdown].join('\n\n');
 }
 
 function originals(ctx: Context, script: Assignment) {
@@ -88,7 +89,7 @@ function originals(ctx: Context, script: Assignment) {
 
 const scriptTask: AssignmentKind = {
   agent: 'productor',
-  async run(run, script, server) {
+  async run(run, script, server, opened) {
     const { ctx } = run;
     const { profile_id, conversation_id, message_id, id, brief } = script;
     requireCurrent(ctx, profile_id, id);
@@ -97,28 +98,37 @@ const scriptTask: AssignmentKind = {
     const sources = await analyze(run, originals(ctx, script));
     const dir = join(ctx.config.dataDir, 'cache', 'lectura-youtube', id);
     mkdirSync(dir, { recursive: true });
+    const frames = await serveTools('originales', [frameTool(run, sources, dir)], error =>
+      error instanceof InputError ? error.message : 'No pude extraer esa imagen.');
     try {
       writeFileSync(join(dir, 'biblioteca.json'), JSON.stringify(inputs.library, null, 2));
       const attached = script.refs.find(ref => ref.startsWith('guion:'));
       if (attached) copyFileSync(scriptPath(ctx, profile_id, conversation_id, attached.slice(6)), join(dir, 'guion.txt'));
       const previous = ctx.store.coordination.proposals(conversation_id).filter(p => p.kind === 'montaje').at(-1);
-      if (previous) writeFileSync(join(dir, 'anterior.json'), JSON.stringify((previous.payload as Edit).plan, null, 2));
-      const media = sources.map(({ name, words, duration, width, height, audio, rate }, index) => {
+      if (previous) {
+        const edit = previous.payload as Edit;
+        const prior = ctx.store.coordination.assignment(profile_id, edit.script);
+        const pistas = prior?.refs.filter(ref => !ref.startsWith('guion:')).map((ref, index) => ({
+          anterior: index + 1, actual: sources.findIndex(source => source.id === ref) + 1 || null,
+        }));
+        writeFileSync(join(dir, 'anterior.json'), JSON.stringify({ pistas, plan: edit.plan }, null, 2));
+      }
+      const media = sources.map(({ name, words, duration, width, height, image, audio, rate }, index) => {
         const file = 'pista-' + (index + 1) + '.txt';
         const text = words.map(w => [w.start, w.end, w.text].join('\t')).join('\n');
         writeFileSync(join(dir, file), text);
-        return { archivo: index + 1, name, duration, width, height, audio, rate, file, muestra: text.slice(0, 500) };
+        return { archivo: index + 1, name, duration, width, height, image, audio, rate, file, muestra: text.slice(0, 500) };
       });
       const prompt = [
         base, 'Prepara el guion de montaje. Los tiempos se expresan en segundos. Las pistas se numeran desde 1.',
         'En pregunta deja una duda indispensable o vacío. Con pregunta devuelve cortes vacíos y ceros en los campos numéricos.',
         'Datos para leer con Read en ' + dir + ': transcripciones por pista (inicio, fin, palabra) y biblioteca.json. En recursos devuelve las claves key de las versiones que vas a necesitar para componer.',
-        attached ? 'Guion aportado en guion.txt.' : '', previous ? 'Montaje anterior en anterior.json.' : '',
+        attached ? 'Guion aportado en guion.txt.' : '', previous ? 'Montaje anterior en anterior.json. Traduce sus índices con pistas.anterior → actual. null indica material retirado.' : '',
         JSON.stringify({ pedido: brief, mensaje: ctx.store.conversations.messages(conversation_id).find(m => m.id === message_id)?.text,
           pistas: media, sincronizacionPosible: syncHints(sources) }),
       ].join('\n');
       const plan = await ask<Plan & { pregunta: string }>(run, prompt, scriptSchema, {
-        tools: ['Read', 'Skill'], dirs: [dir], skillsKey: 'youtube', servers: [server],
+        tools: ['Read', 'Skill'], dirs: [dir], skillsKey: 'youtube', servers: [server, frames.server],
       });
       if (plan.pregunta?.trim()) return { question: plan.pregunta };
       validate(plan, sources);
@@ -129,9 +139,11 @@ const scriptTask: AssignmentKind = {
       writeFileSync(inputsOf(ctx, id), JSON.stringify(inputs));
       const list = plan.cortes.map(c => `${sources[c.video - 1].name} · ${c.inicio}–${(c.inicio + c.duracion).toFixed(3)} s · audio ${c.audios.map(a => sources[a.archivo - 1].name + ' @' + a.inicio).join(', ') || 'sin sonido'}${c.apoyo ? ' · apoyo ' + sources[c.apoyo.video - 1].name + ' @' + c.apoyo.inicio : ''}`);
       run.signal?.throwIfAborted();
-      proposeEdit(ctx, script, { profile: profile_id, script: id, plan }, [plan.guion, plan.decisiones, inputs.library.map(entry => entry.name).join(', '), list.join('\n')].filter(Boolean).join('\n\n'));
-      return { montage: true, note: 'Guion listo para revisar. Los originales siguen intactos.', used: [] };
+      const proposal = proposeEdit(ctx, script, { profile: profile_id, script: id, plan }, [plan.guion, plan.decisiones, inputs.library.map(entry => entry.name).join(', '), list.join('\n')].filter(Boolean).join('\n\n'));
+      const used = [...opened.values()].map(source => ({ ...source, reason: '' }));
+      return { montage: true, proposal, note: 'Guion listo para revisar. Los originales siguen intactos.', used };
     } finally {
+      frames.close();
       rmSync(dir, { recursive: true, force: true });
     }
   },
@@ -156,14 +168,14 @@ const previewTask: AssignmentKind = {
     const result = await assemble(run, task.id, sources, edit.plan, outputOf(ctx, task.id), true);
     if (!result) return { more: true };
     run.signal?.throwIfAborted();
-    proposeEdit(ctx, task, { ...edit, preview: task.id }, 'Revisa los cortes antes de componer. Para ajustarlos, indica el minuto y segundo en el chat.');
-    return { montage: true, note: 'Vista previa completa · ' + result.duration.toFixed(2) + ' s', used: [] };
+    const proposal = proposeEdit(ctx, task, { ...edit, preview: task.id }, 'Revisa los cortes antes de componer. Para ajustarlos, indica el minuto y segundo en el chat.');
+    return { montage: true, proposal, note: 'Vista previa completa · ' + result.duration.toFixed(2) + ' s', used: [] };
   },
 };
 
-type Composition = { revision: string; audio: Mix | null; duration: number };
+type Composition = { revision: string; audio: Mix | null; duration: number; used: Assignment['used'] };
 
-async function compose(run: Run, task: Assignment, server: HttpServer, script: Assignment, plan: Plan): Promise<Composition | null> {
+async function compose(run: Run, task: Assignment, server: HttpServer, script: Assignment, plan: Plan): Promise<Omit<Composition, 'used'> | null> {
   const { ctx, signal } = run;
   const inputs = JSON.parse(readFileSync(inputsOf(ctx, script.id), 'utf8')) as Inputs;
   const files = ctx.workspace.profile(task.profile_id);
@@ -201,7 +213,8 @@ async function compose(run: Run, task: Assignment, server: HttpServer, script: A
         required: ['lufs', 'pico'], additionalProperties: false }] },
     }, required: ['revision', 'audio'], additionalProperties: false,
   }, { tools: ['Read', 'Glob', 'Grep', 'Skill', 'Write', 'Edit'], writable: dir,
-    skillsKey: 'youtube', servers: [server, reviewServer(ctx.config, dir)] });
+    skillsKey: 'youtube', servers: [server, reviewServer(ctx.config, dir, true)] });
+  validateMix(answer.audio);
   const problems = deliveryProblems(dir);
   if (problems.length) throw new InputError(problems.join(' '));
   return { ...answer, duration: transcript.duration };
@@ -209,7 +222,7 @@ async function compose(run: Run, task: Assignment, server: HttpServer, script: A
 
 const finalTask: AssignmentKind = {
   agent: 'productor',
-  async run(run, task, server) {
+  async run(run, task, server, opened) {
     const { ctx } = run;
     const { edit, script } = approved(ctx, task);
     const dir = compositionFolder(ctx.config).work(task.id);
@@ -220,23 +233,31 @@ const finalTask: AssignmentKind = {
     if (!existsSync(done)) {
       const result = await compose(run, task, server, script, edit.plan);
       if (!result) return { more: true };
-      writeFileSync(done + '.tmp', JSON.stringify(result));
+      const used = [...opened.values()].map(source => ({ ...source, reason: '' }));
+      writeFileSync(done + '.tmp', JSON.stringify({ ...result, used }));
       renameSync(done + '.tmp', done);
       if (result.duration > WINDOW_SECONDS) return { more: true };
     }
     const answer = JSON.parse(readFileSync(done, 'utf8')) as Composition;
     requireCurrent(ctx, task.profile_id, script.id);
-    const picture = await renderWindow(run, dir, cache, edit.plan, answer.duration);
+    const picture = await renderWindow(run, dir, cache, edit.plan, answer.duration).catch(error => {
+      if (error instanceof InvalidComposition) rmSync(cache, { recursive: true, force: true });
+      throw error;
+    });
     if (!picture) return { more: true };
     await finish(run, picture, join(dir, RECORDING), outputOf(ctx, task.id), answer.audio, edit.plan, answer.duration);
     requireCurrent(ctx, task.profile_id, script.id);
-    rmSync(cache, { recursive: true, force: true });
-    rmSync(join(dir, RECORDING), { force: true });
-    rmSync(join(dir, 'apoyos'), { recursive: true, force: true });
-    rmSync(join(dir, 'biblioteca'), { recursive: true, force: true });
-    return { montage: true, note: answer.revision, used: [] };
+    return { montage: true, note: answer.revision, used: answer.used };
   },
 };
+
+export function cleanupEdit(ctx: Context, id: string) {
+  const dir = compositionFolder(ctx.config).work(id);
+  rmSync(join(ctx.config.dataDir, 'cache', 'render-youtube', id), { recursive: true, force: true });
+  rmSync(join(dir, RECORDING), { force: true });
+  rmSync(join(dir, 'apoyos'), { recursive: true, force: true });
+  rmSync(join(dir, 'biblioteca'), { recursive: true, force: true });
+}
 
 export const youtubeAssignments: Record<string, AssignmentKind> = {
   'guion-youtube': scriptTask, 'corte-youtube': previewTask, 'final-youtube': finalTask,

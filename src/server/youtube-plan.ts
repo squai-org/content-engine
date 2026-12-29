@@ -11,9 +11,7 @@ export type Plan = {
   guion: string; decisiones: string; ancho: number; alto: number; anchoPrevia: number; altoPrevia: number; fps: number;
   recursos: string[]; cortes: Cut[]; fondo: string;
 };
-export type Source = ReturnType<typeof footage>[number] & {
-  duration: number; width: number; height: number; rate: string; audio: boolean; words: Word[];
-};
+export type Source = ReturnType<typeof footage>[number] & Awaited<ReturnType<typeof inspect>> & { words: Word[] };
 
 const string = { type: 'string' };
 const number = { type: 'number' };
@@ -26,14 +24,22 @@ export const scriptSchema = object({
 });
 
 export async function inspect(run: Run, path: string) {
-  const data = await probe(run.ctx.config, path, ['-show_entries', 'format=duration:stream=codec_type,width,height,avg_frame_rate', '-of', 'json'], run.signal);
-  const { streams, format } = JSON.parse(data) as {
-    streams: { codec_type: string; width: number; height: number; avg_frame_rate: string }[]; format: { duration: string };
-  };
+  type Stream = { codec_type: string; width: number; height: number; avg_frame_rate: string; start_time?: string; duration?: string };
+  const data = await probe(run.ctx.config, path, ['-show_entries', 'format=duration,start_time:stream=codec_type,width,height,avg_frame_rate,start_time,duration', '-of', 'json'], run.signal);
+  const { streams, format } = JSON.parse(data) as { streams: Stream[]; format: { duration: string; start_time?: string } };
   const video = streams.find(stream => stream.codec_type === 'video');
   const duration = Number(format?.duration);
   if (!Number.isFinite(duration) || duration <= 0) throw new InputError('No pude medir la duración de la grabación.');
-  return { duration, width: video?.width ?? 0, height: video?.height ?? 0, rate: video?.avg_frame_rate ?? '', audio: streams.some(stream => stream.codec_type === 'audio') };
+  // -ss busca desde el origen del contenedor. Algunas pistas empiezan después o terminan antes.
+  function interval(stream?: Stream) {
+    if (!stream) return null;
+    const start = Math.max(0, Number(stream.start_time ?? format.start_time ?? 0) - Number(format.start_time ?? 0));
+    const end = stream.duration ? start + Number(stream.duration) : duration;
+    if (!Number.isFinite(start + end) || end <= start) throw new InputError('No pude medir una pista de la grabación.');
+    return { start, end: Math.min(duration, end) };
+  }
+  return { duration, width: video?.width ?? 0, height: video?.height ?? 0, rate: video?.avg_frame_rate ?? '',
+    image: interval(video), audio: interval(streams.find(stream => stream.codec_type === 'audio')) };
 }
 
 /** Se guarda por adjunto inmutable y configuración. Nunca se comparte entre perfiles. */
@@ -94,8 +100,9 @@ export function validate(plan: Plan, sources: Source[]) {
     || !Number.isFinite(fps) || fps < 1 || fps > 60) throw new InputError('Revisa la resolución, la proporción de la previa y la frecuencia del montaje.');
   const fits = (id: number, start: number, duration: number, audio: boolean) => {
     const source = sources[id - 1];
-    if (!Number.isInteger(id) || !source || !(audio ? source.audio : source.width) || !Number.isFinite(start) || start < 0
-      || start + duration > source.duration + 0.001) throw new InputError('Una pista o un corte queda fuera de la grabación. Revisa sus tiempos.');
+    const interval = audio ? source?.audio : source?.image;
+    if (!Number.isInteger(id) || !interval || !Number.isFinite(start) || start < interval.start
+      || start + duration > interval.end + 0.001) throw new InputError('Una pista o un corte queda fuera de la grabación. Revisa sus tiempos.');
   };
   let duration = 0;
   for (const cut of cortes) {

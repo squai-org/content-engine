@@ -12,7 +12,7 @@ import { BACKDROP_TYPES } from './media.ts';
 import { mp4Index } from './mp4.ts';
 import { videoFrames } from './video-frames.ts';
 import { CAPTURES, deliveryProblems, ENTRY, type FolderRenderer, type FolderReviewer, NOT_COMPOSITION, RenderFailure, type ReviewReport } from './composicion.ts';
-import { fpsNumber, outputRate } from './video-output.ts';
+import { fpsNumber, outputRate, renderRate } from './video-output.ts';
 import {
   decodesImage,
   type MediaTools,
@@ -418,7 +418,7 @@ export function folderRenderer(config: FolderConfig): FolderRenderer {
       const rendered = join(project, 'salida.mp4');
       const result = await run(
         process.execPath,
-        [hyperframesCli(), 'render', project, '-o', rendered, '--workers', String(workers), ...(fps ? ['--fps', String(fps)] : []),
+        [hyperframesCli(), 'render', project, '-o', rendered, '--workers', String(workers), ...(fps ? ['--fps', renderRate(fps)] : []),
           ...(span ? ['--start', String(span.start), '--end', String(span.end)] : [])],
         {
           signal,

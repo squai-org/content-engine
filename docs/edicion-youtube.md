@@ -5,9 +5,9 @@ Esta extensión usa el hilo, el productor, las aprobaciones, la cola y la Biblio
 ## Recorrido
 
 1. Abre un hilo por edición. Adjunta hasta diez archivos de material entre clips, cámaras, pantalla y micrófonos. Marca **Para publicar** solo en los que pueden salir en el montaje. El nombre del selector indica permiso de uso. La edición nunca envía el resultado a una red. La carga de video conserva las partes reanudables de V2 y el límite configurado por archivo.
-2. Explica qué se grabó a la vez e identifica las pistas. Puedes pegar el guion en el mensaje o adjuntar un archivo de texto UTF-8 en Markdown o TXT. Si no aportas guion, el productor reconstruye lo dicho y conserva los tiempos. Si el guion contradice el material, resuelve la pregunta en el hilo.
+2. Explica qué se grabó a la vez e identifica las pistas. Puedes pegar el guion en el mensaje o adjuntar un archivo de texto UTF-8 en Markdown o TXT. El archivo también cuenta para el límite de diez. Si no aportas guion, el productor reconstruye lo dicho y conserva los tiempos. Si el guion contradice el material, resuelve la pregunta en el hilo.
 3. Revisa el guion, las decisiones y los intervalos de origen. Pide cambios por chat o pulsa **Aprobar guion y montar**. Ningún video se une antes de este paso.
-4. Reproduce el corte completo a resolución reducida. Para corregirlo indica un tiempo de la previa y el cambio. Una nueva revisión requiere revisar su guion. Las tarjetas anteriores conservan su resultado. Cuando la narración y los cortes estén listos, pulsa **Aprobar corte y componer**.
+4. Reproduce el corte completo a resolución reducida. Verás el plano principal y oirás la mezcla. Los planos simultáneos superpuestos se añaden en composición. Para corregirlo indica un tiempo de la previa y el cambio. Una nueva revisión requiere revisar su guion. Las tarjetas anteriores conservan su resultado. Cuando la narración y los cortes estén listos, pulsa **Aprobar corte y componer**.
 5. Revisa la composición y descarga el MP4. Verifica voces, pantallas, color y legibilidad en móvil y escritorio. La aceptación de un corte no autoriza publicarlo.
 
 Ejemplo de encargo
@@ -33,6 +33,12 @@ Los apoyos, el movimiento, los textos y los diagramas se diseñan juntos porque 
 | Tutorial | Mantener visibles acción y resultado. Reencuadrar solo donde la interfaz sea difícil de leer. | [Screen Studio](https://screen.studio/guide/auto-zoom) usa clics capturados para sus acercamientos. Un MP4 puede carecer de esos datos. Validar el foco con fotogramas y tiempos. |
 | Podcast | Elegir cámara según intervención, reacción y contexto. Conservar el reloj del audio al cambiar de plano. | [AutoPod](https://www.autopod.fm/pricing) considera hablante y disposición de cámaras. Comprobar interrupciones, fugas de otros micrófonos y sincronía labial. |
 | Explicación conceptual | Mostrar primero la pregunta o el resultado. Desarrollar la evidencia mientras se explica. | Verificar que cada texto, icono o movimiento aclare un concepto y no tape lo que se demuestra. |
+
+## Sonido y color
+
+[Premiere permite igualar la sonoridad entre clips](https://helpx.adobe.com/premiere/desktop/add-audio-effects/adjust-volume-and-levels/auto-match-audio-loudness.html). Revisa en la previa si una voz desaparece al cambiar de micrófono. Corrige primero la ganancia de ese tramo y evita sumar dos copias de la misma voz. La normalización global del MP4 no corrige por sí sola el desequilibrio entre presentadores. En V2 el productor dispone de niveles RMS por intervalos de la mezcla aprobada. Son una guía de intensidad, no una medición integrada de sonoridad ni una evaluación de inteligibilidad.
+
+Para la imagen, [Premiere compara cada plano con un fotograma de referencia](https://helpx.adobe.com/ie/premiere/desktop/correct-color/add-color-effects/match-color-between-shots.html). Escoge una referencia representativa de cada ambiente, compara las cámaras con esa referencia y vuelve a revisar al cambiar la iluminación. En V2 el productor decide los ajustes desde las capturas y la composición. Las correcciones dependen de la revisión visual. No hay calibración automática de cámaras.
 
 ## Skills, recursos y plantillas
 

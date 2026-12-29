@@ -6,11 +6,14 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { folderRenderer } from '../src/server/engines.ts';
+import { renderRate } from '../src/server/video-output.ts';
+import { validateMix } from '../src/server/youtube-render.ts';
 import { headlessShell, login, setup, useTool, VIDEO_UPDATES } from './support.ts';
 
 async function scene(t: TestContext, long = false) {
   let answer: unknown;
   let ids: string[] = [];
+  let guionArchivo: string | undefined;
   const producer: string[] = [];
   const made = setup(async (input) => {
     if (input.agent === 'productor') {
@@ -44,7 +47,7 @@ async function scene(t: TestContext, long = false) {
         ],
       };
     }
-    answer = await useTool(input, 'editar_youtube', { archivos: ids, encargo: 'Editar este tutorial' });
+    answer = await useTool(input, 'editar_youtube', { archivos: ids, guionArchivo, encargo: 'Editar este tutorial' });
     return { respuesta: 'Recibido', piezas: [] };
   }, {}, { updates: [...VIDEO_UPDATES, 268] });
   const { ctx } = made;
@@ -54,16 +57,19 @@ async function scene(t: TestContext, long = false) {
   const cookie = await login(app);
   const request = (path: string, method = 'GET', body?: BodyInit, range?: string) =>
     app.request('/api/profiles/' + path, { method, headers: { cookie, ...(range && { range }) }, body });
-  const upload = async (data: Buffer) => {
+  const upload = async (data: Buffer, name = 'toma.mp4') => {
     const id = randomUUID();
-    const response = await request('squai/attachments/' + id + '?name=toma.mp4', 'PUT', new Uint8Array(data));
+    const response = await request('squai/attachments/' + id + '?name=' + encodeURIComponent(name), 'PUT', new Uint8Array(data));
     assert.equal(response.status, 201);
     return id;
   };
-  const start = async (files: string[], use = 'publicar', selected = files) => {
+  const start = async (files: string[], use = 'publicar', selected = files, script?: string) => {
     ids = selected;
+    guionArchivo = script;
+    const attachments = files.map(id => ({ id, use }));
+    if (script) attachments.push({ id: script, use: 'referencia' });
     const res = await request('squai/conversations', 'POST', JSON.stringify({
-      key: randomUUID(), text: 'Editar para YouTube', attachments: files.map(id => ({ id, use })),
+      key: randomUUID(), text: 'Editar para YouTube', attachments,
     }));
     assert.equal(res.status, 201);
     const { id } = await res.json();
@@ -84,20 +90,52 @@ test('solo admite material para publicar del hilo, nunca una referencia ni un ad
 });
 
 const media = ['ffmpeg', 'ffprobe'].every(cmd => spawnSync(cmd, ['-version']).status === 0);
-function recorded(path: string, color: string, seconds = 3) {
+function recorded(path: string, color: string, seconds = 3, audio = seconds) {
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=' + color + ':size=320x180:rate=25',
-    '-f', 'lavfi', '-i', 'sine=440', '-t', String(seconds), '-c:v', 'libx264', '-c:a', 'aac', path]);
+    '-f', 'lavfi', '-t', String(audio), '-i', 'sine=440', '-t', String(seconds), '-c:v', 'libx264', '-c:a', 'aac', path]);
   return readFileSync(path);
 }
+
+test('el motor recibe tasas exactas y rechaza un pico inválido antes de guardar la mezcla', () => {
+  assert.equal(renderRate(29.97), '30000/1001');
+  assert.equal(renderRate(23.976), '24000/1001');
+  assert.equal(renderRate(25), '25');
+  assert.throws(() => validateMix({ lufs: -16, pico: 1 }), /niveles/);
+});
+
+test('el final de la imagen no autoriza alargar un micrófono más corto', { skip: !media }, async t => {
+  const { ctx, start, upload } = await scene(t);
+  const clip = recorded(join(ctx.config.dataDir, 'corto.mp4'), 'red', 3, 0.5);
+  const { id } = await start([await upload(clip), await upload(clip)]);
+  await ctx.queue.work();
+  assert.deepEqual(ctx.store.coordination.proposals(id), []);
+  assert.match(ctx.store.coordination.assignments(id)[0].error ?? '', /fuera de la grabación/);
+});
 
 test('una corrección deja sin efecto el guion anterior y una duda no autoriza el montaje', { skip: !media }, async t => {
   const { ctx, request, upload, start } = await scene(t);
   const clip = await upload(recorded(join(ctx.config.dataDir, 'host.mp4'), 'red'));
-  const { id } = await start([clip]);
+  const screen = await upload(recorded(join(ctx.config.dataDir, 'screen.mp4'), 'blue'));
+  const script = await upload(Buffer.from('El precio es quince.'), 'guion.md');
+  const files = [clip, screen];
+  const { id } = await start(files, 'publicar', files, script);
   await ctx.queue.work();
   const proposed = ctx.store.coordination.proposals(id)[0];
+  assert.ok(proposed, JSON.stringify(ctx.store.getJob(ctx.store.coordination.assignments(id)[0].job_id)));
   const initial = ctx.executor;
-  ctx.executor = async input => input.agent === 'productor' ? { pregunta: '¿Dijiste quince o cincuenta?' } : initial(input);
+  files.reverse();
+  ctx.executor = async input => {
+    if (input.agent !== 'productor') return initial(input);
+    assert.equal(readFileSync(join(input.dirs![0], 'guion.txt'), 'utf8'), 'El precio es quince.');
+    const servers = input.servers?.filter(server => server.name === 'originales');
+    const frame = await useTool({ ...input, servers }, 'fotograma', { archivo: 2, segundo: 0.4 });
+    assert.ok(readFileSync(frame.path).length);
+    const invalid = await useTool({ ...input, servers }, 'fotograma', { archivo: 2, segundo: 40 });
+    assert.match(invalid.error, /instante/);
+    const prior = JSON.parse(readFileSync(join(input.dirs![0], 'anterior.json'), 'utf8'));
+    assert.deepEqual(prior.pistas, [{ anterior: 1, actual: 2 }, { anterior: 2, actual: 1 }]);
+    return { pregunta: '¿Dijiste quince o cincuenta?' };
+  };
   await request('squai/conversations/' + id + '/messages', 'POST', JSON.stringify({
     key: randomUUID(), text: 'Corrige la segunda frase', attachments: [],
   }));
