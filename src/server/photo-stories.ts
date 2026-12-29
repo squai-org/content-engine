@@ -105,6 +105,7 @@ export const photoStory: ActionKind<Payload> = {
     if (!(await ctx.media.opensImage(photo.path))) throw new InputError(`«${photo.name}» no se puede abrir: puede estar dañada. Adjunta la foto otra vez.`);
   },
   async run(ctx, { profile, item: id, attachment, title, brief }, proposal) {
+    requireCited(ctx, profile, brief, id ?? undefined);
     const photo = attachment ? attachedPhoto(ctx, profile, attachment) : null;
     const save = (item: string) => mediaFolder(ctx.config).copyBackdrop(item, photo!.path);
     if (!id) {

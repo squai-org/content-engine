@@ -15,6 +15,7 @@ import { undoMemory } from './memory.ts';
 import { photoStory } from './photo-stories.ts';
 import { ownPiece, requirePiece, versionOfPiece } from './pieces.ts';
 import * as profiles from './profiles.ts';
+import { useRecording } from './recordings.ts';
 import { saveResource } from './resource-saving.ts';
 import { confirmOutput } from './scheduling.ts';
 import { channelOfPiece } from './texts.ts';
@@ -245,7 +246,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -313,7 +314,7 @@ export function discard(ctx: Context, profile: string, id: string): Card {
 }
 
 /** Las acciones con que un video llega a su preproducción o la cambia. */
-const PREPRODUCING = ['producir', 'ajustar', 'voz'];
+const PREPRODUCING = ['producir', 'ajustar', 'voz', 'grabacion'];
 
 /** Si la propuesta puso a escribir la preproducción de un video, y no a producir lo aprobado. */
 export const asksPreproduction = ({ kind, status, confirmed_at }: ActionProposal, item: Item): boolean =>

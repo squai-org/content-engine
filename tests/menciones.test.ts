@@ -279,6 +279,16 @@ test('si una referencia deja de estar antes de confirmar, se dice cuál y la pie
   assert.match(after.error ?? '', /referencia/);
   assert.deepEqual([get(target.id).status, get(target.id).annotations], ['revision', []]);
 
+  // Lo mismo al proponer un reel que se va a grabar.
+  const b = await make('Otra guía');
+  const pieces = ctx.store.listItems().length;
+  const reel = await send('Un reel como @Otra guía', [{ kind: 'pieza', id: b.id, version: 1, name: '@Otra guía' }], ['proponer_grabacion', { pieza: '', adjunto: '', formato: 'reel', titulo: 'Reel nuevo', encargo: `El ritmo de ${cite(b)}.` }]);
+  assert.match((await card(reel.path)).summary.detail, /El ritmo de «Otra guía»/);
+  lifecycle.remove(ctx, b.id);
+  await confirm((await card(reel.path)).id);
+  assert.match((await card(reel.path)).error ?? '', /referencia/);
+  assert.equal(ctx.store.listItems().length, pieces - 1);
+
   const resource = save('squai', 'fondo.svg', 'navy');
   const other = await send('Usa el fondo', [], ['proponer_ajuste', { pieza: target.id, indicacion: `El color de recurso:${resource.id}-v1.`, laminas: [] }]);
   ctx.workspace.profile('squai').resources.retire(resource.id);
