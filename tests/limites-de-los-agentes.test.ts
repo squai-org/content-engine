@@ -5,21 +5,15 @@ import { test } from 'node:test';
 
 const REASONS = ['Seguridad', 'Permiso', 'Costo', 'Técnico'];
 const document = readFileSync('docs/limites-de-los-agentes.md', 'utf8').replaceAll('\r\n', '\n');
-const [current, pending] = document.split('## Sin motivo de los cuatro');
 const rows = (text: string) => [...text.matchAll(/^\| (?!Límite|---)(.+) \|$/gm)].map(([, row]) => row.split(' | '));
 
 test('cada límite tiene uno de los cuatro motivos y está donde dice', () => {
-  const listed = rows(current);
+  const listed = rows(document);
   assert.ok(listed.length > 25);
   for (const [limit, place, reason] of listed) {
     assert.ok(REASONS.some((valid) => reason?.startsWith(valid)), `${limit}: ${reason}`);
     exists(limit, place);
   }
-});
-
-test('lo que no tiene motivo está en la lista de pendientes, con su lugar', () => {
-  assert.ok(rows(pending).length > 0);
-  for (const [limit, place] of rows(pending)) exists(limit, place);
 });
 
 function exists(limit: string, place: string) {

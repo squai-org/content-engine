@@ -157,7 +157,7 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 Reglas de la red, iguales para todos los perfiles que publican en ella.
 
 - Formatos: post, carrusel, reel y story.
-- El copy tiene máximo ${MAX_CAPTION} caracteres y 30 hashtags.
+- El copy tiene máximo ${MAX_CAPTION.instagram} caracteres y 30 hashtags.
 - Antes de "más" se ven las primeras líneas: ahí va lo que engancha.
 - Un enlace escrito en el copy sale como texto: no cuentes con que se pueda tocar.
 `,

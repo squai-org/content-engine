@@ -206,6 +206,7 @@ test('regenerar conserva las reglas aplicadas de la versión anterior y suma las
 
 test('regenerar revisa las cifras solo de la parte pedida; el aviso sigue siendo el de la versión', async () => {
   const withFigure = {
+    figures: [{ text: '3 veces', source: 'ausente.md' }],
     ...fourSlides,
     slides: [fourSlides.slides[0], { ...fourSlides.slides[1], body: '3 veces más rápido.' }, ...fourSlides.slides.slice(2)],
   };
@@ -214,7 +215,7 @@ test('regenerar revisa las cifras solo de la parte pedida; el aviso sigue siendo
   const { ctx, regenerate, read } = await inReview(async ({ agent, prompt }) => {
     if (agent === 'productor') return structuredClone(withFigure);
     revisor.push(prompt);
-    return { ...structuredClone(withFigure), copies: copies(copy) };
+    return { ...structuredClone(withFigure), figures: [{ text: '37 %', source: 'ausente.md' }], copies: copies(copy) };
   });
   const figures = (item: ItemView) => currentFigures(item.events ?? []);
   assert.equal(figures(await read()), '3 veces');

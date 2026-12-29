@@ -326,3 +326,12 @@ test('sin conexión ni credenciales del servidor no hay canal de instagram', () 
   const { ctx } = graph(offline, {});
   assert.equal(channels.connected(ctx, 'squai', 'instagram'), null);
 });
+
+test('un rechazo de longitud muestra el motivo que Instagram dio para la persona', async () => {
+  const { instagram, channel } = graph((async () =>
+    Response.json({ error: { message: 'Invalid parameter', error_user_msg: 'El texto es demasiado largo.' } }, { status: 400 })) as typeof fetch);
+  await assert.rejects(
+    instagram.publish(channel(), { format: 'post', caption: 'Texto', mediaUrls: ['https://a/1.jpg'], files: [] }),
+    /El texto es demasiado largo/,
+  );
+});

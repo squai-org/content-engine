@@ -39,8 +39,8 @@ export function graphInstagram(deps: Deps): NetworkClient {
     const response = method === 'GET' ? await request(`${url}?${query}`) : await request(url, { method, body: query });
     const body = (await response.json().catch(() => ({}))) as Payload;
     if (!response.ok || body.error) {
-      const error = body.error as { message?: string; code?: number } | string | undefined;
-      const text = (typeof error === 'string' ? error : error?.message) ?? `HTTP ${response.status}`;
+      const error = body.error as { message?: string; error_user_msg?: string; code?: number } | string | undefined;
+      const text = (typeof error === 'string' ? error : error?.error_user_msg || error?.message) ?? `HTTP ${response.status}`;
       if (typeof error === 'object' && error.code === 190) throw new ChannelDisconnected(`Instagram: ${text}`);
       throw new Error(`Instagram: ${text}`);
     }

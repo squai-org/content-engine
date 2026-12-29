@@ -101,7 +101,7 @@ Cómo se componen se cambia en Biblioteca → General → Skills, en `composicio
 
 ### Foto de fondo
 
-Mientras compone, el agente puede pedir una foto de Pexels con `buscar_foto`, y el servidor la descarga en la carpeta de la pieza: solo `https://images.pexels.com`, sin redirecciones, `content-type` `image/*`, hasta 15 MB y 25 s. No hay enlace remoto de respaldo.
+El agente pide fotos de archivo con `buscar_foto`. Configura `FUENTES_DE_FOTOS` con hosts HTTPS exactos y sus licencias, por ejemplo `images.pexels.com=Pexels License;fotos.example.org=CC0`. Sin configurar se usa Pexels. Vacío desactiva la búsqueda. Elige solo fuentes cuya licencia permita publicar el material. El servidor conserva URL y licencia en `foto/fuentes.txt` junto a la composición. La descarga admite `image/*`, sin redirecciones, hasta 15 MB y 25 s.
 
 La persona puede subir su propia foto desde la ventana del post (`POST /api/items/:id/photo?name=foto.jpg`, con el archivo como cuerpo): jpg, png o webp, hasta 15 MB, y el contenido debe ser la imagen que dice la extensión. Se rechaza con 409 si la pieza se está produciendo o ya se publicó. Con foto subida el agente no busca otra y el render la lee del disco con los mismos límites. Si la pieza ya estaba producida (revisión, ajustes o aprobada), cambiar la foto la manda a ajustes con la anotación «Cambió la foto de fondo: recomponer»: el productor vuelve a componer sobre la foto nueva, y el copy y el texto de las láminas quedan igual. Al cambiar el formato de la pieza, la foto o el video grabado quedan guardados, pero solo cuentan en el formato al que pertenecen.
 

@@ -17,7 +17,7 @@ import {
   unrequestedSlideChanges,
   localClock,
   performanceOf,
-  proposalViolations,
+  textProblems,
 } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { tickWeekly } from '../src/server/automations.ts';
@@ -32,25 +32,13 @@ import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { ensureInitialFiles } from '../src/server/workspace.ts';
-import { activate, copies, fixtureDesignRules, login, PHOTO, proposal, reach, setup, slide } from './support.ts';
+import { activate, copies, login, PHOTO, proposal, reach, setup, slide } from './support.ts';
 
-const design = fixtureDesignRules();
-
-test('reglas de la propuesta', () => {
-  assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides, design), []);
-  assert.equal(proposalViolations('carrusel', 'Copy 🙂🙂', proposal.slides, design).length, 1);
-  assert.equal(proposalViolations('post', 'Copy', [{ ...slide, title: 'Hola 🚀' }], design).length, 1);
-  assert.equal(proposalViolations('carrusel', 'Copy', [slide], design).length, 1);
-  assert.equal(proposalViolations('post', '', [slide], design).length, 1);
-});
-
-test('un carrusel lleva entre 4 y 8 láminas', () => {
-  const slides = (count: number) => Array.from({ length: count }, () => slide);
-  const rule = 'Un carrusel necesita entre 4 y 8 láminas.';
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(3), design), [rule]);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(4), design), []);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(8), design), []);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(9), design), [rule]);
+test('el límite del copy depende de la red y conserva los emojis', () => {
+  assert.deepEqual(textProblems('🙂🙂 ' + 'a'.repeat(2995), 'linkedin'), []);
+  assert.match(textProblems('a'.repeat(3001), 'linkedin')[0], /3000/);
+  assert.deepEqual(textProblems('a'.repeat(2200), 'instagram'), []);
+  assert.match(textProblems('a'.repeat(2201), 'instagram')[0], /2200/);
 });
 
 test('el prompt no pide kicker y el esquema acepta láminas sin kicker', async () => {
@@ -165,12 +153,12 @@ test('reintenta con las reglas incumplidas y falla a error', async () => {
   const prompts: string[] = [];
   const { ctx, clock } = setup(async ({ prompt }) => {
     prompts.push(prompt);
-    return { ...proposal, copies: copies('Uno 🙂 dos 🙂') };
+    return { ...proposal, copies: copies('x'.repeat(2201)) };
   });
   const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   await ctx.queue.work();
   assert.equal(prompts.length, 2);
-  assert.match(prompts[1], /máximo un emoji/);
+  assert.match(prompts[1], /2200/);
   clock.advance(3600000);
   await ctx.queue.work();
   clock.advance(3600000);
@@ -183,7 +171,7 @@ test('el executor recibe el prompt completo, con el contrato del JSON Schema al 
   const inputs: { prompt: string; schema: object }[] = [];
   const { ctx } = setup(async ({ prompt, schema }) => {
     inputs.push({ prompt, schema });
-    return inputs.length === 1 ? { ...proposal, copies: copies('Uno 🙂 dos 🙂') } : structuredClone(proposal);
+    return inputs.length === 1 ? { ...proposal, copies: copies('x'.repeat(2201)) } : structuredClone(proposal);
   });
   const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   await ctx.queue.work();
@@ -194,7 +182,7 @@ test('el executor recibe el prompt completo, con el contrato del JSON Schema al 
   assert.ok(inputs[0].prompt.includes('\n\nCrea la propuesta de esta pieza: un visual y un copy por canal.'));
   assert.match(inputs[0].prompt, /Devuelve solo el JSON pedido\.\n\nTienes la carpeta [^\n]*borradores[^\n]*\n\nResponde únicamente/);
   assert.ok(inputs[0].prompt.endsWith(contract));
-  assert.match(inputs[1].prompt, /- El copy admite máximo un emoji\.\n\n/);
+  assert.match(inputs[1].prompt, /2200/);
   assert.ok(inputs[1].prompt.endsWith(contract));
   const [logged] = ctx.store.listJobEvents(ctx.store.listJobs()[0].id).filter((event) => event.kind === 'prompt');
   assert.ok(!logged.body.includes('JSON Schema'), 'el registro no repite el contrato');

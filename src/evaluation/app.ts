@@ -133,7 +133,7 @@ export const CRITERIA_FILE = `.claude/agents/${JUDGE}.md`;
 /** Las variables del servidor que cambian cómo se produce una pieza. Las demás, con sus llaves, no entran. */
 const PASSED = [
   'TIMEZONE', 'CLAUDE_BIN', 'AGENT_MAX_BUDGET_USD', 'CHROMIUM_PATH', 'FFMPEG_PATH', 'HEADLESS_SHELL_PATH',
-  'TRANSCRIBE_MODEL', 'TRANSCRIBE_LANGUAGE', 'FUENTES_DE_SONIDO', 'APRENDIZAJES_ACTIVOS',
+  'TRANSCRIBE_MODEL', 'TRANSCRIBE_LANGUAGE', 'FUENTES_DE_SONIDO', 'FUENTES_DE_FOTOS', 'APRENDIZAJES_ACTIVOS',
 ];
 
 export type Ports = Partial<Pick<Context, 'renderer' | 'renderFolder' | 'renderSlides' | 'settlePages' | 'photos' | 'soundSource' | 'media' | 'now'>>;
@@ -167,7 +167,7 @@ export function isolatedContext(app: App, dataDir: string, executor: Executor, p
     // Una versión anterior a la composición de láminas en carpeta no lo tiene ni lo pide.
     renderSlides: ports.renderSlides ?? app.render.slidesRenderer?.(config.chromiumPath),
     settlePages: ports.settlePages ?? app.render.pageSettler?.(config.chromiumPath),
-    photos: ports.photos ?? app.engines.downloadPhoto,
+    photos: ports.photos ?? ((url) => app.engines.downloadPhoto(url, config.photoSources)),
     soundSource: ports.soundSource ?? app.engines.downloadSound,
     readPage: async () => { throw new Error('La evaluación no abre enlaces.'); },
     media: ports.media ?? app.engines.mediaTools(config),

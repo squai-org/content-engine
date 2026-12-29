@@ -209,7 +209,7 @@ test('una pieza sin servicio puede dar un dato de una ficha de su perfil, y uno 
   ctx.workspace.profile(beta).write('servicios', 'taller.md', sheet('Taller', '900'), 'archivos');
   const produce = async (copy: string, extra: object = {}) => {
     asked.length = 0;
-    agents.productor = () => ({ copies: copies(copy, `${acme}/instagram`), rules: [], script: '', slides: [slide], revision: '' });
+    agents.productor = () => ({ figures: [{ text: copy.match(/\d+ dólares/)![0], source: 'servicios/taller.md' }], copies: copies(copy, `${acme}/instagram`), rules: [], script: '', slides: [slide], revision: '' });
     const { id } = await api<Item>('POST', 'items', { profile_id: acme, title: 'Precio', format: 'post', ...extra }, 201);
     lifecycle.requestRun(ctx, 'produce', id);
     await ctx.queue.work();
@@ -376,7 +376,7 @@ test('el rendimiento que recibe el planner no nombra notas editoriales que ningu
   assert.match(bare, /Publicada/);
   assert.doesNotMatch(bare, /sin definir|Gancho:|Pilar:|Situación:|CTA:/);
   ctx.store.updateItem(id, { hook: NEW_HOOK });
-  assert.match((await plan())!, new RegExp(`Gancho: ${NEW_HOOK} 4,0 % \\(1\\)`));
+  assert.doesNotMatch((await plan())!, /Gancho:|4,0 %/);
   // Los resultados de un perfil no llegan a la parrilla de otro.
   ctx.store.setPlannerProfiles([brand(ctx)]);
   assert.doesNotMatch((await plan()) ?? '', new RegExp(`Publicada|${NEW_HOOK}`));

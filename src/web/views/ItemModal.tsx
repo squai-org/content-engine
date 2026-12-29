@@ -969,7 +969,7 @@ export function ItemModal({
                     onChange={(event) => setText(channelId(shown), 'copy', event.target.value)}
                   />
                   <small className="muted">
-                    {shownText.copy.length} / {MAX_CAPTION}
+                    {shownText.copy.length} / {MAX_CAPTION[shown.network]}
                   </small>
                 </label>
               )}

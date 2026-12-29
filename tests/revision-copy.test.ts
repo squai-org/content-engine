@@ -97,6 +97,27 @@ test('cambiar la skill de copy del perfil cambia el siguiente texto sin reinicia
   assert.equal(of(await piece(id), 'squai').copy, 'Un dato');
 });
 
+test('LinkedIn recibe 3000 caracteres y quien escribe y corrige recibe ficha y red sin buscarlas', async () => {
+  const { ask, correct, piece, provide, ctx } = await scene();
+  const files = ctx.workspace.profile('squai');
+  files.write('bases', 'ficha.md', '# Voz propia de Squai', 'archivos');
+  ctx.workspace.files(null).write('redes', 'linkedin.md', '# Regla propia de LinkedIn', 'archivos');
+  const seen: string[] = [];
+  provide(({ prompt }) => {
+    seen.push(prompt);
+    return { title: 'T', ...answer('a'.repeat(3000)) };
+  });
+  const card = (await ask()).cards[0] as Assigned;
+  assert.equal(card.status, 'hecho');
+  const id = card.piece!.id;
+  assert.equal(of(await piece(id), 'squai').copy.length, 3000);
+  files.write('bases', 'ficha.md', '# Voz actualizada de Squai', 'archivos');
+  await correct(id, 'Revisar');
+  assert.match(seen[0], /Voz propia de Squai/);
+  assert.match(seen[1], /Voz actualizada de Squai/);
+  for (const prompt of seen) assert.match(prompt, /Regla propia de LinkedIn/);
+});
+
 test('el estilo no bloquea un texto; uno vacío o que no cabe en la red, sí', async () => {
   const { ask, piece, provide } = await scene();
   provide(() => ({ title: 'T', ...answer('🚀🚀🚀🚀 #a #b #c #d #e #f #g') }));
@@ -203,13 +224,14 @@ test('corregir el texto de la cuenta de otro perfil usa solo los documentos de e
   ctx.workspace.profile('squai').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE SQUAI', 'archivos');
   ctx.workspace.profile('ana').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE ANA', 'archivos');
   const id = await twoChannels();
+  await api('PATCH', `items/${id}/publications/squai/linkedin`, { copy: BASE + ' Fueron 17 días.' });
   await api('PATCH', `items/${id}`, { hook: 'APERTURA PRIVADA DEL DUEÑO' });
   let input: ExecutorInput | undefined;
   const opened: unknown[] = [];
   provide(async (received) => {
     input = received;
     for (const { id } of (await useTool(received, 'buscar', { texto: 'SEÑUELO' })).resultados) opened.push(await useTool(received, 'abrir', { id }));
-    return answer('Otro texto de Ana');
+    return { ...answer('Otro texto de Ana. Fueron 17 días.'), figures: [{ text: '17 días', source: 'pieza' }] };
   });
   const { cards: [card] } = await send('Más corto', { name: 'corregir_texto', args: { pieza: id, canal: 'ana/linkedin', version: 0, pedido: 'Más corto' } });
   assert.equal((card as Assigned).status, 'hecho', JSON.stringify(card));
@@ -221,7 +243,7 @@ test('corregir el texto de la cuenta de otro perfil usa solo los documentos de e
   assert.doesNotMatch(input!.prompt, /APERTURA PRIVADA DEL DUEÑO/);
   assert.match(JSON.stringify(opened), /SEÑUELO DE ANA/);
   assert.doesNotMatch(JSON.stringify(opened), /SEÑUELO DE SQUAI/);
-  assert.equal(of(await piece(id), 'ana').copy, 'Otro texto de Ana');
+  assert.equal(of(await piece(id), 'ana').copy, 'Otro texto de Ana. Fueron 17 días.');
 });
 
 test('sin otro canal aprobado, cambiar el texto devuelve la pieza a revisión y aprobarla la deja lista', async () => {
@@ -236,4 +258,15 @@ test('sin otro canal aprobado, cambiar el texto devuelve la pieza a revisión y 
   assert.deepEqual(texts(edited), [[1, BASE, null], [2, 'Escribo yo', 1]]);
   await api('PATCH', `items/${id}`, { status: 'aprobada' });
   assert.deepEqual([(await piece(id)).status, of(await piece(id), 'squai').withdrawn], ['aprobada', false]);
+});
+
+test('si LinkedIn rechaza la longitud se conserva la versión y se ve el motivo', async () => {
+  const { ask, api, piece, ctx, linkedin } = await scene();
+  const { id } = ((await ask()).cards[0] as Assigned).piece!;
+  linkedin.failure = 'LinkedIn: el texto supera el límite de caracteres';
+  await api('POST', `items/${id}/schedule`, { at: 'ahora', seen: (await api('GET', `items/${id}/output`)).seen });
+  await publishDue(ctx);
+  const rejected = await piece(id);
+  assert.match(of(rejected, 'squai').error ?? '', /supera el límite/);
+  assert.deepEqual(texts(rejected), [[1, BASE, null]]);
 });

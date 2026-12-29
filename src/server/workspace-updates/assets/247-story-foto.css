@@ -1,0 +1,24 @@
+/* Panel de la story de foto. */
+.story-foto .texto {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  padding: 36px 40px;
+  border-radius: 28px;
+  font-family: var(--fuente, sans-serif);
+  color: #fff;
+  background: rgba(0,0,0,0.58);
+  --resaltado: #ffd84d;
+}
+.story-foto .texto[data-tono="oscuro"] {
+  color: #111;
+  background: rgba(255,255,255,0.82);
+  --resaltado: #1f4fff;
+}
+.story-foto .texto h1 { margin: 0; font-size: 64px; line-height: 1.08; font-weight: 800; }
+.story-foto .texto mark { background: none; color: var(--acento, var(--resaltado)); }
+.story-foto .texto .kicker { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.85; }
+.story-foto .texto .body { margin: 0; font-size: 38px; line-height: 1.25; }

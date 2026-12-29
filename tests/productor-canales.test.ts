@@ -140,7 +140,10 @@ test('si el encargo no logra el copy de la otra cuenta, la pieza llega a revisi�
 
 test('las cifras del copy de otra cuenta se validan contra la pieza y las bases de ese perfil, no contra las del dueño', async () => {
   const { ctx, inputs } = world((input) =>
-    forJose(input) ? answer({ [JOSE]: 'Llevo 9 años en esto. Grupos de hasta 15 personas. Somos 12 personas.' }) : answer({ [MARCA]: 'Somos un equipo de 12 personas.' }));
+    forJose(input) ? {
+      ...answer({ [JOSE]: 'Llevo 9 años en esto. Grupos de hasta 15 personas. Somos 12 personas.' }),
+      figures: [{ text: '9 años', source: 'ficha.md' }, { text: '12 personas', source: 'pieza' }, { text: '15 personas', source: 'icp.md' }],
+    } : answer({ [MARCA]: 'Somos un equipo de 12 personas.' }));
   ctx.workspace.files('jose-rico').write('bases', 'ficha.md', '# Ficha\n\nFicha de José: llevo 9 años en esto.\n', 'archivos');
   ctx.workspace.profile('squai').write('bases', 'icp.md', '# ICP\n\nSomos 12 personas. Grupos de hasta 15 personas.\n', 'archivos');
   const item = lifecycle.create(ctx, { title: 'Amplificada', format: 'carrusel', service: 'Grow' }, AMPLIFICADA);

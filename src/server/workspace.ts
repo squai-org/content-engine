@@ -10,6 +10,8 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
+import { profileCriteria } from './workspace-updates/criterios-del-perfil.ts';
+import { assetText } from './workspace-updates/assets.ts';
 import { INITIAL_FILES, profileFiles } from './initial-files.ts';
 import { AUDIO_SKILL, NATIVE_SKILL, PROPOSAL_SKILL, RECORDED_SKILL } from './workspace-updates/skills-de-video.ts';
 import { LINKEDIN_SKILL, linkedinSkillPath } from './workspace-updates/218-texto-de-linkedin.ts';
@@ -38,6 +40,7 @@ import {
   type VersionSource,
   type LibraryScope,
   VALUE_SCHEMAS,
+  SISTEMA_DE_DISENO,
   type Values,
   type ValueSchema,
 } from './domain.ts';
@@ -844,7 +847,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       const copied = COPIED.flatMap((path) => {
         const file = `${from}/${path}`;
         return path.endsWith('.md') ? (existsSync(join(root, file)) ? [file] : []) : filesUnder(root, file);
-      }).filter((file) => file !== ctaSkillPath(copyFrom) && file !== weeklyPlanPath(SQUAI.id));
+      }).filter((file) => file !== ctaSkillPath(copyFrom) && file !== weeklyPlanPath(SQUAI.id) && file !== `${profileDir(SQUAI.id)}/skills/investigacion-semanal/SKILL.md`);
       for (const file of copied) {
         // Las skills nombran sus referencias por ruta: en la copia apuntan a las de la copia.
         const content = readFileSync(join(root, file), 'utf8').replaceAll(`${from}/`, `${dir}/`);
@@ -854,6 +857,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     }
     const files = {
       ...profileFiles(id),
+      ...profileCriteria(id, (path) => existsSync(join(root, path))),
+      [`${dir}/templates/tokens.css`]: assetText('247-story-foto.css'),
       [ctaSkillPath(id)]: ctaSkill(id),
       ...(existsSync(join(root, SKILLS, 'copy-linkedin')) ? {} : { [linkedinSkillPath(id)]: withCtaSkill(LINKEDIN_SKILL) }),
     };
@@ -993,10 +998,10 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       },
 
       /** El texto de las bases que mantiene una persona: sin fichas de servicio, research (fuera de las bases) ni aprendizajes. */
-      humanBases(): string[] {
+      humanBases(): Named[] {
         return list('bases')
           .filter((name) => !AGENT_BASES.includes(name))
-          .map((name) => read('bases', name) ?? '');
+          .map((name) => ({ name, text: read('bases', name) ?? '' }));
       },
 
       /** Las skills que el manifiesto le da a un paso de un video, con su texto; null si el perfil no tiene esa. */
@@ -1027,7 +1032,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
             return list ? [{ name, text: `# Aprendizajes\n\nReglas aprobadas por una persona a partir de sus correcciones.\n\n${list}` }] : [];
           }
           const text = valid('bases', name) ? read('bases', name) : null;
-          return text?.trim() ? [{ name, text: body(text) }] : [];
+          return text?.trim() ? [{ name, text: name === SISTEMA_DE_DISENO.document ? text.trim() : body(text) }] : [];
         };
         const skill = (name: string): AgentSkill[] => {
           const found = valid('skills', name) ? findSkill(name) : null;

@@ -101,7 +101,7 @@ test('el rendimiento usa la ventana, el ranking y la muestra configurados en el 
   assert.match(prompt, /Rendimiento reciente \(últimos 7 días, 2 piezas publicadas/);
   assert.doesNotMatch(prompt, /Muestra chica/);
   assert.doesNotMatch(prompt, /· vieja/);
-  assert.match(prompt, /Títulos recientes que no se repiten:\n(reciente|otra|vieja)\n\n/);
+  assert.match(prompt, /Títulos recientes:\n(reciente|otra|vieja)\n\n/);
 
   const app = await call('/insights?refresh=1&profile=squai');
   const { performance } = app.body as InsightsView;

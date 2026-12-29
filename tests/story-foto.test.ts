@@ -216,10 +216,10 @@ test('la actualización 137 agrega al sistema de diseño el tamaño del texto de
   writeFileSync(path, without);
 
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 137));
-  const values = ctx.workspace.profile('squai').values(SISTEMA_DE_DISENO);
-  assert.equal(values.number('story_foto.texto_ancho_minimo'), 400);
-  assert.equal(values.number('story_foto.texto_alto_minimo'), 160);
-  assert.equal(values.number('story_foto.texto_alto_sin_ubicacion'), 420);
+  const design = ctx.workspace.profile('squai').read('bases', SISTEMA_DE_DISENO.document)!;
+  assert.match(design, /^story_foto\.texto_ancho_minimo: 400$/m);
+  assert.match(design, /^story_foto\.texto_alto_minimo: 160$/m);
+  assert.match(design, /^story_foto\.texto_alto_sin_ubicacion: 420$/m);
 
   revertWorkspaceUpdate(ctx, 137);
   assert.equal(readFileSync(path, 'utf8'), without);

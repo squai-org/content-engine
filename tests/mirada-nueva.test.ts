@@ -8,6 +8,8 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Context } from '../src/server/context.ts';
 import type { ItemSeed } from '../src/server/db.ts';
 import type { Item } from '../src/server/domain.ts';
+import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
+import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { produceNew, proposal, setup } from './support.ts';
@@ -15,7 +17,7 @@ import { produceNew, proposal, setup } from './support.ts';
 const CRITIC = '.claude/agents/critico.md';
 
 /** Una app con el crítico encendido o como viene, que responde `answer`; guarda qué recibió cada quien. */
-function world(enabled: boolean, answer: () => object = () => ({ observaciones: ['Lámina 2: el título se pierde sobre el fondo.'] })) {
+function world(enabled: boolean, answer: () => object = () => ({ observaciones: ['Lámina 2: el título se pierde sobre el fondo.'] }), post = false) {
   const critics: ExecutorInput[] = [];
   const composing: ExecutorInput[] = [];
   const env = setup(async (input) => {
@@ -24,7 +26,7 @@ function world(enabled: boolean, answer: () => object = () => ({ observaciones: 
       return answer();
     }
     if (input.writable) composing.push(input);
-    return input.writable ? {} : structuredClone(proposal);
+    return input.writable ? {} : post ? { ...proposal, slides: proposal.slides.slice(0, 1) } : structuredClone(proposal);
   }, {}, { composes: true });
   const file = INITIAL_FILES[CRITIC];
   writeFileSync(join(env.ctx.workspace.root, CRITIC), enabled ? file.replace('enabled: false', 'enabled: true') : file);
@@ -80,4 +82,31 @@ test('de un video ve sus fotogramas', async () => {
   assert.equal(critics.length, 1);
   assert.equal(critics[0].media?.[0].data, Buffer.from('cuadro').toString('base64'));
   assert.match(composing[1].prompt, /el título se pierde/);
+});
+
+test('la actualización conserva la marca y el crítico recibe los criterios del perfil en el siguiente encargo', async () => {
+  const { ctx, critics } = world(true, () => ({ observaciones: [] }), true);
+  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  ctx.workspace.createProfile('ana');
+  const general = ctx.workspace.files(null);
+  const files = ctx.workspace.profile('squai');
+  const update = WORKSPACE_UPDATES.filter(({ number }) => number === 247);
+  general.write('skills', 'rendimiento', '# Rendimiento propio', 'archivos');
+  const tokens = files.read('templates', 'tokens.css')!;
+  const before = general.read('manifiesto', 'manifiesto.md');
+  applyWorkspaceUpdates(ctx, update);
+  applyWorkspaceUpdates(ctx, update);
+  assert.equal(general.read('skills', 'rendimiento'), '# Rendimiento propio');
+  assert.ok(files.read('templates', 'tokens.css')!.startsWith(tokens));
+  assert.match(files.read('templates', 'tokens.css')!, /story-foto/);
+  assert.ok(files.agentContext('planner').skills.some(({ name }) => name === 'investigacion-semanal'));
+  await produced(ctx, { title: 'Primero', format: 'post' });
+  files.write('skills', 'revision-visual', '# Revisión\n\nComprueba la firma violeta', 'archivos');
+  await produced(ctx, { title: 'Segundo', format: 'post' });
+  assert.doesNotMatch(critics[0].prompt, /firma violeta/);
+  assert.match(critics[1].prompt, /firma violeta/);
+  assert.doesNotMatch(ctx.workspace.profile('ana').read('skills', 'revision-visual')!, /firma violeta/);
+  revertWorkspaceUpdate(ctx, 247);
+  assert.equal(general.read('manifiesto', 'manifiesto.md'), before);
+  assert.equal(files.read('templates', 'tokens.css'), tokens);
 });

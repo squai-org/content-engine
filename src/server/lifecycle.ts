@@ -43,6 +43,7 @@ import {
   type Look,
   hasRecordedVideo,
   NETWORK_LABEL,
+  copyLimitProblems,
   type Network,
   type Publication,
   isRecompose,
@@ -667,8 +668,13 @@ function requireComplete(ctx: Context, item: Item): void {
     return;
   }
   if (item.format === 'story') return;
-  const empty = ctx.store.listPublications(item.id).filter((publication) =>
-    publication.profile_id !== item.profile_id && !isSent(publication) && !publication.copy.trim());
+  const pending = ctx.store.listPublications(item.id).filter((publication) => !isSent(publication));
+  for (const { copy, network } of pending) {
+    const [problem] = copyLimitProblems(copy, network);
+    if (problem) throw new LifecycleError(problem, 409);
+  }
+  const empty = pending.filter((publication) =>
+    publication.profile_id !== item.profile_id && !publication.copy.trim());
   if (!empty.length) return;
   throw new LifecycleError(`Falta el copy de ${empty.map((publication) => channels.where(ctx, publication)).join(' y de ')}. Escríbelo, pide ajustes en el copy o desactiva ese canal.`, 409);
 }

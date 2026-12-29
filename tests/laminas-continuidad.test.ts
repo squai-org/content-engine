@@ -233,7 +233,7 @@ test('una pieza aprobada antes de componer en carpeta recibe la skill y las inst
   const general = ctx.workspace.files(null);
   general.write('skills', SLIDES_SKILL, `---\nname: ${SLIDES_SKILL}\ndescription: Láminas.\n---\n\nCompón.\n`, 'archivos');
   const manifest = general.read('manifiesto', 'manifiesto.md') ?? '';
-  general.write('manifiesto', 'manifiesto.md', manifest.replace('## productor\n', `## productor\n- carrusel: ${SLIDES_SKILL}\n`), 'archivos');
+  general.write('manifiesto', 'manifiesto.md', manifest.replace(/^## productor$/m, `## productor\n- carrusel: ${SLIDES_SKILL}`), 'archivos');
   await correct(id, { target: 'general', text: 'Más aire' });
   assert.match(composing[1].prompt, new RegExp(SLIDES_SKILL));
   assert.doesNotMatch(composing[1].instructions ?? '', /INSTRUCCIONES-DE-ANTES/);

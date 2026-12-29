@@ -135,7 +135,7 @@ Lo que se borra cuando la pieza sale en todos sus canales, incluidas las amplifi
 _Avoid_: archivado, borrado de la pieza (borrar la quita entera)
 
 **Foto de fondo**:
-La foto sobre la que se compone un post con foto o una story de foto. En el post la busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza y se compone sobre esa. En la story de foto siempre la sube la persona, desde la pieza o como adjunto del hilo (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
+La foto sobre la que se compone un post con foto o una story de foto. En el post la busca el agente en una fuente con licencia configurada (Pexels de fábrica) o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza y se compone sobre esa. En la story de foto siempre la sube la persona, desde la pieza o como adjunto del hilo (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:
@@ -256,7 +256,7 @@ El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a
 _Avoid_: segmento, perfil, público
 
 **Rendimiento reciente**:
-Lo que rindieron las piezas publicadas en los últimos días, cruzadas por permalink con las métricas de cada canal. Se muestran las mejores y las peores por (guardados + compartidos) / alcance en Instagram y por compartidos / alcance en LinkedIn, los agregados por formato y por las **notas editoriales** que lleven las piezas (pilar, CTA, gancho y situación), las conversiones registradas y un aviso si la muestra es chica. Cuántos días, cuántas mejores y peores y la muestra mínima salen de la planificación del perfil (al nacer, 28 días, 5 y 10 piezas). Cómo usarlo al planificar lo dice la skill `rendimiento`. El planner lo recibe en su prompt y Analítica muestra el mismo cálculo; sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
+Lo que rindieron las piezas publicadas en los últimos días, cruzadas por permalink con las métricas de cada canal. Se muestran las mejores y las peores por (guardados + compartidos) / alcance en Instagram y por compartidos / alcance en LinkedIn, los agregados por formato y por las **notas editoriales** que lleven las piezas (pilar, CTA, gancho y situación), las conversiones registradas y un aviso si la muestra es chica. Cuántos días, cuántas mejores y peores y la muestra mínima salen de la planificación del perfil (al nacer, 28 días, 5 y 10 piezas). El planner recibe las métricas por publicación y cuenta, las fechas y el aviso de muestra chica. La estrategia y la skill `rendimiento` orientan su lectura. Los rankings y agregados quedan en Analítica e informes. Sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
 _Avoid_: métricas (para el cálculo completo), performance, KPIs
 
 **Ficha del perfil**:
@@ -272,7 +272,7 @@ Lo que pasó con cada dato de la taxonomía de un perfil al recuperarlo como con
 _Avoid_: informe, reporte de migración
 
 **Cifra sin respaldo**:
-Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cantidad de personas o empresas, años de experiencia) que el agente escribió en la pieza y no está en la ficha del servicio de la pieza, o en las del perfil si la pieza no nombra servicio (fuera de lo que nunca se afirma y de los datos con la vigencia vencida), en las bases que mantiene una persona ni, dentro de una lámina, en su `source`. La idea de la pieza, el research semanal, los aprendizajes y las fichas de otros servicios que el de la pieza no respaldan cifras. El agente reintenta con la lista; si insisten, la pieza llega igual a revisión con un aviso.
+Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. Solo se admiten las bases y fichas autorizadas del perfil y, para una amplificación, la pieza terminada. No bastan la idea, el research semanal ni una atribución escrita sobre la imagen. En la producción de láminas se reintenta y, si persiste, queda un aviso para la revisión. Ver [ADR 0020](docs/adr/0020-criterios-creativos-en-documentos.md).
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:

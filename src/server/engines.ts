@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Page } from 'playwright-core';
-import type { Config } from './config.ts';
+import { type Config, licensedPhoto, photoSources } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type SoundSource } from './domain.ts';
 import { BACKDROP_TYPES } from './media.ts';
 import { mp4Index } from './mp4.ts';
@@ -18,20 +18,14 @@ import {
   decodesImage,
   encodeJpeg,
   type MediaTools,
-  type Photos,
   markFrames,
   measureImage,
   renderEnvironment,
   withBrowser,
 } from './render.ts';
 
-const PHOTO_HOST = 'images.pexels.com';
 const PHOTO_TIMEOUT_MS = 25_000;
 
-/**
- * Baja la foto y la devuelve como data URI. Solo images.pexels.com, sin redirecciones, máximo 15 MB,
- * 25 s y content-type image/*; cualquier otra cosa lanza un error claro (no hay enlace remoto de respaldo).
- */
 const SOUND_TIMEOUT_MS = 30_000;
 
 /** Baja el audio de una fuente autorizada: https, sin redirecciones y en 30 s. El tamaño y el formato los comprueba quien lo guarda. */
@@ -41,14 +35,12 @@ export const downloadSound: SoundSource = async (url) => {
   return response.body as import('node:stream/web').ReadableStream;
 };
 
-export const downloadPhoto: Photos = async (url) => {
-  let address: URL | undefined;
-  try {
-    address = new URL(url);
-  } catch {}
-  if (address?.protocol !== 'https:' || address.hostname !== PHOTO_HOST) {
-    throw new Error(`La foto debe venir de https://${PHOTO_HOST} (${url}).`);
+/** Baja una imagen de una fuente con licencia y la devuelve como data URI, sin seguir redirecciones. */
+export const downloadPhoto = async (url: string, sources = photoSources()): Promise<string> => {
+  if (!licensedPhoto(url, sources)) {
+    throw new Error(`La foto debe venir de una fuente autorizada: ${Object.keys(sources).join(', ') || 'ninguna'}.`);
   }
+  const address = new URL(url);
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(new Error(`La descarga de la foto superó los ${PHOTO_TIMEOUT_MS / 1000} s.`)),

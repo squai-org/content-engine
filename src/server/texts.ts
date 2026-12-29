@@ -3,11 +3,13 @@
  * versiones. Cómo se escribe y cómo se corrige lo dicen las skills del perfil; aquí solo se comprueba que haya un texto
  * que el canal pueda recibir.
  */
-import { ask, contextBrief, finishedPieceBrief, itemBrief, type Media, type Run } from './agents.ts';
+import { ask, contextBrief, destinationBrief, finishedPieceBrief, finishedPieceText, itemBrief, type Media, type Run } from './agents.ts';
 import type { AssignmentKind } from './assignments.ts';
 import { catalogSize, identify, type Opened } from './catalog.ts';
 import type { Context } from './context.ts';
-import { type Assignment, type ChannelKey, channelId, type CopyRef, type CopyText, InputError, isNetwork, NETWORK_LABEL, textProblems, type UsedReference } from './domain.ts';
+import { type Assignment, type Item, type Figure, localClock, type ChannelKey, channelId, type CopyRef, type CopyText, InputError, isNetwork, NETWORK_LABEL, textProblems, type UsedReference } from './domain.ts';
+import { FIGURES_SCHEMA, figureSources, unsupportedFigures } from './figures.ts';
+import { perfilDePieza } from './insumos.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as facts from './memory-facts.ts';
 import { schemaOf, section } from './ideas.ts';
@@ -17,6 +19,7 @@ import { answersOnly, type CitedSource, type Materials, SOURCES_SCHEMA, WEB_BRIE
 
 const string = { type: 'string' };
 const ANSWER = {
+  figures: FIGURES_SCHEMA,
   copy: { ...string, description: 'El texto completo, listo para publicarse.' },
   first_comment: { ...string, description: 'El primer comentario; vacío si no lleva.' },
   motivo: { ...string, description: 'En una o dos frases, para la persona: qué decidiste.' },
@@ -26,13 +29,17 @@ const ANSWER = {
 const TEXT_SCHEMA = schemaOf({ title: { ...string, description: 'Un título corto para reconocer la pieza; no se publica.' }, ...ANSWER });
 export const CORRECTION_SCHEMA = schemaOf(ANSWER);
 export type Written = { text: CopyText; title: string; note: string; sources: UsedReference[] };
-type Answer = { title?: string; copy?: string; first_comment?: string; motivo?: string; aclaracion?: string; fuentes?: CitedSource[] };
+type Answer = { figures?: Figure[]; title?: string; copy?: string; first_comment?: string; motivo?: string; aclaracion?: string; fuentes?: CitedSource[] };
 
 /** Le pide el texto al agente. Devuelve su pregunta o un texto que el canal puede recibir. */
-export async function write(run: Run, profile_id: string, refs: string[], materials: Materials, schema: object, context: string, lines: string[], media: Media[] = []): Promise<{ question: string } | Written> {
+export async function write(run: Run, destination: ChannelKey, item: Item | null, refs: string[], materials: Materials, schema: object, context: string, lines: string[], media: Media[] = []): Promise<{ question: string } | Written> {
   const { ctx } = run;
+  const { profile_id, network } = destination;
+  const own = item?.profile_id === profile_id ? item : null;
+  const files = own ? perfilDePieza(ctx, own) : ctx.workspace.profile(profile_id);
   const prompt = [
     context,
+    destinationBrief(files, profile_id, network),
     ...lines,
     section('Materiales que señaló el coordinador', identify(ctx, profile_id, refs).map((ref) => JSON.stringify(ref)).join('\n')),
     materials.references.brief,
@@ -45,7 +52,16 @@ export async function write(run: Run, profile_id: string, refs: string[], materi
   const question = answer?.aclaracion?.trim();
   if (question) return { question };
   const text = { copy: answer?.copy?.trim() ?? '', first_comment: answer?.first_comment?.trim() ?? '' };
-  const problems = textProblems(text.copy);
+  const problems = textProblems(text.copy, network);
+  if (answer?.figures?.length) {
+    const sources = figureSources(files, profile_id, own?.service ?? '', localClock(ctx.now(), ctx.config.timezone).date);
+    if (item && !own) {
+      const copies = ctx.store.listPublications(item.id).filter((publication) => publication.profile_id === item.profile_id);
+      sources.set('pieza', finishedPieceText(item.spec, copies));
+    }
+    const missing = unsupportedFigures(answer.figures, [text.copy, text.first_comment], sources);
+    if (missing.length) return { question: `¿Qué fuente respalda estas cifras? ${missing.map(({ text }) => text).join(', ')}` };
+  }
   if (problems.length) throw new InputError(`El texto no se puede usar: ${problems.join(' ')} Reinténtalo.`);
   return { text, title: answer.title?.trim() ?? '', note: answer.motivo?.trim() ?? '', sources: webSources(run, answer.fuentes) };
 }
@@ -60,7 +76,7 @@ export const texto: AssignmentKind = {
     const { id, profile_id, conversation_id, message_id, brief, refs } = assignment;
     const profile = ctx.store.getProfile(profile_id);
     if (!profile) throw new InputError('El perfil ya no existe.', 404);
-    const written = await write(run, profile_id, refs, materials, TEXT_SCHEMA, contextBrief(ctx, this.agent, null, profile_id, 'texto', 'abrir'), [
+    const written = await write(run, { profile_id, network: 'linkedin' }, null, refs, materials, TEXT_SCHEMA, contextBrief(ctx, this.agent, null, profile_id, 'texto', 'abrir'), [
       `Escribe un texto de LinkedIn para ${profile.name}, según este encargo del coordinador.`,
       section('Encargo', brief),
       recentPieces(ctx, profile_id, { open: 'abrir' }).text,
@@ -97,7 +113,7 @@ export const correccion: AssignmentKind = {
     // En la cuenta de otro perfil, recibe la pieza terminada en lugar de los materiales del dueño.
     const guest = profile_id !== item.profile_id;
     const own = ctx.store.listPublications(item.id).filter((publication) => publication.profile_id === item.profile_id);
-    const written = await write(run, profile_id, guest ? [] : assignment.refs, materials, CORRECTION_SCHEMA, context, [
+    const written = await write(run, target, item, guest ? [] : assignment.refs, materials, CORRECTION_SCHEMA, context, [
       `Corrige el texto de «${item.title}» para ${NETWORK_LABEL[network]} de ${ctx.store.getProfile(profile_id)?.name ?? profile_id}, a partir de la versión ${base.number}.`,
       guest ? finishedPieceBrief(item, item.spec, own.map((publication) => ({ ...publication, channel: channelId(publication) }))) : section('Pieza', itemBrief(item)),
       section('Qué pide la persona', brief),
