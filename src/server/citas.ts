@@ -19,7 +19,7 @@ const FOUND = 8;
 const MAX_NAME = 200;
 
 export const pieceCite = (id: string, version: number): string => `pieza:${id}-v${version}`;
-export const citeOf = ({ kind, id, version }: Pick<Reference, 'kind' | 'id' | 'version'>): string => `${kind}:${id}-v${version}`;
+export const citeOf = ({ kind, id, version, link }: Pick<Reference, 'kind' | 'id' | 'version' | 'link'>): string => link ?? `${kind}:${id}-v${version}`;
 
 /** La dirección sin lo que añade una red al compartirla. Si la dirección usa parámetros para identificar, cuentan todos. */
 function placeOf(link: string): string {
@@ -55,17 +55,18 @@ export function pieceCites(ctx: Context, profile: string, text: string): PieceCi
   return [...found.values()];
 }
 
-/** Lo que se puede mirar o leer de una pieza citada. */
-export type CitedPiece = { cite: string; piece: Item; version: number; files: string[]; copy: string };
+/** Lo que se puede mirar o leer de una pieza citada. Citada por su enlace o su identificador, es lo que recibió la red. */
+export type CitedPiece = { cite: string; piece: Item; version: number | 'publicada'; files: string[]; copy: string };
 export type Unavailable = { cite: string; why: string };
 
 const NOT_HERE = 'no existe en este perfil';
 
-/** Los archivos finales que siguen en disco. De una pieza publicada mandan los que recibió la red. */
-function finalFiles(ctx: Context, piece: Item, version: number, publications: Publication[]): string[] {
+/** Los archivos finales que siguen en disco. Sin `version`, los que recibió la red. Con ella, solo los de esa versión. */
+function finalFiles(ctx: Context, piece: Item, version: number | undefined, publications: Publication[]): string[] {
   const media = mediaFolder(ctx.config);
   const kept = (assets: string[]) => assets.filter((asset) => media.has(asset)).map((asset) => media.path(asset));
-  if (version !== piece.iteration) return kept(ctx.store.listItemVersions(piece.id).find(({ iteration }) => iteration === version)?.assets ?? []);
+  if (version === piece.iteration) return kept(piece.assets);
+  if (version !== undefined) return kept(ctx.store.listItemVersions(piece.id).find(({ iteration }) => iteration === version)?.assets ?? []);
   return [...publications.map(({ assets }) => (assets?.length ? assets : piece.assets)), piece.assets].map(kept).find((files) => files.length) ?? [];
 }
 
@@ -80,13 +81,13 @@ export function openCite(ctx: Context, profile: string, { cite, id, version, per
   if (version === undefined && !published.length) return { cite, why: `«${piece.title}» no está publicada` };
   const sent = permalink ? published.filter((publication) => publication.permalink === permalink) : published;
   if (!sent.length && permalink) return { cite, why: `esa publicación de «${piece.title}» ya no está` };
-  const wanted = version ?? piece.iteration;
-  const files = finalFiles(ctx, piece, wanted, sent);
+  const current = version === undefined || version === piece.iteration;
+  const files = finalFiles(ctx, piece, version, sent);
   // Un texto no tiene archivos: su resultado es lo que se publicó, que solo se conserva de la versión vigente.
   const channels = sent.length ? sent : ctx.store.listPublications(id);
-  const copy = wanted === piece.iteration ? (channels.find((channel) => channel.copy.trim())?.copy ?? '') : '';
-  if (files.length || (piece.format === 'texto' && copy)) return { cite, piece, version: wanted, files, copy };
-  return { cite, why: wanted === piece.iteration ? `«${piece.title}» no tiene un resultado que mirar` : `ya no se conserva la versión ${wanted} de «${piece.title}»` };
+  const copy = current ? (channels.find((channel) => channel.copy.trim())?.copy ?? '') : '';
+  if (files.length || (piece.format === 'texto' && copy)) return { cite, piece, version: version ?? 'publicada', files, copy };
+  return { cite, why: current ? `«${piece.title}» no tiene un resultado que mirar` : `ya no se conserva la versión ${version} de «${piece.title}»` };
 }
 
 export const isOpen = (found: CitedPiece | Unavailable): found is CitedPiece => 'piece' in found;
@@ -105,10 +106,21 @@ export function citedPieces(ctx: Context, profile: string, text: string, self?: 
   return { found: [...found.values()], unavailable: all.filter((each): each is Unavailable => !isOpen(each)) };
 }
 
+/** Los recursos que cita un texto y ya se retiraron de la Biblioteca. La versión citada se conserva. */
+export const retiredResources = (ctx: Context, profile: string, text: string): string[] =>
+  resourceRefs(text).filter((key) => !citedResource(ctx, profile, keyed(key)));
+
+/** Cómo se le dice a la persona que falta algo que citó: con el nombre que usó en el hilo, si se conserva. */
+export function missingNotice(ctx: Context, conversation: string | null, { cite, why }: Unavailable): string {
+  const refs = conversation ? ctx.store.conversations.messages(conversation).flatMap((message) => message.refs) : [];
+  const name = refs.find((ref) => citeOf(ref) === cite)?.name;
+  return why.includes('«') && !name ? why : `${name ?? cite}, ${why}`;
+}
+
 /** Comprueba lo que cita una indicación antes de ponerla en marcha. */
 export function requireCited(ctx: Context, profile: string, text: string, self?: string): void {
   const { unavailable } = citedPieces(ctx, profile, text, self);
-  if (resourceRefs(text).some((key) => !citedResource(ctx, profile, keyed(key)))) unavailable.push({ cite: '', why: 'un recurso citado ya no está disponible en este perfil' });
+  if (retiredResources(ctx, profile, text).length) unavailable.push({ cite: '', why: 'un recurso citado ya no está disponible en este perfil' });
   if (unavailable.length) throw new InputError(`No se puede usar una referencia: ${unavailable.map(({ why }) => why).join('; ')}. No la cambies por otra sin que la persona lo diga.`, 409);
 }
 
@@ -131,7 +143,7 @@ const usable = (ctx: Context, profile: string, id: string): VisualResource | und
   ctx.workspace.profile(profile).resources.list().find((resource) => resource.id === id);
 
 /** Comprueba en el servidor lo que cita un mensaje: que sea de este perfil o de la General, y que esa versión exista. */
-export function checkReference(ctx: Context, profile: string, { kind, id, version, name }: { kind: unknown; id: string; version?: unknown; name?: unknown }): Reference {
+export function checkReference(ctx: Context, profile: string, { kind, id, version, name, link }: { kind: unknown; id: string; version?: unknown; name?: unknown; link?: unknown }): Reference {
   if (version !== undefined && (!Number.isInteger(version) || Number(version) < 0)) throw new InputError('Referencias inválidas.');
   const named = typeof name === 'string' && name.trim() ? { name: name.trim().slice(0, MAX_NAME) } : {};
   const asked = version === undefined ? undefined : Number(version);
@@ -143,6 +155,11 @@ export function checkReference(ctx: Context, profile: string, { kind, id, versio
     return { kind, id, version: wanted, ...named };
   }
   const item = requirePiece(ctx, profile, id);
+  if (link !== undefined) {
+    const sent = typeof link === 'string' ? pieceCites(ctx, profile, link).find((cite) => cite.id === id)?.permalink : undefined;
+    if (!sent) throw new InputError(`Esa publicación de «${item.title}» ya no está.`, 409);
+    return { kind: 'pieza', id, version: item.iteration, link: sent, ...named };
+  }
   // La versión 0 es la idea, que no tiene resultado: citarla es citar la pieza.
   if (asked && asked !== item.iteration && !ctx.store.listItemVersions(id).some(({ iteration }) => iteration === asked)) {
     throw new InputError(`Ya no se conserva la versión ${asked} de «${item.title}». Quítala o cita la vigente.`, 409);
@@ -179,9 +196,9 @@ export const titleOfReference = (ctx: Context, profile: string, ref: Reference):
 
 /** Las piezas de este perfil que un mensaje nombra por su cita, su identificador o su enlace. */
 export function writtenReferences(ctx: Context, profile: string, text: string): Reference[] {
-  return pieceCites(ctx, profile, text).flatMap(({ cite, id, version }) => {
+  return pieceCites(ctx, profile, text).flatMap(({ cite, id, version, permalink }) => {
     try {
-      return [checkReference(ctx, profile, { kind: 'pieza', id, version, name: cite })];
+      return [checkReference(ctx, profile, { kind: 'pieza', id, version, name: cite, link: permalink })];
     } catch (error) {
       if (error instanceof InputError) return [];
       throw error;
@@ -216,9 +233,9 @@ function exact(ctx: Context, profile: string, text: string): Mention[] | null {
     return current && citedResource(ctx, profile, { id, version }) ? [{ ...resourceMention(ctx, profile, current), version }] : [];
   }
   if (!/^https?:\/\//i.test(text) && !new RegExp(`^(?:pieza:${ID}-v\\d+|${ID})$`, 'i').test(text)) return null;
-  return writtenReferences(ctx, profile, text).flatMap(({ id, version }) => {
+  return writtenReferences(ctx, profile, text).flatMap(({ id, version, link }) => {
     const item = ownPiece(ctx, profile, id);
-    return item ? [pieceMention(ctx, item, version)] : [];
+    return item ? [{ ...pieceMention(ctx, item, version), ...(link && { link }) }] : [];
   });
 }
 

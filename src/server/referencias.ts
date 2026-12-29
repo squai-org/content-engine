@@ -5,7 +5,7 @@
  */
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import { citedPieces, type CitedPiece, type Unavailable } from './citas.ts';
+import { citedPieces, type CitedPiece, missingNotice, type Unavailable } from './citas.ts';
 import type { Context } from './context.ts';
 import { InputError, type Item } from './domain.ts';
 import { type HttpServer, type McpContent, type McpResult, serveTools, type Tool } from './mcp.ts';
@@ -60,7 +60,7 @@ function momentsTool(ctx: Context, folder: string, videos: Video[], signal?: Abo
 
 function lineOf({ cite, piece, version, images, videos, copy }: Prepared): string {
   return [
-    `- \`${cite}\`: «${piece.title}», ${piece.format}, versión ${version}.`,
+    `- \`${cite}\`: «${piece.title}», ${piece.format}, ${typeof version === 'number' ? `versión ${version}` : 'como se publicó'}.`,
     ...images.map((path, index) => `  - Imagen ${index + 1}: \`${path}\``),
     ...videos.map(({ number, path, seconds }) => `  - Video ${number}, de ${seconds} s: MP4 final \`${path}\``),
     ...(images.length || videos.length ? [] : [`  - Texto:\n${copy}`]),
@@ -79,14 +79,26 @@ function briefOf(prepared: Prepared[], unavailable: Unavailable[]): string {
  * que la persona ve en el hilo. La pieza citada no se toca ni se copia a la Biblioteca.
  */
 export async function prepareReferences(ctx: Context, item: Item, explain: (error: unknown) => string, signal?: AbortSignal): Promise<References> {
-  const { found, unavailable } = citedPieces(ctx, item.profile_id, written(item), item.id);
-  const dir = join(ctx.config.dataDir, 'cache', 'referencias', item.id);
+  const references = await openReferences(ctx, { id: item.id, profile: item.profile_id, text: written(item), self: item.id }, explain, signal);
+  for (const each of references.unavailable) ctx.store.addEvent(item.id, 'aviso', `No se usó la referencia: ${missingNotice(ctx, item.conversation_id, each)}.`);
+  return references;
+}
+
+/** Abre lo que cita un trabajo: una pieza, o un encargo que aún no la tiene. `id` nombra su carpeta temporal. */
+export async function openReferences(
+  ctx: Context,
+  { id, profile, text, self }: { id: string; profile: string; text: string; self?: string },
+  explain: (error: unknown) => string,
+  signal?: AbortSignal,
+): Promise<References & { unavailable: Unavailable[] }> {
+  const { found, unavailable } = citedPieces(ctx, profile, text, self);
+  const dir = join(ctx.config.dataDir, 'cache', 'referencias', id);
   let close = () => {};
   const cleanup = () => {
     close();
     rmSync(dir, { recursive: true, force: true });
   };
-  if (!found.length && !unavailable.length) return { brief: '', dirs: [], servers: [], cleanup };
+  if (!found.length && !unavailable.length) return { brief: '', dirs: [], servers: [], unavailable, cleanup };
   rmSync(dir, { recursive: true, force: true });
   const prepared: Prepared[] = [];
   const videos: Video[] = [];
@@ -113,10 +125,9 @@ export async function prepareReferences(ctx: Context, item: Item, explain: (erro
       if (cited.files.length && !ready.images.length && !ready.videos.length) unavailable.push({ cite: cited.cite, why: `el archivo de «${cited.piece.title}» no se puede abrir` });
       else prepared.push(ready);
     }
-    for (const { cite, why } of unavailable) ctx.store.addEvent(item.id, 'aviso', `No se usó la referencia ${cite}: ${why}.`);
     const served = videos.length ? await serveTools(REFERENCE_SERVER, [momentsTool(ctx, dir, videos, signal)], explain) : null;
     if (served) close = served.close;
-    return { brief: briefOf(prepared, unavailable), dirs: prepared.length ? [dir] : [], servers: served ? [served.server] : [], cleanup };
+    return { brief: briefOf(prepared, unavailable), dirs: prepared.length ? [dir] : [], servers: served ? [served.server] : [], unavailable, cleanup };
   } catch (error) {
     cleanup();
     throw error;

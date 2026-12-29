@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -46,13 +46,18 @@ async function world({ seconds = 20 } = {}) {
   const answers: unknown[] = [];
   const coordinator: ExecutorInput[] = [];
   const producer: ExecutorInput[] = [];
-  const hooks: { producing?: (input: ExecutorInput) => Promise<void> } = {};
+  const hooks: { producing?: (input: ExecutorInput) => Promise<void>; assigned?: (input: ExecutorInput) => Promise<void> } = {};
   const env = setup(async (input) => {
     if (input.agent === 'coordinador') {
       coordinator.push(input);
       const next = calls.shift();
       if (next) answers.push(await useTool(input, ...next));
       return { respuesta: 'Listo.', piezas: [] };
+    }
+    if (input.prompt.includes('según este encargo del coordinador')) {
+      await hooks.assigned?.(input);
+      const idea = { title: 'Idea citada', message: 'Una frase.', pillar: '', format: 'post', service: '', funnel: '', cta: '', hook: '', situation: '', scheduled_at: '', channels: [] };
+      return { aclaracion: '', idea, motivo: 'Responde a lo pedido.', referencias: [] };
     }
     if (input.writable) {
       producer.push(input);
@@ -157,6 +162,65 @@ test('«conserva la estructura de A y toma de B solo el fondo»: dos piezas con 
   assert.ok(brief.includes(`Conserva la estructura de ${cite(a)}. Toma de ${cite(b)} solo el fondo.`));
   assert.ok(brief.includes(`\`${cite(a)}\`: «Guía», carrusel, versión 1.`) && brief.includes(`\`${cite(b)}\`: «Guía», carrusel, versión 1.`));
   assert.equal(read.length >= 2, true, 'el productor abre el resultado final de las dos');
+});
+
+test('el enlace de una publicación da el archivo de ese destino, y una versión exacta nunca da otra', async () => {
+  const { ctx, make, publish, search, send, coordinator, producer, hooks } = await world();
+  const piece = await make('Reel en dos redes', 'motion');
+  const media = join(ctx.config.dataDir, 'media');
+  const [old, current] = ['viejo.mp4', piece.assets.find((asset) => asset.endsWith('.mp4')) as string];
+  writeFileSync(join(media, old), 'MP4 anterior');
+  publish(piece);
+  ctx.store.updatePublication(piece.id, 'squai', 'instagram', { assets: [old] });
+  const other = 'https://www.linkedin.com/feed/update/urn:li:share:7/';
+  ctx.store.addPublication(piece.id, 'squai', 'linkedin');
+  ctx.store.updatePublication(piece.id, 'squai', 'linkedin', { status: 'publicada', permalink: other, assets: [current] });
+
+  // Pegado, el enlace elige la pieza y conserva cuál publicación era.
+  const [mention] = await search(other);
+  assert.deepEqual([mention.id, mention.link], [piece.id, other]);
+  await send('Como @Reel', [{ ...mention, name: '@Reel' }]);
+  assert.ok(coordinator[0].prompt.includes(`"mencion":"@Reel","cita":"${other}"`));
+
+  const seen: string[] = [];
+  hooks.producing = async ({ prompt }) => { seen.push(readFileSync(/MP4 final `([^`]+)`/.exec(prompt)?.[1] ?? assert.fail('sin MP4'), 'utf8')); };
+  const latest = readFileSync(join(media, current), 'utf8');
+  for (const [cited, expected] of [[other, latest], [LINK, 'MP4 anterior'], [cite(piece), latest]]) {
+    [seen.length, producer.length] = [0, 0];
+    await make('Otra', 'motion', 'squai', `Con el ritmo de ${cited}`);
+    assert.equal(seen[0], expected, cited);
+  }
+});
+
+test('un encargo de idea recibe el resultado de lo citado y puede mirar el video; si ya no está, lo dice', async () => {
+  const { ctx, make, send, hooks, call } = await world({ seconds: 47 });
+  const reel = await make('Reel citado', 'motion');
+  const refs = [{ kind: 'pieza', id: reel.id, version: 1, name: '@Reel citado' }];
+  const [prompts, stills]: [string[], string[]] = [[], []];
+  hooks.assigned = async (input) => {
+    prompts.push(input.prompt);
+    if (input.prompt.includes('MP4 final')) stills.push(...(await moments(input, 1, [40])).images);
+  };
+  await send('Una idea a partir de @Reel citado', refs, ['encargar_idea', { encargo: `Una idea con el ritmo de ${cite(reel)}`, referencias: [] }]);
+  await ctx.queue.work('encargo');
+  assert.deepEqual(stills, ['jpg:40']);
+
+  const { path } = await send('Otra idea con @Reel citado', refs, ['encargar_idea', { encargo: `Otra idea con el ritmo de ${cite(reel)}`, referencias: [] }]);
+  lifecycle.remove(ctx, reel.id);
+  await ctx.queue.work('encargo');
+  assert.match(prompts[1], /no están disponibles[^]*No las reemplaces/);
+  const cards = ((await call('GET', path)).body as ConversationView).messages.flatMap((message) => message.cards);
+  assert.match(JSON.stringify(cards), /No se usó una referencia: @Reel citado, no existe en este perfil/);
+  assert.ok(!existsSync(join(ctx.config.dataDir, 'cache/referencias')) || !readdirSync(join(ctx.config.dataDir, 'cache/referencias')).length, 'no queda copia de lo citado');
+});
+
+test('al confirmar que se produzca, se dice si lo citado se retiró de la Biblioteca', async () => {
+  const { ctx, save, send, card } = await world();
+  const resource = save('squai', 'fondo.svg', 'navy');
+  const { id } = ctx.store.createItem({ title: 'Con fondo', format: 'carrusel', message: `El color de recurso:${resource.id}-v1` });
+  ctx.workspace.profile('squai').resources.retire(resource.id);
+  const { path } = await send('Prodúcela', [], ['proponer_produccion', { pieza: id }]);
+  assert.match((await card(path)).summary.detail, /recurso que ya se retiró de la Biblioteca/);
 });
 
 test('lo que no es del perfil no se puede citar, y sin esa cita el mismo pedido se envía', async () => {

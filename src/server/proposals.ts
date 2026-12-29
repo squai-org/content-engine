@@ -5,7 +5,7 @@
  */
 import { pieceOf } from './assignments.ts';
 import { changeLogo } from './brand.ts';
-import { citedPieces, requireCited, withCitedNames } from './citas.ts';
+import { citedPieces, missingNotice, requireCited, retiredResources, withCitedNames } from './citas.ts';
 import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
 import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, isVisual, type Item, NETWORK_LABEL, spokenSlides } from './domain.ts';
@@ -57,7 +57,10 @@ const produce: ActionKind<{ item: string }> = {
       throw new InputError(`«${item.title}» no se puede producir ahora: está en ${item.status}.`, 409);
     }
     const { unavailable } = citedPieces(ctx, profile, item.message, item.id);
-    const missing = unavailable.map(({ cite, why }) => ` Se hará sin la referencia ${cite}: ${why}.`).join('');
+    const missing = [
+      ...unavailable.map((each) => ` Se hará sin una referencia: ${missingNotice(ctx, item.conversation_id, each)}.`),
+      ...(retiredResources(ctx, profile, item.message).length ? [' Cita un recurso que ya se retiró de la Biblioteca: se usará la versión que se citó.'] : []),
+    ].join('');
     return {
       payload: { item: item.id },
       target: item.id,

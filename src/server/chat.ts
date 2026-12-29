@@ -100,7 +100,7 @@ const reference = (item: Item): Reference => ({ kind: 'pieza', id: item.id, vers
 /** Lo que la persona eligió y lo que nombró en el texto, sin repetir. De una misma pieza manda lo que eligió, con el nombre que lleva en el texto. */
 function joinReferences(chosen: Reference[], written: Reference[]): Reference[] {
   const named = chosen.map((ref) => ({ ...ref, ...(!ref.name && { name: written.find(({ id }) => id === ref.id)?.name }) }));
-  const same = (a: Reference) => (b: Reference) => a.id === b.id && a.version === b.version;
+  const same = (a: Reference) => (b: Reference) => a.id === b.id && a.version === b.version && a.link === b.link;
   const rest = written.filter((ref, index) => !chosen.some(same(ref)) && written.findIndex(same(ref)) === index);
   const all = [...named, ...rest];
   if (all.length > MAX_REFS) throw new InputError(`Un mensaje admite hasta ${MAX_REFS} citas, contando las que van en el texto.`);
@@ -121,7 +121,7 @@ function question(ctx: Context, profile: string, body: unknown): Question {
   return {
     key,
     text: text.trim(),
-    refs: joinReferences(refs.map(({ copy: cited, slide, ...ref }: { kind: unknown; id: string; version?: unknown; name?: unknown; copy?: unknown; slide?: unknown }) => {
+    refs: joinReferences(refs.map(({ copy: cited, slide, ...ref }: { kind: unknown; id: string; version?: unknown; name?: unknown; link?: unknown; copy?: unknown; slide?: unknown }) => {
       const reference = checkReference(ctx, profile, ref);
       if (reference.kind === 'recurso') return reference;
       const { id } = reference;
@@ -268,9 +268,7 @@ function referencesText(ctx: Context, profile: string, { text, refs }: Message):
       const texto_citado = cited ? { canal: `${cited.profile_id}/${cited.network}`, version: cited.number, copy: cited.copy } : undefined;
       const copies = copiesForAgent(ctx, id);
       const enlaces = ctx.store.listPublications(id).flatMap(({ status: sent, permalink }) => (sent === 'publicada' && permalink ? [permalink] : []));
-      // Un enlace nombra una publicación concreta: se pasa tal cual.
-      const cita = mencion && enlaces.includes(mencion) ? mencion : citeOf(ref);
-      return JSON.stringify({ mencion, cita, id, version, enlaces: enlaces.length ? enlaces : undefined, lamina_citada: slide, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies });
+      return JSON.stringify({ mencion, cita: citeOf(ref), id, version, enlaces: enlaces.length ? enlaces : undefined, lamina_citada: slide, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies });
     })
     .concat(unknownCites(ctx, profile, text).map(missing))
     .join('\n');

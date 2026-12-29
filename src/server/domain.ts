@@ -2082,11 +2082,12 @@ export type AttachmentView = Omit<Attachment, 'profile_id' | 'message_id'> & { u
 
 /**
  * Lo que un mensaje cita, con la versión que tenía al enviarlo. Con `copy`, cita una versión del texto de un canal.
- * `name`: cómo lo nombra el texto del mensaje (`@Guía`, un enlace), para saber qué se pide de cada cita.
+ * `name`: cómo lo nombra el texto del mensaje (`@Guía`, un enlace), para saber qué se pide de cada cita. `link`: la
+ * publicación concreta que se citó, porque cada destino pudo recibir otro archivo.
  */
-export type Reference = { kind: 'pieza' | 'recurso'; id: string; version: number; copy?: CopyRef; slide?: number; name?: string };
+export type Reference = { kind: 'pieza' | 'recurso'; id: string; version: number; copy?: CopyRef; slide?: number; name?: string; link?: string };
 /** Algo que se puede citar desde el chat de un perfil. `type`: el formato de la pieza o la clase del recurso. */
-export type Mention = Pick<Reference, 'kind' | 'id' | 'version'> & { title: string; type: Format | ResourceKind; owner: string; status: Status | null; at: string };
+export type Mention = Pick<Reference, 'kind' | 'id' | 'version' | 'link'> & { title: string; type: Format | ResourceKind; owner: string; status: Status | null; at: string };
 /** Un paso del coordinador: algo que hizo con una herramienta de la app, dicho para la persona. */
 export type ActivityStep = { id: number; text: string; status: 'en-curso' | 'hecho' | 'fallido' };
 /** Lo que hizo el coordinador para responder un mensaje, mientras responde o ya guardado. */

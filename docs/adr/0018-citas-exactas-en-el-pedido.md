@@ -14,6 +14,8 @@ Una pieza publicada ya se podía citar por su enlace o su identificador, y quien
 - **Cada cosa citada tiene un nombre propio en el mensaje.** Dos piezas con el mismo título quedan como `@Guía` y `@Guía (2)`, y el coordinador recibe a cuál corresponde cada una.
 - **El servidor comprueba perfil, permiso y versión en cada paso:** al buscar, al enviar, al preparar la propuesta, al confirmarla y al producir. Entre uno y otro la referencia pudo desaparecer.
 - **Nada se reemplaza en silencio.** Antes de confirmar, una referencia que falta detiene la propuesta y dice por qué. Al producir, el trabajo sigue sin ella, quien produce sabe que falta y la pieza lo avisa.
+- **Un enlace nombra una publicación, no solo una pieza.** Cada destino pudo recibir otro archivo, así que el enlace es la cita y lleva al que salió ahí. Una versión exacta da solo sus archivos.
+- **Un encargo recibe lo citado igual que una producción.** Quien piensa una idea o escribe un texto también abre el resultado final y elige qué mirar.
 - **Un enlace o un identificador suelto sigue valiendo solo para piezas publicadas.** Un enlace que no es de una publicación del perfil no se descarga ni dice de quién es: queda como enlace adjunto.
 - **Quien produce elige qué mirar de un video** con la herramienta `fotogramas`, en toda la duración y las veces que haga falta. Cada llamada admite 12 momentos, porque cada imagen gasta tokens.
 - **Citar no copia nada en la Biblioteca.** Los archivos finales se ponen al lado del trabajo y se borran al terminar.

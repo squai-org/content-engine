@@ -19,12 +19,14 @@ const search = (profile: string, query: string, signal?: AbortSignal) =>
 const typeOf = ({ kind, type }: Mention) => (kind === 'pieza' ? FORMAT_LABEL[type as keyof typeof FORMAT_LABEL] : `Recurso, ${RESOURCE_LABEL[type as keyof typeof RESOURCE_LABEL].toLowerCase()}`);
 const versionOf = (version: number) => (version ? `Versión ${version}` : 'Sin producir');
 const day = (at: string) => (at ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(at)).replace(/\s/g, '\u00a0') : '');
-const aboutOf = (mention: Mention) => [typeOf(mention), mention.owner].join(' · ');
-const detailOf = (mention: Mention) => [aboutOf(mention), versionOf(mention.version), mention.status && STATUS_LABEL[mention.status], day(mention.at)].filter(Boolean).join(' · ');
+/** De una publicación concreta se dice dónde salió. */
+const siteOf = ({ link }: Pick<Mention, 'link'>) => (link ? new URL(link).hostname.replace(/^www\./, '') : '');
+const aboutOf = (mention: Mention) => [typeOf(mention), mention.owner, siteOf(mention)].filter(Boolean).join(' · ');
+const detailOf = (mention: Mention) => [aboutOf(mention), !mention.link && versionOf(mention.version), mention.status && STATUS_LABEL[mention.status], day(mention.at)].filter(Boolean).join(' · ');
 
-type Identity = Pick<DraftReference, 'id' | 'version'>;
-/** Dos versiones de una pieza son dos citas. */
-const keyOf = ({ id, version }: Identity) => `${id}-${version}`;
+type Identity = Pick<DraftReference, 'id' | 'version' | 'link'>;
+/** Dos versiones de una pieza son dos citas, y sus publicaciones también: cada destino pudo recibir otro archivo. */
+const keyOf = ({ id, version, link }: Identity) => link ?? `${id}-${version}`;
 const same = (a: Identity, b: Identity) => keyOf(a) === keyOf(b);
 
 /** Dónde empieza una mención en `text`, sin confundir `@Guía` con `@Guía (2)` ni con `@Guía nueva`. */
@@ -133,11 +135,11 @@ export function useMentions({ profile, draft, change, area, box, locked }: Args)
       }
       setProblem('');
       const name = before?.name ?? nameFor(mention, refs);
-      const { kind, id: cited, version, title } = mention;
+      const { kind, id: cited, version, title, link } = mention;
       const rest = text.slice(to);
       const written = `${name}${/^\s/.test(rest) ? '' : ' '}`;
       next.current = from + written.length;
-      const ref: DraftReference = { ...before, kind, id: cited, version, title, name, about: aboutOf(mention) };
+      const ref: DraftReference = { ...before, kind, id: cited, version, title, name, link, about: aboutOf(mention) };
       return { text: text.slice(0, from) + written + rest, refs: before ? refs.map((each) => (each === before ? ref : each)) : [...refs, ref] };
     });
     setClosed(from);
@@ -223,12 +225,12 @@ export function useMentions({ profile, draft, change, area, box, locked }: Args)
     /** Tras un envío rechazado, qué citas dejaron de servir. */
     async check() {
       const checked = await Promise.all(
-        draft.refs.map(async ({ kind = 'pieza', id: cited, version }) =>
-          (await search(profile, version === undefined ? cited : `${kind}:${cited}-v${version}`)).length ? [] : [keyOf({ id: cited, version })]),
+        draft.refs.map(async ({ kind = 'pieza', id: cited, version, link }) =>
+          (await search(profile, link ?? (version === undefined ? cited : `${kind}:${cited}-v${version}`))).length ? [] : [keyOf({ id: cited, version, link })]),
       ).catch(() => []);
       setInvalid(checked.flat());
     },
-    toSend: () => draft.refs.map(({ kind = 'pieza', id: cited, version, name, copy, slide }) => ({ kind, id: cited, version, name, copy, slide })),
+    toSend: () => draft.refs.map(({ kind = 'pieza', id: cited, version, name, link, copy, slide }) => ({ kind, id: cited, version, name, link, copy, slide })),
   };
 }
 export type Mentions = ReturnType<typeof useMentions>;
@@ -305,7 +307,7 @@ export function DraftMentions({ mentions, refs, locked, onRemoved }: { mentions:
                     <>
                       {ref.about && <span className="sq-chat-version">{ref.about}</span>}
                       {ref.slide && <span className="sq-chat-version">Lámina {ref.slide}</span>}
-                      {(ref.copy || ref.version !== undefined) && <span className="sq-chat-version">{versionOf(ref.copy?.number ?? ref.version ?? 0)}</span>}
+                      {(ref.copy || (ref.version !== undefined && !ref.link)) && <span className="sq-chat-version">{versionOf(ref.copy?.number ?? ref.version ?? 0)}</span>}
                     </>
                   )}
                 </div>

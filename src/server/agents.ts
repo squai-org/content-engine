@@ -1885,7 +1885,8 @@ async function correctCopy(run: PieceRun, item: Item, regenerating = false): Pro
   const current = ownChannels(ctx, item);
   // Lo que solo toca la cuenta de otro perfil no pasa por el productor de la pieza.
   const answer = current.length && (regenerating || piece.annotations.length)
-    ? await pieceSession(run, piece, agent, contextBrief(ctx, agent, piece))<NativeAnswer>({ request: nativeCopyRequest(ctx, piece) }, NATIVE_REVISION_SCHEMA, { tools: ['Read', 'Glob', 'Grep', 'Skill'] })
+    ? await withReferences(run, piece, ({ brief, dirs, servers }) =>
+        pieceSession(run, piece, agent, contextBrief(ctx, agent, piece))<NativeAnswer>({ request: joined([nativeCopyRequest(ctx, piece), brief]) }, NATIVE_REVISION_SCHEMA, { tools: ['Read', 'Glob', 'Grep', 'Skill'], dirs, servers }))
     : null;
   const answered = answer ? copiesFor(current, answer.copies) : current;
   const own = regenerating ? answered : correctedCopies(piece, current, answered);
