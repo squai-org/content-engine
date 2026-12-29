@@ -240,7 +240,8 @@ export function setup(
     renderSlides: async ({ dir, entries, outputs, width, height }) => {
       const pages = entries.map((entry) => readFileSync(join(dir, entry), 'utf8'));
       pages.forEach((html, index) => {
-        rendered.push({ html, width, height, path: outputs[index] });
+        // La muestra de una plantilla no es una lámina de la pieza.
+        if (!dir.includes(join('cache', 'plantillas'))) rendered.push({ html, width, height, path: outputs[index] });
         mkdirSync(dirname(outputs[index]), { recursive: true });
         writeFileSync(outputs[index], `jpg:${html}`);
       });

@@ -108,6 +108,7 @@ import {
 } from './laminas.ts';
 import { queueReading, readableImage, READING_BATCH, unreadResources } from './resource-reading.ts';
 import { resourceServer } from './resource-tools.ts';
+import { stageTemplates, unusedTemplates } from './plantillas-produccion.ts';
 import { resourceRefs } from './resources.ts';
 import { REVIEW_SERVER, reviewServer } from './revision.ts';
 import { CAPTURES, composeAndRender, compositionFolder, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
@@ -1320,6 +1321,7 @@ async function saveTexts(run: Run, item: Item, proposal: Proposal, rewrite: Rewr
     slides: [...proposal.slides],
     script: proposal.script ?? '',
     rules: appliedRules(proposal.rules),
+    ...(item.spec?.templates && { templates: item.spec.templates }),
   };
   // El copy para la cuenta de otro perfil se escribe con la pieza ya terminada.
   const copies = [...proposal.copies, ...(await guestCopies(run, item, spec, proposal.copies, rewrite))];
@@ -2022,7 +2024,7 @@ Audio del MP4: ${heard}` : answer.revision;
 /** Con los textos ya aprobados, el productor solo entrega su carpeta y cuenta qué revisó. */
 const DELIVERED_SCHEMA = {
   type: 'object',
-  properties: { revision: { type: 'string' }, no_se_pudo: { type: 'string' } },
+  properties: { revision: { type: 'string' }, no_se_pudo: { type: 'string' }, plantillas: { type: 'array', items: { type: 'string' }, description: 'Las plantillas de las que tomaste algo, cada una como `plantilla:<id>-v<n>`. Vacío si no usaste ninguna.' } },
   required: ['revision'],
   additionalProperties: false,
 };
@@ -2058,7 +2060,7 @@ const changeBrief = (ctx: PromptContext, item: Item) => [
       ]
     : ['Dilo en `cambia`: `texto`, `composicion` o `todo`. Con `composicion` quedan guardados los textos que ya tenía.']),
 ].join(' ');
-type SlidesAnswer = Partial<Proposal> & { revision?: string; no_se_pudo?: string; cambia?: (typeof CHANGES)[number] } & ProposedLearning;
+type SlidesAnswer = Partial<Proposal> & { revision?: string; no_se_pudo?: string; plantillas?: string[]; cambia?: (typeof CHANGES)[number] } & ProposedLearning;
 
 /** Lo que falta para cumplir un pedido se dice: la persona no debe descubrirlo mirando la pieza. */
 const UNDONE_BRIEF = 'Si algo de lo que se pidió no se puede hacer aquí, resuelve lo demás y cuéntalo en `no_se_pudo`, para la persona: qué falta, por qué y qué otra salida tiene. Si no hay nada, vacío.';
@@ -2296,9 +2298,14 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
   const templates = profile.templatesFor({ format: producedAs(item) }).map(({ name }) => name);
   prepareFolder(run, item, templates, delivered !== null);
   const material = [
-    ...stageSlides(dir, { workspace: ctx.workspace, profile, templates, cited: citedResources(item) }),
+    ...stageSlides(dir, { workspace: ctx.workspace, profile, cited: citedResources(item) }),
     ...(await stagePhotos(run, item, dir)),
   ];
+  const plantillas = await stageTemplates(ctx, {
+    item, profile, dir, format: producedAs(item), signal: run.signal, onProblem: (problem) => log(run, 'step', 'Plantilla sin muestra', problem),
+  });
+  material.push(...plantillas.lines);
+  const gone = plantillas.missing.map(({ cite }) => cite).join(', ');
   const before = delivered ? [] : await pagesBefore(run, item);
   if (!writtenSlides(dir).length) writePages(dir, before);
   // Una pieza de antes cuya plantilla ya no está no tiene de dónde partir: otra sería otro diseño.
@@ -2319,6 +2326,7 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
     item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
     slidesBrief(dir, measure, material),
     references.brief,
+    gone ? `El pedido nombra ${gone} y ya no está en el perfil. No pongas otra plantilla en su lugar: compón con lo demás que se pide.` : '',
     lost ? `La plantilla ${lost} con que se hizo la versión ${item.iteration} ya no está: la carpeta empieza vacía. Compón todas las láminas.` : '',
     item.iteration > 0 && !lost ? `La carpeta parte de la versión ${item.iteration}, la que tiene la persona en pantalla.` : '',
     task.only ? onlyBrief(task.only) : '',
@@ -2327,6 +2335,7 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
   ]);
   const session = pieceSession(run, item, agent, contextBrief(ctx, agent, item));
   const tools = [
+    ...plantillas.tools,
     ...slideTools({ measure, dir, render: ctx.renderSlides, signal: run.signal }),
     ...(hasBackdrop(item) || composesOnPhoto(item) ? [] : [photoTool(dir, (what) => findPhoto(run, item, agent, what, searching))]),
   ];
@@ -2413,7 +2422,8 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
         throw error;
       }
       version = task.version(answer);
-      saved.spec = { template: '', slides: version.slides, script: version.script ?? '', rules: appliedRules(version.rules) };
+      const used = [...new Set(Array.isArray(answer.plantillas) ? answer.plantillas.map(String) : [])].filter((cite) => plantillas.offered.has(cite));
+      saved.spec = { template: '', slides: version.slides, script: version.script ?? '', rules: appliedRules(version.rules), ...(used.length && { templates: used }) };
       saved.copies.push(...version.copies, ...(await guestCopies(run, stored, saved.spec, version.copies, task.rewrite(answer))));
       return assets;
     },
@@ -2425,10 +2435,11 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
     finished.abort();
     close();
   }
-  folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies: saved.copies, video: null, without: [...unusedDrawings(dir), ...writtenSlides(dir).filter((number) => number > version.slides.length).map(slideFile)] });
+  folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies: saved.copies, video: null, without: [...unusedDrawings(dir), ...unusedTemplates(dir), ...writtenSlides(dir).filter((number) => number > version.slides.length).map(slideFile)] });
   const review = task.review?.(answer);
   if (review) noteFigures(run, item, review, version);
   if (missing.length) ctx.store.addEvent(item.id, 'aviso', missing.join(' '));
+  if (gone) ctx.store.addEvent(item.id, 'aviso', `La pieza pedía ${gone}, que ya no está en el perfil. Se compuso sin otra en su lugar: di en el chat cuál usar si la quieres.`);
   const undone = String(answer.no_se_pudo ?? '').trim();
   if (undone) ctx.store.addEvent(item.id, 'aviso', undone);
   return { updated, answer, version };

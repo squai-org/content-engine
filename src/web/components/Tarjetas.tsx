@@ -4,6 +4,7 @@ import { Boton } from './Boton.tsx';
 import { Conexion } from './Conexion.tsx';
 import { Enlace } from './Enlace.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
+import { Muestra } from './Muestra.tsx';
 import { createLabel, Plan } from './Plan.tsx';
 import { Preproduccion } from './Preproduccion.tsx';
 import { Progreso } from './Progreso.tsx';
@@ -152,6 +153,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
         {kind === 'montaje' && outcome && <p className="nota">{outcome}</p>}
         {work?.notices.map((notice) => <p key={notice} className="sq-tarjeta-pedido cuerpo">{notice}</p>)}
         {done && <p className="nota">{stage(piece)}</p>}
+        {status === 'propuesta' && summary.sample && summary.sample.length > 0 && <Muestra images={summary.sample} />}
         {status === 'propuesta' && summary.output && <Salida output={summary.output} />}
         {status === 'propuesta' && summary.choices && (
           <Eleccion label={summary.choices.label}>

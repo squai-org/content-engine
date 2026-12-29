@@ -133,7 +133,8 @@ export function resourceLibrary(folder: string, now: () => Date): ResourceLibrar
   return {
     read,
     list: () => latest().filter(row => !row.retired),
-    retired: () => latest().filter(row => row.retired).map(({ retired: _, ...row }) => row),
+    // La foto de un diseño guardado vive en su plantilla: no es un recurso que alguien retiró.
+    retired: () => latest().filter(row => row.retired && row.origin?.type !== 'plantilla').map(({ retired: _, ...row }) => row),
     versions(id: string): VisualResource[] {
       const rows = entries();
       active(rows, id);

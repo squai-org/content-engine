@@ -6,7 +6,7 @@
 import { approveEdit } from './youtube.ts';
 import { pieceOf } from './assignments.ts';
 import { changeLogo } from './brand.ts';
-import { citedPieces, missingNotice, requireCited, retiredResources, withCitedNames } from './citas.ts';
+import { citedPieces, missingNotice, missingTemplates, requireCited, retiredResources, withCitedNames } from './citas.ts';
 import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
 import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, isVisual, type Item, NETWORK_LABEL, spokenSlides } from './domain.ts';
@@ -18,6 +18,7 @@ import * as lifecycle from './lifecycle.ts';
 import { undoMemory } from './memory.ts';
 import { photoStory } from './photo-stories.ts';
 import { ownPiece, requirePiece, versionOfPiece } from './pieces.ts';
+import { describeTemplate, saveTemplate } from './plantillas-acciones.ts';
 import * as profiles from './profiles.ts';
 import { useRecording } from './recordings.ts';
 import { saveResource } from './resource-saving.ts';
@@ -63,6 +64,8 @@ const produce: ActionKind<{ item: string }> = {
     if (!allowed.runs.includes('produce') || working?.status === 'queued' || working?.status === 'running') {
       throw new InputError(`«${item.title}» no se puede producir ahora: está en ${item.status}.`, 409);
     }
+    const [lost] = ['post', 'carrusel'].includes(item.format) ? missingTemplates(ctx, profile, item.message) : [];
+    if (lost) throw new InputError(`«${item.title}» pide la plantilla ${lost.cite}, que ya no está. Pregunta a la persona cuál usar, o si se hace sin ella, y déjalo en la pieza con \`proponer_ajuste\`. No la cambies por otra.`, 409);
     const { unavailable } = citedPieces(ctx, profile, item.message, item.id);
     const missing = [
       ...unavailable.map((each) => ` Se hará sin una referencia: ${missingNotice(ctx, item.conversation_id, each)}.`),
@@ -171,7 +174,9 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
     if (way === 'version') {
       lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : [{ target: 'general' as const, text }])] });
     } else {
-      lifecycle.edit(ctx, id, { message: [item.message, `Solo en ${slides.length ? spokenSlides(slides) : 'esta pieza'}: ${text}`].filter(Boolean).join('\n\n') });
+      // La persona ya decidió qué hacer sin la plantilla que falta: su cita deja de pedirse.
+      const before = missingTemplates(ctx, item.profile_id, item.message).reduce((text, { cite, id: name }) => text.replaceAll(cite, `la plantilla «${name}», que ya no está`), item.message);
+      lifecycle.edit(ctx, id, { message: [before, `Solo en ${slides.length ? spokenSlides(slides) : 'esta pieza'}: ${text}`].filter(Boolean).join('\n\n') });
     }
     lifecycle.keepCited(ctx, id);
     // Lo escrito de un video es lo que la persona va a aprobar: la indicación lo cambia ahora.
@@ -256,7 +261,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo };
+export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';

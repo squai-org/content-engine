@@ -113,7 +113,7 @@ Lo que comparten todos los perfiles: agentes, skills genéricas, manifiesto, reg
 _Avoid_: común, global (eso es el alcance de un aprendizaje)
 
 **Plantilla**:
-Diseño de post o carrusel editable en Templates. El productor recibe en la carpeta de la pieza una copia de cada una de las del formato, como punto de partida: puede usarla, cambiarla o componer sin ella, y lo que cambie se queda en esa pieza. Ningún formato la necesita para producirse. Ver [ADR 0010](docs/adr/0010-la-plantilla-es-un-punto-de-partida.md). Un video no usa plantilla. Las de video de un perfil anteriores a la **composición nativa** quedan guardadas como «Video anterior» y ninguna producción las lee.
+Diseño de post o carrusel que el perfil vuelve a usar. Su nombre es una etiqueta; la identifican su id y su versión (`plantilla:<id>-v<n>`), y su **contexto** dice para qué sirve, cuándo usarla y cuándo no. Se guarda desde una pieza en el chat o se escribe en Templates. El productor recibe en la carpeta de la pieza una copia de cada una de las del formato, con su contexto y su muestra, como punto de partida: puede usarla, cambiarla o componer sin ella, y lo que cambie se queda en esa pieza. Ningún formato la necesita para producirse. Ver los ADR [0010](docs/adr/0010-la-plantilla-es-un-punto-de-partida.md) y [0020](docs/adr/0020-plantillas-con-identidad-y-contexto.md). Un video no usa plantilla. Las de video de un perfil anteriores a la **composición nativa** quedan guardadas como «Video anterior» y ninguna producción las lee.
 _Avoid_: template (en prosa), diseño, tema
 
 **Edición de una plantilla**:

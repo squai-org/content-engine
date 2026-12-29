@@ -35,7 +35,7 @@ export const IDEA = {
   required: ['title', 'message', 'format'],
   properties: {
     ...PLANNED.properties,
-    message: { type: 'string', description: 'De qué trata y qué debe lograr. Si se apoya en un dato externo, el dato y la dirección de su página: quien la produce no ve tu investigación. Si el encargo cita `pieza:…` o `recurso:…`, repite aquí esa cita tal cual y lo que se pide de ella: es lo único que recibe quien la produce.' },
+    message: { type: 'string', description: 'De qué trata y qué debe lograr. Si se apoya en un dato externo, el dato y la dirección de su página: quien la produce no ve tu investigación. Si el encargo cita `pieza:…`, `recurso:…` o algo más que termine en `-v<n>`, repite aquí esa cita tal cual y lo que se pide de ella: es lo único que recibe quien la produce.' },
   },
 };
 export const REFERENCES_SCHEMA = {
