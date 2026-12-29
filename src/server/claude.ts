@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput, Media, Writing } from './agents.ts';
-import { type AgentSettings, FinalError, LimitReachedError, PROFILES_DIR, PlainAnswerError, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
+import { type AgentSettings, type AgentTrace, FinalError, LimitReachedError, PROFILES_DIR, PlainAnswerError, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
 import { agentDefinition, agentSettings, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
 import { absoluteRule, deniedReads, deniedWrites, memoryFolder } from './isolation.ts';
 import { CHECKED_VERSION, installedVersion } from './claude-version.ts';
@@ -28,10 +28,16 @@ type Block = {
   content?: unknown;
   is_error?: boolean;
 };
+type CallUsage = {
+  input_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_creation?: { ephemeral_1h_input_tokens?: number };
+};
 type StreamLine = {
   type?: string;
   subtype?: string;
-  message?: { content?: Block[] | string };
+  message?: { id?: string; content?: Block[] | string; usage?: CallUsage };
   /** En una línea `stream_event`: un evento de la API, con un trozo de lo que se está escribiendo. */
   event?: StreamEvent;
   /** En lo que hace un subagente: la llamada con que se le pidió ayuda. */
@@ -53,8 +59,18 @@ type StreamLine = {
   num_turns?: number;
   duration_ms?: number;
   session_id?: string;
+  /** En la línea `init`: el modelo y la versión con que arrancó. */
+  model?: string;
+  claude_code_version?: string;
+  /** En una línea `api_retry`: qué intento es y cuánto espera antes de repetir la llamada. */
+  attempt?: number;
+  max_retries?: number;
+  retry_delay_ms?: number;
+  error_status?: number | null;
   /** En la línea `init`: las carpetas de memoria con que arrancó; sin ella, la memoria está apagada. */
   memory_paths?: { auto?: string };
+  /** En la línea `init`: las herramientas con que arrancó. */
+  tools?: string[];
 };
 
 /**
@@ -72,6 +88,10 @@ export type ClaudeStream = {
   memory(): string | null | undefined;
   /** El identificador de la sesión, desde la línea de arranque. */
   session(): string | undefined;
+  /** Las herramientas con que arrancó Claude; sin definir hasta leer la línea de arranque. */
+  tools(): string[] | undefined;
+  /** Las llamadas al modelo que lleva, sus reintentos y con qué modelo y versión corre. */
+  trace(): AgentTrace;
   /** Lee la última línea, aunque no termine en salto, y entrega la respuesta y el uso (`null` sin línea `result`). */
   end(): { events: AgentEvent[]; answer: Answer; usage: Usage | null };
 };
@@ -158,8 +178,19 @@ function usageOf(result: StreamLine | null): Usage | null {
   };
 }
 
+/** Cuánto conserva la API lo que guardó en caché: https://code.claude.com/docs/en/prompt-caching#cache-lifetime */
+const SHORT_CACHE_MINUTES = 5;
+const LONG_CACHE_MINUTES = 60;
+
+const retryText = ({ attempt, max_retries, error, error_status, retry_delay_ms }: StreamLine) =>
+  `La API no respondió (${[error, error_status].filter(Boolean).join(' ') || 'sin detalle'}). Intento ${attempt ?? 1} de ${max_retries ?? '?'}, en ${Math.ceil((retry_delay_ms ?? 0) / 1000)} s.`;
+
 /** `onWriting` recibe lo que Claude va escribiendo, si la ejecución pidió los eventos parciales. */
-export function claudeStream(onWriting?: (writing: Writing) => void): ClaudeStream {
+export function claudeStream(onWriting?: (writing: Writing) => void, clock: () => number = Date.now): ClaudeStream {
+  const started = clock();
+  const trace: AgentTrace = { model: '', version: '', calls: [], retries: 0, cache_minutes: SHORT_CACHE_MINUTES };
+  /** Las llamadas ya contadas: cada una llega repetida, una vez por bloque de su respuesta. */
+  const counted = new Set<string>();
   const writing = onWriting && writingReader(onWriting);
   let pending = '';
   let lastText = '';
@@ -167,6 +198,7 @@ export function claudeStream(onWriting?: (writing: Writing) => void): ClaudeStre
   let unauthenticated = false;
   let memory: string | null | undefined;
   let session: string | undefined;
+  let tools: string[] | undefined;
   /** A quién se le pidió ayuda en cada llamada. */
   const helpers = new Map<string, string>();
 
@@ -185,6 +217,24 @@ export function claudeStream(onWriting?: (writing: Writing) => void): ClaudeStre
     if (line.type === 'result') result = line;
     session ??= line.session_id;
     if (line.type === 'system' && line.subtype === 'init') memory = line.memory_paths?.auto?.replace(/[\\/]+$/, '') || null;
+    if (line.type === 'system' && line.subtype === 'init') {
+      trace.model = line.model ?? '';
+      trace.version = line.claude_code_version ?? '';
+      tools = line.tools;
+    }
+    if (line.type === 'system' && line.subtype === 'api_retry') {
+      trace.retries += 1;
+      return [{ kind: 'step', name: 'Reintento de Claude', body: retryText(line) }];
+    }
+    const { id: call, usage } = line.message ?? {};
+    if (line.type === 'assistant' && call && usage && !counted.has(call)) {
+      counted.add(call);
+      if (usage.cache_creation?.ephemeral_1h_input_tokens) trace.cache_minutes = LONG_CACHE_MINUTES;
+      trace.calls.push({
+        at_ms: clock() - started, input: usage.input_tokens ?? 0, cache_read: usage.cache_read_input_tokens ?? 0, cache_write: usage.cache_creation_input_tokens ?? 0,
+        ...(line.parent_tool_use_id ? { helper: true as const } : {}),
+      });
+    }
     if (line.type === 'assistant' && !line.parent_tool_use_id) unauthenticated = line.error === 'authentication_failed';
     const events = agentEvents(line);
     if (Array.isArray(line.message?.content)) {
@@ -203,6 +253,8 @@ export function claudeStream(onWriting?: (writing: Writing) => void): ClaudeStre
   return {
     memory: () => memory,
     session: () => session,
+    tools: () => tools,
+    trace: () => trace,
     push(chunk) {
       pending += chunk;
       const lines = pending.split('\n');
@@ -239,6 +291,12 @@ export const UNTRUSTED_READS = [
 const WRITE_TOOLS = ['Write', 'Edit'];
 /** Las que salen a la red: nunca al componer, porque de esa carpeta sale la pieza. */
 const NETWORK_TOOLS = ['WebSearch', 'WebFetch'];
+/**
+ * Con una cuenta de claude.ai, Claude Code puede cambiar `WebFetch` por un ayudante propio que solo se alcanza con `Agent`.
+ * Aquí nadie tiene ese ayudante, así que el agente se quedaría sin leer páginas. Negarlo conserva `WebFetch`:
+ * https://code.claude.com/docs/en/tools-reference#turn-off-the-web-fetch-subagent
+ */
+const NO_WEB_HELPER = 'Agent(web-fetch)';
 
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
 
@@ -367,12 +425,17 @@ export function claudeArgs(
     [...available, ...(help.length ? ['Agent'] : [])].join(','),
     '--disallowedTools',
     ...UNTRUSTED_READS,
+    ...(available.includes('WebFetch') ? [NO_WEB_HELPER] : []),
     // Claude Code deja leer toda su carpeta de trabajo: a quien solo trabaja en la suya se le niega entera.
     ...(noTools && written.length && cwd ? [`Read(${absoluteRule(cwd)})`] : []),
     ...denied,
     ...(allowed.length ? ['--allowedTools', ...allowed] : []),
   ];
 }
+
+/** Las herramientas de la web que pidió una ejecución y con las que Claude no arrancó: el agente seguiría sin decir que no pudo leer. */
+export const missingWeb = (args: string[], started: string[]): string[] =>
+  args[args.indexOf('--tools') + 1].split(',').filter((tool) => NETWORK_TOOLS.includes(tool) && !started.includes(tool));
 
 /** La carpeta sin enlaces, para comparar la que informa Claude con la pedida. */
 const real = (folder: string | null) => (folder && existsSync(folder) ? realpathSync(folder) : folder);
@@ -422,6 +485,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       const written: Writing[] = [];
       const stream = claudeStream(input.onWriting && ((writing) => written.push(writing)));
       let announced = false;
+      let checkedWeb = false;
       const emit = (events: AgentEvent[]) => {
         const session = stream.session();
         if (session && !announced) {
@@ -436,6 +500,12 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         }
         const pieces = written.splice(0);
         if (foreignMemory) return;
+        const tools = stream.tools();
+        if (tools && !checkedWeb) {
+          checkedWeb = true;
+          const missing = missingWeb(args, tools);
+          if (missing.length) onEvent?.({ kind: 'step', name: 'Sin acceso a la web', body: `Claude Code arrancó sin ${missing.join(' ni ')}.` });
+        }
         pieces.forEach((writing) => input.onWriting?.(writing));
         events.forEach((event) => onEvent?.(event));
       };
@@ -464,6 +534,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         signal?.removeEventListener('abort', stop);
         const { events, answer, usage } = stream.end();
         emit(events);
+        input.onTrace?.(stream.trace());
         if (usage) onUsage?.({ ...usage, cost_usd: Math.max(0, usage.cost_usd - (input.session?.spentUsd ?? 0)) });
         if (signal?.aborted) return reject(new Error('Ejecución cancelada.'));
         if (foreignMemory) return reject(new FinalError('Claude arrancó con una memoria que no es la de este perfil. La ejecución se detuvo antes de empezar.'));

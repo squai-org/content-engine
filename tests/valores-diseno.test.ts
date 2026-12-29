@@ -44,58 +44,22 @@ async function produce(answers: object[], item: { title: string; format: Format 
 
 const carousel = (count: number) => ({ ...proposal, slides: Array.from({ length: count }, (_, index) => ({ ...slide, title: `Lámina ${index + 1}` })) });
 
-test('las láminas del carrusel salen del sistema de diseño: el valor del documento manda en la validación y en la regla del agente', async () => {
-  const usual = await produce([carousel(4)], { title: 'Qué delegar', format: 'carrusel' });
-  assert.equal(usual.status, 'revision');
-  assert.match(usual.prompts[0], /Un carrusel lleva de 4 a 8 láminas\./);
-
-  const changed = await produce([carousel(4), carousel(3)], { title: 'Qué delegar', format: 'carrusel' }, (ctx) =>
-    setValue(ctx, 'laminas.carrusel', '2 a 3'),
-  );
-  assert.match(changed.prompts[0], /Un carrusel lleva de 2 a 3 láminas\./);
-  assert.equal(changed.prompts.length, 2);
-  assert.match(changed.prompts[1], /Un carrusel necesita entre 2 y 3 láminas\./);
-  assert.equal(changed.status, 'revision');
+test('un criterio de diseño se entrega al agente sin bloquear su propuesta ni exigir valores antiguos', async () => {
+  const visual = { ...carousel(3), copies: copies('Uno 🙂 dos 🙂') };
+  visual.slides[0].title = 'Hola 🚀';
+  const { prompts, status } = await produce([visual], { title: 'x', format: 'carrusel' }, (ctx) => {
+    setValue(ctx, 'laminas.carrusel', '5 a 8');
+    editDesign(ctx, (text) => text.replace(/^copy\.emojis_maximos:.*\r?\n/m, ''));
+  });
+  assert.equal(status, 'revision');
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /laminas\.carrusel: 5 a 8/);
 });
 
-test('los emojis del copy y de la pieza visual salen del sistema de diseño', async () => {
-  const twoInCopy = { ...proposal, copies: copies('Uno 🙂 dos 🙂') };
-  const usual = await produce([twoInCopy, proposal], { title: 'x', format: 'carrusel' });
-  assert.match(usual.prompts[0], /El copy lleva máximo un emoji\./);
-  assert.match(usual.prompts[1], /El copy admite máximo un emoji\./);
-
-  const allowed = await produce([twoInCopy], { title: 'x', format: 'carrusel' }, (ctx) => setValue(ctx, 'copy.emojis_maximos', '2'));
-  assert.equal(allowed.prompts.length, 1);
-  assert.match(allowed.prompts[0], /El copy lleva máximo 2 emojis\./);
-  assert.equal(allowed.status, 'revision');
-
-  const visual = { ...carousel(4), slides: carousel(4).slides.map((one, index) => (index ? one : { ...one, title: 'Hola 🚀' })) };
-  const noEmojis = await produce([visual, carousel(4)], { title: 'x', format: 'carrusel' });
-  assert.match(noEmojis.prompts[0], /La pieza visual no lleva emojis\./);
-  assert.match(noEmojis.prompts[1], /La pieza visual no admite emojis\./);
-
-  const oneEmoji = await produce([visual], { title: 'x', format: 'carrusel' }, (ctx) => setValue(ctx, 'visual.emojis_maximos', '1'));
-  assert.equal(oneEmoji.prompts.length, 1);
-  assert.equal(oneEmoji.status, 'revision');
-});
-
-test('si falta un valor del sistema de diseño, la ejecución falla con su nombre; Archivos no guarda un bloque mal formado', async () => {
-  const { ctx, clock } = setup(async () => proposal);
-  editDesign(ctx, (text) => text.replace(/^copy\.emojis_maximos:.*\r?\n/m, ''));
-  const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await ctx.queue.work();
-    clock.advance(3600000);
-  }
-  const failed = ctx.store.getItem(item.id);
-  assert.equal(failed?.status, 'error');
-  assert.match(failed?.error ?? '', /Falta el valor copy\.emojis_maximos en el bloque de valores de bases\/perfiles\/squai\/sistema-de-diseno\.md/);
-
-  const before = ctx.workspace.profile(SQUAI.id).read('bases', DESIGN) ?? '';
-  const save = (content: string) => ctx.workspace.profile(SQUAI.id).write('bases', DESIGN, content, 'marca');
-  assert.throws(() => save(before.replace(/^laminas\.post:.*$/m, 'laminas.poster: 1 a 1')), /laminas\.poster no es un formato con láminas/);
-  assert.throws(() => save(before.replace(/^titulo_con_foto\.palabras_por_resaltado:.*$/m, 'titulo_con_foto.palabras_por_resaltado: tres')), /es un rango, como 30 a 45; dice «tres»/);
-  assert.equal(ctx.workspace.profile(SQUAI.id).read('bases', DESIGN), before);
+test('el límite de la red sí pide corregir el carrusel antes de guardar', async () => {
+  const { prompts, status } = await produce([carousel(11), carousel(2)], { title: 'x', format: 'carrusel' });
+  assert.match(prompts[1], /Instagram admite hasta 10/);
+  assert.equal(status, 'revision');
 });
 
 /** El sistema de diseño y las skills como estaban antes del bloque de valores: repetían los números. */

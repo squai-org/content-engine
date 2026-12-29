@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Page } from 'playwright-core';
-import type { Config } from './config.ts';
+import { type Config, licensedPhoto, photoSources } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type SoundSource } from './domain.ts';
 import { BACKDROP_TYPES } from './media.ts';
 import { mp4Index } from './mp4.ts';
@@ -18,20 +18,14 @@ import {
   decodesImage,
   encodeJpeg,
   type MediaTools,
-  type Photos,
   markFrames,
   measureImage,
   renderEnvironment,
   withBrowser,
 } from './render.ts';
 
-const PHOTO_HOST = 'images.pexels.com';
 const PHOTO_TIMEOUT_MS = 25_000;
 
-/**
- * Baja la foto y la devuelve como data URI. Solo images.pexels.com, sin redirecciones, máximo 15 MB,
- * 25 s y content-type image/*; cualquier otra cosa lanza un error claro (no hay enlace remoto de respaldo).
- */
 const SOUND_TIMEOUT_MS = 30_000;
 
 /** Baja el audio de una fuente autorizada: https, sin redirecciones y en 30 s. El tamaño y el formato los comprueba quien lo guarda. */
@@ -41,14 +35,12 @@ export const downloadSound: SoundSource = async (url) => {
   return response.body as import('node:stream/web').ReadableStream;
 };
 
-export const downloadPhoto: Photos = async (url) => {
-  let address: URL | undefined;
-  try {
-    address = new URL(url);
-  } catch {}
-  if (address?.protocol !== 'https:' || address.hostname !== PHOTO_HOST) {
-    throw new Error(`La foto debe venir de https://${PHOTO_HOST} (${url}).`);
+/** Baja una imagen de una fuente con licencia y la devuelve como data URI, sin seguir redirecciones. */
+export const downloadPhoto = async (url: string, sources = photoSources()): Promise<string> => {
+  if (!licensedPhoto(url, sources)) {
+    throw new Error(`La foto debe venir de una fuente autorizada: ${Object.keys(sources).join(', ') || 'ninguna'}.`);
   }
+  const address = new URL(url);
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(new Error(`La descarga de la foto superó los ${PHOTO_TIMEOUT_MS / 1000} s.`)),
@@ -205,8 +197,12 @@ async function measure(config: Config, path: string, what: string, signal?: Abor
 }
 
 export function mediaTools(config: Config): MediaTools {
-  const frameRate = (path: string, signal?: AbortSignal) =>
-    probe(config, path, ['-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0'], signal);
+  /** Un dato de la pista de video. En el de un teléfono, que además anota su giro, ffprobe deja una coma al final. */
+  const videoField = async (path: string, field: string, signal?: AbortSignal) =>
+    (await probe(config, path, ['-select_streams', 'v:0', '-show_entries', `stream=${field}`, '-of', 'csv=p=0'], signal)).replace(/,+$/, '');
+  const frameRate = (path: string, signal?: AbortSignal) => videoField(path, 'avg_frame_rate', signal);
+  /** El paso que convierte los colores si el video es HDR; vacío si no lo es. */
+  const toSdr = async (path: string, signal?: AbortSignal) => (HDR.includes(await videoField(path, 'color_transfer', signal)) ? `${TO_SDR},` : '');
   /** Le pasa una imagen del disco a una página vacía y sin red. */
   const inBrowser = <T>(path: string, look: (page: Page, data: string, mime: string) => Promise<T>) =>
     withBrowser(headlessShell(config), async (browser) =>
@@ -239,13 +235,14 @@ export function mediaTools(config: Config): MediaTools {
     async normalize(source, target, signal) {
       mkdirSync(dirname(target), { recursive: true });
       const fps = outputRate(await frameRate(source, signal));
+      const sdr = await toSdr(source, signal);
       const result = await run(
         config.ffmpegPath,
         [
           '-y', '-hide_banner',
           '-i', source,
           '-map', '0:v:0', '-map', '0:a:0?',
-          '-vf', `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${fps}`,
+          '-vf', `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,${sdr}fps=${fps}`,
           ...networkCodecs(fps),
           target,
         ],
@@ -275,7 +272,7 @@ export function mediaTools(config: Config): MediaTools {
       const rateOf = await frameRate(source, signal);
       // Un video a más de 60 cuadros queda en 60, el máximo de las redes, y no en 30.
       const fps = fpsNumber(rateOf) > 60 ? '60' : outputRate(rateOf);
-      const transfer = (await probe(config, source, ['-select_streams', 'v:0', '-show_entries', 'stream=color_transfer', '-of', 'csv=p=0'], signal)).trim();
+      const sdr = await toSdr(source, signal);
       // Lo que cabe en el peso máximo, con un margen para el audio y el contenedor.
       const rate = Math.min(MAX_VIDEO_BPS, Math.floor((maxBytes * 8 * 0.9) / seconds) - 128_000);
       const result = await run(
@@ -284,7 +281,7 @@ export function mediaTools(config: Config): MediaTools {
           '-y', '-hide_banner',
           '-ss', String(from), '-i', source, '-t', String(seconds),
           '-map', '0:v:0', '-map', '0:a:0?',
-          '-vf', `${HDR.some((each) => transfer.startsWith(each)) ? `${TO_SDR},` : ''}scale='trunc(min(1920,iw)/2)*2':-2,fps=${fps}`,
+          '-vf', `${sdr}scale='trunc(min(1920,iw)/2)*2':-2,fps=${fps}`,
           ...networkCodecs(fps),
           '-maxrate', String(rate), '-bufsize', String(rate),
           target,

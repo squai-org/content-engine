@@ -77,43 +77,76 @@ test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con tecla
 
   destinos = [{ ...none, canal: 'instagram', copy_estado: 'dado', copy: 'Copy para Instagram' }, { ...none, canal: 'linkedin', copy_estado: 'dado', copy: 'Copy para LinkedIn', comentario_estado: 'dado', comentario: 'El enlace' }];
   await send('Estos son los textos');
-  const card = feed.getByRole('region', { name: /^Programar «Taller» para el martes, 30 de marzo de 2027, 16:00/ });
-  await step('la tarjeta muestra el archivo, cada cuenta con su texto y la zona, y dice cuál recibe un JPG', [true, true, true, true, true, 1, 1, 0], async () => [
-    await card.getByText('taller.png').isVisible(),
-    await card.getByRole('listitem').filter({ hasText: 'Squai en Instagram · squai-instagram' }).getByText('Copy para Instagram').isVisible(),
-    await card.getByRole('listitem').filter({ hasText: 'Squai en LinkedIn · squai-linkedin' }).getByText('Copy para LinkedIn').isVisible(),
-    await card.getByText('El enlace').isVisible(),
-    await card.getByText(/America\/Bogota/).isVisible(),
+  const card = feed.getByRole('region', { name: 'Taller', exact: true });
+  const square = card.getByRole('img', { name: 'Taller' });
+  /** El color de la tarjeta y si dice que su panel está abierto. */
+  const marked = async () => [await card.evaluate((node) => getComputedStyle(node).backgroundColor), await card.getByRole('button', { name: 'Revisar' }).getAttribute('aria-expanded')];
+  await step('la tarjeta lleva su imagen, en un cuadrado de 40', [40, 40, true], async () => {
+    const box = await square.boundingBox();
+    return [box?.width, box?.height, await square.evaluate((image: HTMLImageElement) => image.naturalWidth > 0)];
+  });
+  const [plain] = await marked();
+  await step('la tarjeta dice solo dónde y cuándo sale, y en qué va', [true, true, true, 0, 0], async () => [
+    await card.getByText('Por confirmar', { exact: true }).isVisible(),
+    await card.getByText('Instagram y LinkedIn', { exact: true }).isVisible(),
+    await card.getByText('mar, 30 mar, 16:00', { exact: true }).isVisible(),
+    await card.getByText(/Copy para/).count(),
     await card.locator('.assets img').count(),
-    await card.getByRole('listitem').filter({ hasText: 'Squai en Instagram' }).getByText(/La imagen sale como JPG/).count(),
-    await card.getByRole('listitem').filter({ hasText: 'Squai en LinkedIn' }).getByText(/JPG/).count(),
   ]);
-  await step('solo se confirma o se descarta', ['Programar', 'Descartar'], async () => card.getByRole('button').allInnerTexts());
+  await step('solo se revisa o se descarta', ['Revisar', 'Descartar'], async () => card.getByRole('button').allInnerTexts());
+  await card.scrollIntoViewIfNeeded();
+  await shot('231-01-tarjeta-claro');
+  await card.getByRole('button', { name: 'Revisar' }).click();
+  const panel = page.getByRole('dialog', { name: 'Taller', exact: true });
+  await step('el panel muestra el archivo, cada cuenta con su texto, la fecha y la zona, y dice cuál recibe un JPG', [true, true, true, true, true, true, 1, 1, 0], async () => [
+    await panel.getByText('martes, 30 de marzo de 2027, 16:00').isVisible(),
+    await panel.getByText('taller.png').isVisible(),
+    await panel.getByRole('listitem').filter({ hasText: 'Squai en Instagram · squai-instagram' }).getByText('Copy para Instagram').isVisible(),
+    await panel.getByRole('listitem').filter({ hasText: 'Squai en LinkedIn · squai-linkedin' }).getByText('Copy para LinkedIn').isVisible(),
+    await panel.getByText('El enlace').isVisible(),
+    await panel.getByText(/America\/Bogota/).isVisible(),
+    await panel.locator('.assets img').count(),
+    await panel.getByRole('listitem').filter({ hasText: 'Squai en Instagram' }).getByText(/La imagen sale como JPG/).count(),
+    await panel.getByRole('listitem').filter({ hasText: 'Squai en LinkedIn' }).getByText(/JPG/).count(),
+  ]);
   const { assets: [asset], final_file } = ctx.store.getItem(piece)!;
   assert.deepEqual(readFileSync(join(ctx.config.dataDir, 'media', asset)), readFileSync(png), 'el original no cambia');
   const jpg = join(ctx.config.dataDir, 'media', final_file!.jpeg!.asset);
   assert.deepEqual([jpg.endsWith('.jpg'), readFileSync(jpg).subarray(0, 3).toString('hex'), await ctx.media.imageSize(jpg)], [true, 'ffd8ff', { width: 1080, height: 1350 }]);
-  await card.scrollIntoViewIfNeeded();
-  await shot('231-01-tarjeta-claro');
+  await step('la tarjeta queda marcada mientras su panel está abierto', [true, 'true'], async () => [(await marked())[0] !== plain, (await marked())[1]]);
+  await shot('231-02-panel-claro');
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-  const confirm = card.getByRole('button', { name: 'Programar', exact: true });
+  const confirm = panel.getByRole('button', { name: 'Programar', exact: true });
   await confirm.scrollIntoViewIfNeeded();
-  await shot('231-02-tarjeta-telefono-oscuro');
+  await shot('231-03-panel-telefono-oscuro');
   await step('en el teléfono cabe y sus botones se pueden tocar', [true, true], async () => [
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-    (await Promise.all((await card.getByRole('button').all()).map((button) => button.boundingBox()))).every((box) => box !== null && box.height >= 40),
+    (await Promise.all((await panel.locator('.sq-panel-acciones').getByRole('button').all()).map((button) => button.boundingBox()))).every((box) => box !== null && box.height >= 40),
   ]);
   // La confirmación llega con el teclado y se ve dónde está el foco.
-  await card.getByRole('button', { name: 'Descartar' }).focus();
-  await page.keyboard.press('Shift+Tab');
+  await panel.getByRole('button', { name: 'Pedir un cambio' }).focus();
+  await page.keyboard.press('Tab');
   await step('el foco del teclado se ve', [true, true], async () => [
     await confirm.evaluate((node) => node === document.activeElement),
     await confirm.evaluate((node) => getComputedStyle(node).outlineStyle !== 'none' || getComputedStyle(node).boxShadow !== 'none'),
   ]);
   await page.keyboard.press('Enter');
   await step('queda programada a la hora que se vio', ['aprobada', '2027-03-30T21:00:00.000Z'], async () => [ctx.store.getItem(piece)!.status, ctx.store.getItem(piece)!.scheduled_at]);
+  await step('el panel ya no la ofrece y el foco sigue en él', [true, 0, true], async () => [
+    await panel.getByText('Programada', { exact: true }).isVisible(),
+    await confirm.count(),
+    await panel.evaluate((node) => node.contains(document.activeElement)),
+  ]);
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  const whole = card.getByRole('button');
+  await step('es la misma tarjeta, ahora programada, y toda ella abre el panel', [1, true], async () => [await whole.count(), /^Taller[\s\S]*Programada[\s\S]*Instagram y LinkedIn · mar, 30 mar, 16:00/.test(await whole.innerText())]);
+  await shot('231-04-programada-telefono-oscuro');
+  await whole.focus();
+  await page.keyboard.press('Enter');
+  await step('la abre también con el teclado', true, () => panel.getByRole('button', { name: 'Cambiar horario' }).isVisible());
 
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto(`${url}/?vista=calendario&perfil=squai`);

@@ -15,8 +15,8 @@ import {
 } from './domain.ts';
 import type { LearningPatch } from './db.ts';
 import { similar } from './closeness.ts';
-import { extractFigures } from './figures.ts';
 import { keepInputs } from './lifecycle.ts';
+import { extractFigures } from './learning-figures.ts';
 import { banish } from './memory.ts';
 import { repeats } from './memory-notes.ts';
 import { serviceSheetName } from './workspace.ts';

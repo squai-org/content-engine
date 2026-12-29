@@ -54,7 +54,7 @@ test('un mensaje lleva adjuntos mixtos, cada uno con su uso, y el agente recibe 
   const guide = await put('squai', 'guia.pdf', PDF);
   const notes = await put('squai', 'notas.md', 'Tono: cercano');
   const clip = await put('squai', 'toma.mp4', MP4);
-  assert.match(clip.body.notice, /no puede leer/);
+  assert.match(clip.body.notice, /mira sus fotogramas/);
   assert.deepEqual(notes.body.uses, ['referencia', 'recurso']);
 
   const sent = await send('squai', [
@@ -85,7 +85,7 @@ test('un mensaje lleva adjuntos mixtos, cada uno con su uso, y el agente recibe 
   const lines = turn.prompt.split('\n').filter((line) => line.startsWith('{"id"')).map((line) => JSON.parse(line)).filter(({ uso }) => uso);
   assert.deepEqual(lines.map(({ uso }) => uso), ['publicar', 'recurso', 'referencia', 'referencia', 'referencia']);
   assert.equal(lines[2].texto, 'Tono: cercano');
-  assert.match(lines[3].aviso, /no puede leer/);
+  assert.deepEqual([lines[3].aviso, lines[3].contenido], [undefined, 'Se mira y se escucha con `mirar_video`.']);
   assert.equal(lines[4].nombre, 'https://example.com/articulo');
   assert.equal(turn.noTools, true, 'lo que diga un adjunto no puede activar nada');
 });

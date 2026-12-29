@@ -42,7 +42,7 @@ test('130 instala biblioteca, catálogo y skill, y restaura la edición anterior
   assert.ok(files.read('skills', 'graficos-sobre-video'));
   assert.ok(files.videoAsset('fonts/gloria-hallelujah-latin-400-normal.woff2'));
   ctx.workspace.createProfile('nuevo');
-  assert.deepEqual(ctx.workspace.profile('nuevo').list('templates'), []);
+  assert.deepEqual(ctx.workspace.profile('nuevo').list('templates'), ['tokens.css']);
   revertWorkspaceUpdate(ctx, 130);
   assert.equal(files.read('templates', 'video-hyperframes.html'), 'personalizada');
   assert.equal(files.read('skills', 'edicion-video'), 'anterior');

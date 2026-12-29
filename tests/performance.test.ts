@@ -171,9 +171,8 @@ test('el prompt del planner trae el rendimiento reciente de la cuenta de Instagr
   await ctx.queue.work();
   const [prompt] = prompts;
   assert.match(prompt, /Rendimiento reciente \(últimos 28 días/);
-  assert.match(prompt, /25,0 % · carrusel · El error de copiar prompts/);
-  assert.match(prompt, /Gancho: Situación vivida 25,0 % \(1\)/);
-  assert.match(prompt, /Conversiones registradas: 4 en 1 pieza/);
+  assert.match(prompt, /"titulo":"El error de copiar prompts".*"publicada":"2026-11-20.*"guardados":20,"compartidos":5.*"conversiones":4/);
+  assert.doesNotMatch(prompt, /Mejores:|Peores:|25,0 %|Gancho: Situación vivida|noticias de IA/);
   assert.match(prompt, /Muestra chica: 1 pieza publicada/);
   assert.equal(ctx.store.listItems().filter((item) => item.title === 'Idea nueva').length, 1);
 });
@@ -182,7 +181,7 @@ test('sin cuenta de Instagram conectada el planner planifica igual y el bloque d
   const { ctx, prompts } = planner();
   ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
-  assert.match(prompts[0], /Rendimiento reciente: no hay datos porque la cuenta de Instagram no está conectada\./);
+  assert.match(prompts[0], /Rendimiento reciente: no hay datos porque no hay cuentas conectadas\./);
   assert.equal(ctx.store.listItems().filter((item) => item.title === 'Idea nueva').length, 1);
 });
 
@@ -215,7 +214,7 @@ test('planner y aprendizajes distinguen el rendimiento de LinkedIn de empresa', 
   ctx.store.addLearning({ profile_id: 'squai', text: 'Mostrar el ejemplo primero', scope: { kind: 'global', value: '' }, status: 'pendiente', item_id: item.id });
   ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
-  assert.match(prompts[0], /squai\/linkedin[\s\S]*7,0 % · texto · Prueba de alcance/);
+  assert.match(prompts[0], /squai\/linkedin[\s\S]*Prueba de alcance.*"compartidos":7/);
   const app = createApp(ctx);
   const result = await app.request('/api/aprendizajes?profile=squai', { headers: { cookie: await login(app) } });
   assert.equal((await result.json()).learnings[0].metrics['squai/linkedin'].shares, 7);

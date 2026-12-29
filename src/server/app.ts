@@ -43,6 +43,7 @@ import {
   weekStart,
   BRAND_IN_CHAT,
   isBrandFile,
+  DAY_MS,
 } from './domain.ts';
 import * as learnings from './learnings.ts';
 import { convertFor } from './final-file-preparation.ts';
@@ -76,6 +77,8 @@ import { isDesign } from './plantillas.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST, READ_ONLY } from './workspace.ts';
 
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
+/** Los días que resume la pantalla de los agentes. */
+const AGENT_DAYS = 7;
 const UPLOAD_EXTENSIONS = ['.jpg', '.jpeg', '.mp4', '.mov'];
 const TEXT_FIELDS = [
   'title',
@@ -241,6 +244,7 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.get('/api/server', (c) => c.json(ctx.monitor.snapshot()));
+  app.get('/api/server/agents', (c) => c.json({ days: AGENT_DAYS, agents: store.agentRuns.summary(new Date(ctx.now().getTime() - AGENT_DAYS * DAY_MS).toISOString()) }));
 
   app.get('/api/logs', (c) => {
     const { level, q, item, job, from, to, limit } = c.req.query();
@@ -818,7 +822,7 @@ export function createApp(ctx: Context): Hono {
     const job = store.getJob(c.req.param('id'));
     if (!job) return c.json({ error: 'No existe.' }, 404);
     const after = Number(c.req.query('after') ?? 0) || 0;
-    return c.json({ job, events: store.listJobEvents(job.id, after) });
+    return c.json({ job, events: store.listJobEvents(job.id, after), runs: store.agentRuns.of(job.id) });
   });
 
   app.post('/api/jobs/:id/cancel', async (c) => {

@@ -246,11 +246,11 @@ const PHOTO_SOURCES = 'foto/fuentes.txt';
  * `buscar_foto`: quien compone no tiene red. Otro encargo busca en la web (`find`) y aquí solo llega la foto, a la
  * carpeta de la pieza.
  */
-export function photoTool(dir: string, find: (what: string) => Promise<{ url: string; data: string } | null>): Tool {
+export function photoTool(dir: string, find: (what: string) => Promise<{ url: string; data: string; license: string } | null>): Tool {
   let asked = 0;
   return {
     name: 'buscar_foto',
-    description: 'Busca una foto de archivo en Pexels y la deja en `foto/`. Describe qué debe verse, el encuadre y dónde necesitas aire para el texto.',
+    description: 'Busca una foto en las fuentes autorizadas y la deja en `foto/`. Describe la foto que necesitas.',
     inputSchema: { type: 'object', properties: { que: { type: 'string', minLength: 1 } }, required: ['que'], additionalProperties: false },
     async run({ que }): Promise<McpResult> {
       if (++asked > MAX_PHOTOS) return text(`Ya pediste ${MAX_PHOTOS} fotos en este encargo: usa una de las que tienes o compón sin foto.`, true);
@@ -258,7 +258,7 @@ export function photoTool(dir: string, find: (what: string) => Promise<{ url: st
       if (!photo) return text('No apareció una foto que sirva. Prueba con otra descripción o compón sin foto.', true);
       const count = existsSync(join(dir, 'foto')) ? readdirSync(join(dir, 'foto')).length : 0;
       const path = stagePhoto(dir, `busqueda-${count + 1}`, { data: photo.data });
-      appendFileSync(join(dir, PHOTO_SOURCES), `${path}: ${photo.url}\n`);
+      appendFileSync(join(dir, PHOTO_SOURCES), `${path}: ${photo.url} · ${photo.license}\n`);
       const mime = Object.keys(EXTENSION).find((type) => EXTENSION[type] === extname(path)) ?? 'image/jpeg';
       const image = imageContent(readFileSync(join(dir, path)), mime);
       return { content: [{ type: 'text', text: `Foto en \`${path}\`.` }, ...(image ? [image] : [])], isError: false };

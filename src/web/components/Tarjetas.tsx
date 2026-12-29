@@ -26,7 +26,7 @@ const ASSIGNMENT_STATUS: Record<Assignment['status'], [string, Tono]> = {
 /** Cómo se llama en el hilo lo que se encargó, mientras no tiene título propio. */
 const ASSIGNMENT_NAME: Record<string, string> = {
   'guion-youtube': 'Selección de tomas', 'corte-youtube': 'Vista previa del montaje', 'final-youtube': 'Video final de YouTube',
-  idea: 'Idea nueva', texto: 'Texto nuevo', correccion: 'Otra versión del texto', copy: 'Texto para publicar', investigacion: 'Investigación', plan: 'Plan de contenido' };
+  idea: 'Idea nueva', texto: 'Texto nuevo', correccion: 'Otra versión del texto', investigacion: 'Investigación', plan: 'Plan de contenido' };
 /** Un plan no es una pieza: su estado va en masculino. */
 const PLAN_STATUS = { ...ASSIGNMENT_STATUS, hecho: ['Listo', 'exito'], cancelado: ['Detenido', 'neutra'] } satisfies typeof ASSIGNMENT_STATUS;
 const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
@@ -43,8 +43,28 @@ const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
 export const working = (card: Card) =>
   card.type === 'preproduccion' ? card.progress !== null : card.type === 'encargo' ? card.status === 'pendiente' : card.type === 'propuesta' && (card.status === 'confirmando' || !!card.work?.busy);
 
-/** Abre una pieza; con `copy`, en esa versión del texto de un canal. */
-export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number) => void;
+/** Abre una pieza; con `copy`, en esa versión del texto de un canal, y con `beside`, siempre en el panel de la derecha. */
+export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, beside?: boolean) => void;
+
+/** Lo que se decide desde una tarjeta: mientras se guarda, sus botones esperan; si falla, dice por qué. */
+export function useAct(onDone: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  async function act(paths: string[], body?: object) {
+    setBusy(true);
+    setFailure('');
+    try {
+      for (const path of paths) await api(path, 'POST', body);
+    } catch (problem) {
+      setFailure((problem as Error).message);
+    }
+    setBusy(false);
+    // También tras un fallo: el servidor pudo cambiar el estado, como en una propuesta que ya no está al día.
+    onDone();
+  }
+  return { act, busy, failure };
+}
+
 type Act = { path: string; label: string; tone?: 'principal' | 'neutro' | 'texto'; body?: object; disabled?: boolean };
 type FrameProps = {
   title: string;
@@ -61,20 +81,7 @@ type FrameProps = {
 };
 
 function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel = 'Abrir pieza', onOpen, onDone, children }: FrameProps) {
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState('');
-  async function act({ path, body }: Act) {
-    setBusy(true);
-    setFailure('');
-    try {
-      await api(path, 'POST', body);
-    } catch (problem) {
-      setFailure((problem as Error).message);
-    }
-    setBusy(false);
-    // También tras un fallo: el servidor pudo cambiar el estado, como en una propuesta que ya no está al día.
-    onDone();
-  }
+  const { act, busy, failure } = useAct(onDone);
   const problem = error ?? failure;
   return (
     <section className="sq-tarjeta" aria-label={title}>
@@ -91,7 +98,7 @@ function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel
       {(acts.length > 0 || piece) && (
         <div className="sq-tarjeta-acciones">
           {acts.map((each) => (
-            <Boton key={each.path} tone={each.tone} disabled={busy || each.disabled} onClick={() => act(each)}>
+            <Boton key={each.path} tone={each.tone} disabled={busy || each.disabled} onClick={() => act([each.path], each.body)}>
               {each.label}
             </Boton>
           ))}
@@ -130,15 +137,13 @@ export function Usados({ used }: Pick<Assignment, 'used'>) {
 
 type Props = { card: Card; profile: string; onOpen: OpenPiece; onDone: () => void };
 
-/** Una tarjeta del hilo. Solo existen estas: lo que escribe el agente llega como texto, nunca como interfaz. */
+/** Una tarjeta del hilo. Solo existen estas y la de una publicación (`Publicacion.tsx`): lo que escribe el agente llega como texto, nunca como interfaz. */
 export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
   const [marked, setMarked] = useState<number[]>([]);
   const [choice, setChoice] = useState<string | null>(null);
   if (card.type === 'propuesta') {
     const { id, kind, summary, status, error, outcome, piece, copy, work } = card;
     const done = piece && work && !work.busy;
-    // De un archivo ya hecho no hay nada que revisar en otra parte: se confirma, se descarta o se corrige en el chat.
-    const asIs = status === 'propuesta' && !!summary.output?.file;
     const path = `/profiles/${profile}/proposals/${id}`;
     const acts: Act[] =
       status === 'propuesta'
@@ -148,7 +153,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
           ]
         : [];
     return (
-      <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={asIs ? null : piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
+      <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
         {!done && <p className="sq-tarjeta-pedido cuerpo">{kind === 'montaje' ? summary.detail : outcome ?? summary.detail}</p>}
         {kind === 'montaje' && outcome && <p className="nota">{outcome}</p>}
         {work?.notices.map((notice) => <p key={notice} className="sq-tarjeta-pedido cuerpo">{notice}</p>)}

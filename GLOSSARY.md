@@ -28,6 +28,10 @@ _Avoid_: propuesta de acción (esa la prepara el coordinador)
 La carpeta autónoma de HyperFrames que escribe el productor para un motion, un reel o una story de video: `index.html` de entrada con los recursos locales, la música y los efectos que dispuso, y la revisión que hizo antes de entregarla. Es la única carpeta donde escribe; el servidor solo prepara los recursos disponibles, la renderiza sin red ni credenciales tal como está (sin otra mezcla) y devuelve al productor el diagnóstico si el render falla. Cada versión guarda su carpeta entregada junto al MP4. Es la única vía para producir o corregir un video: guion, encuadre, subtítulos, personajes, logo, ritmo, gráficos y audio los deciden las skills y los documentos del perfil. Ver [ADR 0005](docs/adr/0005-video-con-composicion-nativa.md).
 _Avoid_: plan de gráficos, marco, plantilla de video, boceto
 
+**Seguimiento de una respuesta**:
+Con qué respondió un agente: modelo, esfuerzo, versión de Claude Code, si siguió en su sesión o por qué la rehízo, reintentos, costo y cuánto leyó en cada llamada. Está en su ejecución y, resumido por agente, en Servidor, «Agentes». No guarda textos. Se conserva 30 días. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
+_Avoid_: traza, métricas
+
 **Composición de láminas**:
 La carpeta donde el productor escribe un `lamina-N.html` por cada lámina de un post, un carrusel o una story de foto, con los textos aprobados, la marca, los recursos del perfil y sus plantillas como punto de partida. Las mira con el mismo render que se publica, las corrige y las entrega; cada versión guarda su carpeta junto a las imágenes. La medida la dice la primera lámina. Al corregir, el texto y la composición cambian por separado: si se pide otra composición, los textos no se tocan. Se dibuja sin red ni scripts. Ver [ADR 0009](docs/adr/0009-laminas-compuestas-en-carpeta.md).
 _Avoid_: pase visual, plantilla llena
@@ -113,7 +117,7 @@ Lo que comparten todos los perfiles: agentes, skills genéricas, manifiesto, reg
 _Avoid_: común, global (eso es el alcance de un aprendizaje)
 
 **Plantilla**:
-Diseño de post o carrusel que el perfil vuelve a usar. Su nombre es una etiqueta; la identifican su id y su versión (`plantilla:<id>-v<n>`), y su **contexto** dice para qué sirve, cuándo usarla y cuándo no. Se guarda desde una pieza en el chat o se escribe en Templates. El productor recibe en la carpeta de la pieza una copia de cada una de las del formato, con su contexto y su muestra, como punto de partida: puede usarla, cambiarla o componer sin ella, y lo que cambie se queda en esa pieza. Ningún formato la necesita para producirse. Ver los ADR [0010](docs/adr/0010-la-plantilla-es-un-punto-de-partida.md) y [0020](docs/adr/0020-plantillas-con-identidad-y-contexto.md). Un video no usa plantilla. Las de video de un perfil anteriores a la **composición nativa** quedan guardadas como «Video anterior» y ninguna producción las lee.
+Diseño de post o carrusel que el perfil vuelve a usar. Su nombre es una etiqueta; la identifican su id y su versión (`plantilla:<id>-v<n>`), y su **contexto** dice para qué sirve, cuándo usarla y cuándo no. Se guarda desde una pieza en el chat o se escribe en Templates. El productor recibe en la carpeta de la pieza una copia de cada una de las del formato, con su contexto y su muestra, como punto de partida: puede usarla, cambiarla o componer sin ella, y lo que cambie se queda en esa pieza. Ningún formato la necesita para producirse. Ver los ADR [0010](docs/adr/0010-la-plantilla-es-un-punto-de-partida.md) y [0023](docs/adr/0023-plantillas-con-identidad-y-contexto.md). Un video no usa plantilla. Las de video de un perfil anteriores a la **composición nativa** quedan guardadas como «Video anterior» y ninguna producción las lee.
 _Avoid_: template (en prosa), diseño, tema
 
 **Edición de una plantilla**:
@@ -135,7 +139,7 @@ Lo que se borra cuando la pieza sale en todos sus canales, incluidas las amplifi
 _Avoid_: archivado, borrado de la pieza (borrar la quita entera)
 
 **Foto de fondo**:
-La foto sobre la que se compone un post con foto o una story de foto. En el post la busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza y se compone sobre esa. En la story de foto siempre la sube la persona, desde la pieza o como adjunto del hilo (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
+La foto sobre la que se compone un post con foto o una story de foto. En el post la busca el agente en una fuente con licencia configurada (Pexels de fábrica) o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza y se compone sobre esa. En la story de foto siempre la sube la persona, desde la pieza o como adjunto del hilo (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:
@@ -160,7 +164,7 @@ Lo que se ve en una versión de un recurso, para encontrarlo aunque su nombre no
 Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas condiciones de uso comunes.
 
 **Conversación**:
-Un hilo del chat de un perfil, con su título, sus mensajes y las piezas y los recursos que cada mensaje cita, con la versión que tenían al enviarlo. Es de un solo perfil y se guarda en la base de datos: la sesión de Claude solo ahorra trabajo, y si falta o quedó vieja el hilo se reconstruye desde lo guardado.
+Un hilo del chat de un perfil, con su título, sus mensajes y las piezas y los recursos que cada mensaje cita, con la versión que tenían al enviarlo. Es de un solo perfil y se guarda en la base de datos: la sesión de Claude solo ahorra trabajo, y si falta o quedó vieja el hilo se reconstruye desde lo guardado. Que cambie una pieza no la deja vieja: el coordinador recibe solo esa. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
 **Actividad de una respuesta**:
@@ -256,7 +260,7 @@ El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a
 _Avoid_: segmento, perfil, público
 
 **Rendimiento reciente**:
-Lo que rindieron las piezas publicadas en los últimos días, cruzadas por permalink con las métricas de cada canal. Se muestran las mejores y las peores por (guardados + compartidos) / alcance en Instagram y por compartidos / alcance en LinkedIn, los agregados por formato y por las **notas editoriales** que lleven las piezas (pilar, CTA, gancho y situación), las conversiones registradas y un aviso si la muestra es chica. Cuántos días, cuántas mejores y peores y la muestra mínima salen de la planificación del perfil (al nacer, 28 días, 5 y 10 piezas). Cómo usarlo al planificar lo dice la skill `rendimiento`. El planner lo recibe en su prompt y Analítica muestra el mismo cálculo; sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
+Lo que rindieron las piezas publicadas en los últimos días, cruzadas por permalink con las métricas de cada canal. Se muestran las mejores y las peores por (guardados + compartidos) / alcance en Instagram y por compartidos / alcance en LinkedIn, los agregados por formato y por las **notas editoriales** que lleven las piezas (pilar, CTA, gancho y situación), las conversiones registradas y un aviso si la muestra es chica. Cuántos días, cuántas mejores y peores y la muestra mínima salen de la planificación del perfil (al nacer, 28 días, 5 y 10 piezas). El planner recibe las métricas por publicación y cuenta, las fechas y el aviso de muestra chica. La estrategia y la skill `rendimiento` orientan su lectura. Los rankings y agregados quedan en Analítica e informes. Sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
 _Avoid_: métricas (para el cálculo completo), performance, KPIs
 
 **Ficha del perfil**:
@@ -272,7 +276,7 @@ Lo que pasó con cada dato de la taxonomía de un perfil al recuperarlo como con
 _Avoid_: informe, reporte de migración
 
 **Cifra sin respaldo**:
-Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cantidad de personas o empresas, años de experiencia) que el agente escribió en la pieza y no está en la ficha del servicio de la pieza, o en las del perfil si la pieza no nombra servicio (fuera de lo que nunca se afirma y de los datos con la vigencia vencida), en las bases que mantiene una persona ni, dentro de una lámina, en su `source`. La idea de la pieza, el research semanal, los aprendizajes y las fichas de otros servicios que el de la pieza no respaldan cifras. El agente reintenta con la lista; si insisten, la pieza llega igual a revisión con un aviso.
+Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. Solo se admiten las bases y fichas autorizadas del perfil y, para una amplificación, la pieza terminada. No bastan la idea, el research semanal ni una atribución escrita sobre la imagen. En la producción de láminas se reintenta y, si persiste, queda un aviso para la revisión. Ver [ADR 0021](docs/adr/0021-criterios-creativos-en-documentos.md).
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
@@ -288,8 +292,12 @@ El copy y el primer comentario de una pieza en un canal, tal como quedaron en un
 _Avoid_: borrador, variante, iteración (esa es la versión de la pieza entera)
 
 **Visor**:
-El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Las láminas se pasan de una en una, y el cambio que se pide desde ahí cita la que se mira. En una story muestra la imagen o el video y no su copy, que no se publica. Se abre desde un texto, desde una lámina citada o desde la tarjeta de una pieza producida o ajustada en el hilo; la pieza completa se sigue editando en su ventana.
+El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Las láminas se pasan de una en una, y el cambio que se pide desde ahí cita la que se mira. En una story muestra la imagen o el video y no su copy, que no se publica. Se abre desde un texto, desde una lámina citada, desde la **tarjeta de una publicación** o desde la de una pieza producida o ajustada en el hilo. Si el hilo propone publicarla, muestra primero todo lo que va a salir, con la fecha, y ahí se confirma; la pieza completa se sigue editando en su ventana.
 _Avoid_: modal, vista previa
+
+**Tarjeta de una publicación**:
+Lo único que el hilo muestra de una pieza que se va a publicar: el nombre, dónde y cuándo sale y en qué va. Junta el **encargo** que escribe sus textos y la propuesta de publicarla, y cambia de estado en el mismo lugar; si se vuelve a hablar de ella, pasa a ese mensaje. El archivo, los textos completos y la confirmación están en el **visor**. Si la pieza se borra, la tarjeta lo dice.
+_Avoid_: tarjeta de encargo, tarjeta de texto
 
 **Versión de las láminas**:
 Las imágenes de una pieza en un momento, con el número de la versión de la pieza que las trajo. Un cambio que solo toca el copy no suma otra. En el **visor** se mira cualquiera y se compara una lámina entre dos versiones. Volver a una la dibuja otra vez con sus textos y su copy, y queda como versión nueva; de una pieza ya limpia no queda ninguna.
@@ -299,7 +307,7 @@ _Avoid_: variante, iteración
 El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (Archivos, el chat, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. Archivos muestra el historial de los documentos y la diferencia entre dos versiones. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
 
 **Bloque de valores**:
-Los números y las listas de una regla de copy o de diseño y los datos técnicos del video (duración por formato, zona segura, nivel de voz), al inicio de `sistema-de-video.md` o `sistema-de-diseno.md` del perfil, una línea `clave: valor` cada uno. El servidor calcula, valida y arma la regla del agente con ellos; el texto del documento explica la regla sin repetirlos. Archivos no guarda un bloque mal formado y, si falta un valor que la ejecución necesita, falla con su nombre y su documento. Las claves de video que solo leía el motor anterior se ignoran.
+Una lista de líneas `clave: valor` al inicio de un documento del perfil. En `sistema-de-diseno.md` son preferencias de copy y diseño que las skills interpretan y la persona puede cambiar o quitar. En `sistema-de-video.md` el servidor valida los datos técnicos que usa, como duración por formato, zona segura y nivel de voz. Si falta un dato técnico necesario, la ejecución indica su nombre y su documento. Las claves de video que solo leía el motor anterior se ignoran.
 _Avoid_: constantes, configuración (para estos valores), parámetros
 
 **Actualización del workspace**:

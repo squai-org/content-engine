@@ -9,7 +9,7 @@ import { citeOf, missingNotice } from './citas.ts';
 import { identify, type Opened, readTools } from './catalog.ts';
 import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
-import { type Assignment, type Card, cardPiece, FinalError, InputError, type Item, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
+import { type Assignment, type Card, cardPiece, channelId, FinalError, InputError, type Item, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
 import { agendaTool } from './agenda.ts';
 import { cleanupEdit, youtubeAssignments } from './youtube.ts';
 import { idea } from './ideas.ts';
@@ -18,6 +18,7 @@ import { copyDeArchivo } from './final-file-copy.ts';
 import { correccion, texto } from './texts.ts';
 import { LifecycleError } from './lifecycle.ts';
 import { serveTools } from './mcp.ts';
+import { publicationOf } from './scheduling.ts';
 import { openReferences, type References } from './referencias.ts';
 import { type Materials } from './web-sources.ts';
 
@@ -192,5 +193,6 @@ export function card(ctx: Context, assignment: Assignment): Card {
     copy: written && { profile_id: written.profile_id, network: written.network, number: written.number },
     plan: assignment.plan && planView(ctx, assignment, assignment.plan),
     used: usedNow(ctx, assignment),
+    publication: assignment.target && { ...publicationOf(ctx, profile_id, assignment.target.item_id), channel: channelId(assignment.target) },
   };
 }

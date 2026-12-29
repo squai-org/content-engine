@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import * as activity from './activity.ts';
-import { ask, type Execution, log, type Media, type Run } from './agents.ts';
+import { ask, type Execution, type Media, type Run } from './agents.ts';
 import * as assignments from './assignments.ts';
 import { attachmentLabel, attachmentView, deliver, requested } from './attachments.ts';
 import * as brand from './brand.ts';
@@ -23,6 +23,7 @@ import {
   type Card,
   type Conversation,
   channelId,
+  contextTokens,
   type ConversationView,
   FinalError,
   InputError,
@@ -37,8 +38,8 @@ import {
   type Pending,
   PlainAnswerError,
   ProviderAuthError,
-  type ProviderSession,
   type Reference,
+  type ThreadSession,
 } from './domain.ts';
 import * as editorial from './editorial.ts';
 import * as finalFiles from './final-files.ts';
@@ -64,6 +65,10 @@ const MAX_PUBLISHED = 20;
 const MAX_PIECES = 100;
 /** Tope de la estrategia, y de las fichas juntas, en cada pedido. */
 const DOCUMENT_CHARS = 20_000;
+/** Hasta cuánto puede ocupar una sesión para seguir en ella cuando cambian las piezas: más grande, releerla cuesta más que rehacerla. */
+const SESSION_TOKENS = 60_000;
+/** Cuánto se da por conservada una sesión en caché si el proveedor no lo dice. */
+const DEFAULT_CACHE_MINUTES = 5;
 /** Cuántos encargos y propuestas del hilo recuerda el coordinador, desde lo más reciente. */
 const MAX_WORK = 20;
 
@@ -229,15 +234,17 @@ const localTime = (ctx: Context, date: Date) => {
   return `${clock.date} ${clock.time}`;
 };
 
-/** Las piezas del perfil, resumidas. Cualquier cambio en una cambia este texto, y con él la huella de la sesión. */
-function piecesText(ctx: Context, profile: string): string {
+/** Las piezas del perfil, resumidas: una línea por pieza, y la huella de cada una para saber después cuáles cambiaron. */
+type Pieces = { lines: Map<string, string>; missing: number; prints: Record<string, string> };
+
+function piecesOf(ctx: Context, profile: string): Pieces {
   const all = owned(ctx, profile);
   const published = all.filter((item) => item.status === 'publicada').sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const pieces = [...all.filter((item) => item.status !== 'publicada'), ...published.slice(0, MAX_PUBLISHED)].slice(0, MAX_PIECES);
-  const lines = pieces.map((piece) => {
+  const lines = new Map(pieces.map((piece) => {
     const item = lifecycle.view(ctx, piece);
     const need = item.status === 'publicada' || item.final_file ? null : materialNeed(item);
-    return JSON.stringify({
+    return [item.id, JSON.stringify({
       id: item.id,
       titulo: item.title,
       formato: item.format,
@@ -251,10 +258,27 @@ function piecesText(ctx: Context, profile: string): string {
       version: item.iteration,
       // El copy de un canal cambia sin tocar la fecha de la pieza.
       actualizada: [item.updated_at, ...ctx.store.listPublications(item.id).map(({ updated_at }) => updated_at)].sort().at(-1),
-    });
-  });
-  const missing = all.length - pieces.length;
-  return [lines.join('\n') || 'El perfil no tiene piezas.', ...(missing ? [`Faltan ${missing} piezas en esta lista.`] : [])].join('\n');
+    })] as const;
+  }));
+  // También las que no caben en la lista: si una deja de existir, la sesión no puede seguir contándola.
+  const prints = Object.fromEntries(all.map(({ id }) => [id, print(lines.get(id) ?? '')]));
+  return { lines, missing: all.length - pieces.length, prints };
+}
+
+const print = (text: string) => (text ? createHash('sha256').update(text).digest('hex').slice(0, 12) : '');
+
+const piecesText = ({ lines, missing }: Pieces): string =>
+  [[...lines.values()].join('\n') || 'El perfil no tiene piezas.', ...(missing ? [`Faltan ${missing} piezas en esta lista.`] : [])].join('\n');
+
+/** Las piezas que no son como la sesión las conoce, con su línea de ahora. */
+function changedText({ lines, prints }: Pieces, known: Record<string, string>): string {
+  const changed = [...lines].flatMap(([id, line]) => (prints[id] === known[id] ? [] : [line]));
+  // Las que ya no caben en la lista no se siguen avisando: que no se dé por vigente lo que se sabía de ellas.
+  const out = Object.keys(prints).filter((id) => known[id] && !prints[id]);
+  return [
+    ...(changed.length ? ['Cada línea reemplaza lo que sabías de esa pieza. Lo que hayas abierto de ella puede haber cambiado: ábrela otra vez si necesitas su contenido.', ...changed] : []),
+    ...(out.length ? [`Ya no caben en la lista: ${out.join(', ')}. Siguen en el perfil; ábrelas antes de decir cómo están.`] : []),
+  ].join('\n');
 }
 
 /** Lo que cita el mensaje. `mencion`: cómo lo nombra su texto; `cita`: cómo se pasa a quien trabaja con ello. */
@@ -371,25 +395,57 @@ function editorialSections(ctx: Context, profile: string): string[] {
   ];
 }
 
-/** Pide la respuesta: retoma la sesión del hilo si su contexto sigue vigente; si no, o si ya no existe, parte de lo guardado. */
-async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker, { session, id }: Conversation): Promise<{ reply: Reply; context: string; spent_usd: number }> {
+/** Lo que rige una sesión, por partes: si una cambia, la sesión se rehace y queda dicho por cuál. */
+const RULES = {
+  instrucciones: 'Cambiaron las instrucciones del coordinador.',
+  memoria: 'Algo salió de la memoria del perfil.',
+  documentos: 'Cambiaron la estrategia, las fichas o la marca del perfil.',
+  tarea: 'El hilo cambió de tarea, y con ella sus herramientas.',
+} as const;
+type Rule = keyof typeof RULES;
+const contextOf = (parts: Record<Rule, string>) => Object.values(parts).map((part) => print(part)).join('.');
+
+/**
+ * Por qué no se puede seguir en la sesión del hilo; null si se puede. Que cambie una pieza no la rehace: se le avisa. Pero
+ * con la caché vencida, o ya muy grande, releerla costaría más que empezar otra.
+ */
+function staleReason(session: ThreadSession, context: string, parts: Record<Rule, string>, { prints }: Pieces, now: Date): string | null {
+  const before = session.context.split('.');
+  const rule = (Object.keys(parts) as Rule[]).find((_, index) => context.split('.')[index] !== before[index]);
+  if (rule) return before.length === Object.keys(parts).length ? RULES[rule] : 'La sesión es de una versión anterior de la app.';
+  const ids = Object.keys(session.pieces);
+  if (ids.some((id) => !(id in prints))) return 'Una pieza ya no está en el perfil.';
+  if (Object.entries(prints).every(([id, own]) => own === session.pieces[id])) return null;
+  if (session.tokens > SESSION_TOKENS) return 'Cambiaron piezas y la sesión ya era muy larga.';
+  return now.toISOString() > session.warm_until ? 'Cambiaron piezas y la sesión llevaba un rato sin usarse.' : null;
+}
+
+/** Pide la respuesta: sigue en la sesión del hilo si su contexto está vigente; si no, o si ya no existe, parte de lo guardado. */
+async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker, { session, id }: Conversation): Promise<{ reply: Reply; session: Omit<ThreadSession, 'id'> }> {
   const { run, profile, message } = work;
   const { ctx } = run;
   const name = ctx.store.getProfile(profile)?.name ?? profile;
-  const base = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Marca del perfil', brand.sourcesText(ctx, profile)), ...section('Piezas del perfil', piecesText(ctx, profile))];
+  const documents = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Marca del perfil', brand.sourcesText(ctx, profile))];
+  const pieces = piecesOf(ctx, profile);
   // Cambiar de tarea cambia también el contexto de la sesión y las herramientas disponibles.
-  if (work.youtube) base.push(assetText('268-coordinador-youtube.md'));
-  const instructions = ctx.workspace.files(null).read('agents', `${COORDINATOR}.md`) ?? '';
-  // La sesión recibió la memoria de cuando empezó: si algo salió de ella, no se retoma.
-  const memory = String(ctx.store.memory.epoch(profile));
-  const context = createHash('sha256').update([instructions, memory, ...base].join('\n')).digest('hex');
+  const task = work.youtube ? assetText('268-coordinador-youtube.md') : '';
+  const rules = {
+    instrucciones: ctx.workspace.files(null).read('agents', `${COORDINATOR}.md`) ?? '',
+    // La sesión recibió la memoria de cuando empezó: si algo salió de ella, no se retoma.
+    memoria: String(ctx.store.memory.epoch(profile)),
+    documentos: documents.join('\n'),
+    tarea: task,
+  };
+  const context = contextOf(rules);
+  const base = [...documents, ...section('Piezas del perfil', piecesText(pieces)), ...(task ? [task] : [])];
   // Al reconstruir vuelven los adjuntos de lo ya respondido. Los de un turno fallido no: alguno pudo ser la causa.
   const past = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
   const gone = withdrawn(ctx, profile, past);
   const earlier = past.filter((entry) => entry.status === 'respondido' && !gone(entry)).flatMap(({ attachments }) => attachments).reverse();
   const connection = connections.latestForAgent(ctx, id);
-  const turn = (lines: string[]) => [
+  const turn = (lines: string[], news = '') => [
     ...section('Ahora', localTime(ctx, ctx.now())),
+    ...section('Piezas que cambiaron desde tu última respuesta', news),
     ...section('Encargos y propuestas del hilo', workText(ctx, profile, id)),
     ...section('Videos en el hilo', preproduction.forConversation(ctx, message)),
     ...section('Conexión en el hilo', connection ? JSON.stringify(connection) : ''),
@@ -397,17 +453,24 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     ...section('Adjuntos del mensaje', lines.join('\n')),
     ...section('Mensaje de la persona', message.text),
   ];
-  const request = async (parts: string[], media: Media[], resume: ProviderSession | null) => {
+  const request = async (parts: string[], media: Media[], resume: ThreadSession | null, rebuilt?: string) => {
     // Cada intento empieza sabiendo qué encargaron los anteriores, también uno de este mismo turno que no pudo retomar la sesión.
     work.earlier = ctx.store.coordination.assignments(id).filter(({ message_id }) => message_id === message.id);
     tracker.restart();
     let spent_usd = resume?.spent_usd ?? 0;
+    let tokens = resume?.tokens ?? 0;
+    let cacheMinutes = DEFAULT_CACHE_MINUTES;
     const reply = await ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, {
       noTools: true,
       media,
       servers: [server],
       session: { resume: resume?.id ?? null, spentUsd: spent_usd },
+      rebuilt,
       onWriting: tracker.write,
+      onTrace: ({ calls, cache_minutes }) => {
+        tokens = contextTokens(calls) || tokens;
+        cacheMinutes = cache_minutes;
+      },
       onUsage: ({ cost_usd }) => {
         spent_usd += cost_usd;
         if (resume) ctx.store.conversations.spent(id, spent_usd);
@@ -417,15 +480,16 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
       if (!(error instanceof PlainAnswerError) || /^(```|\{)|"respuesta"\s*:/.test(error.text)) throw error;
       return { respuesta: error.text, piezas: [] };
     });
-    return { reply, context, spent_usd };
+    return { reply, session: { context, spent_usd, pieces: pieces.prints, tokens, warm_until: new Date(ctx.now().getTime() + cacheMinutes * 60_000).toISOString() } };
   };
-  if (session?.context === context) {
+  let rebuilt = session ? staleReason(session, context, rules, pieces, ctx.now()) : null;
+  if (session && !rebuilt) {
     try {
       const { lines, media } = deliver(ctx, message.attachments);
-      return await request(turn(lines), media, session);
+      return await request(turn(lines, changedText(pieces, session.pieces)), media, session);
     } catch (error) {
       if (run.signal?.aborted || error instanceof FinalError || error instanceof ProviderAuthError || error instanceof LimitReachedError) throw error;
-      log(run, 'step', 'Sesión no disponible', 'Se reconstruye desde el hilo guardado.');
+      rebuilt = 'La sesión ya no estaba disponible.';
     }
   }
   const { lines, media } = deliver(ctx, [...message.attachments, ...earlier]);
@@ -436,7 +500,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     ...section('Adjuntos anteriores del hilo', lines.slice(current).join('\n')),
     ...turn(lines.slice(0, current)),
   ];
-  return request(parts, media, null);
+  return request(parts, media, null, rebuilt ? `${rebuilt} Se parte del hilo guardado.` : undefined);
 }
 
 /** Lo que la persona lee de un fallo: qué hacer, sin el detalle interno, que queda en la ejecución. */
@@ -459,14 +523,14 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   const tracker = activity.track(ctx, thread.profile_id, message.id, (json) => partialText(json, 'respuesta'));
   const { server, close } = await serveTools(assignments.TOOLS_SERVER, tracker.watch(coordinatorTools(work)), assignments.toolError(ctx));
   try {
-    const { reply, context, spent_usd } = await consult(work, server, tracker, thread);
+    const { reply, session: state } = await consult(work, server, tracker, thread);
     signal?.throwIfAborted();
     const text = typeof reply?.respuesta === 'string' ? reply.respuesta.trim() : '';
     if (!text) throw new Error('El coordinador respondió sin texto.');
     const cited = Array.isArray(reply.piezas) ? [...new Set(reply.piezas)].flatMap((id) => ownPiece(ctx, thread.profile_id, String(id)) ?? []) : [];
     const session = ctx.store.getJob(job.id)?.session_id;
     conversations.saveActivity(message.id, tracker.end(text));
-    conversations.answer(message, text, cited.map(reference), session ? { id: session, context, spent_usd } : null);
+    conversations.answer(message, text, cited.map(reference), session ? { id: session, ...state } : null);
   } catch (error) {
     conversations.saveActivity(message.id, tracker.end(null));
     if (signal?.aborted) throw error;

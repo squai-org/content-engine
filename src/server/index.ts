@@ -41,7 +41,7 @@ const ctx = createContext({
   renderFolder: folderRenderer(config),
   renderSlides: slidesRenderer(config.chromiumPath),
   settlePages: pageSettler(config.chromiumPath),
-  photos: downloadPhoto,
+  photos: (url) => downloadPhoto(url, config.photoSources),
   soundSource: downloadSound,
   readPage: pageReader(),
   media: mediaTools(config),

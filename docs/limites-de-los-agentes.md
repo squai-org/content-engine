@@ -38,11 +38,13 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Quien piensa ideas, investiga, planea o escribe un texto lee la web, y no tiene ninguna herramienta que actúe: solo devuelve una respuesta | `src/server/claude.ts` · `noTools` | Seguridad: lo que diga una página no puede crear, cambiar ni publicar nada |
 | Una fuente solo se cita si se leyó o apareció en una búsqueda de esa ejecución | `src/server/web-sources.ts` · `webSources` | Técnico: sin eso la persona recibe direcciones inventadas |
 | El coordinador no navega: abre los enlaces que envió la persona en ese hilo, y ninguno más | `src/server/links.ts` · `sentLink` | Seguridad: tiene los datos del perfil y prepara acciones; una página podría pedirle visitar otra con esos datos en la dirección |
+| De un video de YouTube solo se lee su ficha pública: título y canal | `src/server/links.ts` · `youtubeCard` | Técnico: su página no trae el video, y YouTube no deja bajarlo ni sacar sus subtítulos sin ser su dueño ([ADR 0022](adr/0022-videos-y-youtube-en-el-chat.md)) |
 | Un encargo solo lleva enlaces de la persona o de las fuentes del hilo | `src/server/links.ts` · `checkLinks` | Seguridad: quien lo recibe sí navega |
 | Un enlace a la red del servidor no se abre, tampoco por una redirección | `src/server/links.ts` · `publicAddress` | Seguridad |
 | Un plan no crea piezas: las crea la persona al elegir, y publicarlas es otro paso | `src/server/plans.ts` · `createPieces` | Permiso |
 | Una skill no ejecuta comandos ni hooks | `src/server/claude.ts` · `disableSkillShellExecution` | Seguridad |
 | Un ayudante no escribe ni tiene más permisos que quien lo llama | `src/server/claude.ts` · `helperOverrides` | Seguridad |
+| El ayudante de Claude Code que lee páginas no se usa: el agente lee con `WebFetch` | `src/server/claude.ts` · `NO_WEB_HELPER` | Técnico: con él, quien no tiene `Agent` se queda sin leer la web |
 | No existen los agentes ni las skills que trae Claude Code | `src/server/claude.ts` · `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | Seguridad: no pasan por estos permisos |
 | Los subagentes solo con la versión comprobada de Claude Code | `src/server/claude-version.ts` · `CHECKED_VERSION` | Seguridad: su herencia de permisos se probó en esa |
 | Una sesión no pasa a otra pieza, perfil ni agente | `src/server/session-store.ts` · `piece_sessions` | Seguridad |
@@ -76,7 +78,9 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | 12 momentos de un video de referencia por llamada, sin tope de llamadas | `src/server/referencias.ts` · `MAX_MOMENTS` | Costo: cada imagen gasta tokens |
 | Tres fotos de archivo por encargo | `src/server/laminas.ts` · `MAX_PHOTOS` | Costo: cada una es otra búsqueda |
 | 12 turnos, 10 minutos y 1 dólar por búsqueda de foto | `src/server/agents.ts` · `PHOTO_LIMITS` | Costo |
-| Las fotos de archivo salen de Pexels | `src/server/domain.ts` · `PEXELS_PHOTO` | Permiso: su licencia deja publicarlas |
+| Las fotos de archivo salen de hosts HTTPS autorizados con licencia declarada | `src/server/config.ts` · `licensedPhoto` | Permiso: solo las fuentes que habilita el operador |
+| El copy admite 2.200 caracteres en Instagram y 3.000 en LinkedIn | `src/server/domain.ts` · `MAX_CAPTION` | Técnico: límites por destino documentados en el ADR 0021 |
+| Las cifras declaradas se contrastan con su fuente | `src/server/figures.ts` · `unsupportedFigures` | Técnico: comprobar que la fuente existe y contiene el dato |
 | Los sonidos salen de fuentes con licencia comprobada | `src/server/config.ts` · `soundSources` | Permiso: se publican con fines comerciales |
 | Tres rondas para buscar audio | `src/server/agents.ts` · `SEARCH_TURNS` | Costo |
 | Un texto aprobado que no se ve en su lámina se le avisa una vez; no la detiene | `src/server/laminas.ts` · `missingTexts` | Permiso: la persona aprobó esas palabras |
@@ -94,7 +98,10 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | 3 MB, 20 segundos (`PAGE_TIMEOUT_MS`) y 5 redirecciones (`MAX_REDIRECTS`) por enlace | `src/server/links.ts` · `PAGE_BYTES` | Técnico: una página que no termina detiene la respuesta |
 | Las ideas de un plan, hasta el tope por planificación del perfil (`max_pieces`) | `src/server/plans.ts` · `max_pieces` | Costo: se cambia en Automatización |
 | 3,5 MB por imagen y 20.000 caracteres por SVG | `src/server/resource-tools.ts` · `MAX_IMAGE_BYTES` | Técnico: el tope de Claude por imagen |
+| 60.000 tokens para seguir en la sesión del hilo cuando cambian piezas, y solo mientras el proveedor la conserva en caché: 5 minutos (`DEFAULT_CACHE_MINUTES`) si no dice cuánto | `src/server/chat.ts` · `SESSION_TOKENS` | Costo: más grande o ya fuera de caché, releerla cuesta más que rehacerla |
 | 40.000 caracteres del hilo | `src/server/chat.ts` · `HISTORY_CHARS` | Costo: lo anterior está en la sesión o se busca |
+| Un video adjunto llega como fotogramas y transcripción, cuando el coordinador los pide | `src/server/final-file-look.ts` · `watchAttachment` | Técnico: Claude recibe imágenes, texto y PDF, no video ni audio |
+| 3 minutos para transcribir un video dentro de una respuesta del chat | `src/server/final-file-look.ts` · `LISTEN_MS` | Técnico: la respuesta entera dura 5; pasado ese tiempo todavía puede mirarlo |
 | 20 MB y 200.000 caracteres de adjuntos por turno | `src/server/attachments.ts` · `TURN_BYTES` | Técnico |
 | Una respuesta con la forma que la app guarda | `src/server/agents.ts` · `withContract` | Técnico |
 | Un reintento si la respuesta no se puede guardar | `src/server/agents.ts` · `MAX_ATTEMPTS` | Costo |
@@ -146,11 +153,6 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 
 Una pieza de antes cuya plantilla ya no está no toma otra: no se rehace una lámina suelta, porque no hay de dónde partir (técnico). Quien encarga una idea ve los nombres de las fichas de servicio de su perfil, o solo cuántas si pasan de una página (costo).
 
-## Sin motivo de los cuatro: pendientes de retirar
+## Retirados en el [#247](https://github.com/squai-org/content-engine/issues/247)
 
-Son criterios creativos en el código. Pasan a la marca o a una skill en el [#247](https://github.com/squai-org/content-engine/issues/247).
-
-| Límite | Dónde |
-| --- | --- |
-| Cantidad de láminas al producir por primera vez, y emojis | `src/server/domain.ts` · `slideViolations` |
-| La lista cerrada de unidades al buscar cifras sin respaldo | `src/server/figures.ts` · `unsupportedFigures` |
+La cantidad editorial de láminas, los resaltados y los emojis pasan a la marca y a las skills del perfil. El agente declara las cifras con su fuente en lugar de depender de un catálogo de unidades. Ver el [ADR 0021](adr/0021-criterios-creativos-en-documentos.md).
