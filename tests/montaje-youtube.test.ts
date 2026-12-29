@@ -108,7 +108,7 @@ test('un adjunto habitual, un reel y una referencia a YouTube no activan el edit
     return { respuesta: 'Listo', piezas: [] };
   };
   let conversation = '';
-  for (const text of ['Haz un reel con esta grabación', 'Un carrusel inspirado en YouTube', 'Editar para YouTube']) {
+  for (const text of ['Haz un reel con esta grabación', 'Un carrusel inspirado en YouTube', 'Calendario editorial para YouTube', 'Editar para YouTube']) {
     const res = await request('squai/conversations', 'POST', JSON.stringify({
       key: randomUUID(), text, attachments: observed.length ? [] : [{ id: file.id, use: 'publicar' }],
     }));
@@ -116,11 +116,12 @@ test('un adjunto habitual, un reel y una referencia a YouTube no activan el edit
     conversation = (await res.json()).id;
     await ctx.queue.work('chat');
   }
-  for (const text of ['Une las tomas', 'Ahora haz un reel', 'Ajusta el corte']) {
+  for (const text of ['Une las tomas', 'Ahora haz un reel', 'Ajusta el corte', 'Edita mi tutorial de programación para YouTube', 'Haz una historia', 'Ajusta el corte']) {
     await request('squai/conversations/' + conversation + '/messages', 'POST', JSON.stringify({ key: randomUUID(), text, attachments: [] }));
     await ctx.queue.work('chat');
   }
-  assert.deepEqual(observed, ['false/false', 'false/false', 'true/true', 'true/true', 'false/false', 'false/false']);
+  const off = 'false/false', on = 'true/true';
+  assert.deepEqual(observed, [off, off, off, on, on, off, off, on, off, off]);
 });
 
 const media = ['ffmpeg', 'ffprobe'].every(cmd => spawnSync(cmd, ['-version']).status === 0);

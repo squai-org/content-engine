@@ -6,9 +6,10 @@ import { InputError, MAX_ATTACHMENTS, type Message } from './domain.ts';
 /** Una URL o un adjunto por sí solos no cambian de editor. */
 function requestKind(message: Message) {
   const text = message.text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/https?:\/\/\S+/g, '');
-  if (/\b(reels?|stor(?:y|ies)|shorts?|carrusel(?:es)?|posts?|linkedin|instagram|publica\w*|programa\w*)\b/.test(text)) return 'other';
-  const edit = /\b(edit\w*|monta\w*|unir|une|junta\w*|cort\w*|recort\w*|empalm\w*|ensambl\w*|sincroniz\w*|tomas?|clips?|grabaciones|silencios?)\b/.test(text);
   const destination = /\b(you\s*tube|yt)\b/.test(text);
+  if (/\b(reels?|stor(?:y|ies)|shorts?|carrusel(?:es)?|posts?|linkedin|instagram|facebook|tiktok|publica\w*|programa(?!cion)\w*|calendario editorial)\b/.test(text)) return 'other';
+  if (!destination && /\bhistorias?\b/.test(text)) return 'other';
+  const edit = /\b(edita\w*|edite\w*|edicion(?:es)?|monta\w*|unir|une|junta\w*|cort\w*|recort\w*|empalm\w*|ensambl\w*|sincroniz\w*|tomas?|clips?|grabaciones|silencios?)\b/.test(text);
   const footage = message.attachments.some(file => /^(video|audio)\//.test(file.mime));
   if (destination && (edit || footage || /\bvideo largo\b/.test(text))) return 'youtube';
   if (footage || edit || /\b(guion|corrige|ajusta\w*|cambia\w*|quita\w*|segundo|minuto|previa|pista|camara|pantalla)\b|\d+:\d+/.test(text)) return 'followup';
