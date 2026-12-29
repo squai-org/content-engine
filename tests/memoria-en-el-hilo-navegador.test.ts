@@ -95,8 +95,12 @@ test('Un aprendizaje se guarda, se descarta o se promueve en su hilo y se ve en 
   await page.keyboard.press('Enter');
   await page.getByRole('option', { name: 'Guía de voz y tono' }).waitFor();
   await shot(page, '05-destino-telefono');
-  await page.keyboard.type('voz');
-  await page.keyboard.press('Enter');
+  const search = page.getByRole('combobox', { name: 'Buscar guardar en' });
+  await step('el buscador de destinos recibe el foco', true, () => search.evaluate((node) => node === document.activeElement));
+  await search.pressSequentially('Guía de voz y tono');
+  await step('la búsqueda resalta la guía antes de confirmar', 'Guía de voz y tono', () =>
+    search.evaluate((node) => document.getElementById(node.getAttribute('aria-activedescendant') ?? '')?.textContent?.trim()));
+  await search.press('Enter');
   await step('queda elegido el documento', true, async () => (await where.innerText()).includes('Guía de voz y tono'));
   await shot(page, '06-destino-elegido');
   const save = card.getByRole('button', { name: 'Guardar', exact: true });
