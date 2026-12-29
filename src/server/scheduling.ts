@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
-import { carouselProblem, formatIn, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
+import { type CardPublication, cardPiece, carouselProblem, formatIn, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
 import { filesFor, jpegFor, missing, versionFor } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
@@ -111,6 +111,27 @@ export function readWhen(ctx: Context, item: Pick<Item, 'scheduled_at'>, when: s
   const { at, error, warning } = readSchedule(date, time, ctx.config.timezone, ctx.now(), null);
   if (!at) throw new InputError(error ?? PAST);
   return { at, warning };
+}
+
+/** La publicación de una pieza como la resume el hilo. `at`: cuándo se propuso que saliera, si se propuso. */
+export function publicationOf(ctx: Context, profile: string, id: string, at: string | null = null): CardPublication {
+  const item = ownPiece(ctx, profile, id);
+  const publications = item ? ctx.store.listPublications(id) : [];
+  const networks = [...new Set(publications.map(({ network }) => network))];
+  const held = publications.some((publication) => !lifecycle.isSent(publication) && publication.withdrawn);
+  return { item: id, piece: item && cardPiece(item), held, networks, at: at ?? (item && planned(ctx, item)), timezone: ctx.config.timezone };
+}
+
+/** Cuándo sale una pieza: la fecha que tiene o, si su archivo todavía no se confirma, la que se pidió con él. */
+function planned(ctx: Context, item: Item): string | null {
+  const when = item.final_file?.when;
+  if (!when || ['aprobada', 'publicando', 'publicada'].includes(item.status)) return item.scheduled_at;
+  try {
+    return readWhen(ctx, item, when).at;
+  } catch {
+    // La hora que se pidió ya pasó: falta elegir otra.
+    return null;
+  }
 }
 
 /** Aprobar una pieza y darle su hora desde el hilo. La tarjeta muestra la salida completa: es lo que se confirma. */

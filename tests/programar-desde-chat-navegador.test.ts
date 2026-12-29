@@ -66,22 +66,28 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
 
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await ask('Prográmala mañana a las 9', '2027-03-30 09:00');
-  const card = feed.getByRole('region', { name: /^Programar «Qué delegar» para el martes, 30 de marzo de 2027, 9:00/ });
-  await step('la tarjeta dice qué sale, su versión, el perfil y cada cuenta con su texto', [true, true, true, true, true, true], async () => [
+  const card = feed.getByRole('region', { name: 'Qué delegar', exact: true });
+  await step('la tarjeta dice en qué va, dónde y cuándo sale', [true, true, true], async () => [
     await card.getByText('Por confirmar', { exact: true }).isVisible(),
-    await card.getByText('Squai · Versión 1').isVisible(),
-    await card.getByRole('listitem').filter({ hasText: 'Squai en Instagram · squai-instagram' }).getByText(COPY.split('\n')[0]).first().isVisible(),
-    await card.getByRole('listitem').filter({ hasText: 'Squai en LinkedIn · squai-linkedin' }).getByText('Texto de LinkedIn').isVisible(),
-    await card.getByText('La fuente').isVisible(),
-    await card.getByText(/America\/Bogota/).isVisible(),
+    await card.getByText('Instagram y LinkedIn', { exact: true }).isVisible(),
+    await card.getByText('mar, 30 mar, 9:00', { exact: true }).isVisible(),
   ]);
   await step('pedirla no la aprueba', ['revision', null], state);
   await card.scrollIntoViewIfNeeded();
   await shot(page, '227-01-tarjeta-claro');
 
-  // Desde la revisión se elige otra hora, con los controles de la app y el teclado.
-  await card.getByRole('button', { name: 'Revisar pieza' }).click();
-  await panel.getByRole('button', { name: 'Programar…' }).click();
+  await card.getByRole('button', { name: 'Revisar' }).click();
+  await step('el panel dice qué sale, su versión, el perfil y cada cuenta con su texto', [true, true, true, true, true, true, true], async () => [
+    await panel.getByText('martes, 30 de marzo de 2027, 9:00').isVisible(),
+    await panel.getByText('Squai · Versión 1').isVisible(),
+    await panel.getByRole('listitem').filter({ hasText: 'Squai en Instagram · squai-instagram' }).getByText(COPY.split('\n')[0]).first().isVisible(),
+    await panel.getByRole('listitem').filter({ hasText: 'Squai en LinkedIn · squai-linkedin' }).getByText('Texto de LinkedIn').isVisible(),
+    await panel.getByText('La fuente').isVisible(),
+    await panel.getByText(/America\/Bogota/).isVisible(),
+    await panel.getByRole('button', { name: 'Programar', exact: true }).isVisible(),
+  ]);
+  // Desde ahí se elige otra hora, con los controles de la app y el teclado.
+  await panel.getByRole('button', { name: 'Elegir otra fecha' }).click();
   await step('sin fecha no se puede confirmar', [true, 'Elige la fecha y la hora.'], async () => [await confirm.isDisabled(), await status()]);
   assert.equal(await page.locator('input[type="time"], input[type="date"], input[type="datetime-local"], select').count(), 0);
   await date.fill('31/03/2027');
@@ -131,11 +137,10 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
     await panel.evaluate((node) => node.contains(document.activeElement)),
   ]);
 
-  // La tarjeta de antes ya no sirve: proponía otra hora para otro texto.
-  await card.getByRole('button', { name: 'Programar', exact: true }).click();
-  await step('la propuesta anterior caduca sin mover la fecha', [true, ['aprobada', '2027-04-01T04:59:00.000Z']], async () => [
-    await card.getByText('Desactualizada', { exact: true }).isVisible(),
-    await state(),
+  await step('la tarjeta del hilo cuenta la fecha que se eligió y ya no ofrece la propuesta anterior', [true, true, 0], async () => [
+    await card.getByText('Programada', { exact: true }).isVisible(),
+    await card.getByText(/mié, 31 mar, 23:59/).isVisible(),
+    await card.getByRole('button', { name: /^(Revisar|Programar|Descartar)$/ }).count(),
   ]);
 
   await page.goto(`${url}/?vista=calendario&perfil=squai`);
