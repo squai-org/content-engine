@@ -22,6 +22,7 @@ export function Salida({ output: { owner, iteration, format: shared, file, asset
             </h3>
             {!destination.connected && <p className="sq-salida-aviso nota">Cuenta sin conectar. Sale cuando la conectes.</p>}
             {file && <p className="nota">Sale como {FORMAT_LABEL[destination.format].toLowerCase()}.</p>}
+            {destination.jpg && <p className="nota">La imagen sale como JPG. Si tiene transparencia, queda sobre blanco.</p>}
             {destination.format === 'carrusel' && destination.network === 'linkedin' && <p className="nota">Sale como un documento PDF de {assets.length} páginas.</p>}
             {destination.format === 'story' ? (
               <p className="nota">La story sale sin texto.</p>

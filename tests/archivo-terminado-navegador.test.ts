@@ -15,7 +15,6 @@ const NOW = new Date('2027-03-29T13:00:00Z');
 
 test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con teclado y queda en la agenda', options, async (t) => {
   let destinos: Record<string, unknown>[] = [];
-  let more: Record<string, unknown> = {};
   let piece = '';
   const { page, url, ctx } = await openApp(t, [], { viewport: { width: 1280, height: 860 } }, async (page, ctx, clock) => {
     clock.set(NOW);
@@ -26,7 +25,7 @@ test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con tecla
     ctx.media.toJpeg = real.toJpeg;
     ctx.executor = async (input: ExecutorInput) => {
       const [, adjunto = ''] = /"id":"([\da-f-]{36})"/.exec(input.prompt.split('## Adjuntos del mensaje')[1] ?? '') ?? [];
-      const result = await useTool(input, 'preparar_archivo', { pieza: piece, adjunto, titulo: 'Taller', cuando: '2027-03-30 16:00', destinos, quitar: [], convertir_a_jpg: false, ...more });
+      const result = await useTool(input, 'preparar_archivo', { pieza: piece, adjunto, titulo: 'Taller', cuando: '2027-03-30 16:00', destinos, quitar: [] });
       piece = result.pieza ?? piece;
       return { respuesta: result.error ?? (result.falta.length ? `¿Me pasas el copy o lo preparo yo? ${result.falta.join(' ')}` : 'Queda por confirmar.'), piezas: [] };
     };
@@ -76,22 +75,24 @@ test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con tecla
     await feed.getByRole('button', { name: 'Programar', exact: true }).count(),
   ]);
 
-  more = { convertir_a_jpg: true };
   destinos = [{ ...none, canal: 'instagram', copy_estado: 'dado', copy: 'Copy para Instagram' }, { ...none, canal: 'linkedin', copy_estado: 'dado', copy: 'Copy para LinkedIn', comentario_estado: 'dado', comentario: 'El enlace' }];
-  await send('Conviértela. Estos son los textos');
+  await send('Estos son los textos');
   const card = feed.getByRole('region', { name: /^Programar «Taller» para el martes, 30 de marzo de 2027, 16:00/ });
-  await step('la tarjeta muestra el archivo, cada cuenta con su texto y la zona', [true, true, true, true, true, 1], async () => [
+  await step('la tarjeta muestra el archivo, cada cuenta con su texto y la zona, y dice cuál recibe un JPG', [true, true, true, true, true, 1, 1, 0], async () => [
     await card.getByText('taller.png').isVisible(),
     await card.getByRole('listitem').filter({ hasText: 'Squai en Instagram · squai-instagram' }).getByText('Copy para Instagram').isVisible(),
     await card.getByRole('listitem').filter({ hasText: 'Squai en LinkedIn · squai-linkedin' }).getByText('Copy para LinkedIn').isVisible(),
     await card.getByText('El enlace').isVisible(),
     await card.getByText(/America\/Bogota/).isVisible(),
     await card.locator('.assets img').count(),
+    await card.getByRole('listitem').filter({ hasText: 'Squai en Instagram' }).getByText(/La imagen sale como JPG/).count(),
+    await card.getByRole('listitem').filter({ hasText: 'Squai en LinkedIn' }).getByText(/JPG/).count(),
   ]);
   await step('solo se confirma o se descarta', ['Programar', 'Descartar'], async () => card.getByRole('button').allInnerTexts());
-  const [asset] = ctx.store.getItem(piece)!.assets;
-  const jpg = join(ctx.config.dataDir, 'media', asset);
-  assert.deepEqual([asset.endsWith('.jpg'), readFileSync(jpg).subarray(0, 3).toString('hex'), await ctx.media.imageSize(jpg)], [true, 'ffd8ff', { width: 1080, height: 1350 }]);
+  const { assets: [asset], final_file } = ctx.store.getItem(piece)!;
+  assert.deepEqual(readFileSync(join(ctx.config.dataDir, 'media', asset)), readFileSync(png), 'el original no cambia');
+  const jpg = join(ctx.config.dataDir, 'media', final_file!.jpeg!.asset);
+  assert.deepEqual([jpg.endsWith('.jpg'), readFileSync(jpg).subarray(0, 3).toString('hex'), await ctx.media.imageSize(jpg)], [true, 'ffd8ff', { width: 1080, height: 1350 }]);
   await card.scrollIntoViewIfNeeded();
   await shot('231-01-tarjeta-claro');
 

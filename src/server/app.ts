@@ -45,6 +45,7 @@ import {
   isBrandFile,
 } from './domain.ts';
 import * as learnings from './learnings.ts';
+import { convertFor } from './final-file-preparation.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
@@ -469,9 +470,11 @@ export function createApp(ctx: Context): Hono {
     c.json(withChannels(lifecycle.retryPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
   );
 
-  app.put(PUBLICATION, (c) =>
-    c.json(withChannels(lifecycle.activateChannel(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
-  );
+  app.put(PUBLICATION, async (c) => {
+    // Una imagen terminada que esa red no recibe necesita antes su copia en JPG.
+    await convertFor(ctx, c.req.param('id'), [networkOf(c)]);
+    return c.json(withChannels(lifecycle.activateChannel(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c))));
+  });
 
   app.delete(PUBLICATION, (c) =>
     c.json(withChannels(lifecycle.deactivateChannel(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
