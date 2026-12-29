@@ -28,8 +28,11 @@ type Type = {
   mime: string;
   matches: (head: Buffer) => boolean;
   max: number;
-  /** Cómo llega al agente: como contenido, como texto, o null si no lo puede interpretar. */
-  reads: 'media' | 'text' | null;
+  /**
+   * Cómo llega al agente: como contenido, como texto, `watch` si lo mira él con `mirar_video`, o null si no lo puede
+   * interpretar. Claude no recibe video: solo imágenes, texto y PDF.
+   */
+  reads: 'media' | 'text' | 'watch' | null;
   publishable: boolean;
 };
 
@@ -40,7 +43,7 @@ const movie = (head: Buffer) => ['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip']
 const zip = says('PK\x03\x04');
 
 const text = (mime: string): Type => ({ mime, matches: () => true, max: TEXT_MAX_BYTES, reads: 'text', publishable: false });
-const video = (mime: string, matches: Type['matches']): Type => ({ mime, matches, max: VIDEO_MAX_BYTES, reads: null, publishable: true });
+const video = (mime: string, matches: Type['matches']): Type => ({ mime, matches, max: VIDEO_MAX_BYTES, reads: 'watch', publishable: true });
 const pack = (mime: string, matches: Type['matches'], max: number): Type => ({ mime, matches, max, reads: null, publishable: false });
 const every = (types: Record<string, Pick<Type, 'mime' | 'matches'>>, rest: Omit<Type, 'mime' | 'matches'>) =>
   Object.fromEntries(Object.entries(types).map(([extension, type]) => [extension, { ...type, ...rest }]));
@@ -93,6 +96,7 @@ const usesOf = (attachment: Attachment): AttachmentUse[] =>
 
 function noticeOf(attachment: Attachment): string | null {
   if (attachment.kind === 'enlace') return LINK_NOTICE;
+  if (typeOf(attachment)?.reads === 'watch') return 'El agente mira sus fotogramas y lee lo que se dice en él.';
   return typeOf(attachment)?.reads ? null : 'El agente no puede leer este formato: sabrá que lo adjuntaste, pero no qué contiene.';
 }
 
@@ -283,6 +287,7 @@ export function deliver(ctx: Context, attachments: Attachment[]): { lines: strin
     if (attachment.kind === 'enlace') return { ...line, contenido: 'Se lee con `abrir_enlace`.' };
     const reads = typeOf(attachment)?.reads;
     if (!reads) return { ...line, aviso: noticeOf(attachment) };
+    if (reads === 'watch') return { ...line, contenido: 'Se mira y se escucha con `mirar_video`.' };
     const path = join(folderOf(ctx, attachment.profile_id), fileOf(attachment));
     if (!existsSync(path)) return { ...line, aviso: 'El archivo ya no está en el servidor.' };
     if (reads === 'text') {

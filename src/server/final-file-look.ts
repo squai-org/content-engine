@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { Media } from './agents.ts';
+import { attachmentFile } from './attachments.ts';
 import type { Context } from './context.ts';
 import { type ChannelKey, clockTime, InputError, isVideo, type Item } from './domain.ts';
 import { filesFor } from './final-files.ts';
@@ -56,16 +57,38 @@ function spokenLines(words: { text: string; start: number }[]): string {
   return lines.map(({ start, text }) => `${clockTime(start)} ${text.join(' ')}`).join('\n');
 }
 
+type Watched = McpResult | { duracion: number; voz: string };
+/** Cuánto puede tardar en transcribirse un video dentro de una respuesta del chat: pasado ese tiempo, todavía queda para mirarlo. */
+const LISTEN_MS = 3 * 60_000;
+
 /** El video original para quien ayuda a elegir un tramo: los segundos que pida, o lo que se dice en él. */
-export async function watch(ctx: Context, item: Item, moments: unknown, voice: boolean, signal?: AbortSignal): Promise<McpResult | { duracion: number; voz: string }> {
+export async function watch(ctx: Context, item: Item, moments: unknown, voice: boolean, signal?: AbortSignal): Promise<Watched> {
   const [asset] = item.assets;
   const seconds = item.final_file?.seconds;
   if (!asset || !isVideo(asset) || !seconds) throw new InputError(`«${item.title}» no es un video terminado.`);
-  const path = mediaFolder(ctx.config).path(asset);
+  return look(ctx, { path: mediaFolder(ctx.config).path(asset), seconds }, moments, voice, signal);
+}
+
+/** Lo mismo con un video que la persona adjuntó en el chat, aunque no sea de ninguna pieza. */
+export async function watchAttachment(ctx: Context, profile: string, id: string, moments: unknown, voice: boolean, signal?: AbortSignal): Promise<Watched> {
+  const { folder, file, attachment } = attachmentFile(ctx, profile, id);
+  if (!attachment.mime.startsWith('video/')) throw new InputError(`«${attachment.name}» no es un video.`);
+  const path = join(folder, file);
+  const seconds = await ctx.media.seconds(path, signal).catch((error: Error) => {
+    signal?.throwIfAborted();
+    ctx.log.error('adjunto.video', error.message);
+    throw new InputError(`«${attachment.name}» no se puede abrir como video: puede estar dañado. Pide que lo adjunten otra vez.`);
+  });
+  return look(ctx, { path, seconds }, moments, voice, signal);
+}
+
+async function look(ctx: Context, { path, seconds }: { path: string; seconds: number }, moments: unknown, voice: boolean, signal?: AbortSignal): Promise<Watched> {
   if (voice) {
-    const words = await ctx.media.transcribe(path, signal).catch((error: Error) => {
+    const limit = AbortSignal.timeout(LISTEN_MS);
+    const words = await ctx.media.transcribe(path, signal ? AbortSignal.any([signal, limit]) : limit).catch((error: Error) => {
       signal?.throwIfAborted();
-      ctx.log.error('archivo.transcripcion', error.message, { item_id: item.id });
+      ctx.log.error('archivo.transcripcion', error.message);
+      if (limit.aborted) throw new InputError('El video es muy largo para transcribirlo en esta respuesta: no supongas qué se dice. Mira los fotogramas.');
       throw new InputError('No se pudo transcribir el audio: no supongas qué se dice. Mira los fotogramas.');
     });
     return { duracion: seconds, voz: words.length ? spokenLines(words) : 'No se oye a nadie hablar.' };

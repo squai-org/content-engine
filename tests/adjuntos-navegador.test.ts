@@ -123,7 +123,7 @@ test('Adjuntar en el chat: elegir, pegar, arrastrar, corregir un fallo y enviar 
     await page.unroute(cut);
     await page.getByRole('button', { name: 'Reintentar toma.mp4' }).click();
     await ready('toma.mp4');
-    await row('toma.mp4').getByText('no puede leer este formato').waitFor();
+    await row('toma.mp4').getByText('mira sus fotogramas').waitFor();
   });
 
   await step('elegir el uso con teclado', 'solo cambia el del adjunto elegido, y un texto no se ofrece para publicar', async () => {
