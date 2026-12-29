@@ -1,0 +1,243 @@
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ask, contextBrief, type Run } from './agents.ts';
+import type { AssignmentKind } from './assignments.ts';
+import type { Context } from './context.ts';
+import { type Assignment, InputError, type Job, resourceKey } from './domain.ts';
+import type { HttpServer } from './mcp.ts';
+import type { ActionKind } from './proposals.ts';
+import { compositionFolder, deliveryProblems, RECORDING, RECORDING_TRANSCRIPT } from './composicion.ts';
+import { gsapPath } from './render.ts';
+import { reviewServer } from './revision.ts';
+import { VIDEO_ASSETS } from './workspace.ts';
+import { assemble, finish, type Mix, outputOf, renderWindow, stageAngles, WINDOW_SECONDS } from './youtube-render.ts';
+import { footage, scriptPath } from './youtube-material.ts';
+import { analyze, type Plan, scriptSchema, syncHints, validate } from './youtube-plan.ts';
+
+type Edit = { profile: string; script: string; plan: Plan; preview?: string };
+type Inputs = {
+  instructions: string;
+  components: { name: string; content: string }[];
+  library: { key: string; name: string; mime: string; description?: string }[];
+};
+
+function capture(ctx: Context, script: Assignment, instructions: string): Inputs {
+  const files = ctx.workspace.profile(script.profile_id);
+  return {
+    instructions,
+    components: files.list('componentes').map(name => ({ name, content: files.read('componentes', name) ?? '' })),
+    library: files.resources.list().map(resource => ({
+      key: resourceKey(resource), name: resource.name, mime: resource.mime, description: resource.description,
+    })),
+  };
+}
+
+const inputsOf = (ctx: Context, id: string) => join(ctx.config.dataDir, 'montajes', id + '.json');
+
+function current(ctx: Context, profile: string, id: string) {
+  const script = ctx.store.coordination.assignment(profile, id);
+  if (!script || script.kind !== 'guion-youtube') return null;
+  return ctx.store.coordination.assignments(script.conversation_id).filter(a => a.kind === script.kind).at(-1)?.id === id ? script : null;
+}
+
+function requireCurrent(ctx: Context, profile: string, id: string) {
+  const script = current(ctx, profile, id);
+  if (!script) throw new InputError('Hay una revisión más reciente en este hilo.', 409);
+  return script;
+}
+
+function proposeEdit(ctx: Context, assignment: Assignment, edit: Edit, detail: string) {
+  const { profile_id, conversation_id, message_id } = assignment;
+  requireCurrent(ctx, profile_id, edit.script);
+  ctx.store.coordination.propose({
+    profile_id, conversation_id, message_id, kind: 'montaje', target: 'youtube', expected_version: edit.script,
+    item_id: null, payload: edit,
+    summary: edit.preview
+      ? { title: 'Corte completo de YouTube', detail, confirm: 'Aprobar corte y componer' }
+      : { title: 'Guion de montaje de YouTube', detail, confirm: 'Aprobar guion y montar' },
+  });
+}
+
+/** Solo el trabajador del montaje propone y solo la confirmación humana encola la etapa siguiente. */
+export const approveEdit: ActionKind<Edit> = {
+  prepare() { throw new InputError('El montaje se prepara desde sus grabaciones.'); },
+  version: (ctx, profile, edit) => current(ctx, profile, edit.script)?.id ?? null,
+  run(ctx, edit, id) {
+    const kind = edit.preview ? 'final-youtube' : 'corte-youtube';
+    const brief = edit.preview ? 'Componer el corte aprobado' : 'Montar la vista previa completa';
+    const proposal = ctx.store.coordination.proposal(edit.profile, id);
+    if (!proposal) throw new InputError('No existe la propuesta.');
+    const { profile_id, conversation_id, message_id } = proposal;
+    requireCurrent(ctx, profile_id, edit.script);
+    ctx.store.coordination.assign({ profile_id, conversation_id, message_id, kind, brief, refs: [id], target: null },
+      () => ctx.store.enqueue('montaje', 'productor', null) as Job);
+    return edit.preview ? 'Corte aprobado. Composición en cola.' : 'Guion aprobado. Montaje en cola.';
+  },
+};
+
+function instructions(run: Run, profile: string) {
+  const files = run.ctx.workspace.profile(profile);
+  const skill = files.read('skills', 'edicion-youtube');
+  if (!skill) throw new InputError('Falta edicion-youtube. Recupérala desde Biblioteca.');
+  return [contextBrief(run.ctx, run.job.agent, null, profile, 'youtube'), skill, files.read('bases', 'DESIGN.md')].filter(Boolean).join('\n\n');
+}
+
+function originals(ctx: Context, script: Assignment) {
+  return footage(ctx, script.profile_id, script.conversation_id, script.refs.filter(id => !id.startsWith('guion:')));
+}
+
+const scriptTask: AssignmentKind = {
+  agent: 'productor',
+  async run(run, script, server) {
+    const { ctx } = run;
+    const { profile_id, conversation_id, message_id, id, brief } = script;
+    requireCurrent(ctx, profile_id, id);
+    const base = instructions(run, profile_id);
+    const inputs = capture(ctx, script, base);
+    const sources = await analyze(run, originals(ctx, script));
+    const dir = join(ctx.config.dataDir, 'cache', 'lectura-youtube', id);
+    mkdirSync(dir, { recursive: true });
+    try {
+      writeFileSync(join(dir, 'biblioteca.json'), JSON.stringify(inputs.library, null, 2));
+      const attached = script.refs.find(ref => ref.startsWith('guion:'));
+      if (attached) copyFileSync(scriptPath(ctx, profile_id, conversation_id, attached.slice(6)), join(dir, 'guion.txt'));
+      const previous = ctx.store.coordination.proposals(conversation_id).filter(p => p.kind === 'montaje').at(-1);
+      if (previous) writeFileSync(join(dir, 'anterior.json'), JSON.stringify((previous.payload as Edit).plan, null, 2));
+      const media = sources.map(({ name, words, duration, width, height, audio, rate }, index) => {
+        const file = 'pista-' + (index + 1) + '.txt';
+        const text = words.map(w => [w.start, w.end, w.text].join('\t')).join('\n');
+        writeFileSync(join(dir, file), text);
+        return { archivo: index + 1, name, duration, width, height, audio, rate, file, muestra: text.slice(0, 500) };
+      });
+      const prompt = [
+        base, 'Prepara el guion de montaje. Los tiempos se expresan en segundos. Las pistas se numeran desde 1.',
+        'En pregunta deja una duda indispensable o vacío. Con pregunta devuelve cortes vacíos y ceros en los campos numéricos.',
+        'Datos para leer con Read en ' + dir + ': transcripciones por pista (inicio, fin, palabra) y biblioteca.json. En recursos devuelve las claves key de las versiones que vas a necesitar para componer.',
+        attached ? 'Guion aportado en guion.txt.' : '', previous ? 'Montaje anterior en anterior.json.' : '',
+        JSON.stringify({ pedido: brief, mensaje: ctx.store.conversations.messages(conversation_id).find(m => m.id === message_id)?.text,
+          pistas: media, sincronizacionPosible: syncHints(sources) }),
+      ].join('\n');
+      const plan = await ask<Plan & { pregunta: string }>(run, prompt, scriptSchema, {
+        tools: ['Read', 'Skill'], dirs: [dir], skillsKey: 'youtube', servers: [server],
+      });
+      if (plan.pregunta?.trim()) return { question: plan.pregunta };
+      validate(plan, sources);
+      const keys = new Set(plan.recursos);
+      inputs.library = inputs.library.filter(resource => keys.has(resource.key));
+      if (inputs.library.length !== keys.size) throw new InputError('El montaje pidió un recurso ajeno a la Biblioteca del perfil.');
+      mkdirSync(join(ctx.config.dataDir, 'montajes'), { recursive: true });
+      writeFileSync(inputsOf(ctx, id), JSON.stringify(inputs));
+      const list = plan.cortes.map(c => `${sources[c.video - 1].name} · ${c.inicio}–${(c.inicio + c.duracion).toFixed(3)} s · audio ${c.audios.map(a => sources[a.archivo - 1].name + ' @' + a.inicio).join(', ') || 'sin sonido'}${c.apoyo ? ' · apoyo ' + sources[c.apoyo.video - 1].name + ' @' + c.apoyo.inicio : ''}`);
+      run.signal?.throwIfAborted();
+      proposeEdit(ctx, script, { profile: profile_id, script: id, plan }, [plan.guion, plan.decisiones, inputs.library.map(entry => entry.name).join(', '), list.join('\n')].filter(Boolean).join('\n\n'));
+      return { montage: true, note: 'Guion listo para revisar. Los originales siguen intactos.', used: [] };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+};
+
+function approved(ctx: Context, task: Assignment) {
+  const proposal = ctx.store.coordination.proposal(task.profile_id, task.refs[0]);
+  if (!proposal || proposal.kind !== 'montaje' || proposal.conversation_id !== task.conversation_id || proposal.status !== 'confirmada') {
+    throw new InputError('Falta la aprobación de esta versión del montaje.');
+  }
+  const edit = proposal.payload as Edit;
+  if (!!edit.preview !== (task.kind === 'final-youtube')) throw new InputError('La etapa no coincide con la aprobación.');
+  return { edit, script: requireCurrent(ctx, task.profile_id, edit.script) };
+}
+
+const previewTask: AssignmentKind = {
+  agent: 'productor',
+  async run(run, task) {
+    const { ctx } = run;
+    const { edit, script } = approved(ctx, task);
+    const sources = await analyze(run, originals(ctx, script));
+    const result = await assemble(run, task.id, sources, edit.plan, outputOf(ctx, task.id), true);
+    if (!result) return { more: true };
+    run.signal?.throwIfAborted();
+    proposeEdit(ctx, task, { ...edit, preview: task.id }, 'Revisa los cortes antes de componer. Para ajustarlos, indica el minuto y segundo en el chat.');
+    return { montage: true, note: 'Vista previa completa · ' + result.duration.toFixed(2) + ' s', used: [] };
+  },
+};
+
+type Composition = { revision: string; audio: Mix | null; duration: number };
+
+async function compose(run: Run, task: Assignment, server: HttpServer, script: Assignment, plan: Plan): Promise<Composition | null> {
+  const { ctx, signal } = run;
+  const inputs = JSON.parse(readFileSync(inputsOf(ctx, script.id), 'utf8')) as Inputs;
+  const files = ctx.workspace.profile(task.profile_id);
+  const folder = compositionFolder(ctx.config);
+  const dir = folder.work(task.id);
+  const recording = join(dir, RECORDING);
+  const sources = await analyze(run, originals(ctx, script));
+  const transcript = await assemble(run, task.id, sources, plan, recording, false);
+  if (!transcript) return null;
+  await stageAngles(run, dir, sources, plan);
+  writeFileSync(join(dir, RECORDING_TRANSCRIPT), JSON.stringify(transcript, null, 2));
+  writeFileSync(join(dir, 'montaje.json'), JSON.stringify(plan, null, 2));
+  writeFileSync(join(dir, 'niveles.txt'), await ctx.media.listen(recording, signal));
+  const staged = folder.stage(task.id, {
+    gsap: gsapPath(), music: [], effects: [],
+    resources: { root: join(ctx.workspace.root, VIDEO_ASSETS), files: files.commonResources() },
+    components: inputs.components,
+  });
+  const library = inputs.library;
+  mkdirSync(join(dir, 'biblioteca'), { recursive: true });
+  for (const { key } of library) writeFileSync(join(dir, 'biblioteca', key), files.resources.read(key).bytes);
+  writeFileSync(join(dir, 'recursos.json'), JSON.stringify({ staged, biblioteca: library }, null, 2));
+  const request = [
+    inputs.instructions, script.brief,
+    'Compón el montaje aprobado como carpeta HyperFrames sin red. Escribe index.html en ' + dir,
+    'Usa grabacion/video.mp4 completo desde cero, muted. El servidor conservará su audio. No escribas pistas de audio.',
+    'Consulta montaje.json, grabacion/transcripcion.json, niveles.txt y recursos.json. Los recursos de Biblioteca están en biblioteca/<key>.',
+    'Revisa con lint, check y snapshot. En audio devuelve los niveles elegidos para loudnorm o null para conservar el audio.',
+    JSON.stringify({ width: plan.ancho, height: plan.alto, fps: plan.fps, duration: transcript.duration }),
+  ].join('\n');
+  const answer = await ask<{ revision: string; audio: Mix | null }>(run, request, {
+    type: 'object', properties: {
+      revision: { type: 'string' },
+      audio: { anyOf: [{ type: 'null' }, { type: 'object', properties: { lufs: { type: 'number' }, pico: { type: 'number' } },
+        required: ['lufs', 'pico'], additionalProperties: false }] },
+    }, required: ['revision', 'audio'], additionalProperties: false,
+  }, { tools: ['Read', 'Glob', 'Grep', 'Skill', 'Write', 'Edit'], writable: dir,
+    skillsKey: 'youtube', servers: [server, reviewServer(ctx.config, dir)] });
+  const problems = deliveryProblems(dir);
+  if (problems.length) throw new InputError(problems.join(' '));
+  return { ...answer, duration: transcript.duration };
+}
+
+const finalTask: AssignmentKind = {
+  agent: 'productor',
+  async run(run, task, server) {
+    const { ctx } = run;
+    const { edit, script } = approved(ctx, task);
+    const dir = compositionFolder(ctx.config).work(task.id);
+    const cache = join(ctx.config.dataDir, 'cache', 'render-youtube', task.id);
+    const done = join(cache, 'composicion.json');
+    mkdirSync(cache, { recursive: true });
+    // Fuera de la carpeta editable. Una interrupción del render no vuelve a llamar al productor.
+    if (!existsSync(done)) {
+      const result = await compose(run, task, server, script, edit.plan);
+      if (!result) return { more: true };
+      writeFileSync(done + '.tmp', JSON.stringify(result));
+      renameSync(done + '.tmp', done);
+      if (result.duration > WINDOW_SECONDS) return { more: true };
+    }
+    const answer = JSON.parse(readFileSync(done, 'utf8')) as Composition;
+    requireCurrent(ctx, task.profile_id, script.id);
+    const picture = await renderWindow(run, dir, cache, edit.plan, answer.duration);
+    if (!picture) return { more: true };
+    await finish(run, picture, join(dir, RECORDING), outputOf(ctx, task.id), answer.audio, edit.plan, answer.duration);
+    requireCurrent(ctx, task.profile_id, script.id);
+    rmSync(cache, { recursive: true, force: true });
+    rmSync(join(dir, RECORDING), { force: true });
+    rmSync(join(dir, 'apoyos'), { recursive: true, force: true });
+    rmSync(join(dir, 'biblioteca'), { recursive: true, force: true });
+    return { montage: true, note: answer.revision, used: [] };
+  },
+};
+
+export const youtubeAssignments: Record<string, AssignmentKind> = {
+  'guion-youtube': scriptTask, 'corte-youtube': previewTask, 'final-youtube': finalTask,
+};

@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { createApp } from '../src/server/app.ts';
+import { folderRenderer } from '../src/server/engines.ts';
+import { headlessShell, login, setup, useTool, VIDEO_UPDATES } from './support.ts';
+
+async function scene(t: TestContext, long = false) {
+  let answer: unknown;
+  let ids: string[] = [];
+  const producer: string[] = [];
+  const made = setup(async (input) => {
+    if (input.agent === 'productor') {
+      producer.push(input.prompt);
+      if (long) {
+        if (input.writable) {
+          writeFileSync(join(input.writable, 'index.html'), '<video muted src="grabacion/video.mp4"></video>');
+          return { revision: 'Revisado', audio: null };
+        }
+        return { recursos: [], fondo: '#030405', pregunta: '', guion: 'Curso', decisiones: 'Diez tomas',
+          ancho: 128, alto: 72, anchoPrevia: 64, altoPrevia: 36, fps: 25,
+          cortes: Array.from({ length: 10 }, (_, i) => ({ video: i + 1, inicio: 0, duracion: 6.2, apoyo: null,
+            audios: [{ archivo: i + 1, inicio: 0, ganancia: 1 }] })),
+        };
+      }
+      if (input.writable) {
+        assert.ok(readFileSync(join(input.writable, 'apoyos', '2.mp4')).length > 0);
+        writeFileSync(join(input.writable, 'index.html'), `<!doctype html><html><head><meta charset="utf-8"></head>
+          <body style="margin:0"><div data-composition-id="root" data-start="0" data-width="320" data-height="180" data-duration="2">
+          <video id="video" class="clip" src="grabacion/video.mp4" data-start="0" data-duration="2" data-track-index="0" muted playsinline></video>
+          <b id="marca" style="position:absolute;top:0">Prueba</b></div>
+          <script src="gsap.min.js"></script><script>window.__timelines={root:gsap.timeline({paused:true}).to('#marca',{x:25,duration:2})}</script></body></html>`);
+        return { revision: 'Capítulo de prueba', audio: { lufs: -16, pico: -2 } };
+      }
+      return {
+        recursos: [], fondo: '#030405', pregunta: '', guion: 'Demostración completa', decisiones: 'Se conserva la frase completa de cámara.',
+        ancho: 320, alto: 180, anchoPrevia: 160, altoPrevia: 90, fps: 25,
+        cortes: [
+          { video: 1, inicio: 0, duracion: 1, apoyo: null, audios: [{ archivo: 1, inicio: 0, ganancia: 1 }] },
+          { video: 2, inicio: 0.5, duracion: 1, apoyo: { video: 1, inicio: 1 }, audios: [{ archivo: 1, inicio: 1, ganancia: 1 }] },
+        ],
+      };
+    }
+    answer = await useTool(input, 'editar_youtube', { archivos: ids, encargo: 'Editar este tutorial' });
+    return { respuesta: 'Recibido', piezas: [] };
+  }, {}, { updates: [...VIDEO_UPDATES, 268] });
+  const { ctx } = made;
+  t.after(() => rmSync(ctx.config.dataDir, { recursive: true, force: true }));
+  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  const app = createApp(ctx);
+  const cookie = await login(app);
+  const request = (path: string, method = 'GET', body?: BodyInit, range?: string) =>
+    app.request('/api/profiles/' + path, { method, headers: { cookie, ...(range && { range }) }, body });
+  const upload = async (data: Buffer) => {
+    const id = randomUUID();
+    const response = await request('squai/attachments/' + id + '?name=toma.mp4', 'PUT', new Uint8Array(data));
+    assert.equal(response.status, 201);
+    return id;
+  };
+  const start = async (files: string[], use = 'publicar', selected = files) => {
+    ids = selected;
+    const res = await request('squai/conversations', 'POST', JSON.stringify({
+      key: randomUUID(), text: 'Editar para YouTube', attachments: files.map(id => ({ id, use })),
+    }));
+    assert.equal(res.status, 201);
+    const { id } = await res.json();
+    await ctx.queue.work('chat');
+    return { id, answer };
+  };
+  return { ...made, request, upload, start, producer };
+}
+
+test('solo admite material para publicar del hilo, nunca una referencia ni un adjunto de otro hilo', async t => {
+  const { ctx, start, upload } = await scene(t);
+  const clip = Buffer.from('0000ftypisom0000');
+  const ref = await upload(clip);
+  assert.match(JSON.stringify((await start([ref], 'referencia')).answer), /publicar/);
+  const other = await upload(clip);
+  assert.match(JSON.stringify((await start([other], 'publicar', [ref])).answer), /hilo/);
+  assert.equal(await ctx.queue.work(), false);
+});
+
+const media = ['ffmpeg', 'ffprobe'].every(cmd => spawnSync(cmd, ['-version']).status === 0);
+function recorded(path: string, color: string, seconds = 3) {
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=' + color + ':size=320x180:rate=25',
+    '-f', 'lavfi', '-i', 'sine=440', '-t', String(seconds), '-c:v', 'libx264', '-c:a', 'aac', path]);
+  return readFileSync(path);
+}
+
+test('una corrección deja sin efecto el guion anterior y una duda no autoriza el montaje', { skip: !media }, async t => {
+  const { ctx, request, upload, start } = await scene(t);
+  const clip = await upload(recorded(join(ctx.config.dataDir, 'host.mp4'), 'red'));
+  const { id } = await start([clip]);
+  await ctx.queue.work();
+  const proposed = ctx.store.coordination.proposals(id)[0];
+  const initial = ctx.executor;
+  ctx.executor = async input => input.agent === 'productor' ? { pregunta: '¿Dijiste quince o cincuenta?' } : initial(input);
+  await request('squai/conversations/' + id + '/messages', 'POST', JSON.stringify({
+    key: randomUUID(), text: 'Corrige la segunda frase', attachments: [],
+  }));
+  await ctx.queue.work('chat');
+  assert.equal((await request('squai/proposals/' + proposed.id + '/confirm', 'POST')).status, 409);
+  await ctx.queue.work();
+  const result = await (await request('squai/conversations/' + id)).json();
+  assert.match(JSON.stringify(result), /quince o cincuenta/);
+  assert.equal(await ctx.queue.work(), false);
+});
+
+test('el productor propone desde transcripciones locales y no une antes de aprobar', { skip: !media }, async t => {
+  const { ctx, start, upload, producer, request, published } = await scene(t);
+  const files = [];
+  for (const color of ['red', 'blue']) files.push(await upload(recorded(join(ctx.config.dataDir, color + '.mp4'), color)));
+  const { id, answer } = await start(files);
+  assert.ok((answer as { encargo: string }).encargo, JSON.stringify(answer));
+  assert.equal(await ctx.queue.work('encargo'), false);
+  assert.equal(await ctx.queue.work(), true);
+  const proposals = () => ctx.store.coordination.proposals(id);
+  const script = proposals()[0];
+  assert.ok(script, JSON.stringify(ctx.store.coordination.assignments(id)));
+  assert.match(script.summary.detail, /Demostración completa/);
+  assert.match(producer[0], /Sabes/);
+  assert.equal(await ctx.queue.work(), false);
+  assert.equal((await request('ana/proposals/' + script.id + '/confirm', 'POST')).status, 404);
+  const confirm = (key: string) => request('squai/proposals/' + key + '/confirm', 'POST');
+  await confirm(script.id);
+  await confirm(script.id);
+  assert.equal(await ctx.queue.work(), true);
+  assert.equal(await ctx.queue.work(), false);
+  const jobs = () => ctx.store.coordination.assignments(id);
+  const preview = jobs()[1];
+  assert.equal(preview.status, 'hecho', JSON.stringify(ctx.store.getJob(preview.job_id)));
+  assert.equal(proposals()[1].status, 'propuesta');
+  assert.equal(producer.length, 1);
+  const url = '/assignments/' + preview.id + '/video';
+  assert.equal((await request('ana' + url)).status, 404);
+  const range = await request('squai' + url, 'GET', undefined, 'bytes=0-7');
+  assert.equal(range.status, 206);
+  assert.equal((await range.arrayBuffer()).byteLength, 8);
+  const data = Buffer.from(await (await request('squai' + url)).arrayBuffer());
+  const sample = (time: number) => execFileSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-ss', String(time), '-frames:v', '1', '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { input: data });
+  assert.ok(sample(0.4)[0] > 200);
+  assert.ok(sample(1.4)[2] > 200);
+  const audio = execFileSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-map', '0:a', '-f', 's16le', '-'], { input: data });
+  assert.ok(audio.length > 360000 && audio.some(sample => sample !== 0));
+  if (process.env.SKIP_REAL_RENDER === '1') return;
+  ctx.renderFolder = folderRenderer({ ...ctx.config, headlessShellPath: headlessShell() });
+  await confirm(proposals()[1].id);
+  assert.equal(await ctx.queue.work(), true);
+  const final = jobs()[2];
+  assert.equal(final.status, 'hecho', JSON.stringify(ctx.store.getJob(final.job_id)));
+  const rendered = await request('squai/assignments/' + final.id + '/video');
+  assert.equal(rendered.status, 200);
+  assert.equal(producer.length, 2);
+  assert.equal(published.length, 0);
+});
+
+test('diez tomas por partes recuperan el tramo interrumpido sin volver a pedir composición', { skip: !media }, async t => {
+  const { ctx, start, upload, request, producer, published } = await scene(t, true);
+  const clip = recorded(join(ctx.config.dataDir, 'toma.mp4'), 'green', 7);
+  const ids = [];
+  for (let i = 0; i < 10; i++) ids.push(await upload(clip));
+  const { id } = await start(ids);
+  const jobs = () => ctx.store.coordination.assignments(id);
+  const confirm = async () => {
+    const proposal = ctx.store.coordination.proposals(id).at(-1);
+    assert.ok(proposal, JSON.stringify(jobs()));
+    await request('squai/proposals/' + proposal.id + '/confirm', 'POST');
+  };
+  await ctx.queue.work();
+  await confirm();
+  for (let i = 0; i < 5 && jobs()[1]?.status === 'pendiente'; i++) await ctx.queue.work();
+  assert.equal(jobs()[1]?.status, 'hecho', JSON.stringify(jobs()));
+  await confirm();
+  const spans: number[] = [];
+  ctx.renderFolder = async ({ output, span }) => {
+    assert.ok(span);
+    spans.push(span.start);
+    if (spans.length === 2) throw new Error('Corte simulado');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=green:size=128x72:rate=25',
+      '-t', String(span.end - span.start), '-c:v', 'libx264', '-threads', '1', output]);
+  };
+  let retried = false;
+  for (let i = 0; i < 10 && await ctx.queue.work(); i++) {
+    const task = jobs()[2];
+    if (task.status === 'fallido' && spans.length === 2 && !retried) {
+      retried = true;
+      await request('squai/assignments/' + task.id + '/retry', 'POST');
+    }
+  }
+  const final = jobs()[2];
+  assert.equal(final.status, 'hecho', JSON.stringify(ctx.store.getJob(final.job_id)));
+  assert.deepEqual(spans.slice(0, 3), [0, 60, 60]);
+  assert.equal(producer.length, 2);
+  assert.equal(published.length, 0);
+});

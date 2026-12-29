@@ -57,6 +57,9 @@ const META = new Set(NOT_COMPOSITION);
 
 /** Un render de la carpeta de una pieza. `onProgress` informa porcentaje y etapa mientras avanza. */
 export type FolderRender = {
+  fps?: number;
+  workers?: number;
+  span?: { start: number; end: number };
   dir: string;
   output: string;
   signal?: AbortSignal;

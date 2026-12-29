@@ -10,6 +10,7 @@ import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
 import { type Assignment, type Card, cardPiece, FinalError, InputError, type Item, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
 import { agendaTool } from './agenda.ts';
+import { youtubeAssignments } from './youtube.ts';
 import { idea } from './ideas.ts';
 import { investigacion, plan, planView } from './plans.ts';
 import { correccion, texto } from './texts.ts';
@@ -26,9 +27,9 @@ export const TOOLS_SERVER = 'contenido';
 export type AssignmentKind = {
   agent: string;
   /** `server` trae las herramientas de consulta del perfil; `opened`, lo que el agente abrió con ellas. */
-  run(run: Run, assignment: Assignment, server: HttpServer, opened: Map<string, Opened>): Promise<Outcome>;
+  run(run: Run, assignment: Assignment, server: HttpServer, opened: Map<string, Opened>): Promise<Outcome | { more: true }>;
 };
-export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan };
+export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan, ...youtubeAssignments };
 
 /** Lo que el agente lee de una herramienta que falló: lo que puede corregir, nunca el detalle interno. */
 export const toolError = (ctx: Context) => (error: unknown) => {
@@ -37,7 +38,7 @@ export const toolError = (ctx: Context) => (error: unknown) => {
   return 'No se pudo completar. Sigue sin esta herramienta.';
 };
 
-const enqueue = (ctx: Context, kind: string) => () => ctx.store.enqueue('encargo', ASSIGNMENT_KINDS[kind].agent, null) as Job;
+const enqueue = (ctx: Context, kind: string) => () => ctx.store.enqueue(Object.hasOwn(youtubeAssignments, kind) ? 'montaje' : 'encargo', ASSIGNMENT_KINDS[kind].agent, null) as Job;
 
 function text(value: unknown, name: string): string {
   const read = typeof value === 'string' ? value.trim() : '';
@@ -51,6 +52,7 @@ type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
 export function assign(ctx: Context, origin: Origin, kind: string, input: { brief: unknown; refs: unknown; target?: Assignment['target'] }): Assignment {
   const brief = text(input.brief, 'el encargo');
   const asked = Array.isArray(input.refs) ? input.refs.map(String) : [];
+  if (kind === 'guion-youtube') return ctx.store.coordination.assign({ ...origin, kind, brief, refs: asked, target: null }, enqueue(ctx, kind));
   const refs = identify(ctx, origin.profile_id, asked).map(({ id }) => id);
   const missing = asked.filter((id) => !refs.includes(id));
   if (missing.length) throw new InputError(`No existen en este perfil: ${missing.join(', ')}. Usa los id que devuelve buscar.`);
@@ -110,6 +112,11 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
   try {
     const outcome = await ASSIGNMENT_KINDS[assignment.kind].run(run, assignment, server, opened);
     run.signal?.throwIfAborted();
+    if ('more' in outcome) {
+      // Un tramo terminado cede el carril. Sigue siendo el mismo encargo, con el mismo botón de detener.
+      coordination.resume(assignment.id, assignment.brief, enqueue(ctx, assignment.kind));
+      return;
+    }
     coordination.finish(assignment.id, outcome);
     if (!('question' in outcome)) log(run, 'step', 'Encargo terminado', outcome.used.map(({ title }) => title).join('\n'));
   } catch (error) {

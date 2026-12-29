@@ -136,10 +136,10 @@ export type ResourceDetail = ResourceHit & {
   versions: ResourceVersion[];
 };
 
-export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat', 'encargo', 'memoria'] as const;
+export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat', 'encargo', 'montaje', 'memoria'] as const;
 export type Action = (typeof ACTIONS)[number];
 /** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `describe` lee recursos, `chat` responde en un hilo, `encargo` es lo que el chat delega y `memoria` ordena las notas de los perfiles. */
-export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat' | 'encargo' | 'memoria'>;
+export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat' | 'encargo' | 'montaje' | 'memoria'>;
 
 /** Si la acción trabaja sobre una pieza (producir o ajustar); las demás no tienen pieza o solo la completan. */
 export function isPieceAction(action: Action): action is PieceAction {
@@ -2158,7 +2158,7 @@ export type Assignment = {
   /** Qué se encargó: la clave en `ASSIGNMENT_KINDS` (assignments.ts). */
   kind: string;
   brief: string;
-  /** Los materiales del catálogo que señaló el coordinador. */
+  /** Los materiales del catálogo. En montaje, ids de adjuntos del hilo o la propuesta confirmada. */
   refs: string[];
   /** El texto que corrige, si corrige uno: la pieza, la versión de la que parte y cuál estaba en uso al pedirlo. */
   target: (CopyRef & { item_id: string; working: number | null }) | null;

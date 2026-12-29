@@ -66,7 +66,7 @@ type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
 export type NewAssignment = Origin & Pick<Assignment, 'kind' | 'brief' | 'refs' | 'target'>;
 export type NewProposal = Origin & Pick<ActionProposal, 'kind' | 'payload' | 'target' | 'expected_version' | 'summary' | 'item_id'>;
 /** Con qué terminó un encargo: una pieza nueva, un plan o una investigación sin piezas, o una pregunta para la persona. */
-export type Outcome = { question: string } | (({ create: () => Item } | { plan: Plan }) & Pick<Assignment, 'note' | 'used'>);
+export type Outcome = { question: string } | (({ create: () => Item } | { plan: Plan } | { montage: true }) & Pick<Assignment, 'note' | 'used'>);
 
 const parsed = (value: unknown) => (value ? JSON.parse(String(value)) : null);
 const toAssignment = (row: Row) =>

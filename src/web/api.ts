@@ -149,6 +149,7 @@ export const ACTION_LABEL: Record<string, string> = {
   describe: 'Leer recursos de la Biblioteca',
   chat: 'Responder en el chat',
   encargo: 'Encargo del chat',
+  montaje: 'Edición de YouTube',
   memoria: 'Ordenar la memoria',
 };
 /** Qué hace una ejecución; una regeneración dice qué parte regenera. */

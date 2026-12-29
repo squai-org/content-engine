@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import { api, type Card, type CopyRef, type Status, STATUS_LABEL } from '../api.ts';
+import { api, appBase, type Card, type CopyRef, type Status, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { Conexion } from './Conexion.tsx';
 import { Enlace } from './Enlace.tsx';
@@ -22,7 +22,9 @@ const ASSIGNMENT_STATUS: Record<Assignment['status'], [string, Tono]> = {
   cancelado: ['Detenida', 'neutra'],
 };
 /** Cómo se llama en el hilo lo que se encargó, mientras no tiene título propio. */
-const ASSIGNMENT_NAME: Record<string, string> = { idea: 'Idea nueva', texto: 'Texto nuevo', correccion: 'Otra versión del texto', investigacion: 'Investigación', plan: 'Plan de contenido' };
+const ASSIGNMENT_NAME: Record<string, string> = {
+  'guion-youtube': 'Selección de tomas', 'corte-youtube': 'Vista previa del montaje', 'final-youtube': 'Video final de YouTube',
+  idea: 'Idea nueva', texto: 'Texto nuevo', correccion: 'Otra versión del texto', investigacion: 'Investigación', plan: 'Plan de contenido' };
 /** Un plan no es una pieza: su estado va en masculino. */
 const PLAN_STATUS = { ...ASSIGNMENT_STATUS, hecho: ['Listo', 'exito'], cancelado: ['Detenido', 'neutra'] } satisfies typeof ASSIGNMENT_STATUS;
 const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
@@ -130,7 +132,7 @@ type Props = { card: Card; profile: string; onOpen: OpenPiece; onDone: () => voi
 export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
   const [marked, setMarked] = useState<number[]>([]);
   if (card.type === 'propuesta') {
-    const { id, summary, status, error, outcome, piece, copy, work } = card;
+    const { id, kind, summary, status, error, outcome, piece, copy, work } = card;
     const done = piece && work && !work.busy;
     const path = `/profiles/${profile}/proposals/${id}`;
     const acts: Act[] =
@@ -142,7 +144,8 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
         : [];
     return (
       <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
-        {!done && <p className="sq-tarjeta-pedido cuerpo">{outcome ?? summary.detail}</p>}
+        {!done && <p className="sq-tarjeta-pedido cuerpo">{kind === 'montaje' ? summary.detail : outcome ?? summary.detail}</p>}
+        {kind === 'montaje' && outcome && <p className="nota">{outcome}</p>}
         {work?.notices.map((notice) => <p key={notice} className="sq-tarjeta-pedido cuerpo">{notice}</p>)}
         {done && <p className="nota">{stage(piece)}</p>}
         {status === 'propuesta' && summary.output && <Salida output={summary.output} />}
@@ -154,6 +157,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
   if (card.type === 'resultados') return <Resultados card={card} onOpen={onOpen} />;
   const { id, kind, brief, status, running, now, question, note, error, piece, copy, used, plan } = card;
   const path = `/profiles/${profile}/assignments/${id}`;
+  const video = `${appBase}api${path}/video`;
   // Una idea que ya es pieza deja de estar marcada, también si se creó desde el chat.
   const open = plan?.ideas.filter((idea) => !idea.piece).map(({ number }) => number) ?? [];
   const chosen = open.filter((number) => marked.includes(number));
@@ -171,7 +175,13 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
       {status === 'hecho' ? (
         <>
           {plan ? <Plan plan={plan} summary={note} chosen={chosen} onChoose={setMarked} onOpen={onOpen} /> : <p className="cuerpo">{note}</p>}
-          {!plan && <p className="nota">{piece ? stage(piece) : 'La pieza ya no está en este perfil.'}</p>}
+          {(kind === 'corte-youtube' || kind === 'final-youtube') && (
+            <>
+              <video aria-label={ASSIGNMENT_NAME[kind]} src={video} controls playsInline preload="metadata" />
+              <a className="sq-enlace" href={video} download={kind + '.mp4'}>Descargar MP4</a>
+            </>
+          )}
+          {!plan && !kind.endsWith('-youtube') && <p className="nota">{piece ? stage(piece) : 'La pieza ya no está en este perfil.'}</p>}
           {used.length > 0 && <Usados used={used} />}
         </>
       ) : status === 'aclaracion' ? (

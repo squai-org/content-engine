@@ -164,10 +164,10 @@ const execute = promisify(execFile);
 /** El tramo, en segundos, de la medición de audio que recibe el productor. */
 const LISTEN_WINDOW_S = 0.5;
 
-async function probe(config: Config, path: string, entries: string[], signal?: AbortSignal) {
+export async function probe(config: Config, path: string, entries: string[], signal?: AbortSignal) {
   const ffprobe = join(dirname(config.ffmpegPath), 'ffprobe');
   try {
-    const { stdout } = await execute(ffprobe, ['-v', 'error', ...entries, path], { signal, windowsHide: true });
+    const { stdout } = await execute(ffprobe, ['-v', 'error', '-protocol_whitelist', 'file,pipe', ...entries, path], { signal, windowsHide: true });
     return stdout.trim();
   } catch (error) {
     signal?.throwIfAborted();
@@ -412,16 +412,18 @@ function isolatedProject(config: FolderConfig, dir: string): string {
  * `RenderFailure` con el final de la salida como diagnóstico.
  */
 export function folderRenderer(config: FolderConfig): FolderRenderer {
-  return async ({ dir, output, signal, onProgress }) => {
+  return async ({ dir, output, signal, onProgress, fps, workers = WORKERS, span }) => {
     const project = isolatedProject(config, dir);
     try {
       const rendered = join(project, 'salida.mp4');
       const result = await run(
         process.execPath,
-        [hyperframesCli(), 'render', project, '-o', rendered, '--workers', String(WORKERS)],
+        [hyperframesCli(), 'render', project, '-o', rendered, '--workers', String(workers), ...(fps ? ['--fps', String(fps)] : []),
+          ...(span ? ['--start', String(span.start), '--end', String(span.end)] : [])],
         {
           signal,
-          env: hyperframesEnvironment(config),
+          // El modo experimental de un solo worker requiere una API de Canvas incompatible con algunos Chromium.
+          env: { ...hyperframesEnvironment(config), ...(workers === 1 && { PRODUCER_EXPERIMENTAL_FAST_CAPTURE: 'false' }) },
           onOutput: (text) => {
             for (const [, percent, stage] of text.matchAll(PROGRESS)) onProgress?.(Math.min(100, Number(percent)), stage.trim());
           },

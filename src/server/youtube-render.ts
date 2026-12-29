@@ -1,0 +1,158 @@
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import { log, type Run } from './agents.ts';
+import type { Context } from './context.ts';
+import { InputError, type Transcript } from './domain.ts';
+import { inspect, type Plan, type Source, validate } from './youtube-plan.ts';
+
+const execute = promisify(execFile);
+export const outputOf = (ctx: Context, id: string) => join(ctx.config.dataDir, 'montajes', id + '.mp4');
+
+async function ffmpeg(run: Run, args: string[]) {
+  try {
+    await execute(run.ctx.config.ffmpegPath, ['-nostdin', '-v', 'error', '-y', '-filter_complex_threads', '1', ...args], { signal: run.signal, windowsHide: true });
+  } catch (error) {
+    run.signal?.throwIfAborted();
+    log(run, 'error', 'FFmpeg', String((error as { stderr?: string }).stderr ?? '').slice(-500));
+    throw new InputError('FFmpeg no pudo completar el montaje. Revisa los tramos y las pistas de audio.');
+  }
+}
+
+export async function checkOutput(run: Run, path: string, duration: number, width: number, height: number) {
+  const actual = await inspect(run, path);
+  if (!actual.audio || actual.width !== width || actual.height !== height || Math.abs(actual.duration - duration) > 0.25) {
+    throw new InputError('El MP4 no conserva la duración, las dimensiones o el audio del montaje.');
+  }
+}
+
+export type Mix = { lufs: number; pico: number };
+
+// La versión instalada de HyperFrames admite --start/--end en SDR a estas frecuencias enteras.
+const RANGE_FPS = [24, 25, 30, 60];
+export const WINDOW_SECONDS = 60;
+
+/** Un render local por turno de cola. Solo los archivos terminados se reutilizan tras una interrupción. */
+export async function renderWindow(run: Run, dir: string, cache: string, plan: Plan, duration: number): Promise<string | null> {
+  const { ctx, signal } = run;
+  const count = RANGE_FPS.includes(plan.fps) ? Math.ceil(duration / WINDOW_SECONDS) : 1;
+  const pieces = Array.from({ length: count }, (_, index) => index + '.mp4');
+  const index = pieces.findIndex(name => !existsSync(join(cache, name)));
+  if (index >= 0) {
+    const start = index * WINDOW_SECONDS;
+    const end = Math.min(duration, start + WINDOW_SECONDS);
+    const temp = join(cache, 'render.tmp.mp4');
+    const span = count === 1 ? undefined : { start, end };
+    log(run, 'step', 'Render ' + (index + 1) + ' de ' + count);
+    await ctx.renderFolder({ dir, output: temp, signal, fps: plan.fps, workers: 1, span });
+    const actual = await inspect(run, temp);
+    if (actual.width !== plan.ancho || actual.height !== plan.alto || Math.abs(actual.duration - (span ? end - start : duration)) > 0.1) {
+      throw new InputError('La composición cambió las dimensiones o la duración del corte aprobado.');
+    }
+    renameSync(temp, join(cache, pieces[index]));
+    if (index + 1 < pieces.length) return null;
+  }
+  if (pieces.length === 1) return join(cache, pieces[0]);
+  const list = join(cache, 'tramos.txt');
+  const output = join(cache, 'imagen.mp4');
+  writeFileSync(list, pieces.map(name => "file '" + name + "'").join('\n') + '\n');
+  await ffmpeg(run, ['-f', 'concat', '-safe', '1', '-i', list, '-map', '0:v:0', '-c:v', 'copy', output]);
+  return output;
+}
+
+/** Conserva el reloj de la mezcla aprobada aunque el navegador entregue video sin pista de audio. */
+export async function finish(run: Run, picture: string, recording: string, output: string, mix: Mix | null, plan: Plan, duration: number) {
+  if (mix && (!Number.isFinite(mix.lufs) || mix.lufs < -70 || mix.lufs > -5 || !Number.isFinite(mix.pico) || mix.pico < -9 || mix.pico > 0)) {
+    throw new InputError('Los niveles solicitados quedan fuera del rango de FFmpeg.');
+  }
+  const audio = mix ? ['-af', `loudnorm=I=${mix.lufs}:TP=${mix.pico}`, '-ar', '48000', '-c:a', 'aac', '-aac_coder', 'fast'] : ['-c:a', 'copy'];
+  const temp = output + '.tmp.mp4';
+  mkdirSync(dirname(output), { recursive: true });
+  try {
+    await ffmpeg(run, ['-i', picture, '-i', recording, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', ...audio, '-movflags', '+faststart', temp]);
+    await checkOutput(run, temp, duration, plan.ancho, plan.alto);
+    renameSync(temp, output);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+/** La otra vista sincronizada solo viaja al compositor cuando la pidió en el guion. */
+export async function stageAngles(run: Run, dir: string, sources: Source[], plan: Plan) {
+  mkdirSync(join(dir, 'apoyos'), { recursive: true });
+  for (const [index, { apoyo, duracion }] of plan.cortes.entries()) {
+    if (!apoyo) continue;
+    await ffmpeg(run, [
+      '-protocol_whitelist', 'file,pipe', '-threads', '1', '-ss', String(apoyo.inicio), '-i', sources[apoyo.video - 1].path,
+      '-t', String(duracion), '-map', '0:v:0', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '1',
+      '-pix_fmt', 'yuv420p', join(dir, 'apoyos', (index + 1) + '.mp4'),
+    ]);
+  }
+}
+
+/** Un tramo a la vez. PCM intermedio evita añadir el retardo del codificador AAC en cada empalme. */
+export async function assemble(run: Run, task: string, sources: Source[], plan: Plan, output: string, preview: boolean): Promise<Transcript | null> {
+  const duration = Math.round(validate(plan, sources) * plan.fps) / plan.fps;
+  const { fps, cortes } = plan;
+  const width = preview ? plan.anchoPrevia : plan.ancho;
+  const height = preview ? plan.altoPrevia : plan.alto;
+  const dir = join(run.ctx.config.dataDir, 'cache', 'cortes', task);
+  mkdirSync(dir, { recursive: true });
+  const list: string[] = [];
+  const words: Transcript['words'] = [];
+  let elapsed = 0;
+  let processed = 0;
+  let completed = false;
+  try {
+    for (const [index, cut] of cortes.entries()) {
+      run.signal?.throwIfAborted();
+      const disk = statfsSync(dir);
+      if (disk.bavail * disk.bsize < run.ctx.config.videoUpload.videoBytes) throw new InputError('Falta espacio libre para completar el montaje.');
+      // Redondear el reloj acumulado evita que cientos de cortes desplacen el final.
+      const at = Math.round(elapsed * fps) / fps;
+      elapsed += cut.duracion;
+      const seconds = Math.round(elapsed * fps) / fps - at;
+      const input = (id: number, start: number) => ['-protocol_whitelist', 'file,pipe', '-threads', '1', '-ss', String(start),
+        '-t', String(cut.duracion), '-i', sources[id - 1].path];
+      const filters = cut.audios.map(({ archivo, inicio, ganancia }, i) => {
+        for (const word of sources[archivo - 1].words) {
+          if (word.start >= inicio && word.start < inicio + cut.duracion) {
+            words.push({ text: word.text, start: at + word.start - inicio, end: at + Math.min(seconds, word.end - inicio) });
+          }
+        }
+        return `[${i + 1}:a:0]aresample=48000,asetpts=PTS-STARTPTS,volume=${ganancia},apad=whole_dur=${seconds}[a${i}]`;
+      });
+      const mix = filters.length ? filters.map((_, i) => '[a' + i + ']').join('') + 'amix=inputs=' + filters.length + ':normalize=0' : 'anullsrc=r=48000:cl=stereo';
+      const name = index + '.mkv';
+      list.push("file '" + name + "'", 'duration ' + seconds);
+      // La tarea y sus intervalos son inmutables. Un reintento solo repite el tramo incompleto.
+      if (existsSync(join(dir, name))) continue;
+      if (processed >= WINDOW_SECONDS) return null;
+      log(run, 'step', 'Montando tramo ' + (index + 1) + ' de ' + cortes.length);
+      await ffmpeg(run, [
+        ...input(cut.video, cut.inicio), ...cut.audios.flatMap(track => input(track.archivo, track.inicio)),
+        '-filter_complex', [...filters, mix + '[out]'].join(';'), '-map', '0:v:0', '-map', '[out]',
+        '-vf', `setpts=PTS-STARTPTS,fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:${plan.fondo},setsar=1,tpad=stop_mode=clone:stop_duration=${seconds}`,
+        '-t', String(seconds), '-threads', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast',
+        '-c:a', 'pcm_s16le', '-ac', '2', '-ar', '48000', join(dir, 'pendiente.mkv'),
+      ]);
+      renameSync(join(dir, 'pendiente.mkv'), join(dir, name));
+      processed += seconds;
+    }
+    // Reservar un turno para codificar la mezcla de una grabación larga.
+    if (processed && duration > WINDOW_SECONDS) return null;
+    const path = join(dir, 'lista.txt');
+    writeFileSync(path, list.join('\n') + '\n');
+    const done = join(dir, 'montaje.mp4');
+    await ffmpeg(run, ['-f', 'concat', '-safe', '1', '-i', path, '-c:v', 'copy', '-c:a', 'aac', '-aac_coder', 'fast', '-movflags', '+faststart', done]);
+    await checkOutput(run, done, duration, width, height);
+    mkdirSync(dirname(output), { recursive: true });
+    renameSync(done, output);
+    completed = true;
+    return { duration, words: words.sort((a, b) => a.start - b.start) };
+  } finally {
+    if (completed) rmSync(dir, { recursive: true, force: true });
+    else rmSync(join(dir, 'pendiente.mkv'), { force: true });
+  }
+}
