@@ -33,6 +33,7 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
       run: (job, signal) => {
         if (job.action === 'chat') return chat.answerTurn({ ctx, job, signal });
         if (job.action === 'encargo') return assignments.runAssignment({ ctx, job, signal }).then(() => offerWhenReady(ctx, job));
+        if (job.action === 'montaje') return assignments.runAssignment({ ctx, job, signal });
         if (job.action === 'memoria') return memory.tidy({ ctx, job, signal });
         return runJob({ ctx, job, signal });
       },
@@ -41,7 +42,7 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
       failed: (job, error) => lifecycle.runFailed(ctx, job, error),
       cancelled: (job) => {
         if (job.action === 'chat') return chat.turnCancelled(ctx, job);
-        if (job.action === 'encargo') return assignments.assignmentCancelled(ctx, job);
+        if (job.action === 'encargo' || job.action === 'montaje') return assignments.assignmentCancelled(ctx, job);
         return lifecycle.runCancelled(ctx, job);
       },
     }),

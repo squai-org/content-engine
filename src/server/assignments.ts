@@ -11,6 +11,7 @@ import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
 import { type Assignment, type Card, cardPiece, FinalError, InputError, type Item, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
 import { agendaTool } from './agenda.ts';
+import { cleanupEdit, youtubeAssignments } from './youtube.ts';
 import { idea } from './ideas.ts';
 import { investigacion, plan, planView } from './plans.ts';
 import { copyDeArchivo } from './final-file-copy.ts';
@@ -31,10 +32,12 @@ export const TOOLS_SERVER = 'contenido';
 
 export type AssignmentKind = {
   agent: string;
+  /** Los turnos de codificación no necesitan copiar de nuevo los videos de referencia. */
+  needsReferences?(ctx: Context, assignment: Assignment): boolean;
   /** `opened`: lo que el agente abrió con las herramientas de consulta. */
-  run(run: Run, assignment: Assignment, materials: Materials, opened: Map<string, Opened>): Promise<Outcome>;
+  run(run: Run, assignment: Assignment, materials: Materials, opened: Map<string, Opened>): Promise<Outcome | { more: true }>;
 };
-export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan, copy: copyDeArchivo };
+export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan, copy: copyDeArchivo, ...youtubeAssignments };
 
 /** Lo que el agente lee de una herramienta que falló: lo que puede corregir, nunca el detalle interno. */
 export const toolError = (ctx: Context) => (error: unknown) => {
@@ -43,7 +46,7 @@ export const toolError = (ctx: Context) => (error: unknown) => {
   return 'No se pudo completar. Sigue sin esta herramienta.';
 };
 
-const enqueue = (ctx: Context, kind: string) => () => ctx.store.enqueue('encargo', ASSIGNMENT_KINDS[kind].agent, null) as Job;
+const enqueue = (ctx: Context, kind: string) => () => ctx.store.enqueue(Object.hasOwn(youtubeAssignments, kind) ? 'montaje' : 'encargo', ASSIGNMENT_KINDS[kind].agent, null) as Job;
 
 function text(value: unknown, name: string): string {
   const read = typeof value === 'string' ? value.trim() : '';
@@ -63,6 +66,8 @@ export function requireRoom(ctx: Context, { conversation_id, message_id }: Origi
 export function assign(ctx: Context, origin: Origin, kind: string, input: { brief: unknown; refs: unknown; target?: Assignment['target'] }): Assignment {
   const brief = text(input.brief, 'el encargo');
   const asked = Array.isArray(input.refs) ? input.refs.map(String) : [];
+  if (kind === 'guion-youtube' && asked.length > MAX_REFS) throw new InputError(`Señala hasta ${MAX_REFS} archivos. Puedes pegar el guion en el chat.`);
+  if (kind === 'guion-youtube') return ctx.store.coordination.assign({ ...origin, kind, brief, refs: asked, target: null }, enqueue(ctx, kind));
   const refs = identify(ctx, origin.profile_id, asked).map(({ id }) => id);
   const missing = asked.filter((id) => !refs.includes(id));
   if (missing.length) throw new InputError(`No existen en este perfil: ${missing.join(', ')}. Usa los id que devuelve buscar.`);
@@ -110,7 +115,9 @@ function explain(error: unknown, late: boolean): string {
 
 /** Corre el encargo de una ejecución de la cola. Si ya terminó (un reinicio justo después de guardar), no repite nada. */
 /** Lo que cita el encargo, y lo que citó la persona en el mensaje que lo pidió. La pieza que se corrige ya va aparte. */
-function citedText(ctx: Context, { brief, conversation_id, message_id, target }: Assignment): string {
+function citedText(ctx: Context, assignment: Assignment): string {
+  const { brief, conversation_id, message_id, target, kind } = assignment;
+  if (ASSIGNMENT_KINDS[kind].needsReferences?.(ctx, assignment) === false) return '';
   const refs = ctx.store.conversations.messages(conversation_id).find(({ id }) => id === message_id)?.refs ?? [];
   // Una idea sin producir no tiene resultado que abrir: su ficha llega con los materiales.
   return [brief, ...refs.filter(({ kind, id, version }) => kind === 'pieza' && id !== target?.item_id && version > 0).map(citeOf)].join('\n');
@@ -132,8 +139,17 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
     references = ready;
     const outcome = await ASSIGNMENT_KINDS[assignment.kind].run(run, assignment, { server, references }, opened);
     run.signal?.throwIfAborted();
+    if ('more' in outcome) {
+      // Un tramo terminado cede el carril. Sigue siendo el mismo encargo, con el mismo botón de detener.
+      coordination.resume(assignment.id, assignment.brief, enqueue(ctx, assignment.kind));
+      return;
+    }
     const missing = unavailable.map((each) => `No se usó una referencia: ${missingNotice(ctx, assignment.conversation_id, each)}.`);
     coordination.finish(assignment.id, 'question' in outcome ? outcome : { ...outcome, note: [outcome.note, ...missing].filter(Boolean).join('\n\n') });
+    if ('montage' in outcome) {
+      try { cleanupEdit(ctx, assignment); }
+      catch (error) { ctx.log.error('montaje', String(error)); }
+    }
     if (!('question' in outcome)) log(run, 'step', 'Encargo terminado', outcome.used.map(({ title }) => title).join('\n'));
   } catch (error) {
     if (signal?.aborted) throw error;

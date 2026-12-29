@@ -1087,10 +1087,17 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.exec(`UPDATE jobs SET status = 'queued' WHERE status = 'running'`);
     },
 
+    /** Para ceder el carril tras guardar un tramo, sin interrumpir ni duplicar trabajos. */
+    productionWaiting(): boolean {
+      return !!db.prepare(`SELECT 1 FROM jobs WHERE status = 'queued' AND run_after <= ? AND action != 'montaje'
+        AND action IN (SELECT value FROM json_each(?)) LIMIT 1`).get(now(), JSON.stringify(laneActions('produccion')));
+    },
+
     claimJob(nowIso: string, lane: Lane = 'produccion'): Job | null {
       const row = db
         .prepare(
-          `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? AND action IN (SELECT value FROM json_each(?)) ORDER BY created_at LIMIT 1`,
+          `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? AND action IN (SELECT value FROM json_each(?))
+           ORDER BY (action = 'montaje'), created_at, rowid LIMIT 1`,
         )
         .get(nowIso, JSON.stringify(laneActions(lane))) as Row | undefined;
       if (!row) return null;

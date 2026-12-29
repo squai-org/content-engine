@@ -20,9 +20,11 @@ import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
 import { RECORDED_FORMATS } from './recordings.ts';
 import { channelOfPiece } from './texts.ts';
+import { footage, scriptPath } from './youtube-material.ts';
 import { VOICES } from './voiceover.ts';
 
 export type Turn = {
+  youtube?: boolean;
   run: Run;
   profile: string;
   message: Message;
@@ -76,7 +78,7 @@ function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, targ
   checkBrief(turn, brief);
   // Las piezas que citó la persona van siempre: son su versión de trabajo.
   const cited = turn.message.refs.map(({ kind, id }) => `${kind === 'recurso' ? 'recursos' : 'piezas'}:${id}`);
-  const refs = [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])];
+  const refs = kind === 'guion-youtube' ? asked : [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])];
   const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target });
   return { encargo: id, estado: status };
 }
@@ -114,6 +116,28 @@ const REFERENCES = { type: 'array', items: string, description: 'Los id de `busc
 const CHANNEL = { ...string, description: 'El canal, como `perfil/red`. Vacío si la pieza sale en uno solo.' };
 
 export const COORDINATOR_TOOLS: TurnTool[] = [
+  {
+    name: 'editar_youtube',
+    description: 'Edita un video largo de YouTube desde clips o pistas simultáneas del hilo. También revisa cortes. Devuelve el guion en el hilo para aprobar antes de montar. No publica.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        guionArchivo: { ...string, description: 'Id del guion adjunto .txt o .md, si existe.' },
+        archivos: { type: 'array', items: string, description: 'Ids de adjuntos para publicar. Incluye todas las tomas y pistas del proyecto.' },
+        encargo: { ...string, description: 'Pedido, pistas simultáneas y sus roles, guion si lo hay, cambios y referencias de marca.' },
+      },
+      required: ['archivos', 'encargo'], additionalProperties: false,
+    },
+    run(turn, { archivos, encargo, guionArchivo }) {
+      const files = footage(turn.run.ctx, turn.profile, turn.message.conversation_id, archivos);
+      const refs = files.map(file => file.id);
+      if (guionArchivo) {
+        scriptPath(turn.run.ctx, turn.profile, turn.message.conversation_id, String(guionArchivo));
+        refs.push('guion:' + String(guionArchivo));
+      }
+      return delegate(turn, 'guion-youtube', encargo, refs);
+    },
+  },
   briefed(
     'idea', 'encargar_idea',
     'Encarga al planner una idea de contenido para este perfil. El resultado aparece solo en el hilo cuando termine: no lo esperes ni lo inventes. Úsala una vez por idea pedida.',
@@ -551,7 +575,7 @@ export function coordinatorTools(turn: Turn): Tool[] {
   return [
     ...readTools({ ctx, profile: turn.profile, opened: turn.opened, editor: true }),
     agendaTool(ctx, turn.profile),
-    ...COORDINATOR_TOOLS.map((tool) => ({
+    ...COORDINATOR_TOOLS.filter(tool => tool.name !== 'editar_youtube' || turn.youtube).map((tool) => ({
       ...tool,
       run(args: Record<string, unknown>) {
         // Un turno detenido no deja nada más hecho.

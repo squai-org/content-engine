@@ -18,6 +18,15 @@ export function fpsNumber(rate: string): number {
   return numerator / denominator;
 }
 
+/** HyperFrames exige un entero o una fracción explícita, incluso para las tasas NTSC habituales. */
+export function renderRate(fps: number): string {
+  if (Number.isInteger(fps)) return String(fps);
+  for (const rate of [24000, 30000, 60000]) {
+    if (Math.abs(fps - rate / 1001) < 0.001) return rate + '/1001';
+  }
+  return Math.round(fps * 1_000_000) + '/1000000';
+}
+
 /** Se conserva la fracción exacta de ffprobe, por ejemplo 30000/1001. */
 export function outputRate(source = ''): string {
   const fps = fpsNumber(source);

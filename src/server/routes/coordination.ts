@@ -1,9 +1,11 @@
+import { dirname, basename } from 'node:path';
+import { outputOf } from '../youtube-storage.ts';
 import type { Hono } from 'hono';
 import * as assignments from '../assignments.ts';
 import type { Context } from '../context.ts';
 import { createPieces } from '../plans.ts';
 import * as proposals from '../proposals.ts';
-import { profileOfRoute } from './request.ts';
+import { profileOfRoute, sendFile } from './request.ts';
 
 /** Quien confirma: la sesión tiene un solo usuario (`app.ts`). */
 const USER = 'admin';
@@ -14,6 +16,12 @@ export function register(app: Hono, ctx: Context): void {
     const found = ctx.store.coordination.assignment(profile, id);
     return found && assignments.card(ctx, found);
   };
+  app.get('/api/profiles/:id/assignments/:assignment/video', (c) => {
+    const task = ctx.store.coordination.assignment(profileOfRoute(ctx, c).id, c.req.param('assignment'));
+    if (!task || task.status !== 'hecho' || !['corte-youtube', 'final-youtube'].includes(task.kind)) return c.notFound();
+    const path = outputOf(ctx, task.id);
+    return sendFile(c, dirname(path), basename(path), true) ?? c.notFound();
+  });
   app.get('/api/profiles/:id/assignments', (c) => {
     const profile = profileOfRoute(ctx, c).id;
     const found = ctx.store.coordination.assignmentOfItem(profile, c.req.query('item') ?? '');
