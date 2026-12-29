@@ -67,6 +67,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | 20 s para dibujar una lámina | `src/server/render.ts` · `SLIDE_TIMEOUT_MS` | Técnico: una página que no carga detiene la cola |
 | 15 min para una herramienta de la app | `src/server/claude.ts` · `TOOL_TIMEOUT_MS` | Técnico: Claude Code corta a los 60 s |
 | Tres entregas que no se pueden renderizar terminan el intento | `src/server/agents.ts` · `FOLDER_ATTEMPTS` | Costo: el trabajo queda y se puede reintentar |
+| 12 momentos de un video de referencia por llamada, sin tope de llamadas | `src/server/referencias.ts` · `MAX_MOMENTS` | Costo: cada imagen gasta tokens |
 | Tres fotos de archivo por encargo | `src/server/laminas.ts` · `MAX_PHOTOS` | Costo: cada una es otra búsqueda |
 | 12 turnos, 10 minutos y 1 dólar por búsqueda de foto | `src/server/agents.ts` · `PHOTO_LIMITS` | Costo |
 | Las fotos de archivo salen de Pexels | `src/server/domain.ts` · `PEXELS_PHOTO` | Permiso: su licencia deja publicarlas |
@@ -147,4 +148,3 @@ Son criterios creativos en el código. Pasan a la marca o a una skill en el [#24
 | --- | --- |
 | Cantidad de láminas al producir por primera vez, y emojis | `src/server/domain.ts` · `slideViolations` |
 | La lista cerrada de unidades al buscar cifras sin respaldo | `src/server/figures.ts` · `unsupportedFigures` |
-| Los fotogramas de un video de referencia llegan solo hasta el segundo 8 | `src/server/referencias.ts` · `REFERENCE_INSTANTS` |

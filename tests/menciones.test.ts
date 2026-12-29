@@ -3,13 +3,16 @@
  * la búsqueda, el hilo, la propuesta, la cola y las carpetas son los de verdad.
  */
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { Card, ConversationView, Format, Item, Mention } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import { videoSeconds, videoStill } from '../src/server/video-frames.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { activate, copies, login, proposal, setup, useTool } from './support.ts';
@@ -212,6 +215,26 @@ test('el productor elige qué momentos mirar, en toda la duración, y puede pedi
   assert.deepEqual(more.images, ['jpg:44', 'jpg:44.5']);
   assert.ok(outside.failed && /dura 47 s/.test(outside.text), outside.text);
   assert.ok(none.failed && empty.failed);
+});
+
+test('de un video de verdad se saca el momento pedido, también el del final', { skip: spawnSync('ffmpeg', ['-version']).status === 0 ? false : 'falta FFmpeg' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ce-momentos-'));
+  try {
+    const video = join(dir, 'video.mp4');
+    // Rojo los primeros 11 segundos y azul el último.
+    const made = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=320x568:r=30:d=11', '-f', 'lavfi', '-i', 'color=blue:s=320x568:r=30:d=1', '-filter_complex', 'concat=n=2', '-pix_fmt', 'yuv420p', video], { encoding: 'utf8' });
+    assert.equal(made.status, 0, made.stderr);
+    assert.equal(Math.round(await videoSeconds('ffmpeg', video)), 12);
+    const color = async (at: number) => {
+      const still = join(dir, `${at}.jpg`);
+      await videoStill('ffmpeg', video, at, still);
+      const [red, , blue] = spawnSync('ffmpeg', ['-v', 'error', '-i', still, '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout;
+      return red > blue ? 'rojo' : 'azul';
+    };
+    assert.deepEqual([await color(0), await color(10.5), await color(11.9)], ['rojo', 'rojo', 'azul']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('un recurso citado llega a quien compone en la versión que se citó', async () => {

@@ -18,7 +18,7 @@ const search = (profile: string, query: string, signal?: AbortSignal) =>
 
 const typeOf = ({ kind, type }: Mention) => (kind === 'pieza' ? FORMAT_LABEL[type as keyof typeof FORMAT_LABEL] : `Recurso, ${RESOURCE_LABEL[type as keyof typeof RESOURCE_LABEL].toLowerCase()}`);
 const versionOf = (version: number) => (version ? `Versión ${version}` : 'Sin producir');
-const day = (at: string) => (at ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(at)) : '');
+const day = (at: string) => (at ? new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(at)).replace(/\s/g, '\u00a0') : '');
 const aboutOf = (mention: Mention) => [typeOf(mention), mention.owner].join(' · ');
 const detailOf = (mention: Mention) => [aboutOf(mention), versionOf(mention.version), mention.status && STATUS_LABEL[mention.status], day(mention.at)].filter(Boolean).join(' · ');
 
@@ -84,6 +84,8 @@ export function useMentions({ profile, draft, change, area, box, locked }: Args)
   const next = useRef<number | null>(null);
 
   const typed = focused && !locked ? typedAt(draft.text, caret, draft.refs) : null;
+  // Escape vale para esa arroba: si se borra, la siguiente vuelve a buscar.
+  if (closed !== null && focused && typed?.at !== closed) setClosed(null);
   const query = typed && typed.at !== closed ? typed.query : null;
   const current = found.query === query ? found : { query, options: null, error: '' };
   // Con una frase detrás de la arroba y sin resultados, ya no es una mención.
@@ -289,7 +291,7 @@ export function DraftMentions({ mentions, refs, locked, onRemoved }: { mentions:
             const gone = mentions.invalid.includes(ref.id);
             const name = ref.name?.replace(/^@/, '') ?? ref.title;
             return (
-              <li key={ref.id} className={`sq-chat-cita nota${gone ? ' sq-menciones-perdida' : ''}`}>
+              <li key={ref.id} className={`sq-chat-cita sq-menciones-cita nota${gone ? ' sq-menciones-perdida' : ''}`}>
                 <span>{name}</span>
                 {gone ? (
                   <span className="sq-chat-version">No disponible</span>

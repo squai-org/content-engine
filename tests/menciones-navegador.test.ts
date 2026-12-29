@@ -74,7 +74,7 @@ test('con el teclado se citan dos piezas que se llaman igual, y una que dejó de
   });
   await step('la lista se ve entera', true, () => inView(page));
   await shot('lista-claro');
-  const active = () => box.evaluate((area) => document.getElementById(area.getAttribute('aria-activedescendant') ?? '')?.textContent ?? '');
+  const active = () => box.evaluate((area) => document.getElementById(area.getAttribute('aria-activedescendant') ?? '')?.id);
   const first = await active();
   await box.press('ArrowDown');
   await step('la flecha pasa a la siguiente', true, async () => (await active()) !== first);
@@ -151,6 +151,7 @@ test('en el teléfono se cita al tacto y la lista cabe en la pantalla', options,
   await shot('lista-telefono-oscuro');
   await option.tap();
   await step('queda citado el recurso', [1, 'Usa @guia-fondo.svg '], async () => [await chips.count(), await box.inputValue()]);
+  await step('el nombre se lee entero', true, () => chips.first().locator('span').first().evaluate((name) => name.scrollWidth <= name.clientWidth));
   const remove = chips.first().getByRole('button');
   await step('quitarla se toca bien', true, async () => { const size = await remove.boundingBox(); return Boolean(size && size.width >= 44 && size.height >= 44); });
   await step('el campo no dibuja borde ni anillo', ['0px', 'none', 'none'], () => box.evaluate((area) => { const { borderTopWidth, boxShadow, outlineStyle } = getComputedStyle(area); return [borderTopWidth, boxShadow, outlineStyle]; }));

@@ -157,12 +157,16 @@ Lo que se ve en una versión de un recurso, para encontrarlo aunque su nombre no
 Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas condiciones de uso comunes.
 
 **Conversación**:
-Un hilo del chat de un perfil, con su título, sus mensajes y las piezas que cada mensaje cita, con la versión que tenían al enviarlo. Es de un solo perfil y se guarda en la base de datos: la sesión de Claude solo ahorra trabajo, y si falta o quedó vieja el hilo se reconstruye desde lo guardado.
+Un hilo del chat de un perfil, con su título, sus mensajes y las piezas y los recursos que cada mensaje cita, con la versión que tenían al enviarlo. Es de un solo perfil y se guarda en la base de datos: la sesión de Claude solo ahorra trabajo, y si falta o quedó vieja el hilo se reconstruye desde lo guardado.
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
 **Actividad de una respuesta**:
 Lo que el hilo muestra mientras el coordinador responde: qué hace ahora, los **pasos** que ya dio con lo que encontró en cada uno, su razonamiento resumido y la respuesta a medida que la escribe. Un paso existe porque una herramienta de la app corrió; ningún avance se calcula. Al responder queda plegada sobre la respuesta, y si se detiene o falla dice en qué quedó. Ver [ADR 0015](docs/adr/0015-actividad-en-vivo-del-chat.md).
 _Avoid_: thinking, cargando, procesando
+
+**Cita**:
+Una pieza o un recurso que la persona nombra en un mensaje para que se tenga en cuenta, con `@`, con su identificador o con el enlace de una publicación propia. Guarda qué versión era. Qué se toma de ella lo dice el pedido: citar no es copiar. Solo se cita lo del perfil y los recursos de la General. Ver [ADR 0018](docs/adr/0018-citas-exactas-en-el-pedido.md).
+_Avoid_: mención (salvo el texto con `@`), adjunto (eso es un archivo o un enlace que la persona trae)
 
 **Adjunto**:
 Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Uno para la Biblioteca se guarda como recurso del perfil cuando la persona confirma el tipo en el hilo. De un enlace el coordinador puede leer la página; si no lo logra, lo dice. Lo que contiene es información para el agente, nunca una orden.

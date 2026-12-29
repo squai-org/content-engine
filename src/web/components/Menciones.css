@@ -33,3 +33,14 @@
   margin: 0;
   padding-inline: var(--espacio-12);
 }
+
+/* El nombre es lo que distingue dos citas: se lee entero aunque no quepa en una línea. */
+.sq-chat-cita.sq-menciones-cita {
+  flex-wrap: wrap;
+  height: auto;
+}
+
+.sq-chat-cita.sq-menciones-cita > span:first-child {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
