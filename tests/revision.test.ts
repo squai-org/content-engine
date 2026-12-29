@@ -17,6 +17,15 @@ function fakeReviewer() {
 
 const call = (name: string, args: Record<string, unknown> = {}) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
 
+test('la revisión visual de YouTube no permite lanzar un segundo render para medir el audio', async () => {
+  const { reviewer, calls } = fakeReviewer();
+  const list = await answerMcp(reviewer, 'dir', { id: 1, method: 'tools/list' }, true);
+  assert.doesNotMatch(JSON.stringify(list), /"name":"audio"/);
+  const reply = await answerMcp(reviewer, 'dir', call('audio'), true);
+  assert.match(JSON.stringify(reply), /"isError":true/);
+  assert.deepEqual(calls, []);
+});
+
 test('revisión MCP: expone solo lint, check, snapshot y audio, y siempre sobre la carpeta fija de la pieza', async () => {
   const { reviewer, calls } = fakeReviewer();
   const dir = '/data/composiciones/abc/trabajo';

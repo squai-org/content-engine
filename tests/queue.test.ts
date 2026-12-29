@@ -57,6 +57,32 @@ test('sin ejecuciones listas, work no corre nada', async () => {
   assert.equal(h.runs(), 0);
 });
 
+test('las piezas listas adelantan al montaje sin cambiar su orden ni bloquear el chat', async () => {
+  const order: string[] = [];
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const h = harness(async job => {
+    order.push(job.action);
+    if (job.action === 'montaje') await wait;
+  });
+  h.store.enqueue('montaje', 'productor', null);
+  h.advance(1);
+  h.store.enqueue('revise', 'revisor', null);
+  h.advance(1);
+  h.store.enqueue('produce', 'productor', null);
+  const first = h.queue.work();
+  assert.deepEqual(order, ['revise']);
+  await first;
+  await h.queue.work();
+  const montage = h.queue.work();
+  h.store.enqueue('chat', 'coordinador', null);
+  assert.equal(await h.queue.work('chat'), true);
+  assert.equal(await h.queue.work(), false);
+  release();
+  await montage;
+  assert.deepEqual(order, ['revise', 'produce', 'montaje', 'chat']);
+});
+
 test('una ejecución que resuelve termina y avisa finished', async () => {
   const h = harness(async () => {});
   const job = h.enqueue();

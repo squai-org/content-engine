@@ -8,6 +8,7 @@ import * as lifecycle from './lifecycle.ts';
 import * as memory from './memory-run.ts';
 import { queueReading } from './resource-reading.ts';
 import { purgeUploads } from './video-uploads.ts';
+import { purgeYoutube } from './youtube-storage.ts';
 
 
 function message(error: unknown): string {
@@ -44,6 +45,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
   let ticking = false;
   ctx.store.pruneJobs();
   sweepCache(ctx.config.dataDir);
+  try { purgeYoutube(ctx); } catch (error) { ctx.log.error('montaje.limpieza', message(error)); }
   ctx.log.prune();
   ctx.log.info('servidor.arranque', `Servidor iniciado en el commit ${ctx.config.commit}`, {
     details: { commit: ctx.config.commit },
@@ -99,6 +101,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
       lifecycle.purgeFinished(ctx);
       purgeAttachments(ctx);
       purgeUploads(ctx);
+      purgeYoutube(ctx);
     } catch (error) {
       console.error(message(error));
     }

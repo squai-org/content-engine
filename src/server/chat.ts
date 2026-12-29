@@ -14,6 +14,8 @@ import { checkReference, citeOf, resourceForAgent, titleOfReference, unknownCite
 import type { Context } from './context.ts';
 import { resultsCards } from './coordinator-results.ts';
 import { coordinatorTools, type Turn } from './coordinator-tools.ts';
+import { youtubeTurn } from './youtube-material.ts';
+import { assetText } from './workspace-updates/assets.ts';
 import type { Question } from './conversations.ts';
 import {
   type Activity,
@@ -375,6 +377,8 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
   const { ctx } = run;
   const name = ctx.store.getProfile(profile)?.name ?? profile;
   const base = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Marca del perfil', brand.sourcesText(ctx, profile)), ...section('Piezas del perfil', piecesText(ctx, profile))];
+  // Cambiar de tarea cambia también el contexto de la sesión y las herramientas disponibles.
+  if (work.youtube) base.push(assetText('268-coordinador-youtube.md'));
   const instructions = ctx.workspace.files(null).read('agents', `${COORDINATOR}.md`) ?? '';
   // La sesión recibió la memoria de cuando empezó: si algo salió de ella, no se retoma.
   const memory = String(ctx.store.memory.epoch(profile));
@@ -451,7 +455,7 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   const { conversation: thread, message } = turn;
   const limit = AbortSignal.timeout((ctx.workspace.agentSettings(COORDINATOR).maxMinutes ?? TURN_MINUTES) * 60_000);
   const run: Run = { ctx, job, profile: thread.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
-  const work: Turn = { run, profile: thread.profile_id, message, opened: new Map(), pages: new Map(), earlier: [] };
+  const work: Turn = { run, profile: thread.profile_id, message, youtube: youtubeTurn(ctx, message), opened: new Map(), pages: new Map(), earlier: [] };
   const tracker = activity.track(ctx, thread.profile_id, message.id, (json) => partialText(json, 'respuesta'));
   const { server, close } = await serveTools(assignments.TOOLS_SERVER, tracker.watch(coordinatorTools(work)), assignments.toolError(ctx));
   try {
