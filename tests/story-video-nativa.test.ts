@@ -171,7 +171,7 @@ test('un video de story fuera del rango avisa con el rango de la story de video 
     return 100.5;
   };
   const story = lifecycle.create(ctx, { title: 'x', format: 'story', story_material: 'video', service: 'One' });
-  await lifecycle.replaceFootage(ctx, story.id, () => mediaFolder(ctx.config).saveFootage(story.id, '.mov', new Blob(['video']).stream() as ReadableStream));
+  await lifecycle.replaceFootage(ctx, story.id, () => mediaFolder(ctx.config).stageFootage(story.id, '.mov', new Blob(['video']).stream() as ReadableStream));
   await produceNew(ctx, story.id);
   assert.equal(ctx.store.getItem(story.id)?.status, 'revision');
   assert.ok(ctx.store.listEvents(story.id).some(({ detail }) => detail === 'El video dura 100,5 s, fuera del rango de 15 a 90 s de la story de video: se usa entero.'));

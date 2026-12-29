@@ -91,16 +91,9 @@ async function approved(env: Awaited<ReturnType<typeof world>>, seed: Partial<It
   for (const network of networks) lifecycle.activateChannel(ctx, created.id, 'ana', network);
   lifecycle.approve(ctx, created.id);
   if (ctx.store.getItem(created.id)?.status === 'esperando-material') {
-    const write = async () => {
-      const asset = `${created.id}/material-original.mov`;
-      const path = join(ctx.config.dataDir, 'media', asset);
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, 'grabación de la persona');
-      return asset;
-    };
     if (seed.voiceover) {
       await lifecycle.replaceVoice(ctx, created.id, () => mediaFolder(ctx.config).stageVoice(created.id, '.mp3', new Response(MP3).body as ReadableStream));
-    } else await lifecycle.replaceFootage(ctx, created.id, write);
+    } else await lifecycle.replaceFootage(ctx, created.id, () => mediaFolder(ctx.config).stageFootage(created.id, '.mov', new Response('grabación de la persona').body as ReadableStream));
   }
   await ctx.queue.work();
   const item = ctx.store.getItem(created.id) as Item;

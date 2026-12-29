@@ -282,6 +282,15 @@ test('un destino confirmado sale aunque se sume otro incompleto, y se avisa', as
   assert.deepEqual([instagram.published.length, linkedin.published.length], [1, 0]);
 });
 
+test('un video terminado no se toma como la grabación de un reel, ni desde el chat ni desde la pieza', async () => {
+  const { attach, say, open, ctx } = await scene();
+  const [one, two] = [await attach('final.mp4', MP4), await attach('otro.mp4', Buffer.concat([MP4, MP4]))];
+  const { pieza } = await say({ adjunto: one, cuando: TOMORROW, destinos: [to('instagram', 'IG')] }, [one, two]);
+  assert.match((await say({ pieza, adjunto: two, formato: '', titulo: '', encargo: '' }, [], 'proponer_grabacion')).error ?? '', /archivo terminado/);
+  await assert.rejects(lifecycle.replaceFootage(ctx, pieza, () => assert.fail('no debe recibir el video')), /archivo terminado/);
+  assert.deepEqual([ctx.store.getItem(pieza)?.footage || '', (await open()).map(({ kind }) => kind)], ['', ['publicar']]);
+});
+
 test('lo que la persona escribe mientras el agente redacta es lo que vale', async () => {
   const { attach, say, work, ctx } = await scene();
   const file = await attach('final.jpg', JPG);

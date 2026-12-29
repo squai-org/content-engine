@@ -27,7 +27,7 @@ La preproducción de un video ya se aprobaba una sola vez, pero solo en la venta
 ## Consecuencias
 
 - El copy por canal se escribe con la preproducción, pero la tarjeta no lo muestra: se lee con el video, antes de publicar.
-- Un reel o una story de video también se aprueban en el hilo. Su grabación se sube todavía desde la pieza.
+- Un reel o una story de video también se aprueban en el hilo. Su grabación se entrega ahí mismo desde el [ADR 0017](0017-grabacion-entregada-en-el-hilo.md).
 - Una skill a la que se le cambian a la vez la carpeta y el encabezado necesita también su línea en el manifiesto. El aviso lo dice.
 - La actualización 223 del workspace saca los nombres de las skills de las líneas por formato y los pone en las de cada paso. La skill de la propuesta se reemplaza solo si está como se entregó: una que alguien cambió sigue sirviendo.
 - Volver a una versión anterior de la app deja sin leer las propuestas escritas con esta forma: hay que preproducir otra vez las que no se hayan aprobado.

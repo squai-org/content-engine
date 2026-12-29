@@ -180,7 +180,7 @@ test('la voz en off no cuenta como video grabado ni el video como voz al cambiar
   assert.equal((lifecycle.approve(ctx, motion.id)).status, 'esperando-material');
 
   const reel = lifecycle.create(ctx, { title: 'Grabado', format: 'reel', service: 'One' });
-  await lifecycle.replaceFootage(ctx, reel.id, () => media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));
+  await lifecycle.replaceFootage(ctx, reel.id, () => media.stageFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));
   // Antes de que se preproduzca como reel, la persona cancela y lo cambia a motion con voz.
   await ctx.queue.cancel(ctx.store.latestJob(reel.id)?.id as string);
   lifecycle.edit(ctx, reel.id, { format: 'motion', voiceover: true });
