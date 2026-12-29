@@ -170,6 +170,12 @@ for (const format of ['post', 'carrusel'] as const) {
       await page.getByRole('heading', { name: 'Para qué sirve' }).isVisible(), await page.locator('iframe').first().isVisible(),
     ]);
     await shot(page, `221-${format}-04-biblioteca`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await step('en un teléfono la plantilla no desborda', true, async () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shot(page, `221-${format}-06-biblioteca-movil-oscuro`);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
     await page.getByRole('button', { name: 'Pedir un cambio en el chat' }).click();
     await step('el pedido queda escrito, sin enviarse', true, async () => (await page.getByRole('textbox', { name: 'Mensaje' }).inputValue()).startsWith('Quiero cambiar la plantilla «Idea con contraste»'));
     await ask('Corrige para qué sirve', 'proponer_contexto_de_plantilla', { plantilla: 'plantilla:idea-con-contraste-v2', nombre: '', contexto: 'Sirve para abrir una serie.' });

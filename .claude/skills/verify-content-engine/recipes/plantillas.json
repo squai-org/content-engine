@@ -1,0 +1,10 @@
+[
+  {"login": true},
+  {"goto": "/?vista=biblioteca&perfil=squai"},
+  {"click": {"role": "button", "name": "editorial"}},
+  {"see": {"role": "heading", "name": "Para qué sirve"}},
+  {"shot": "plantillas/biblioteca.png"},
+  {"click": {"role": "button", "name": "Pedir una propuesta en el chat"}},
+  {"see": {"role": "textbox", "name": "Mensaje"}},
+  {"shot": "plantillas/pedido-en-el-chat.png"}
+]

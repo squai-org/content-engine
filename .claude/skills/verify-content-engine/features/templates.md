@@ -21,6 +21,7 @@ Preconditions:
 - `launch --agentes-falsos`, because the bare workspace has no templates and the list is empty.
 
 - **Whole journey.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/templates.json`. It ends with `OK 12 pasos`.
+- **Context in Biblioteca (#221).** Run `recipes/plantillas.json`. It ends with `OK 8 pasos`: the template shows `Para qué sirve` and leaves a written request in the chat, not sent.
 - **Open.** Click `Vista previa editorial`. Heading `editorial.html` appears with the text `láminas de muestra`.
 - **Code.** Click tab `Código` and capture ARIA. `Volver` returns to heading `Templates`.
 

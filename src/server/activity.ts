@@ -121,6 +121,8 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_deshacer_memoria: () => prepares('deshacer un orden de la memoria'),
   proponer_logo: () => prepares('el cambio de logo'),
   proponer_recurso: () => prepares('guardar un recurso en la Biblioteca'),
+  proponer_plantilla: () => prepares('guardar una plantilla'),
+  proponer_contexto_de_plantilla: () => prepares('el contexto de una plantilla'),
   proponer_alta_perfil: ({ nombre }) => prepares(`el alta de ${text(nombre) ? quote(nombre) : 'un perfil'}`),
   mostrar_conexion: () => acts('Revisando', 'Mostró', 'la conexión con Instagram'),
   proponer_version: ({ pieza }, title) => prepares(`volver a otra versión del texto de ${title(pieza)}`),
