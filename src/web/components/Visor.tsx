@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { channelId, composesOnPhoto, type CopyRef, type CopyVersion, formatIn, NETWORK_LABEL, type Publication, type Slide, slideLines } from '../../server/domain.ts';
-import { api, appBase, isVideo, type ItemView, spokenDate, STATUS_LABEL } from '../api.ts';
+import { api, appBase, type Card, isVideo, type ItemView, spokenDate, STATUS_LABEL } from '../api.ts';
+import type { Proposal } from '../publicaciones.ts';
 import { Boton } from './Boton.tsx';
 import { Enlace } from './Enlace.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
@@ -8,6 +9,7 @@ import { Laminas } from './Laminas.tsx';
 import { Medios } from './Medios.tsx';
 import { PanelLateral } from './PanelLateral.tsx';
 import { Programar } from './Programar.tsx';
+import { Salida } from './Salida.tsx';
 import { Selector } from './Selector.tsx';
 import { Comparacion, Versiones } from './Versiones.tsx';
 import './Visor.css';
@@ -23,6 +25,10 @@ type Props = {
   target?: CopyRef | null;
   /** La lámina que se vino a ver, desde 1. */
   slide?: number;
+  /** Lo que el hilo propone publicar de esta pieza y espera a la persona: se ve completo y se confirma aquí. */
+  proposal?: Proposal | null;
+  /** Se confirmó, o no se pudo: el hilo se vuelve a leer. */
+  onConfirmed: () => void;
   /** Cambia cuando algo del hilo avanza: el visor vuelve a leer la pieza. */
   pulse: string;
   onClose: () => void;
@@ -55,7 +61,7 @@ function TextoDeStory({ slides }: { slides: Slide[] }) {
 }
 
 /** Una pieza junto al chat, para revisar sus láminas y el texto de cada canal: ver sus versiones, compararlas, volver a una, aprobar y programar. */
-export function Visor({ item: id, profile, timezone, target, slide, pulse, onClose, onAsk, onOpen }: Props) {
+export function Visor({ item: id, profile, timezone, target, slide, proposal, onConfirmed, pulse, onClose, onAsk, onOpen }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
   const [failure, setFailure] = useState('');
   const [problem, setProblem] = useState('');
@@ -70,6 +76,8 @@ export function Visor({ item: id, profile, timezone, target, slide, pulse, onClo
   /** La lámina que se mira, desde 0. */
   const [current, setCurrent] = useState((slide ?? 1) - 1);
   const [scheduling, setScheduling] = useState(false);
+  /** Con una propuesta se ve primero lo que va a salir; desde ahí se pueden mirar las otras versiones. */
+  const [comparing, setComparing] = useState(false);
 
   const load = useCallback(async () => {
     const loaded = await api<ItemView>(`/items/${id}`);
@@ -93,6 +101,11 @@ export function Visor({ item: id, profile, timezone, target, slide, pulse, onClo
       clearInterval(timer);
     };
   }, [load, pulse]);
+
+  // Al confirmar o al cambiar de vista desaparece el botón que tenía el foco: sigue en el panel, para el teclado.
+  useEffect(() => {
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>('dialog.sq-panel')?.focus({ preventScroll: true });
+  }, [proposal?.id, comparing]);
 
   if (!item) {
     return (
@@ -141,6 +154,9 @@ export function Visor({ item: id, profile, timezone, target, slide, pulse, onClo
   /** Mirando una versión que no está en uso no se programa: no es la que saldría. */
   const schedulable = !oldLook && (!shown || inUse) && pending.length > 0 && (item.status === 'aprobada' || item.allowed.moves.includes('aprobada'));
   const [state, tone] = stateOf(item, publication);
+  const output = proposal?.summary.output;
+  const offered = proposal && output && !comparing ? { ...proposal, output } : null;
+  const hasVersions = versions.length > 1 || looks.length > 1;
 
   async function act(run: () => Promise<unknown>) {
     // El botón se desactiva o desaparece: el foco se queda en el panel, para seguir con el teclado.
@@ -157,6 +173,81 @@ export function Visor({ item: id, profile, timezone, target, slide, pulse, onClo
     // También tras un fallo: pudo cambiar por otro lado.
     await load().catch(() => {});
     setBusy(false);
+  }
+
+  /** Confirma exactamente lo que se está viendo: si algo cambió, el servidor no la ejecuta y lo dice. */
+  const confirmOffer = (id: string) =>
+    act(async () => {
+      try {
+        const { error } = (await api(`/profiles/${profile}/proposals/${id}/confirm`, 'POST')) as Extract<Card, { type: 'propuesta' }>;
+        if (error) throw new Error(error);
+      } finally {
+        onConfirmed();
+      }
+    });
+  const dialog = scheduling && (
+    <Programar
+      item={id}
+      scheduled={confirmed}
+      onClose={() => setScheduling(false)}
+      onScheduled={() => {
+        onConfirmed();
+        load().catch(() => {});
+      }}
+    />
+  );
+
+  if (offered) {
+    const { at, timezone: zone } = offered.publication ?? { at: null, timezone };
+    const [only, ...rest] = offered.output.destinations;
+    const asked = !rest.length && only?.copy_version ? { profile_id: only.profile_id, network: only.network, number: only.copy_version } : undefined;
+    return (
+      <>
+        <PanelLateral
+          title={item.title}
+          badge={<Insignia tone="advertencia">Por confirmar</Insignia>}
+          onClose={onClose}
+          actions={
+            <>
+              <Boton disabled={busy} onClick={() => onAsk(item.title, asked)}>
+                Pedir un cambio
+              </Boton>
+              <Boton tone="principal" disabled={busy} onClick={() => confirmOffer(offered.id)}>
+                {offered.summary.confirm}
+              </Boton>
+            </>
+          }
+        >
+          {(problem || failure) && (
+            <p className="sq-visor-error cuerpo" role="alert">
+              {problem || failure}
+            </p>
+          )}
+          <dl className="sq-visor-datos">
+            <dt className="nota">Sale</dt>
+            <dd className="cuerpo">{at === 'ahora' || !at ? 'Al confirmar' : spokenDate(at, zone)}</dd>
+            <dd className="nota">{offered.summary.detail}</dd>
+          </dl>
+          <Salida output={offered.output} />
+          <div className="sq-visor-mas">
+            {schedulable && (
+              <Boton tone="texto" onClick={() => setScheduling(true)}>
+                Elegir otra fecha
+              </Boton>
+            )}
+            {hasVersions && (
+              <Boton tone="texto" onClick={() => setComparing(true)}>
+                Ver versiones
+              </Boton>
+            )}
+            <Boton tone="texto" onClick={onOpen}>
+              Abrir pieza
+            </Boton>
+          </div>
+        </PanelLateral>
+        {dialog}
+      </>
+    );
   }
 
   return (
@@ -291,20 +382,18 @@ export function Visor({ item: id, profile, timezone, target, slide, pulse, onClo
         <p className="cuerpo">Este canal todavía no tiene texto.</p>
       )}
       {item.status === 'aprobada' && item.scheduled_at && !sent && !publication.withdrawn && <p className="sq-visor-detalle nota">Sale el {spokenDate(item.scheduled_at, timezone)}.</p>}
-      <div>
+      <div className="sq-visor-mas">
+        {proposal && comparing && (
+          <Boton tone="texto" onClick={() => setComparing(false)}>
+            Ver lo que sale
+          </Boton>
+        )}
         <Boton tone="texto" onClick={onOpen}>
           Abrir pieza
         </Boton>
       </div>
     </PanelLateral>
-    {scheduling && (
-      <Programar
-        item={id}
-        scheduled={confirmed}
-        onClose={() => setScheduling(false)}
-        onScheduled={() => load().catch(() => {})}
-      />
-    )}
+    {dialog}
     </>
   );
 }

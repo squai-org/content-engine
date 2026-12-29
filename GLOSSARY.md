@@ -292,8 +292,12 @@ El copy y el primer comentario de una pieza en un canal, tal como quedaron en un
 _Avoid_: borrador, variante, iteración (esa es la versión de la pieza entera)
 
 **Visor**:
-El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Las láminas se pasan de una en una, y el cambio que se pide desde ahí cita la que se mira. En una story muestra la imagen o el video y no su copy, que no se publica. Se abre desde un texto, desde una lámina citada o desde la tarjeta de una pieza producida o ajustada en el hilo; la pieza completa se sigue editando en su ventana.
+El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Las láminas se pasan de una en una, y el cambio que se pide desde ahí cita la que se mira. En una story muestra la imagen o el video y no su copy, que no se publica. Se abre desde un texto, desde una lámina citada, desde la **tarjeta de una publicación** o desde la de una pieza producida o ajustada en el hilo. Si el hilo propone publicarla, muestra primero todo lo que va a salir, con la fecha, y ahí se confirma; la pieza completa se sigue editando en su ventana.
 _Avoid_: modal, vista previa
+
+**Tarjeta de una publicación**:
+Lo único que el hilo muestra de una pieza que se va a publicar: el nombre, dónde y cuándo sale y en qué va. Junta el **encargo** que escribe sus textos y la propuesta de publicarla, y cambia de estado en el mismo lugar; si se vuelve a hablar de ella, pasa a ese mensaje. El archivo, los textos completos y la confirmación están en el **visor**. Si la pieza se borra, la tarjeta lo dice.
+_Avoid_: tarjeta de encargo, tarjeta de texto
 
 **Versión de las láminas**:
 Las imágenes de una pieza en un momento, con el número de la versión de la pieza que las trajo. Un cambio que solo toca el copy no suma otra. En el **visor** se mira cualquiera y se compara una lámina entre dos versiones. Volver a una la dibuja otra vez con sus textos y su copy, y queda como versión nueva; de una pieza ya limpia no queda ninguna.

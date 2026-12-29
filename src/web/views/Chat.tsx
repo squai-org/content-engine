@@ -7,6 +7,7 @@ import { useNarrow } from '../components/PanelLateral.tsx';
 import { type OpenPiece, working } from '../components/Tarjetas.tsx';
 import { Visor } from '../components/Visor.tsx';
 import { useDraft } from '../drafts.ts';
+import { openProposal } from '../publicaciones.ts';
 
 const POLL_MS = 1000;
 
@@ -107,9 +108,9 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
     setFocus((value) => value + 1);
   }, [piece]);
 
-  // Un texto o una lámina se revisa junto al chat. Lo demás todavía se abre en su ventana.
-  const open: OpenPiece = (item, version, seen) => {
-    if (!version && !seen) return onOpen(item);
+  // Una publicación, un texto o una lámina se revisa junto al chat. Lo demás todavía se abre en su ventana.
+  const open: OpenPiece = (item, version, seen, beside) => {
+    if (!version && !seen && !beside) return onOpen(item);
     setCopy(version ?? null);
     setSlide(seen);
     onPiece(item);
@@ -166,7 +167,7 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
           {error}
         </Fallo>
       )}
-      {thread && <Messages thread={thread} live={live} onOpen={open} onRetry={(message) => act('retry', message)} onChanged={reload} />}
+      {thread && <Messages thread={thread} live={live} piece={piece} onOpen={open} onRetry={(message) => act('retry', message)} onChanged={reload} />}
       {id && !thread && !error && (
         <div className="sq-chat-mensajes" role="status" aria-busy="true" aria-label="Cargando la conversación">
           <span className="sq-chat-hueco" />
@@ -189,6 +190,8 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
         timezone={timezone}
         target={copy}
         slide={slide}
+        proposal={thread && openProposal(thread.messages, piece)}
+        onConfirmed={reload}
         pulse={thread?.messages.flatMap(({ cards }) => cards.map(({ id: card, status }) => `${card}:${status}`)).join() ?? ''}
         onClose={onClosePiece}
         onAsk={(title, version, seen) => ask(piece, title, version, seen)}
