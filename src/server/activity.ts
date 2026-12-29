@@ -112,6 +112,7 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
     prepares(pieza ? `tu grabación para ${title(pieza)}` : formato === 'story' ? 'una story grabada' : 'un reel grabado'),
   proponer_story_de_foto: () => prepares('una story con tu foto'),
   proponer_publicacion: ({ pieza }, title) => prepares(`la publicación de ${title(pieza)}`),
+  preparar_archivo: ({ pieza }, title) => prepares(text(pieza) ? title(pieza) : 'tu archivo para publicarlo'),
   proponer_ajuste: ({ pieza }, title) => prepares(`un ajuste en ${title(pieza)}`),
   proponer_cambio: ({ cambios }) => prepares(`un cambio en ${count(new Set(Array.isArray(cambios) ? cambios.map((change: Args) => change?.archivo) : []).size, 'archivo', 'archivos')}`),
   proponer_deshacer_memoria: () => prepares('deshacer un orden de la memoria'),

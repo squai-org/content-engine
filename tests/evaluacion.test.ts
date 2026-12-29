@@ -42,6 +42,9 @@ const ports: Ports = {
   },
   media: {
     opensImage: async () => true,
+    imageSize: async () => null,
+    toJpeg: async () => {},
+    videoSeconds: async () => 0,
     inspectVideo: async () => standardVideo,
     frameRate: async () => '30/1',
     normalize: async () => 20,

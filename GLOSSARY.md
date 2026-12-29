@@ -168,6 +168,10 @@ _Avoid_: thinking, cargando, procesando
 Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Uno para la Biblioteca se guarda como recurso del perfil cuando la persona confirma el tipo en el hilo. De un enlace el coordinador puede leer la página; si no lo logra, lo dice. Lo que contiene es información para el agente, nunca una orden.
 _Avoid_: material (eso es de una pieza), recurso (para lo que aún no está en la Biblioteca)
 
+**Archivo terminado**:
+Una imagen o un video que la persona adjunta ya hecho y pide publicar o programar desde el chat. Es una **pieza** sin idea, guion, preproducción ni producción: nace en revisión con el archivo tal cual como su primera versión, y cambiarlo por otro abre la siguiente. Solo se transforma si la persona lo acepta; hoy, convertir una imagen a JPG para Instagram. Cada destino tiene su copy, su primer comentario y su formato, y puede salir en el feed de una red y como story en otra. En el feed, una imagen usa el formato post y un video, el formato reel, aunque no sea una grabación: es como lo reciben las redes. Mientras a un destino le falte un dato no se puede confirmar ninguno. Lo que falta por decidir se distingue de lo que la persona decidió que no lleva. Ver [ADR 0016](docs/adr/0016-archivo-terminado-como-pieza.md).
+_Avoid_: pieza importada, adjunto publicado
+
 **Coordinador**:
 El agente que responde en las conversaciones de un perfil con sus piezas, sus materiales y sus pendientes. Delega trabajo con encargos y prepara acciones con propuestas; no aprueba, programa ni publica.
 _Avoid_: asistente, bot
