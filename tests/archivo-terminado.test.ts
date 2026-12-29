@@ -289,6 +289,25 @@ test('cambiar el archivo de una pieza ya programada retira su aprobación', asyn
   assert.equal(instagram.published.length, 0);
 });
 
+test('cambiar el formato, o pedir otro texto, de una pieza ya programada retira su aprobación', async () => {
+  const { attach, say, open, decide, tick, instagram, ctx, work } = await scene();
+  const file = await attach('uno.jpg', JPG);
+  const { pieza } = await say({ adjunto: file, cuando: TOMORROW, destinos: [to('instagram', null, { formato: 'story', copy_estado: 'igual' })] }, [file]);
+  await decide((await open())[0].id);
+  await say({ pieza, destinos: [to('instagram', null, { formato: 'publicacion' })] });
+  assert.deepEqual([ctx.store.getItem(pieza)?.status, (await open()).length], ['revision', 0], 'como publicación le falta el copy');
+  await say({ pieza, destinos: [to('instagram', 'Ahora sí')] });
+  await decide((await open())[0].id);
+  assert.equal(ctx.store.getItem(pieza)?.status, 'aprobada');
+  await say({ pieza, destinos: [written('instagram')] });
+  assert.equal(ctx.store.getItem(pieza)?.status, 'revision');
+  await work();
+  await tick('2027-03-30', '16:00');
+  assert.equal(instagram.published.length, 0);
+  await decide((await open())[0].id);
+  assert.equal(ctx.store.getItem(pieza)?.status, 'revision', 'su hora ya pasó y no se vuelve «ahora»');
+});
+
 test('un archivo dañado, ajeno o que no llegó nunca se cambia por otra pieza', async () => {
   const { attach, say, items, ctx } = await scene();
   const file = await attach('final.jpg', JPG);

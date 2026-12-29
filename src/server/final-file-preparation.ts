@@ -93,7 +93,7 @@ async function place(ctx: Context, item: Item, source: Source, jpeg: boolean): P
   let kept = original;
   const current = ctx.store.getItem(item.id);
   if (!current) throw new InputError('La pieza ya no existe.', 404);
-  if (current.status === 'aprobada' || current.status === 'error') lifecycle.edit(ctx, item.id, { status: 'revision' });
+  reopen(ctx, item.id);
   const placed = await lifecycle.recordVersion(ctx, current, {
     copies: [],
     spec: SPEC,
@@ -114,6 +114,12 @@ async function place(ctx: Context, item: Item, source: Source, jpeg: boolean): P
   return ctx.store.updateItem(item.id, { final_file: { ...file, ...kept, attachment: source.attachment, name: source.name } });
 }
 
+/** Lo aprobado valía para lo que la persona vio: si cambia, hay que confirmarlo otra vez. */
+function reopen(ctx: Context, id: string): void {
+  const item = ctx.store.getItem(id);
+  if (item?.status === 'aprobada' || item?.status === 'error') lifecycle.edit(ctx, id, { status: 'revision' });
+}
+
 /** El formato de cada destino. La pieza lleva el que comparten; el destino que sale distinto lleva el suyo. */
 function setFormats(ctx: Context, item: Item, stories: Map<ChannelId, boolean>): Item {
   const video = !IMAGE_EXTENSIONS.includes(extname(item.assets[0] ?? ''));
@@ -124,6 +130,8 @@ function setFormats(ctx: Context, item: Item, stories: Map<ChannelId, boolean>):
     if (lifecycle.isSent(publication)) return now;
     return stories.get(channelId(publication)) ?? now === 'story' ? 'story' : feed;
   });
+  // Un destino recién sumado todavía no tiene formato que cambiar: ya nace sin aprobar.
+  if (publications.some((publication, index) => publication.approved_account !== null && wanted[index] !== formatIn(item, publication))) reopen(ctx, item.id);
   const format = wanted.every((each) => each === 'story') ? 'story' : feed;
   publications.forEach((publication, index) => {
     const own = wanted[index] === format ? null : wanted[index];
@@ -178,6 +186,8 @@ function saveTexts(ctx: Context, id: string, { key, texts, request }: Destinatio
   });
   const waiting = [...file.waiting.filter((entry) => entry.channel !== channel), ...open.map((field) => ({ channel, field, was: after[field] }))];
   ctx.store.updateItem(id, { final_file: { ...file, waiting } });
+  // Lo que se va a escribir otra vez no puede salir mientras tanto con el texto anterior.
+  if (open.length && before.approved_account !== null) reopen(ctx, id);
   return FIELDS.filter((field) => texts[field].mode === 'redactar');
 }
 
@@ -256,6 +266,10 @@ export async function prepareFile(ctx: Context, origin: Origin, input: Record<st
   const { id } = item;
   for (const { key, story } of destinations) lifecycle.activateChannel(ctx, id, key.profile_id, key.network, story ? 'story' : 'post');
   for (const key of removed) lifecycle.deactivateChannel(ctx, id, key.profile_id, key.network);
+  if (removed.length) {
+    const file = ctx.store.getItem(id)?.final_file as FinalFile;
+    ctx.store.updateItem(id, { final_file: { ...file, waiting: file.waiting.filter(({ channel }) => !removed.some((key) => channelId(key) === channel)) } });
+  }
   // Un destino nuevo sin formato sale como publicación; uno que ya estaba sigue como estaba.
   setFormats(ctx, item, new Map(destinations.flatMap(({ key, story }) => (story === null && now.some((entry) => same(entry, key)) ? [] : [[channelId(key), story ?? false] as const]))));
   if (when) ctx.store.updateItem(id, { final_file: { ...(ctx.store.getItem(id)?.final_file as FinalFile), when } });
