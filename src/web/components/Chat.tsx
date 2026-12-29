@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type Activity, api, type ConversationView } from '../api.ts';
 import type { useDraft } from '../drafts.ts';
-import { joinPublications } from '../publicaciones.ts';
+import { joinPublications, writingNotes } from '../publicaciones.ts';
 import { Markdown } from '../ui.tsx';
 import { Actividad, Escribiendo } from './Actividad.tsx';
 import { AttachButton, DraftAttachments, SentAttachments, useAttachments } from './Adjuntos.tsx';
@@ -259,6 +259,7 @@ type MessagesProps = {
 export function Messages({ thread: { profile_id: profile, messages }, live, piece, onOpen, onRetry, onChanged }: MessagesProps) {
   const last = messages.at(-1);
   const cards = joinPublications(messages);
+  const notes = writingNotes(messages);
   return (
     <div role="log" aria-label="Mensajes" className="sq-chat-mensajes">
       {messages.map((message) => {
@@ -294,7 +295,7 @@ export function Messages({ thread: { profile_id: profile, messages }, live, piec
                 </ul>
               )}
             </div>
-            {activity && <Actividad activity={activity} status={message.status} />}
+            {activity && <Actividad activity={activity} status={message.status} notes={notes.get(message.id)} />}
             {waiting && activity && <Escribiendo text={activity.text} />}
             {cards.get(message.id)?.map((card) =>
               card.type === 'publicacion' ? (

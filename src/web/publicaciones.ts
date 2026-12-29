@@ -66,6 +66,19 @@ function publicationCard(all: { card: Card; place: number }[]): PublicationCard 
   };
 }
 
+/**
+ * Cómo se escribió cada texto de una publicación, por el mensaje que lo encargó. Su tarjeta ya no lo dice una vez que hay algo
+ * por confirmar: es parte de lo que hizo la IA, y se lee ahí.
+ */
+export function writingNotes(messages: ConversationView['messages']): Map<number, string[]> {
+  const cards = [...joinPublications(messages).values()].flat();
+  const told = new Map(cards.flatMap((card) => (card.type === 'publicacion' ? [[card.item, card.assignments]] : [])));
+  return new Map(messages.map(({ id, cards: own }) => [id, own.flatMap((card) => {
+    const shown = card.type === 'encargo' && card.publication && told.get(card.publication.item);
+    return shown && !shown.includes(card) && card.status === 'hecho' && card.note ? [card.note] : [];
+  })]));
+}
+
 /** La propuesta de una pieza que espera a la persona, para confirmarla junto a lo que va a salir. */
 export const openProposal = (messages: ConversationView['messages'], item: string): Proposal | null => {
   const cards = [...joinPublications(messages).values()].flat();

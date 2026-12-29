@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { Activity, ActivityStep } from '../api.ts';
 import { Markdown } from '../ui.tsx';
 import { closeMarkdown, spent } from '../writing.ts';
@@ -18,98 +18,75 @@ function useElapsed(seconds: number, live: boolean): number {
   return count.since === seconds ? seconds + count.more : seconds;
 }
 
-/** Los pasos que ya terminaron, con lo que encontraron. El que está en curso se lee arriba. */
-function Pasos({ steps }: { steps: ActivityStep[] }) {
+/**
+ * Lo que ya hizo, en el orden en que pasó: lo que dijo y los pasos que dio, con lo que encontró. El que está en curso se lee
+ * arriba. `notes` llega después, de quien escribió un texto que se encargó aquí.
+ */
+function Hecho({ steps, notes = [] }: { steps: ActivityStep[]; notes?: string[] }) {
   const over = steps.filter(({ status }) => status !== 'en-curso');
-  if (!over.length) return null;
+  if (!over.length && !notes.length) return null;
   return (
-    <ul className="sq-actividad-pasos cuerpo" aria-label="Pasos">
-      {over.map(({ id, text, status }) => (
-        <li key={id} className={status === 'fallido' ? 'sq-actividad-fallido' : undefined}>
-          <Icono name={status === 'fallido' ? 'alerta' : 'check'} />
-          {text}
+    <ul className="sq-actividad-hecho cuerpo" aria-label="Lo que hizo">
+      {over.map(({ id, text, status }) =>
+        status === 'nota' ? (
+          <li key={id} className="sq-actividad-nota">
+            {text}
+          </li>
+        ) : (
+          <li key={id} className={status === 'fallido' ? 'sq-actividad-fallido' : undefined}>
+            <Icono name={status === 'fallido' ? 'alerta' : 'check'} />
+            {text}
+          </li>
+        ),
+      )}
+      {notes.map((note, index) => (
+        <li key={`nota-${index}`} className="sq-actividad-nota">
+          {note}
         </li>
       ))}
     </ul>
   );
 }
 
-const Razones = ({ thoughts }: { thoughts: string[] }) => (
-  <div className="sq-actividad-razones cuerpo">
-    {thoughts.map((thought, index) => (
-      <p key={index}>{thought}</p>
-    ))}
-  </div>
-);
-
-/** Algo que se abre y se cierra. `peek` es lo que asoma mientras está cerrado. */
-function Plegable({ label, peek, children }: { label: (open: boolean) => string; peek?: ReactNode; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const panel = useId();
-  return (
-    <>
-      <button type="button" className="sq-chat-ver" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}>
-        {label(open)}
-        <Icono name="abajo" size={14} />
-      </button>
-      {!open && peek}
-      <div id={panel} className="sq-actividad-detalle" hidden={!open}>
-        {open && children}
-      </div>
-    </>
-  );
-}
-
-const Razonamiento = ({ thoughts, live }: { thoughts: string[]; live: boolean }) =>
-  thoughts.length > 0 && (
-    <Plegable
-      label={(open) => (open ? 'Ocultar el razonamiento' : 'Ver el razonamiento')}
-      peek={
-        live && (
-          <div className="sq-actividad-asomo cuerpo" aria-hidden="true">
-            <p>{thoughts.at(-1)}</p>
-          </div>
-        )
-      }
-    >
-      <Razones thoughts={thoughts} />
-    </Plegable>
-  );
-
-type Props = { activity: Activity; status: 'pendiente' | 'respondido' | 'fallido' };
+type Props = { activity: Activity; status: 'pendiente' | 'respondido' | 'fallido'; notes?: string[] };
 
 /**
- * Cómo se responde un mensaje: en vivo mientras espera, plegado cuando ya hay respuesta y con el punto en que quedó si no la
- * hubo. Quien usa un lector oye solo qué hace ahora; lo demás lo recorre si quiere.
+ * El trabajo de la IA, separado de su respuesta: en vivo mientras espera, cerrado en una línea cuando ya hay respuesta y con
+ * el punto en que quedó si no la hubo. Los pasos se recogen con la primera palabra de la respuesta. Quien usa un lector oye
+ * solo qué hace ahora; lo demás lo recorre si quiere.
  */
-export function Actividad({ activity: { now, steps, thoughts, text, seconds }, status }: Props) {
+export function Actividad({ activity: { now, steps, text, seconds }, status, notes }: Props) {
   const live = status === 'pendiente';
   const elapsed = useElapsed(seconds, live);
+  const [open, setOpen] = useState(false);
+  const panel = useId();
   if (status === 'respondido') {
-    if (!steps.length && !thoughts.length) return null;
-    const what = steps.length ? `${steps.length} ${steps.length === 1 ? 'paso' : 'pasos'}` : 'Razonamiento';
+    if (!steps.length && !notes?.length) return null;
     return (
       <div className="sq-actividad" aria-live="off">
-        <Plegable label={() => (seconds ? `${what} en ${spent(seconds)}` : what)}>
-          <Pasos steps={steps} />
-          {thoughts.length > 0 && <Razones thoughts={thoughts} />}
-        </Plegable>
+        <button type="button" className="sq-actividad-abrir" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}>
+          Trabajó {spent(Math.max(seconds, 1))}
+          <Icono name="abajo" />
+        </button>
+        <div className="sq-actividad-raya" />
+        <div id={panel} hidden={!open}>
+          {open && <Hecho steps={steps} notes={notes} />}
+        </div>
       </div>
     );
   }
   return (
     <div className="sq-actividad" aria-live="off">
       <div className="sq-actividad-ahora cuerpo">
-        <p role={live ? 'status' : undefined}>{live ? now : `Quedó en: ${now}`}</p>
-        {live && elapsed > 0 && (
-          <span className="sq-actividad-tiempo nota" aria-hidden="true">
+        <p role={live ? 'status' : undefined}>{live ? now : `Detenido en: ${now}`}</p>
+        {elapsed > 0 && (
+          <span className="sq-actividad-tiempo" aria-hidden={live}>
             {spent(elapsed)}
           </span>
         )}
       </div>
-      {live && <Progreso />}
-      <Pasos steps={steps} />
-      <Razonamiento thoughts={thoughts} live={live && !text} />
+      {live ? <Progreso /> : <div className="sq-actividad-raya" />}
+      {!text && <Hecho steps={steps} />}
     </div>
   );
 }

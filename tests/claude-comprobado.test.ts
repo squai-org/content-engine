@@ -238,12 +238,12 @@ test('Claude Code real: espera una herramienta de la app que tarda más de un mi
   assert.match(results()[0].body, /LISTO-LENTO/);
 });
 
-test('Claude Code real: con quien mira la respuesta llega lo que va escribiendo, y el razonamiento se pide resumido', realClaude, async (t) => {
+test('Claude Code real: con quien mira la respuesta llega lo que va escribiendo, y pide las notas de avance en vez del razonamiento', realClaude, async (t) => {
   const { home, ask } = producer();
   const api = await fakeApi([]);
   useFakeApi(t, home, api);
   const written: Writing[] = [];
   assert.deepEqual(await ask({ onWriting: (writing) => written.push(writing) }), { listo: true });
   assert.deepEqual(written.at(-1), { kind: 'respuesta', block: 0, text: '{"listo":true}' });
-  assert.equal(JSON.parse(api.requests[0]).thinking.display, 'summarized');
+  assert.equal(JSON.parse(api.requests[0]).thinking.display, 'updates');
 });

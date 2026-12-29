@@ -130,9 +130,9 @@ export type AgentEvent = {
 };
 /**
  * Lo que el agente va escribiendo, con todo lo que lleva de ese bloque. `block` lo numera dentro de la ejecución. Una
- * `respuesta` es el JSON a medias y sin validar; un `comentario`, lo que dice entre una herramienta y otra.
+ * `respuesta` es el JSON a medias y sin validar; una `nota`, lo que dice entre una herramienta y otra.
  */
-export type Writing = { kind: 'razonamiento' | 'comentario' | 'respuesta'; block: number; text: string };
+export type Writing = { kind: 'nota' | 'respuesta'; block: number; text: string };
 /**
  * Seam del agente: en producción el adapter de Claude Code (claude.ts), en tests un executor falso.
  * `prompt` llega completo, con el contrato del JSON Schema ya escrito, así que el falso ve lo
@@ -175,7 +175,7 @@ export type ExecutorInput = AgentSettings & {
   session?: { resume: string | null; spentUsd?: number };
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
-  /** Para quien muestra la respuesta mientras se escribe: pide además el razonamiento resumido, que por defecto llega vacío. */
+  /** Para quien muestra la respuesta mientras se escribe. */
   onWriting?: (writing: Writing) => void;
   /** El identificador de la sesión en cuanto arranca: sirve para continuar aunque el agente llegue a un tope. */
   onSession?: (id: string) => void;

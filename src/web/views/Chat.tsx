@@ -134,7 +134,7 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
   return (
     <>
     <ChatSurface
-      follow={last ? `${last.id}-${last.status}-${waiting && activity ? [activity.text, activity.steps, activity.thoughts].map(({ length }) => length) : ''}` : ''}
+      follow={last ? `${last.id}-${last.status}-${waiting && activity ? [activity.text, activity.steps].map(({ length }) => length) : ''}` : ''}
       target={thread?.messages.some((entry) => entry.id === target) ? target : undefined}
       header={
         <header className="sq-chat-cabecera">
