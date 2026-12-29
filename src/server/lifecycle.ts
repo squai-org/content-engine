@@ -1038,6 +1038,10 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
   if (publication.status !== 'error') throw new LifecycleError('Solo se reintenta una publicación con error.', 409);
   const problems = missing(ctx, item, publication);
   if (problems.length) throw new LifecycleError(problems.join(' '), 409);
+  // Con otro video elegido, reintentar sacaría el que ya no quiere: se confirma en su tarjeta.
+  if (item.final_file && publication.assets && publication.assets.join() !== filesFor(item, publication).join()) {
+    throw new LifecycleError('Cambió el video de ese destino. Confírmalo en su tarjeta del chat para que salga.', 409);
+  }
   // Reintentar es decidir que salga con el texto de ahora.
   ctx.store.updatePublication(id, profile, network, { status: 'programada', error: null, withdrawn: false });
   ctx.store.addEvent(id, 'reintento', channels.where(ctx, publication));
@@ -1118,7 +1122,9 @@ export function deactivateChannel(ctx: Context, id: string, profile: string, net
   ctx.store.addEvent(id, 'canal', `Ya no sale en ${channels.where(ctx, publication)}`);
   // La versión del video era para ese destino: si vuelve, empieza con el original.
   const { [channelId(publication)]: dropped, ...versions } = item.final_file?.versions ?? {};
-  if (dropped) updateFile(ctx, id, { versions });
+  const making = item.final_file?.making;
+  const waiting = making?.channels.filter((channel) => channel !== channelId(publication)) ?? [];
+  if (dropped || making) updateFile(ctx, id, { versions, making: making && waiting.length ? { ...making, channels: waiting } : undefined });
   // Si lo que se quitó era lo único que faltaba o fallaba, la pieza deja de esperarlo.
   const published = ctx.store.listPublications(id).every(({ status }) => status === 'publicada');
   if (published || (item.status === 'error' && publication.status === 'error')) settle(ctx, item);

@@ -307,7 +307,10 @@ export async function prepareFile(ctx: Context, origin: Origin, input: Record<st
   const { id } = item;
   for (const { key, story } of destinations) lifecycle.activateChannel(ctx, id, key.profile_id, key.network, story ? 'story' : 'post');
   for (const key of removed) lifecycle.deactivateChannel(ctx, id, key.profile_id, key.network);
-  const { waiting = [] } = ctx.store.getItem(id)?.final_file ?? {};
+  const { waiting = [], making } = ctx.store.getItem(id)?.final_file ?? {};
+  // El video que se preparaba era del archivo anterior o de un destino que ya no está.
+  const work = ctx.store.latestJob(id);
+  if (!making && work?.action === 'video' && (work.status === 'queued' || work.status === 'running')) await ctx.queue.cancel(work.id);
   if (removed.length) updateFile(ctx, id, { waiting: waiting.filter(({ channel }) => !removed.some((key) => channelId(key) === channel)) });
   // Un destino nuevo sin formato sale como publicación; uno que ya estaba sigue como estaba.
   setFormats(ctx, item, new Map(destinations.flatMap(({ key, story }) => (story === null && now.some((entry) => same(entry, key)) ? [] : [[channelId(key), story ?? false] as const]))));
@@ -339,13 +342,12 @@ function newPiece(ctx: Context, { profile_id, conversation_id, message_id }: Ori
   return ctx.store.updateItem(id, { final_file: { attachment: source.attachment, name: source.name, bytes: 0, size: null, seconds: null, when: when || null, waiting: [] } });
 }
 
-/** Al terminar otra versión del video, ofrece la tarjeta con el resultado o dice qué falta todavía. */
-export function offerVersion(ctx: Context, job: Job): void {
+/** Al terminar otra versión del video, o si no se pudo hacer, ofrece en su hilo la tarjeta con lo que sale o dice qué falta todavía. */
+export function offerVersion(ctx: Context, job: Job, conversation_id: string | null): void {
   const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
-  if (!item?.final_file || item.conversation_id === null) return;
-  const message_id = lastAsked(ctx, item.conversation_id);
-  if (message_id === undefined) return;
-  const { proposal, problems } = offer(ctx, { profile_id: item.profile_id, conversation_id: item.conversation_id, message_id }, item);
+  const message_id = conversation_id ? lastAsked(ctx, conversation_id) : undefined;
+  if (!item?.final_file || !conversation_id || message_id === undefined) return;
+  const { proposal, problems } = offer(ctx, { profile_id: item.profile_id, conversation_id, message_id }, item);
   if (!proposal && problems.length && !ctx.store.coordination.textsInProgress(item.id).length) ctx.store.addEvent(item.id, 'aviso', `Para confirmarla todavía falta algo. ${problems.join(' ')}`);
 }
 

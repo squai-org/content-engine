@@ -282,13 +282,15 @@ export type Item = {
 /** Un texto de un destino: el copy o su primer comentario. */
 export type TextField = 'copy' | 'first_comment';
 /** Lo que se mide de un video terminado para saber si una red lo recibe. */
-export type VideoFacts = { width: number; height: number; codec: string; audio: string | null; fps: number };
+export type VideoFacts = { width: number; height: number; codec: string; audio: string | null; fps: number; /** Datos por segundo del video, en bits. */ bitrate: number };
 
 /** Otra versión de un video terminado: un tramo (`from` y `to`, en segundos) o el video entero convertido (los dos en null). */
 export type VideoVersion = { asset: string; bytes: number; seconds: number; video: VideoFacts; from: number | null; to: number | null };
 
 /** La versión que la persona confirmó y se está preparando. `original` vuelve al archivo como llegó. */
 export type VideoRequest = { channels: ChannelId[]; version: 'tramo' | 'completo' | 'original'; from: number; seconds: number };
+/** El hilo donde se confirmó: ahí aparece el resultado. */
+export type VideoMaking = VideoRequest & { conversation_id: string };
 
 /** Un instante de un video como lo lee la persona: 1:05. */
 export const clockTime = (seconds: number): string => `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, '0')}`;
@@ -313,7 +315,7 @@ export type FinalFile = {
   /** Los destinos que reciben otra versión del video. Los demás reciben el original. */
   versions?: Record<ChannelId, VideoVersion>;
   /** La versión que se está preparando. */
-  making?: VideoRequest;
+  making?: VideoMaking;
   /** Cuándo pidió la persona que saliera, sin confirmar: «ahora» o la fecha y la hora locales. Null si no dijo o ya se confirmó. */
   when: string | null;
   /** Los textos que faltan, con lo que decían al pedirlos: el que ya dice otra cosa dejó de faltar. */

@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -16,7 +16,7 @@ import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { type Args, MP4, scene, sentTo, to, TOMORROW } from './archivo-terminado-escena.ts';
 import { setup } from './support.ts';
 
-const FACTS = { seconds: 150, width: 1080, height: 1920, codec: 'h264', audio: 'aac', fps: 30 };
+const FACTS = { seconds: 150, width: 1080, height: 1920, codec: 'h264', audio: 'aac', fps: 30, bitrate: 8_000_000 };
 const story = to('instagram', null, { formato: 'story', copy_estado: 'ninguno', comentario_estado: 'ninguno' });
 
 /** Un hilo con un video de 2 min 30 s. Cortarlo deja escrito qué se pidió, y ese archivo dura lo pedido. */
@@ -148,6 +148,82 @@ test('mientras se prepara no se confirma; si falla o se cancela, se avisa y todo
   assert.equal(ctx.store.getItem(pieza)?.final_file?.making, undefined);
 });
 
+test('reintentar un destino que falló no saca el video anterior al que se eligió', async () => {
+  const { say, file, adapt, make, publishing, proposals, decide, call, tick, instagram, ctx } = await withVideo({ seconds: 80 });
+  const { pieza } = await say({ adjunto: file, cuando: TOMORROW, destinos: [to('instagram', 'IG')] }, [file]);
+  await decide((await publishing())!.id);
+  instagram.failure = 'Instagram no respondió.';
+  await tick('2027-03-30', '16:00');
+  assert.equal(ctx.store.getItem(pieza)?.status, 'error');
+  await adapt(pieza, { hasta: 30 });
+  await make();
+  const refused = await call('POST', `items/${pieza}/publications/squai/instagram/retry`);
+  assert.deepEqual([refused.status, /Confírmalo en su tarjeta/.test(refused.body.error)], [409, true]);
+  // La hora ya pasó: el hilo lo dice y, con otra, sale el tramo elegido.
+  assert.match((await proposals()).find(({ kind }) => kind === 'version-de-video')?.work?.notices.join() ?? '', /todavía falta algo/);
+  instagram.failure = null;
+  await say({ pieza, cuando: '2027-03-30 18:00' });
+  const card = await publishing();
+  await decide(card!.id);
+  await tick('2027-03-30', '18:00');
+  assert.deepEqual([instagram.published.length, sentTo(ctx, pieza, 'instagram')], [1, card?.summary.output?.destinations[0].video?.asset]);
+});
+
+test('confirmar un corte mientras la pieza se publica no lo prepara', async () => {
+  const { say, file, adapt, open, decide, publishing, ctx } = await withVideo();
+  const { pieza } = await say({ adjunto: file, cuando: TOMORROW, destinos: [to('instagram', 'IG'), to('linkedin', 'LI')] }, [file]);
+  await decide((await publishing())!.id);
+  await adapt(pieza, { canales: ['linkedin'], hasta: 30 });
+  const card = (await open()).find(({ kind }) => kind === 'version-de-video')!;
+  ctx.store.setStatus(pieza, 'publicando', null);
+  await decide(card.id).catch(() => null);
+  assert.deepEqual([ctx.store.listJobs().filter(({ action }) => action === 'video').length, ctx.store.getItem(pieza)?.final_file?.making], [0, undefined]);
+});
+
+test('si el corte de un destino confirmado falla, se ofrece confirmar otra vez lo que había', async () => {
+  const { say, file, adapt, make, publishing, decide, ctx } = await withVideo();
+  const { pieza } = await say({ adjunto: file, cuando: TOMORROW, destinos: [to('instagram', 'IG'), to('linkedin', 'LI')] }, [file]);
+  await decide((await publishing())!.id);
+  ctx.media.adaptVideo = async () => { throw new Error('disco lleno'); };
+  await adapt(pieza, { hasta: 30 });
+  await make();
+  const card = await publishing();
+  assert.ok(card, 'Instagram vuelve a tener su tarjeta');
+  await decide(card.id);
+  assert.deepEqual(ctx.store.listPublications(pieza).map(({ withdrawn }) => withdrawn), [false, false]);
+});
+
+test('cambiar el archivo o quitar el destino detiene el corte en marcha y deja pedir otro', async () => {
+  const { say, attach, file, adapt, make, open, decide, ctx } = await withVideo();
+  const { pieza } = await say({ adjunto: file, cuando: TOMORROW, destinos: [story, to('linkedin', 'LI')] }, [file]);
+  const start = async () => {
+    await adapt(pieza, { hasta: 30 });
+    await decide((await open()).find(({ kind }) => kind === 'version-de-video')!.id);
+  };
+  const jobs = () => ctx.store.listJobs().filter(({ action }) => action === 'video').map(({ status }) => status).sort();
+  await start();
+  await say({ pieza, quitar: ['instagram'] });
+  await say({ pieza, destinos: [story] });
+  assert.deepEqual([jobs(), ctx.store.getItem(pieza)?.final_file?.making], [['cancelled'], undefined]);
+  await start();
+  const other = await attach('otro.mp4', Buffer.concat([MP4, MP4]));
+  await say({ pieza, adjunto: other }, [other]);
+  assert.deepEqual(jobs(), ['cancelled', 'cancelled']);
+  await adapt(pieza, { hasta: 20 });
+  await make();
+  const first = ctx.store.getItem(pieza)?.final_file?.versions?.['squai/instagram'].asset ?? '';
+  await adapt(pieza, { hasta: 25 });
+  await make();
+  assert.equal(existsSync(join(ctx.config.dataDir, 'media', first)), false, 'el tramo que se cambió no se acumula');
+});
+
+test('un límite que se pasa por centésimas, o la tasa de datos, se explica sin contradecirse', async () => {
+  const over = await withVideo({ seconds: 60.02 });
+  assert.match((await over.say({ adjunto: over.file, cuando: TOMORROW, destinos: [story] }, [over.file])).falta[0], /dura un poco más de 1 min. Se puede cortar/);
+  const heavy = await withVideo({ seconds: 15, bitrate: 50_000_000 });
+  assert.match((await heavy.say({ adjunto: heavy.file, cuando: TOMORROW, destinos: [to('instagram', 'IG')] }, [heavy.file])).falta[0], /hasta 25 Mbps y este video tiene 50 Mbps. Se puede convertir/);
+});
+
 test('otro archivo, o quitar el destino, descarta la versión que tenía', async () => {
   const { say, attach, file, adapt, make, ctx } = await withVideo();
   const { pieza } = await say({ adjunto: file, cuando: TOMORROW, destinos: [story, to('linkedin', 'LI')] }, [file]);
@@ -198,13 +274,22 @@ test('el corte real sale en H.264 y AAC, sin pasar de 1920 de ancho, con la prop
   const source = join(folder, 'original.mov');
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=2560x1440:rate=25:duration=6', '-f', 'lavfi', '-i', 'sine=duration=6', '-c:v', 'mpeg4', '-c:a', 'pcm_s16le', '-shortest', source]);
   const media = mediaTools(ctx.config);
-  const { seconds, ...facts } = await media.videoFacts(source);
+  const { seconds, bitrate, ...facts } = await media.videoFacts(source);
+  assert.ok(bitrate > 0);
   assert.deepEqual([Math.round(seconds), facts], [6, { width: 2560, height: 1440, codec: 'mpeg4', audio: 'pcm_s16le', fps: 25 }]);
   const target = join(folder, 'corte.mp4');
   await media.adaptVideo(source, target, { from: 1, seconds: 3, maxBytes: 1024 * 1024 });
-  const { seconds: cut, ...made } = await media.videoFacts(target);
+  const { seconds: cut, bitrate: rate, ...made } = await media.videoFacts(target);
   assert.deepEqual(made, { width: 1920, height: 1080, codec: 'h264', audio: 'aac', fps: 25 });
   assert.ok(Math.abs(cut - 3) < 0.1, `dura ${cut} s`);
   assert.ok(readFileSync(target).length < 1024 * 1024);
+  assert.ok(rate < 25_000_000);
   await assert.rejects(media.videoFacts(join(folder, 'no-existe.mp4')));
+
+  // HDR de teléfono: sale en 8 bits con los colores convertidos, no solo reetiquetados.
+  const hdr = join(folder, 'hdr.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x568:rate=120:duration=4', '-vf', 'format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv', '-c:v', 'libx265', '-x265-params', 'log-level=error', hdr]);
+  await media.adaptVideo(hdr, target, { from: 0, seconds: 3, maxBytes: 1024 * 1024 });
+  const shown = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt,color_transfer,avg_frame_rate', '-of', 'json', target], { encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(shown).streams, [{ pix_fmt: 'yuv420p', color_transfer: 'bt709', avg_frame_rate: '60/1' }]);
 });

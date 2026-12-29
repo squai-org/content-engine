@@ -33,7 +33,7 @@ const STORY_VIDEO: VideoLimits = { min: 3, max: 60, mb: 100 };
 /** Lo que recibe un destino en video: cuánto puede durar y pesar. */
 export const videoLimits = (network: Network, story: boolean): VideoLimits => (story ? STORY_VIDEO : FEED_VIDEO[network]);
 /** Lo que Instagram documenta para reels y stories. LinkedIn no publica códecs ni medidas. */
-const INSTAGRAM_VIDEO = { codecs: ['h264', 'hevc'], width: 1920, fps: { min: 23, max: 60 }, ratio: { min: 0.1, max: 10 } };
+const INSTAGRAM_VIDEO = { codecs: ['h264', 'hevc'], width: 1920, fps: { min: 23, max: 60 }, mbps: 25, ratio: { min: 0.1, max: 10 } };
 const INSTAGRAM_IMAGE_BYTES = 8 * MB;
 const LINKEDIN_PIXELS = 36_152_320;
 /** El copy más largo que recibe cada red. */
@@ -46,6 +46,12 @@ export function spokenSeconds(seconds: number): string {
   const [minutes, rest] = [Math.floor(total / 60), Math.round((total % 60) * 10) / 10];
   return [minutes && `${minutes} min`, (rest || !minutes) && `${rest} s`].filter(Boolean).join(' ').replace('.', ',');
 }
+
+/** Lo que dura un video junto al límite que no cumple: si se leen igual, se dice que lo pasa por poco. */
+const lastsBeside = (seconds: number, min: number, max: number): string => {
+  const limit = seconds < min ? min : max;
+  return spokenSeconds(seconds) === spokenSeconds(limit) ? `un poco ${seconds < min ? 'menos' : 'más'} de ${spokenSeconds(limit)}` : spokenSeconds(seconds);
+};
 
 /** Si la red no recibe esa imagen como está y hay que darle una copia en JPG, que reciben todas. */
 export const needsJpeg = (network: Network, asset: string): boolean => !isVideo(asset) && !ACCEPTS[network].includes(extname(asset));
@@ -68,18 +74,19 @@ function videoProblem(network: Network, story: boolean, { bytes, seconds, video 
   const name = NETWORK_LABEL[network];
   const { min, max, mb } = videoLimits(network, story);
   const [short, long] = [seconds !== null && seconds < min, seconds !== null && seconds > max];
-  const { codecs, width, fps, ratio } = INSTAGRAM_VIDEO;
+  const { codecs, width, fps, mbps, ratio } = INSTAGRAM_VIDEO;
   const seen = network === 'instagram' ? video : undefined;
   const odd = !!seen && (seen.width / seen.height < ratio.min || seen.width / seen.height > ratio.max);
   const reasons = [
     !ACCEPTS[network].includes(extension) && `${name} no recibe ${extension.slice(1).toUpperCase()}: hace falta el video en ${ACCEPTS[network].filter(isVideo).map((each) => each.slice(1).toUpperCase()).join(' o ')}.`,
-    (short || long) && `${name} recibe ${story ? 'stories' : 'videos'} de ${spokenSeconds(min)} a ${spokenSeconds(max)} y este video dura ${spokenSeconds(seconds ?? 0)}.`,
+    (short || long) && `${name} recibe ${story ? 'stories' : 'videos'} de ${spokenSeconds(min)} a ${spokenSeconds(max)} y este video dura ${lastsBeside(seconds ?? 0, min, max)}.`,
     bytes > mb * MB && `${name} recibe hasta ${mb} MB y este video pesa ${Math.ceil(bytes / MB)} MB.`,
     seen && !codecs.includes(seen.codec) && `${name} recibe el códec H.264 o HEVC y este usa ${seen.codec.toUpperCase()}.`,
     seen?.audio && seen.audio !== 'aac' && `${name} recibe el audio en AAC y este lo trae en ${seen.audio.toUpperCase()}.`,
     seen && seen.width > width && `${name} recibe hasta ${width} px de ancho y este mide ${seen.width} × ${seen.height}.`,
     // Un video a 60 cuadros puede medirse con unas centésimas de más.
     seen && (seen.fps < fps.min || seen.fps > fps.max + 0.5) && `${name} recibe de ${fps.min} a ${fps.max} cuadros por segundo y este tiene ${String(seen.fps).replace('.', ',')}.`,
+    seen && seen.bitrate > mbps * 1_000_000 && `${name} recibe hasta ${mbps} Mbps y este video tiene ${Math.ceil(seen.bitrate / 1_000_000)} Mbps.`,
     odd && `${name} no recibe un video tan alargado: este mide ${seen.width} × ${seen.height}.`,
   ].filter(Boolean);
   if (!reasons.length) return null;

@@ -185,6 +185,9 @@ const networkCodecs = (fps: string) => [
   '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2',
   '-movflags', '+faststart',
 ];
+/** Las curvas de un video HDR, como el de muchos teléfonos. En 8 bits sin convertirlas, los colores saldrían lavados. */
+const HDR = ['arib-std-b67', 'smpte2084'];
+const TO_SDR = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p';
 /** El tope de datos por segundo de un video que se corta o se convierte: Instagram admite hasta 25 Mbps. */
 const MAX_VIDEO_BPS = 12_000_000;
 
@@ -256,20 +259,23 @@ export function mediaTools(config: Config): MediaTools {
 
     async videoFacts(path) {
       const { streams, format } = JSON.parse(await probe(config, path, [
-        '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate:stream_side_data=rotation', '-of', 'json',
-      ])) as { streams: { codec_type: string; codec_name: string; width: number; height: number; avg_frame_rate: string; side_data_list?: { rotation?: number }[] }[]; format: { duration?: string } };
+        '-show_entries', 'format=duration,bit_rate:stream=codec_type,codec_name,width,height,avg_frame_rate,bit_rate:stream_side_data=rotation', '-of', 'json',
+      ])) as { streams: { codec_type: string; codec_name: string; width: number; height: number; avg_frame_rate: string; bit_rate?: string; side_data_list?: { rotation?: number }[] }[]; format: { duration?: string; bit_rate?: string } };
       const video = streams.find((stream) => stream.codec_type === 'video');
       const seconds = Number(format.duration);
       if (!video || !(seconds > 0)) throw new Error('El archivo no tiene un video que se pueda medir.');
       // Un teléfono guarda el video acostado y anota cuánto girarlo: la medida es la que se ve.
       const turned = video.side_data_list?.some(({ rotation = 0 }) => Math.abs(rotation) % 180 === 90);
       const [width, height] = turned ? [video.height, video.width] : [video.width, video.height];
-      return { seconds, width, height, codec: video.codec_name, audio: streams.find((stream) => stream.codec_type === 'audio')?.codec_name ?? null, fps: Math.round(fpsNumber(video.avg_frame_rate) * 100) / 100 };
+      return { seconds, width, height, codec: video.codec_name, audio: streams.find((stream) => stream.codec_type === 'audio')?.codec_name ?? null, fps: Math.round(fpsNumber(video.avg_frame_rate) * 100) / 100, bitrate: Number(video.bit_rate ?? format.bit_rate) || 0 };
     },
 
     async adaptVideo(source, target, { from, seconds, maxBytes }, signal) {
       mkdirSync(dirname(target), { recursive: true });
-      const fps = outputRate(await frameRate(source, signal));
+      const rateOf = await frameRate(source, signal);
+      // Un video a más de 60 cuadros queda en 60, el máximo de las redes, y no en 30.
+      const fps = fpsNumber(rateOf) > 60 ? '60' : outputRate(rateOf);
+      const transfer = (await probe(config, source, ['-select_streams', 'v:0', '-show_entries', 'stream=color_transfer', '-of', 'csv=p=0'], signal)).trim();
       // Lo que cabe en el peso máximo, con un margen para el audio y el contenedor.
       const rate = Math.min(MAX_VIDEO_BPS, Math.floor((maxBytes * 8 * 0.9) / seconds) - 128_000);
       const result = await run(
@@ -278,7 +284,7 @@ export function mediaTools(config: Config): MediaTools {
           '-y', '-hide_banner',
           '-ss', String(from), '-i', source, '-t', String(seconds),
           '-map', '0:v:0', '-map', '0:a:0?',
-          '-vf', `scale='trunc(min(1920,iw)/2)*2':-2,fps=${fps}`,
+          '-vf', `${HDR.some((each) => transfer.startsWith(each)) ? `${TO_SDR},` : ''}scale='trunc(min(1920,iw)/2)*2':-2,fps=${fps}`,
           ...networkCodecs(fps),
           '-maxrate', String(rate), '-bufsize', String(rate),
           target,
