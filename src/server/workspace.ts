@@ -1002,7 +1002,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       /** Las skills que el manifiesto le da a un paso de un video, con su texto; null si el perfil no tiene esa. */
       stepSkills(step: Step | 'youtube'): { name: string; markdown: string | null }[] {
         const names = parseManifest(read('manifiesto', MANIFEST) ?? '').productor?.[step] ?? [step === 'youtube' ? 'edicion-youtube' : STEPS[step]];
-        return names.filter(name => !name.endsWith('.md')).map((name) => findSkill(name) ?? { name, markdown: null });
+        const skills = step === 'youtube' ? names.filter(name => !name.endsWith('.md')) : names;
+        return skills.map((name) => findSkill(name) ?? { name, markdown: null });
       },
 
       /**

@@ -24,6 +24,7 @@ import { footage, scriptPath } from './youtube-material.ts';
 import { VOICES } from './voiceover.ts';
 
 export type Turn = {
+  youtube?: boolean;
   run: Run;
   profile: string;
   message: Message;
@@ -575,7 +576,7 @@ export function coordinatorTools(turn: Turn): Tool[] {
   return [
     ...readTools({ ctx, profile: turn.profile, opened: turn.opened, editor: true }),
     agendaTool(ctx, turn.profile),
-    ...COORDINATOR_TOOLS.map((tool) => ({
+    ...COORDINATOR_TOOLS.filter(tool => tool.name !== 'editar_youtube' || turn.youtube).map((tool) => ({
       ...tool,
       run(args: Record<string, unknown>) {
         // Un turno detenido no deja nada más hecho.

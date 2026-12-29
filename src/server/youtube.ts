@@ -14,7 +14,8 @@ import { compositionFolder, deliveryProblems, RECORDING, RECORDING_TRANSCRIPT } 
 import { gsapPath } from './render.ts';
 import { reviewServer } from './revision.ts';
 import { VIDEO_ASSETS } from './workspace.ts';
-import { assemble, finish, frameTool, InvalidComposition, type Mix, outputOf, renderWindow, stageAngles, validateMix, WINDOW_SECONDS } from './youtube-render.ts';
+import { dropWork, inputsOf, outputOf, withStorage, workOf } from './youtube-storage.ts';
+import { assemble, finish, frameTool, InvalidComposition, type Mix, renderWindow, stageAngles, validateMix, WINDOW_SECONDS } from './youtube-render.ts';
 import { footage, scriptPath } from './youtube-material.ts';
 import { analyze, type Plan, scriptSchema, syncHints, validate } from './youtube-plan.ts';
 
@@ -44,7 +45,7 @@ function capture(ctx: Context, script: Assignment, instructions: string): Inputs
   };
 }
 
-const inputsOf = (ctx: Context, id: string) => join(ctx.config.dataDir, 'montajes', id + '.json');
+const folderOf = (ctx: Context, task: Assignment) => compositionFolder({ dataDir: workOf(ctx, task.id) });
 
 function current(ctx: Context, profile: string, id: string) {
   const script = ctx.store.coordination.assignment(profile, id);
@@ -109,8 +110,9 @@ const scriptTask: AssignmentKind = {
     requireCurrent(ctx, profile_id, id);
     const base = instructions(run, profile_id);
     const inputs = capture(ctx, script, base);
-    const sources = await analyze(run, originals(ctx, script));
-    const dir = join(ctx.config.dataDir, 'cache', 'lectura-youtube', id);
+    const sources = await analyze(run, script.id, originals(ctx, script));
+    if (!sources) return { more: true };
+    const dir = join(workOf(ctx, id), 'lectura');
     mkdirSync(dir, { recursive: true });
     const frames = await serveTools('originales', [frameTool(run, sources, dir)], error =>
       error instanceof InputError ? error.message : 'No pude extraer esa imagen.');
@@ -179,7 +181,8 @@ const previewTask: AssignmentKind = {
   async run(run, task) {
     const { ctx } = run;
     const { edit, script } = approved(ctx, task);
-    const sources = await analyze(run, originals(ctx, script));
+    const sources = await analyze(run, script.id, originals(ctx, script));
+    if (!sources) return { more: true };
     const result = await assemble(run, task.id, sources, edit.plan, outputOf(ctx, task.id), true);
     if (!result) return { more: true };
     run.signal?.throwIfAborted();
@@ -194,16 +197,25 @@ async function compose(run: Run, task: Assignment, { server, references }: Mater
   const { ctx, signal } = run;
   const inputs = JSON.parse(readFileSync(inputsOf(ctx, script.id), 'utf8')) as Inputs;
   const files = ctx.workspace.profile(task.profile_id);
-  const folder = compositionFolder(ctx.config);
+  const folder = folderOf(ctx, task);
   const dir = folder.work(task.id);
   const recording = join(dir, RECORDING);
-  const sources = await analyze(run, originals(ctx, script));
-  const transcript = await assemble(run, task.id, sources, plan, recording, false);
-  if (!transcript) return null;
-  await stageAngles(run, dir, sources, plan);
-  writeFileSync(join(dir, RECORDING_TRANSCRIPT), JSON.stringify(transcript, null, 2));
+  const sources = await analyze(run, script.id, originals(ctx, script));
+  if (!sources) return null;
+  const checkpoint = join(workOf(ctx, task.id), 'transcripcion.json');
+  if (!existsSync(checkpoint) || !existsSync(recording)) {
+    const transcript = await assemble(run, task.id, sources, plan, recording, false);
+    if (!transcript) return null;
+    writeFileSync(checkpoint + '.tmp', JSON.stringify(transcript));
+    renameSync(checkpoint + '.tmp', checkpoint);
+  }
+  if (ctx.store.productionWaiting() || !await stageAngles(run, dir, sources, plan)) return null;
+  const transcript = JSON.parse(readFileSync(checkpoint, 'utf8')) as { duration: number };
+  copyFileSync(checkpoint, join(dir, RECORDING_TRANSCRIPT));
   writeFileSync(join(dir, 'montaje.json'), JSON.stringify(plan, null, 2));
-  writeFileSync(join(dir, 'niveles.txt'), await ctx.media.listen(recording, signal));
+  const levels = join(dir, 'niveles.txt');
+  if (!existsSync(levels)) writeFileSync(levels, await ctx.media.listen(recording, signal));
+  if (ctx.store.productionWaiting()) return null;
   const staged = folder.stage(task.id, {
     gsap: gsapPath(), music: [], effects: [],
     resources: { root: join(ctx.workspace.root, VIDEO_ASSETS), files: files.commonResources() },
@@ -229,14 +241,14 @@ async function compose(run: Run, task: Assignment, { server, references }: Mater
         required: ['lufs', 'pico'], additionalProperties: false }] },
     }, required: ['revision', 'audio'], additionalProperties: false,
   }, { tools: ['Read', 'Glob', 'Grep', 'Skill', 'Write', 'Edit'], writable: dir,
-    skillsKey: 'youtube', dirs: references.dirs, servers: [server, ...references.servers, reviewServer(ctx.config, dir, true)] });
+    skillsKey: 'youtube', dirs: references.dirs, servers: [server, ...references.servers, reviewServer({ ...ctx.config, dataDir: workOf(ctx, task.id) }, dir, true)] });
   validateMix(answer.audio);
   const problems = deliveryProblems(dir);
   if (problems.length) throw new InputError(problems.join(' '));
   return { ...answer, duration: transcript.duration };
 }
 
-const renderCache = (ctx: Context, id: string) => join(ctx.config.dataDir, 'cache', 'render-youtube', id);
+const renderCache = (ctx: Context, id: string) => join(workOf(ctx, id), 'render');
 
 const finalTask: AssignmentKind = {
   agent: 'productor',
@@ -244,7 +256,7 @@ const finalTask: AssignmentKind = {
   async run(run, task, materials, opened) {
     const { ctx } = run;
     const { edit, script } = approved(ctx, task);
-    const dir = compositionFolder(ctx.config).work(task.id);
+    const dir = folderOf(ctx, task).work(task.id);
     const cache = renderCache(ctx, task.id);
     const done = join(cache, 'composicion.json');
     mkdirSync(cache, { recursive: true });
@@ -255,7 +267,7 @@ const finalTask: AssignmentKind = {
       const used = [...opened.values()].map(source => ({ ...source, reason: '' }));
       writeFileSync(done + '.tmp', JSON.stringify({ ...result, used }));
       renameSync(done + '.tmp', done);
-      if (result.duration > WINDOW_SECONDS) return { more: true };
+      if (result.duration > WINDOW_SECONDS || ctx.store.productionWaiting()) return { more: true };
     }
     const answer = JSON.parse(readFileSync(done, 'utf8')) as Composition;
     requireCurrent(ctx, task.profile_id, script.id);
@@ -270,14 +282,25 @@ const finalTask: AssignmentKind = {
   },
 };
 
-export function cleanupEdit(ctx: Context, id: string) {
-  const dir = compositionFolder(ctx.config).work(id);
-  rmSync(renderCache(ctx, id), { recursive: true, force: true });
-  rmSync(join(dir, RECORDING), { force: true });
-  rmSync(join(dir, 'apoyos'), { recursive: true, force: true });
-  rmSync(join(dir, 'biblioteca'), { recursive: true, force: true });
+export function cleanupEdit(ctx: Context, task: Assignment) {
+  if (task.kind === 'guion-youtube') return;
+  dropWork(ctx, task.id);
+  if (task.kind === 'final-youtube') {
+    const script = ctx.store.coordination.proposal(task.profile_id, task.refs[0])?.expected_version;
+    if (script) {
+      dropWork(ctx, script);
+      rmSync(inputsOf(ctx, script), { force: true });
+    }
+  }
+}
+
+function guarded(kind: AssignmentKind): AssignmentKind {
+  return {
+    ...kind,
+    run: (run, task, materials, opened) => withStorage(run, task.id, limited => kind.run(limited, task, materials, opened)),
+  };
 }
 
 export const youtubeAssignments: Record<string, AssignmentKind> = {
-  'guion-youtube': scriptTask, 'corte-youtube': previewTask, 'final-youtube': finalTask,
+  'guion-youtube': guarded(scriptTask), 'corte-youtube': guarded(previewTask), 'final-youtube': guarded(finalTask),
 };

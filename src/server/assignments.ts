@@ -146,8 +146,8 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
     }
     const missing = unavailable.map((each) => `No se usó una referencia: ${missingNotice(ctx, assignment.conversation_id, each)}.`);
     coordination.finish(assignment.id, 'question' in outcome ? outcome : { ...outcome, note: [outcome.note, ...missing].filter(Boolean).join('\n\n') });
-    if ('montage' in outcome && assignment.kind === 'final-youtube') {
-      try { cleanupEdit(ctx, assignment.id); }
+    if ('montage' in outcome) {
+      try { cleanupEdit(ctx, assignment); }
       catch (error) { ctx.log.error('montaje', String(error)); }
     }
     if (!('question' in outcome)) log(run, 'step', 'Encargo terminado', outcome.used.map(({ title }) => title).join('\n'));

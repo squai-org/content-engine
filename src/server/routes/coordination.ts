@@ -1,5 +1,5 @@
 import { dirname, basename } from 'node:path';
-import { outputOf } from '../youtube-render.ts';
+import { outputOf } from '../youtube-storage.ts';
 import type { Hono } from 'hono';
 import * as assignments from '../assignments.ts';
 import type { Context } from '../context.ts';
@@ -20,7 +20,7 @@ export function register(app: Hono, ctx: Context): void {
     const task = ctx.store.coordination.assignment(profileOfRoute(ctx, c).id, c.req.param('assignment'));
     if (!task || task.status !== 'hecho' || !['corte-youtube', 'final-youtube'].includes(task.kind)) return c.notFound();
     const path = outputOf(ctx, task.id);
-    return sendFile(c, dirname(path), basename(path)) ?? c.notFound();
+    return sendFile(c, dirname(path), basename(path), true) ?? c.notFound();
   });
   app.get('/api/profiles/:id/assignments', (c) => {
     const profile = profileOfRoute(ctx, c).id;

@@ -123,6 +123,12 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
     /** Los textos de una pieza que se están escribiendo o corrigiendo, desde cualquier hilo. */
     textsInProgress: (item: string): Assignment[] => assignments("status = 'pendiente' AND json_extract(target, '$.item_id') = ?", item),
     assignments: (conversation: string): Assignment[] => assignments('conversation_id = ?', conversation),
+    pendingEdits(): Set<string> {
+      const rows = db.prepare(`SELECT a.id, p.expected_version AS script FROM assignments a
+        LEFT JOIN action_proposals p ON p.id = json_extract(a.refs, '$[0]') AND p.kind = 'montaje'
+        WHERE a.status = 'pendiente' AND a.kind IN ('guion-youtube', 'corte-youtube', 'final-youtube')`).all() as { id: string; script: string | null }[];
+      return new Set(rows.flatMap(row => row.script ? [row.id, row.script] : [row.id]));
+    },
 
     /** El encargo y su ejecución se guardan juntos o no se guardan. */
     assign(input: NewAssignment, enqueue: () => Job): Assignment {

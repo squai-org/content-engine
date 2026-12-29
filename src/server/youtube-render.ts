@@ -1,16 +1,15 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { log, type Run } from './agents.ts';
-import type { Context } from './context.ts';
+import { checkFreeSpace, workOf } from './youtube-storage.ts';
 import { InputError, type Transcript } from './domain.ts';
 import { inspect, type Plan, type Source, validate } from './youtube-plan.ts';
 import type { Tool } from './mcp.ts';
 import { renderRate } from './video-output.ts';
 
 const execute = promisify(execFile);
-export const outputOf = (ctx: Context, id: string) => join(ctx.config.dataDir, 'montajes', id + '.mp4');
 
 async function ffmpeg(run: Run, args: string[]) {
   try {
@@ -72,13 +71,13 @@ export async function renderWindow(run: Run, dir: string, cache: string, plan: P
     const temp = join(cache, 'render.tmp.mp4');
     const span = count === 1 ? undefined : { start, end };
     log(run, 'step', 'Render ' + (index + 1) + ' de ' + count);
-    await ctx.renderFolder({ dir, output: temp, signal, fps: plan.fps, workers: 1, span });
+    await ctx.renderFolder({ dir, output: temp, signal, fps: plan.fps, workers: 1, span, scratch: cache });
     const actual = await inspect(run, temp);
     if (actual.width !== plan.ancho || actual.height !== plan.alto || Math.abs(actual.duration - (span ? end - start : duration)) > 0.1) {
       throw new InvalidComposition('La composición cambió las dimensiones o la duración del corte aprobado.');
     }
     renameSync(temp, join(cache, pieces[index]));
-    if (index + 1 < pieces.length) return null;
+    if (index + 1 < pieces.length || ctx.store.productionWaiting()) return null;
   }
   if (pieces.length === 1) return join(cache, pieces[0]);
   const list = join(cache, 'tramos.txt');
@@ -98,11 +97,12 @@ export function validateMix(mix: Mix | null) {
 export async function finish(run: Run, picture: string, recording: string, output: string, mix: Mix | null, plan: Plan, duration: number) {
   validateMix(mix);
   const audio = mix ? ['-af', `loudnorm=I=${mix.lufs}:TP=${mix.pico}`, '-ar', '48000', '-c:a', 'aac', '-aac_coder', 'fast'] : ['-c:a', 'copy'];
-  const temp = output + '.tmp.mp4';
+  const temp = join(dirname(picture), 'final.tmp.mp4');
   mkdirSync(dirname(output), { recursive: true });
   try {
     await ffmpeg(run, ['-i', picture, '-i', recording, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', ...audio, '-movflags', '+faststart', temp]);
     await checkOutput(run, temp, duration, plan.ancho, plan.alto);
+    checkFreeSpace(run.ctx);
     renameSync(temp, output);
   } finally {
     rmSync(temp, { force: true });
@@ -114,21 +114,45 @@ export async function stageAngles(run: Run, dir: string, sources: Source[], plan
   mkdirSync(join(dir, 'apoyos'), { recursive: true });
   for (const [index, { apoyo, duracion }] of plan.cortes.entries()) {
     if (!apoyo) continue;
+    const output = join(dir, 'apoyos', (index + 1) + '.mp4');
+    if (existsSync(output)) continue;
+    if (run.ctx.store.productionWaiting()) return false;
+    checkFreeSpace(run.ctx);
+    const temp = join(dir, 'apoyos', 'pendiente.mp4');
     await ffmpeg(run, [
       '-protocol_whitelist', 'file,pipe', '-threads', '1', '-ss', String(apoyo.inicio), '-i', sources[apoyo.video - 1].path,
       '-t', String(duracion), '-map', '0:v:0', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '1',
-      '-pix_fmt', 'yuv420p', join(dir, 'apoyos', (index + 1) + '.mp4'),
+      '-pix_fmt', 'yuv420p', temp,
     ]);
+    renameSync(temp, output);
   }
+  return true;
+}
+
+/** Un plano largo se procesa en partes, sin añadir cortes al guion ni cambiar el reloj de sus pistas. */
+export function batches({ cortes, fps }: Plan) {
+  return cortes.flatMap(cut => {
+    const count = Math.ceil(cut.duracion / WINDOW_SECONDS);
+    if (count === 1) return [cut];
+    return Array.from({ length: count }, (_, index) => {
+      const offset = Math.round(index * cut.duracion * fps / count) / fps;
+      const end = index + 1 === count ? cut.duracion : Math.round((index + 1) * cut.duracion * fps / count) / fps;
+      return {
+        ...cut, inicio: cut.inicio + offset, duracion: end - offset,
+        audios: cut.audios.map(track => ({ ...track, inicio: track.inicio + offset })),
+      };
+    });
+  });
 }
 
 /** Un tramo a la vez. PCM intermedio evita añadir el retardo del codificador AAC en cada empalme. */
 export async function assemble(run: Run, task: string, sources: Source[], plan: Plan, output: string, preview: boolean): Promise<Transcript | null> {
   const duration = Math.round(validate(plan, sources) * plan.fps) / plan.fps;
-  const { fps, cortes } = plan;
+  const { fps } = plan;
+  const cortes = batches(plan);
   const width = preview ? plan.anchoPrevia : plan.ancho;
   const height = preview ? plan.altoPrevia : plan.alto;
-  const dir = join(run.ctx.config.dataDir, 'cache', 'cortes', task);
+  const dir = join(workOf(run.ctx, task), 'cortes');
   mkdirSync(dir, { recursive: true });
   const list: string[] = [];
   const words: Transcript['words'] = [];
@@ -138,8 +162,6 @@ export async function assemble(run: Run, task: string, sources: Source[], plan: 
   try {
     for (const [index, cut] of cortes.entries()) {
       run.signal?.throwIfAborted();
-      const disk = statfsSync(dir);
-      if (disk.bavail * disk.bsize < run.ctx.config.videoUpload.videoBytes) throw new InputError('Falta espacio libre para completar el montaje.');
       // Redondear el reloj acumulado evita que cientos de cortes desplacen el final.
       const at = Math.round(elapsed * fps) / fps;
       elapsed += cut.duracion;
@@ -159,7 +181,8 @@ export async function assemble(run: Run, task: string, sources: Source[], plan: 
       list.push("file '" + name + "'", 'duration ' + seconds);
       // La tarea y sus intervalos son inmutables. Un reintento solo repite el tramo incompleto.
       if (existsSync(join(dir, name))) continue;
-      if (processed >= WINDOW_SECONDS) return null;
+      if (processed >= WINDOW_SECONDS || run.ctx.store.productionWaiting()) return null;
+      checkFreeSpace(run.ctx);
       log(run, 'step', 'Montando tramo ' + (index + 1) + ' de ' + cortes.length);
       await ffmpeg(run, [
         ...input(cut.video, cut.inicio), ...cut.audios.flatMap(track => input(track.archivo, track.inicio)),
@@ -172,12 +195,13 @@ export async function assemble(run: Run, task: string, sources: Source[], plan: 
       processed += seconds;
     }
     // Reservar un turno para codificar la mezcla de una grabación larga.
-    if (processed && duration > WINDOW_SECONDS) return null;
+    if ((processed && duration > WINDOW_SECONDS) || run.ctx.store.productionWaiting()) return null;
     const path = join(dir, 'lista.txt');
     writeFileSync(path, list.join('\n') + '\n');
     const done = join(dir, 'montaje.mp4');
     await ffmpeg(run, ['-f', 'concat', '-safe', '1', '-i', path, '-c:v', 'copy', '-c:a', 'aac', '-aac_coder', 'fast', '-movflags', '+faststart', done]);
     await checkOutput(run, done, duration, width, height);
+    checkFreeSpace(run.ctx);
     mkdirSync(dirname(output), { recursive: true });
     renameSync(done, output);
     completed = true;

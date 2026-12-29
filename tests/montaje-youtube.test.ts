@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { folderRenderer } from '../src/server/engines.ts';
+import { sweepCache } from '../src/server/pipeline.ts';
+import { createContext } from '../src/server/wiring.ts';
+import * as lifecycle from '../src/server/lifecycle.ts';
+import { edit } from '../src/server/automations.ts';
+import { DAY_MS } from '../src/server/domain.ts';
+import { purgeYoutube, workOf, outputOf, withStorage } from '../src/server/youtube-storage.ts';
 import { renderRate } from '../src/server/video-output.ts';
-import { validateMix } from '../src/server/youtube-render.ts';
-import { headlessShell, login, setup, useTool, VIDEO_UPDATES } from './support.ts';
+import { batches, validateMix } from '../src/server/youtube-render.ts';
+import { headlessShell, login, proposal, setup, useTool, VIDEO_UPDATES } from './support.ts';
 
 async function scene(t: TestContext, long = false) {
   let answer: unknown;
@@ -89,6 +95,34 @@ test('solo admite material para publicar del hilo, nunca una referencia ni un ad
   assert.equal(await ctx.queue.work(), false);
 });
 
+test('un adjunto habitual, un reel y una referencia a YouTube no activan el editor ni sus instrucciones', async t => {
+  const { ctx, request } = await scene(t);
+  const result = await request('squai/attachments/' + randomUUID() + '?name=reel.mp4', 'PUT', new Uint8Array(Buffer.from('0000ftypisom0000')));
+  const file = await result.json();
+  assert.doesNotMatch(file.notice, /YouTube/i);
+  assert.doesNotMatch(ctx.workspace.files(null).read('agents', 'coordinador.md') ?? '', /editar_youtube/);
+  const observed: string[] = [];
+  ctx.executor = async input => {
+    const tool = await useTool(input, 'editar_youtube', {});
+    observed.push([input.prompt.includes('editar_youtube'), !tool.error.includes('No existe la herramienta')].join('/'));
+    return { respuesta: 'Listo', piezas: [] };
+  };
+  let conversation = '';
+  for (const text of ['Haz un reel con esta grabación', 'Un carrusel inspirado en YouTube', 'Editar para YouTube']) {
+    const res = await request('squai/conversations', 'POST', JSON.stringify({
+      key: randomUUID(), text, attachments: observed.length ? [] : [{ id: file.id, use: 'publicar' }],
+    }));
+    assert.equal(res.status, 201);
+    conversation = (await res.json()).id;
+    await ctx.queue.work('chat');
+  }
+  for (const text of ['Une las tomas', 'Ahora haz un reel', 'Ajusta el corte']) {
+    await request('squai/conversations/' + conversation + '/messages', 'POST', JSON.stringify({ key: randomUUID(), text, attachments: [] }));
+    await ctx.queue.work('chat');
+  }
+  assert.deepEqual(observed, ['false/false', 'false/false', 'true/true', 'true/true', 'false/false', 'false/false']);
+});
+
 const media = ['ffmpeg', 'ffprobe'].every(cmd => spawnSync(cmd, ['-version']).status === 0);
 function recorded(path: string, color: string, seconds = 3, audio = seconds) {
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=' + color + ':size=320x180:rate=25',
@@ -101,6 +135,86 @@ test('el motor recibe tasas exactas y rechaza un pico inválido antes de guardar
   assert.equal(renderRate(23.976), '24000/1001');
   assert.equal(renderRate(25), '25');
   assert.throws(() => validateMix({ lufs: -16, pico: 1 }), /niveles/);
+});
+
+test('dividir un plano largo conserva la duración y los tiempos relativos de los micrófonos', () => {
+  const cuts = batches({
+    ancho: 320, alto: 180, anchoPrevia: 160, altoPrevia: 90, fps: 25,
+    fondo: '#030405', recursos: [], guion: 'Uno', decisiones: '',
+    cortes: [{ video: 1, inicio: 12, duracion: 121, apoyo: null, audios: [{ archivo: 2, inicio: 14, ganancia: 1 }] }],
+  });
+  assert.equal(cuts.length, 3);
+  assert.equal(cuts.reduce((total, c) => total + c.duracion, 0), 121);
+  assert.ok(cuts.every(c => c.duracion <= 60 && c.audios[0].inicio - c.inicio === 2));
+});
+
+test('un carrusel que llega durante una transcripción pasa primero y el montaje conserva lo hecho', { skip: !media }, async t => {
+  const { ctx, start, upload, producer } = await scene(t);
+  edit(ctx, 'aprobar-preproduccion', { enabled: false });
+  const clip = recorded(join(ctx.config.dataDir, 'compartido.mp4'), 'blue');
+  const { id } = await start([await upload(clip), await upload(clip)]);
+  let notify!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>(resolve => { notify = resolve; });
+  const resume = new Promise<void>(resolve => { release = resolve; });
+  const transcribe = ctx.media.transcribe;
+  let calls = 0;
+  ctx.media.transcribe = async (...args) => {
+    calls++;
+    notify();
+    await resume;
+    return transcribe(...args);
+  };
+  const first = ctx.queue.work();
+  await Promise.race([started, first.then(() => assert.fail('El montaje no empezó a transcribir.'))]);
+  const piece = lifecycle.create(ctx, { title: 'Otro encargo', format: 'carrusel' });
+  assert.equal(await ctx.queue.work(), false);
+  release();
+  await first;
+  assert.equal(calls, 1);
+  assert.equal(producer.length, 0);
+  const initial = ctx.executor;
+  ctx.executor = async () => structuredClone(proposal);
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(piece.id)?.spec?.slides[0].title, proposal.slides[0].title);
+  assert.equal(ctx.store.coordination.assignments(id)[0].status, 'pendiente');
+  ctx.executor = initial;
+  await ctx.queue.work();
+  assert.equal(calls, 2);
+  assert.equal(producer.length, 1);
+  assert.equal(ctx.store.coordination.assignments(id)[0].status, 'hecho');
+});
+
+test('la cuota detiene solo el montaje y la limpieza respeta trabajos pendientes, entregas y otras piezas', async t => {
+  const { ctx, start, upload, producer } = await scene(t);
+  const { id } = await start([await upload(Buffer.from('0000ftypisom0000'))]);
+  const [task] = ctx.store.coordination.assignments(id);
+  const old = new Date(ctx.now().getTime() - 4 * DAY_MS);
+  const abandoned = randomUUID();
+  const other = join(ctx.config.dataDir, 'composiciones', randomUUID());
+  for (const dir of [workOf(ctx, task.id), workOf(ctx, abandoned), other]) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'parte'), 'pendiente');
+    utimesSync(dir, old, old);
+  }
+  writeFileSync(outputOf(ctx, abandoned), 'entrega');
+  purgeYoutube(ctx);
+  assert.ok(!existsSync(workOf(ctx, abandoned)));
+  assert.ok(existsSync(workOf(ctx, task.id)));
+  assert.ok(existsSync(other));
+  assert.equal(readFileSync(outputOf(ctx, abandoned), 'utf8'), 'entrega');
+  ctx.config.youtubeTempBytes = 1;
+  await ctx.queue.work();
+  assert.match(ctx.store.coordination.assignments(id)[0].error ?? '', /límite de temporales/);
+  assert.equal(producer.length, 0);
+  assert.equal(ctx.store.getJob(task.job_id)?.status, 'failed');
+  ctx.config.youtubeTempBytes = 30;
+  const next = randomUUID();
+  await assert.rejects(withStorage({ ctx, profile: task.profile_id, job: ctx.store.getJob(task.job_id)! }, next, async () => {
+    writeFileSync(join(workOf(ctx, next), 'extra'), Buffer.alloc(31));
+  }), /límite de temporales/);
+  assert.ok(!existsSync(workOf(ctx, next)));
+  assert.ok(existsSync(workOf(ctx, task.id)));
 });
 
 test('el final de la imagen no autoriza alargar un micrófono más corto', { skip: !media }, async t => {
@@ -229,6 +343,9 @@ test('diez tomas por partes recuperan el tramo interrumpido sin volver a pedir c
   const { ctx, start, upload, request, producer, published } = await scene(t, true);
   const clip = recorded(join(ctx.config.dataDir, 'toma.mp4'), 'green', 7);
   const ids = [];
+  let transcriptions = 0;
+  const transcribe = ctx.media.transcribe;
+  ctx.media.transcribe = async (...args) => { transcriptions++; return transcribe(...args); };
   for (let i = 0; i < 10; i++) ids.push(await upload(clip));
   const { id } = await start(ids);
   const jobs = () => ctx.store.coordination.assignments(id);
@@ -239,8 +356,17 @@ test('diez tomas por partes recuperan el tramo interrumpido sin volver a pedir c
   };
   await ctx.queue.work();
   await confirm();
+  await ctx.queue.work();
+  assert.equal(jobs()[1].status, 'pendiente');
+  sweepCache(ctx.config.dataDir);
+  const stale = new Date(ctx.now().getTime() - 4 * DAY_MS);
+  for (const task of jobs()) utimesSync(workOf(ctx, task.id), stale, stale);
+  purgeYoutube(ctx);
+  assert.ok(existsSync(join(workOf(ctx, jobs()[1].id), 'cortes', '0.mkv')));
   for (let i = 0; i < 5 && jobs()[1]?.status === 'pendiente'; i++) await ctx.queue.work();
   assert.equal(jobs()[1]?.status, 'hecho', JSON.stringify(jobs()));
+  assert.ok(!existsSync(workOf(ctx, jobs()[1].id)));
+  assert.ok(existsSync(outputOf(ctx, jobs()[1].id)));
   await confirm();
   const spans: number[] = [];
   ctx.renderFolder = async ({ output, span }) => {
@@ -255,12 +381,18 @@ test('diez tomas por partes recuperan el tramo interrumpido sin volver a pedir c
     const task = jobs()[2];
     if (task.status === 'fallido' && spans.length === 2 && !retried) {
       retried = true;
+      sweepCache(ctx.config.dataDir);
+      ctx.queue = createContext(ctx).queue;
       await request('squai/assignments/' + task.id + '/retry', 'POST');
     }
   }
   const final = jobs()[2];
   assert.equal(final.status, 'hecho', JSON.stringify(ctx.store.getJob(final.job_id)));
   assert.deepEqual(spans.slice(0, 3), [0, 60, 60]);
+  assert.equal(transcriptions, 10);
+  assert.ok(!existsSync(workOf(ctx, jobs()[0].id)));
+  assert.ok(existsSync(outputOf(ctx, final.id)));
+  assert.ok(!existsSync(join(ctx.config.dataDir, 'montajes', 'trabajo', final.id)));
   assert.equal(producer.length, 2);
   assert.equal(published.length, 0);
 });

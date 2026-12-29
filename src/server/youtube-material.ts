@@ -1,7 +1,31 @@
 import { join } from 'node:path';
 import { attachmentFile } from './attachments.ts';
 import type { Context } from './context.ts';
-import { InputError, MAX_ATTACHMENTS } from './domain.ts';
+import { InputError, MAX_ATTACHMENTS, type Message } from './domain.ts';
+
+/** Una URL o un adjunto por sí solos no cambian de editor. */
+function requestKind(message: Message) {
+  const text = message.text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/https?:\/\/\S+/g, '');
+  if (/\b(reels?|stor(?:y|ies)|shorts?|carrusel(?:es)?|posts?|linkedin|instagram|publica\w*|programa\w*)\b/.test(text)) return 'other';
+  const edit = /\b(edit\w*|monta\w*|unir|une|junta\w*|cort\w*|recort\w*|empalm\w*|ensambl\w*|sincroniz\w*|tomas?|clips?|grabaciones|silencios?)\b/.test(text);
+  const destination = /\b(you\s*tube|yt)\b/.test(text);
+  const footage = message.attachments.some(file => /^(video|audio)\//.test(file.mime));
+  if (destination && (edit || footage || /\bvideo largo\b/.test(text))) return 'youtube';
+  if (footage || edit || /\b(guion|corrige|ajusta\w*|cambia\w*|quita\w*|segundo|minuto|previa|pista|camara|pantalla)\b|\d+:\d+/.test(text)) return 'followup';
+  return 'unknown';
+}
+
+/** Un pedido puede llegar antes que los archivos. Un cambio de formato corta la continuidad. */
+export function youtubeTurn(ctx: Context, message: Message): boolean {
+  const kind = requestKind(message);
+  if (kind !== 'followup') return kind === 'youtube';
+  for (const prior of ctx.store.conversations.messages(message.conversation_id).reverse()) {
+    if (prior.id >= message.id || prior.author !== 'persona' || prior.status !== 'respondido') continue;
+    const previous = requestKind(prior);
+    if (previous === 'youtube' || previous === 'other') return previous === 'youtube';
+  }
+  return false;
+}
 
 export function scriptPath(ctx: Context, profile: string, conversation: string, id: string) {
   const { attachment, folder, file } = attachmentFile(ctx, profile, id);

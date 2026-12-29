@@ -40,18 +40,18 @@ export function networkOf(c: Request) {
   return network;
 }
 
-export function sendFile(c: Request, root: string, relative: string): Response | null {
+export function sendFile(c: Request, root: string, relative: string, stream = false): Response | null {
   const base = resolve(root);
   const path = resolve(base, normalize(relative).replace(/^([/\\])+/, ''));
   if (!path.startsWith(base) || !existsSync(path) || !statSync(path).isFile()) return null;
   const type = TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream';
-  const size = statSync(path).size;
-  const content = (start: number, end: number) => type === 'video/mp4' && size
-    ? Readable.toWeb(createReadStream(path, { start, end })) as ReadableStream<Uint8Array>
-    : readFileSync(path).subarray(start, end + 1);
+  const buffer = stream ? null : readFileSync(path);
+  const size = buffer?.length ?? statSync(path).size;
+  const content = (start: number, end: number) => buffer ? buffer.subarray(start, end + 1)
+    : size ? Readable.toWeb(createReadStream(path, { start, end })) as ReadableStream<Uint8Array> : Buffer.alloc(0);
   const range = /^bytes=(\d*)-(\d*)$/.exec(c.req.header('range') ?? '');
   if (!range || (!range[1] && !range[2])) {
-    return c.body(content(0, size - 1), 200, { 'Content-Length': String(size), 'Content-Type': type, 'Accept-Ranges': 'bytes' });
+    return c.body(content(0, size - 1), 200, { ...(stream && { 'Content-Length': String(size) }), 'Content-Type': type, 'Accept-Ranges': 'bytes' });
   }
   const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
   const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
@@ -59,7 +59,7 @@ export function sendFile(c: Request, root: string, relative: string): Response |
     return c.body(null, 416, { 'Content-Range': `bytes */${size}` });
   }
   return c.body(content(start, end), 206, {
-    'Content-Length': String(end - start + 1),
+    ...(stream && { 'Content-Length': String(end - start + 1) }),
     'Content-Type': type,
     'Accept-Ranges': 'bytes',
     'Content-Range': `bytes ${start}-${end}/${size}`,

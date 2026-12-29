@@ -170,7 +170,7 @@ const LISTEN_WINDOW_S = 0.5;
 export async function probe(config: Config, path: string, entries: string[], signal?: AbortSignal) {
   const ffprobe = join(dirname(config.ffmpegPath), 'ffprobe');
   try {
-    const { stdout } = await execute(ffprobe, ['-v', 'error', '-protocol_whitelist', 'file,pipe', ...entries, path], { signal, windowsHide: true });
+    const { stdout } = await execute(ffprobe, ['-v', 'error', ...entries, path], { signal, windowsHide: true });
     return stdout.trim();
   } catch (error) {
     signal?.throwIfAborted();
@@ -426,8 +426,8 @@ function isolatedProject(config: FolderConfig, dir: string): string {
  * `RenderFailure` con el final de la salida como diagnóstico.
  */
 export function folderRenderer(config: FolderConfig): FolderRenderer {
-  return async ({ dir, output, signal, onProgress, fps, workers = WORKERS, span }) => {
-    const project = isolatedProject(config, dir);
+  return async ({ dir, output, signal, onProgress, fps, workers = WORKERS, span, scratch }) => {
+    const project = isolatedProject(scratch ? { ...config, dataDir: scratch } : config, dir);
     try {
       const rendered = join(project, 'salida.mp4');
       const result = await run(

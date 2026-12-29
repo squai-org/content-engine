@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { log, type Run } from './agents.ts';
 import { type Word, InputError } from './domain.ts';
 import { probe } from './engines.ts';
+import { workOf } from './youtube-storage.ts';
 import type { footage } from './youtube-material.ts';
 
 type Track = { archivo: number; inicio: number; ganancia: number };
@@ -25,7 +26,7 @@ export const scriptSchema = object({
 
 export async function inspect(run: Run, path: string) {
   type Stream = { codec_type: string; width: number; height: number; avg_frame_rate: string; start_time?: string; duration?: string };
-  const data = await probe(run.ctx.config, path, ['-show_entries', 'format=duration,start_time:stream=codec_type,width,height,avg_frame_rate,start_time,duration', '-of', 'json'], run.signal);
+  const data = await probe(run.ctx.config, path, ['-protocol_whitelist', 'file,pipe', '-show_entries', 'format=duration,start_time:stream=codec_type,width,height,avg_frame_rate,start_time,duration', '-of', 'json'], run.signal);
   const { streams, format } = JSON.parse(data) as { streams: Stream[]; format: { duration: string; start_time?: string } };
   const video = streams.find(stream => stream.codec_type === 'video');
   const duration = Number(format?.duration);
@@ -43,9 +44,9 @@ export async function inspect(run: Run, path: string) {
 }
 
 /** Se guarda por adjunto inmutable y configuración. Nunca se comparte entre perfiles. */
-export async function analyze(run: Run, files: ReturnType<typeof footage>): Promise<Source[]> {
+export async function analyze(run: Run, script: string, files: ReturnType<typeof footage>): Promise<Source[] | null> {
   const { config, media } = run.ctx;
-  const dir = join(config.dataDir, 'cache', 'youtube', run.profile!);
+  const dir = join(workOf(run.ctx, script), 'transcripciones', run.profile!);
   mkdirSync(dir, { recursive: true });
   const sources: Source[] = [];
   for (const file of files) {
@@ -65,6 +66,7 @@ export async function analyze(run: Run, files: ReturnType<typeof footage>): Prom
       }
     }
     sources.push({ ...file, ...info, words });
+    if (run.ctx.store.productionWaiting()) return null;
   }
   return sources;
 }

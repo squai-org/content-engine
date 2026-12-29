@@ -11,6 +11,7 @@ export type Config = {
   timezone: string;
   dataDir: string;
   videoUpload: VideoLimits;
+  youtubeTempBytes?: number;
   webDir: string;
   claudeBin: string;
   /** Tope de gasto en dólares de cada llamada a Claude Code; al superarlo la ejecución falla. */
@@ -102,6 +103,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionSecret,
     timezone,
     dataDir: resolve(env.DATA_DIR ?? 'data'),
+    youtubeTempBytes: env.YOUTUBE_TEMP_MAX_BYTES ? uploadLimit(env, 'YOUTUBE_TEMP_MAX_BYTES', 0) : undefined,
     videoUpload: {
       requestBytes: Math.min(
         uploadLimit(env, 'CLOUDFLARE_UPLOAD_MAX_BYTES', 95 * 1024 * 1024),

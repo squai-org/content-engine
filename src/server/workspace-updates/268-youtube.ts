@@ -14,10 +14,5 @@ export const youtube: WorkspaceUpdate = {
       const lines = withSectionEntry(text.split(/\r?\n/), 'productor', '- youtube: edicion-youtube, DESIGN.md, marca-video, hyperframes, hyperframes-cli');
       if (lines) write(manifest, lines.join('\n'));
     }
-    const agent = '.claude/agents/coordinador.md';
-    const coordinator = read(agent);
-    if (coordinator && !coordinator.includes('editar_youtube')) {
-      write(agent, coordinator.trimEnd() + '\n\n' + assetText('268-coordinador-youtube.md'));
-    }
   },
 };

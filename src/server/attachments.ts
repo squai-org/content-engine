@@ -93,7 +93,6 @@ const usesOf = (attachment: Attachment): AttachmentUse[] =>
 
 function noticeOf(attachment: Attachment): string | null {
   if (attachment.kind === 'enlace') return LINK_NOTICE;
-  if (/^(video|audio)\//.test(attachment.mime)) return 'El chat no puede leer este formato directamente. Para editar en YouTube, márcala para publicar. La edición no la envía a ninguna red.';
   return typeOf(attachment)?.reads ? null : 'El agente no puede leer este formato: sabrá que lo adjuntaste, pero no qué contiene.';
 }
 
