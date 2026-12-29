@@ -554,6 +554,59 @@ export type Usage = {
   session_id: string;
 };
 
+/** Una llamada al modelo dentro de una respuesta de Claude Code: cuándo llegó y cuánto leyó, sin caché, de caché y para guardar en ella. */
+export type ModelCall = { at_ms: number; input: number; cache_read: number; cache_write: number; helper?: true };
+/** Cómo respondió Claude Code, llamada por llamada. Sale de lo que ya informa mientras trabaja: no le pide nada más. */
+export type AgentTrace = {
+  /** El modelo y la versión de Claude Code con que arrancó; vacíos si no llegó a arrancar. */
+  model: string;
+  version: string;
+  calls: ModelCall[];
+  /** Cuántas veces repitió una llamada porque la API no respondió. */
+  retries: number;
+  /** Cuánto conserva la API lo que guardó en caché, en minutos. */
+  cache_minutes: number;
+};
+
+export const SESSION_STARTS = ['sin-sesion', 'nueva', 'retomada', 'rehecha'] as const;
+/** Una respuesta de un agente dentro de una ejecución: una ejecución puede pedir varias. `reason`: por qué se rehízo la sesión. */
+export type AgentRun = {
+  id: number;
+  job_id: string;
+  at: string;
+  agent: string;
+  model: string;
+  effort: string;
+  version: string;
+  session: (typeof SESSION_STARTS)[number];
+  reason: string;
+  ok: boolean;
+  retries: number;
+  cost_usd: number;
+  duration_ms: number;
+  output_tokens: number;
+  calls: ModelCall[];
+};
+/** Lo que hizo un agente en los últimos días, para ver de un vistazo si falla, tarda o gasta más. */
+export type AgentSummary = {
+  agent: string;
+  runs: number;
+  failed: number;
+  retries: number;
+  cost_usd: number;
+  /** La mitad de sus respuestas tardó menos que esto. */
+  median_ms: number;
+  /** Qué parte de lo que leyó salió de la caché, de 0 a 1. */
+  cached: number;
+  /** Cuántas veces se rehízo una sesión en lugar de retomarla. */
+  rebuilt: number;
+};
+/** Lo que ocupaba la conversación en su última llamada, sin contar a quien ayudó. */
+export function contextTokens(calls: ModelCall[]): number {
+  const last = calls.findLast(({ helper }) => !helper);
+  return last ? last.input + last.cache_read + last.cache_write : 0;
+}
+
 /** La ejecución falla de una vez: la cola no la reintenta, porque reintentarla no cambiaría el resultado. */
 export class FinalError extends Error {}
 
@@ -2172,11 +2225,16 @@ export type Message = {
 };
 /** Una sesión del proveedor, la huella del contexto con que se abrió y lo que ha costado hasta ahora. */
 export type ProviderSession = { id: string; context: string; spent_usd: number };
+/**
+ * La sesión de un hilo y cómo quedó tras su última respuesta. `pieces`: la huella de cada pieza que ya conoce. `tokens`:
+ * cuánto ocupa. `warm_until`: hasta cuándo la conserva en caché el proveedor.
+ */
+export type ThreadSession = ProviderSession & { pieces: Record<string, string>; tokens: number; warm_until: string };
 export type Conversation = {
   id: string;
   profile_id: string;
   title: string;
-  session: ProviderSession | null;
+  session: ThreadSession | null;
   created_at: string;
   updated_at: string;
 };

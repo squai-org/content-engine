@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { createAttachments, type NewAttachment } from './attachments-store.ts';
-import type { Activity, Conversation, ConversationSummary, Job, Message, Profile, ProviderSession, Reference } from './domain.ts';
+import type { Activity, Conversation, ConversationSummary, Job, Message, Profile, Reference, ThreadSession } from './domain.ts';
 
 /** Los hilos y sus mensajes: la historia del producto. La sesión del proveedor es una optimización que puede faltar. */
 export const CONVERSATIONS_SCHEMA = `
@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   session_id TEXT,
   session_context TEXT,
   session_spent_usd REAL NOT NULL DEFAULT 0,
+  session_state TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -39,8 +40,13 @@ export type Question = { key: string; text: string; refs: Reference[]; attachmen
 
 type Row = Record<string, unknown>;
 
-function toConversation({ session_id, session_context, session_spent_usd, ...row }: Row): Conversation {
-  const session = session_id ? { id: String(session_id), context: String(session_context), spent_usd: Number(session_spent_usd) } : null;
+/** Lo que se guarda aparte de la sesión de un hilo; una de antes de este dato no lo trae. */
+type SessionState = Pick<ThreadSession, 'pieces' | 'tokens' | 'warm_until'>;
+const UNKNOWN: SessionState = { pieces: {}, tokens: 0, warm_until: '' };
+
+function toConversation({ session_id, session_context, session_spent_usd, session_state, ...row }: Row): Conversation {
+  const state = session_state ? (JSON.parse(String(session_state)) as SessionState) : UNKNOWN;
+  const session = session_id ? { id: String(session_id), context: String(session_context), spent_usd: Number(session_spent_usd), ...state } : null;
   return { ...(row as unknown as Conversation), session };
 }
 
@@ -151,7 +157,7 @@ export function createConversations(db: DatabaseSync, now: () => string) {
     },
 
     /** Guarda la respuesta y la sesión que la dio; sin sesión, el siguiente turno parte del hilo guardado. */
-    answer(message: Message, text: string, refs: Reference[], session: ProviderSession | null): void {
+    answer(message: Message, text: string, refs: Reference[], session: ThreadSession | null): void {
       transaction(() => {
         const at = now();
         db.prepare("UPDATE conversation_messages SET status = 'respondido', error = NULL WHERE id = ?").run(message.id);
@@ -159,10 +165,11 @@ export function createConversations(db: DatabaseSync, now: () => string) {
           `INSERT INTO conversation_messages (conversation_id, author, text, refs, status, reply_to, created_at)
            VALUES (?, 'coordinador', ?, ?, 'respondido', ?, ?)`,
         ).run(message.conversation_id, text, JSON.stringify(refs), message.id, at);
-        db.prepare('UPDATE conversations SET session_id = ?, session_context = ?, session_spent_usd = ?, updated_at = ? WHERE id = ?').run(
+        db.prepare('UPDATE conversations SET session_id = ?, session_context = ?, session_spent_usd = ?, session_state = ?, updated_at = ? WHERE id = ?').run(
           session?.id ?? null,
           session?.context ?? null,
           session?.spent_usd ?? 0,
+          session ? JSON.stringify({ pieces: session.pieces, tokens: session.tokens, warm_until: session.warm_until } satisfies SessionState) : null,
           at,
           message.conversation_id,
         );

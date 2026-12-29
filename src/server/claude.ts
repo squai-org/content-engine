@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput, Media, Writing } from './agents.ts';
-import { type AgentSettings, FinalError, LimitReachedError, PROFILES_DIR, PlainAnswerError, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
+import { type AgentSettings, type AgentTrace, FinalError, LimitReachedError, PROFILES_DIR, PlainAnswerError, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
 import { agentDefinition, agentSettings, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
 import { absoluteRule, deniedReads, deniedWrites, memoryFolder } from './isolation.ts';
 import { CHECKED_VERSION, installedVersion } from './claude-version.ts';
@@ -28,10 +28,16 @@ type Block = {
   content?: unknown;
   is_error?: boolean;
 };
+type CallUsage = {
+  input_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_creation?: { ephemeral_1h_input_tokens?: number };
+};
 type StreamLine = {
   type?: string;
   subtype?: string;
-  message?: { content?: Block[] | string };
+  message?: { id?: string; content?: Block[] | string; usage?: CallUsage };
   /** En una línea `stream_event`: un evento de la API, con un trozo de lo que se está escribiendo. */
   event?: StreamEvent;
   /** En lo que hace un subagente: la llamada con que se le pidió ayuda. */
@@ -53,6 +59,14 @@ type StreamLine = {
   num_turns?: number;
   duration_ms?: number;
   session_id?: string;
+  /** En la línea `init`: el modelo y la versión con que arrancó. */
+  model?: string;
+  claude_code_version?: string;
+  /** En una línea `api_retry`: qué intento es y cuánto espera antes de repetir la llamada. */
+  attempt?: number;
+  max_retries?: number;
+  retry_delay_ms?: number;
+  error_status?: number | null;
   /** En la línea `init`: las carpetas de memoria con que arrancó; sin ella, la memoria está apagada. */
   memory_paths?: { auto?: string };
 };
@@ -72,6 +86,8 @@ export type ClaudeStream = {
   memory(): string | null | undefined;
   /** El identificador de la sesión, desde la línea de arranque. */
   session(): string | undefined;
+  /** Las llamadas al modelo que lleva, sus reintentos y con qué modelo y versión corre. */
+  trace(): AgentTrace;
   /** Lee la última línea, aunque no termine en salto, y entrega la respuesta y el uso (`null` sin línea `result`). */
   end(): { events: AgentEvent[]; answer: Answer; usage: Usage | null };
 };
@@ -158,8 +174,19 @@ function usageOf(result: StreamLine | null): Usage | null {
   };
 }
 
+/** Cuánto conserva la API lo que guardó en caché: https://code.claude.com/docs/en/prompt-caching#cache-lifetime */
+const SHORT_CACHE_MINUTES = 5;
+const LONG_CACHE_MINUTES = 60;
+
+const retryText = ({ attempt, max_retries, error, error_status, retry_delay_ms }: StreamLine) =>
+  `La API no respondió (${[error, error_status].filter(Boolean).join(' ') || 'sin detalle'}). Intento ${attempt ?? 1} de ${max_retries ?? '?'}, en ${Math.ceil((retry_delay_ms ?? 0) / 1000)} s.`;
+
 /** `onWriting` recibe lo que Claude va escribiendo, si la ejecución pidió los eventos parciales. */
-export function claudeStream(onWriting?: (writing: Writing) => void): ClaudeStream {
+export function claudeStream(onWriting?: (writing: Writing) => void, clock: () => number = Date.now): ClaudeStream {
+  const started = clock();
+  const trace: AgentTrace = { model: '', version: '', calls: [], retries: 0, cache_minutes: SHORT_CACHE_MINUTES };
+  /** Las llamadas ya contadas: cada una llega repetida, una vez por bloque de su respuesta. */
+  const counted = new Set<string>();
   const writing = onWriting && writingReader(onWriting);
   let pending = '';
   let lastText = '';
@@ -185,6 +212,23 @@ export function claudeStream(onWriting?: (writing: Writing) => void): ClaudeStre
     if (line.type === 'result') result = line;
     session ??= line.session_id;
     if (line.type === 'system' && line.subtype === 'init') memory = line.memory_paths?.auto?.replace(/[\\/]+$/, '') || null;
+    if (line.type === 'system' && line.subtype === 'init') {
+      trace.model = line.model ?? '';
+      trace.version = line.claude_code_version ?? '';
+    }
+    if (line.type === 'system' && line.subtype === 'api_retry') {
+      trace.retries += 1;
+      return [{ kind: 'step', name: 'Reintento de Claude', body: retryText(line) }];
+    }
+    const { id: call, usage } = line.message ?? {};
+    if (line.type === 'assistant' && call && usage && !counted.has(call)) {
+      counted.add(call);
+      if (usage.cache_creation?.ephemeral_1h_input_tokens) trace.cache_minutes = LONG_CACHE_MINUTES;
+      trace.calls.push({
+        at_ms: clock() - started, input: usage.input_tokens ?? 0, cache_read: usage.cache_read_input_tokens ?? 0, cache_write: usage.cache_creation_input_tokens ?? 0,
+        ...(line.parent_tool_use_id ? { helper: true as const } : {}),
+      });
+    }
     if (line.type === 'assistant' && !line.parent_tool_use_id) unauthenticated = line.error === 'authentication_failed';
     const events = agentEvents(line);
     if (Array.isArray(line.message?.content)) {
@@ -203,6 +247,7 @@ export function claudeStream(onWriting?: (writing: Writing) => void): ClaudeStre
   return {
     memory: () => memory,
     session: () => session,
+    trace: () => trace,
     push(chunk) {
       pending += chunk;
       const lines = pending.split('\n');
@@ -464,6 +509,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         signal?.removeEventListener('abort', stop);
         const { events, answer, usage } = stream.end();
         emit(events);
+        input.onTrace?.(stream.trace());
         if (usage) onUsage?.({ ...usage, cost_usd: Math.max(0, usage.cost_usd - (input.session?.spentUsd ?? 0)) });
         if (signal?.aborted) return reject(new Error('Ejecución cancelada.'));
         if (foreignMemory) return reject(new FinalError('Claude arrancó con una memoria que no es la de este perfil. La ejecución se detuvo antes de empezar.'));

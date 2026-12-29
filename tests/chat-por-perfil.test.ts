@@ -7,7 +7,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { Context } from '../src/server/context.ts';
 import { createStore } from '../src/server/db.ts';
-import { LimitReachedError, PlainAnswerError, ProviderAuthError, type Usage } from '../src/server/domain.ts';
+import { type AgentTrace, LimitReachedError, PlainAnswerError, ProviderAuthError, type Usage } from '../src/server/domain.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { login, proposal, setup } from './support.ts';
 
@@ -175,18 +175,131 @@ test('se retoma la sesión exacta del hilo mientras su contexto siga vigente', a
   assert.equal(next.input.session?.resume, 'sesion-azul');
   assert.doesNotMatch(next.input.prompt, /Respuesta anterior/);
 
-  // La pieza cambió: la sesión del otro hilo quedó con datos viejos y se reconstruye desde lo guardado.
+  // La pieza cambió: cada hilo sigue en su sesión y recibe solo esa pieza, no la lista ni la conversación.
   ctx.store.updateItem(own.id, { title: 'Título nuevo' });
-  const rebuilt = await turn(`squai/conversations/${green.id}/messages`, 'Sigue verde');
-  assert.equal(rebuilt.input.session?.resume, null);
-  assert.match(rebuilt.input.prompt, /Hilo verde[\s\S]*Respuesta anterior[\s\S]*Sigue verde/);
-  assert.match(rebuilt.input.prompt, /Título nuevo/);
-  assert.doesNotMatch(rebuilt.input.prompt, /Secreto de Squai|Hilo azul/);
+  const told = await turn(`squai/conversations/${green.id}/messages`, 'Hilo verde, sigue');
+  assert.equal(told.input.session?.resume, 'sesion-verde');
+  assert.match(told.input.prompt, /Piezas que cambiaron[\s\S]*Título nuevo[\s\S]*Hilo verde, sigue/);
+  assert.doesNotMatch(told.input.prompt, /Respuesta anterior|Hilo azul|Diario de Ana|## Piezas del perfil/);
+  assert.doesNotMatch((await turn(`squai/conversations/${green.id}/messages`, 'Hilo verde, nada nuevo')).input.prompt, /Título nuevo/, 'lo ya avisado no se repite');
 
-  // Cambiar el copy de un canal también deja vieja la sesión.
+  // Cambiar el copy de un canal también se avisa.
   clock.advance(60_000);
   ctx.store.updatePublication(own.id, 'squai', 'instagram', { copy: 'Copy nuevo' });
-  assert.equal((await turn(`squai/conversations/${green.id}/messages`, 'Otra vez verde')).input.session?.resume, null);
+  const copied = await turn(`squai/conversations/${green.id}/messages`, 'Hilo verde, otra vez');
+  assert.equal(copied.input.session?.resume, 'sesion-verde');
+  assert.match(copied.input.prompt, /Piezas que cambiaron/);
+});
+
+/** Un hilo que ya respondió una vez, cómo seguirlo y por qué se rehízo su sesión, si pasó. */
+async function thread(trace: Partial<AgentTrace> = {}) {
+  const base = await scene();
+  const { ctx, api, asked, state } = base;
+  state.reply = (input) => {
+    input.onTrace?.({ model: 'claude-sonnet-5-5', version: '2.1.358', retries: 0, cache_minutes: 60, calls: [{ at_ms: 1, input: 100, cache_read: 0, cache_write: 9000 }], ...trace });
+    input.onUsage?.(usage('hilo'));
+    return { respuesta: 'Respuesta anterior.', piezas: [] };
+  };
+  const { body } = await api('POST', 'squai/conversations', message('Primera'));
+  await ctx.queue.work('chat');
+  const follow = async (text = 'Sigue') => {
+    await api('POST', `squai/conversations/${body.id}/messages`, message(text));
+    await ctx.queue.work('chat');
+    const { session, prompt } = asked[asked.length - 1];
+    return { resumed: session?.resume === 'hilo', prompt, reason: lastRun(ctx)?.reason ?? '' };
+  };
+  return { ...base, id: body.id as string, first: asked[0].prompt, follow };
+}
+/** Cómo respondió la última ejecución del chat. */
+const lastRun = (ctx: Context) => ctx.store.listJobs().filter(({ action }) => action === 'chat').flatMap(({ id }) => ctx.store.agentRuns.of(id)).sort((a, b) => b.id - a.id)[0];
+
+test('una sesión no se retoma si cambió lo que la rige o si una pieza dejó de existir, y queda dicho por qué', async () => {
+  const cases: [RegExp, (scene: Awaited<ReturnType<typeof thread>>) => void][] = [
+    [/Una pieza ya no está/, ({ ctx, own }) => ctx.store.deleteItem(own.id)],
+    [/estrategia, las fichas o la marca/, ({ ctx }) => ctx.workspace.profile('squai').write('bases', 'estrategia.md', 'Otra estrategia', 'archivos')],
+    [/memoria/, ({ ctx }) => ctx.store.memory.advance('squai')],
+    [/instrucciones del coordinador/, ({ ctx }) => ctx.workspace.files(null).write('agents', 'coordinador.md', '---\nname: coordinador\ndescription: Chat\ntools: Read\n---\n\nOtras.', 'archivos')],
+  ];
+  for (const [reason, change] of cases) {
+    const scene = await thread();
+    scene.clock.advance(1000);
+    change(scene);
+    const { resumed, prompt, reason: said } = await scene.follow();
+    assert.equal(resumed, false, String(reason));
+    assert.match(said, reason);
+    assert.match(prompt, /## Piezas del perfil[\s\S]*Primera[\s\S]*Respuesta anterior[\s\S]*Sigue/);
+  }
+});
+
+test('si cambiaron piezas y la sesión ya no está en caché o es muy larga, se rehace: releerla costaría más', async () => {
+  const cold = await thread();
+  cold.clock.advance(61 * 60_000);
+  assert.equal((await cold.follow()).resumed, true, 'sin cambios se retoma, como siempre');
+  cold.clock.advance(61 * 60_000);
+  cold.ctx.store.updateItem(cold.own.id, { title: 'Otro' });
+  const late = await cold.follow();
+  assert.deepEqual([late.resumed, /un rato sin usarse/.test(late.reason)], [false, true]);
+
+  const long = await thread({ calls: [{ at_ms: 1, input: 1, cache_read: 70_000, cache_write: 10 }] });
+  long.clock.advance(1000);
+  long.ctx.store.updateItem(long.own.id, { title: 'Otro' });
+  assert.match((await long.follow()).reason, /muy larga/);
+});
+
+test('un turno que falla no da por avisado lo que cambió', async () => {
+  const { ctx, clock, own, state, follow } = await thread();
+  const answer = state.reply;
+  clock.advance(1000);
+  ctx.store.updateItem(own.id, { title: 'Título nuevo' });
+  state.reply = () => { throw new LimitReachedError('tope'); };
+  assert.match((await follow()).prompt, /Título nuevo/);
+  state.reply = answer;
+  const next = await follow('De nuevo');
+  assert.equal(next.resumed, true);
+  assert.match(next.prompt, /Título nuevo/);
+});
+
+test('una publicada que ya no cabe en la lista no se da por vigente', async () => {
+  const base = await thread();
+  const { ctx, clock, own, follow } = base;
+  ctx.store.setStatus(own.id, 'publicada', null);
+  assert.match((await follow()).prompt, /"estado":"publicada"/);
+  for (let index = 0; index < 20; index += 1) {
+    clock.advance(1000);
+    ctx.store.setStatus(ctx.store.createItem({ title: `Pub ${index}`, format: 'post', profile_id: 'squai' }).id, 'publicada', null);
+  }
+  const { resumed, prompt } = await follow();
+  assert.equal(resumed, true);
+  assert.match(prompt, new RegExp(`Ya no caben en la lista: ${own.id}\\. Siguen en el perfil`));
+  assert.doesNotMatch((await follow()).prompt, /Ya no caben/);
+});
+
+test('avisando solo los cambios, el coordinador sabe de cada pieza lo mismo que si la sesión empezara ahora', async () => {
+  const { ctx, clock, api, asked, first, follow } = await thread();
+  const known = new Map<string, string>();
+  const read = (prompt: string, title: string) => {
+    const [, text = ''] = prompt.split(`## ${title}\n\n`);
+    for (const line of text.split('\n## ')[0].split('\n').filter((each) => each.startsWith('{"id"'))) known.set((JSON.parse(line) as { id: string }).id, line);
+  };
+  read(first, 'Piezas del perfil');
+  const steps = ['idea', 'produciendo', 'revision', 'aprobada'] as const;
+  for (let round = 0; round < 12; round += 1) {
+    clock.advance(1000);
+    const added = ctx.store.createItem({ title: `Pieza ${round}`, format: 'post', profile_id: 'squai' });
+    if (round % 3 === 0) ctx.store.updateItem(added.id, { scheduled_at: clock.current.toISOString() });
+    if (round % 2) ctx.store.setStatus(added.id, steps[round % steps.length], null);
+    const [some] = [...known.keys()];
+    ctx.store.updateItem(some, { title: `Cambio ${round}` });
+    ctx.store.setStatus(some, steps[(round + 1) % steps.length], null);
+    const { resumed, prompt } = await follow(`Turno ${round}`);
+    assert.equal(resumed, true);
+    read(prompt, 'Piezas que cambiaron desde tu última respuesta');
+    // Otro hilo que empieza en este momento recibe la lista completa.
+    await api('POST', 'squai/conversations', message('Hilo nuevo'));
+    await ctx.queue.work('chat');
+    const fresh = asked[asked.length - 1].prompt.split('## Piezas del perfil\n\n')[1].split('\n## ')[0].split('\n').filter((line) => line.startsWith('{"id"'));
+    assert.deepEqual([...known.values()].sort(), fresh.sort());
+  }
 });
 
 test('si la sesión del proveedor ya no existe, o nunca se guardó, el hilo se reconstruye', async () => {

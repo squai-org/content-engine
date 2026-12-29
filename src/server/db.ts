@@ -44,6 +44,7 @@ import {
 import { createResourceDescriptions, RESOURCE_DESCRIPTIONS_SCHEMA } from './resource-descriptions.ts';
 import { ATTACHMENTS_SCHEMA, createAttachments } from './attachments-store.ts';
 import { CONVERSATIONS_SCHEMA, createConversations } from './conversations.ts';
+import { AGENT_RUNS_SCHEMA, createAgentRuns } from './agent-runs.ts';
 import { createSessions, SESSIONS_SCHEMA } from './session-store.ts';
 import { CONNECTIONS_SCHEMA, createConnections } from './connections-store.ts';
 import { COORDINATION_SCHEMA, createCoordination } from './coordination-store.ts';
@@ -610,6 +611,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(RESOURCE_DESCRIPTIONS_SCHEMA);
   db.exec(CONVERSATIONS_SCHEMA);
   db.exec(SESSIONS_SCHEMA);
+  db.exec(AGENT_RUNS_SCHEMA);
   db.exec(ATTACHMENTS_SCHEMA);
   db.exec(COORDINATION_SCHEMA);
   db.exec(CONNECTIONS_SCHEMA);
@@ -699,6 +701,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'publications', 'copy_version', 'INTEGER', () => firstCopies(db));
   addColumn(db, 'publications', 'format', 'TEXT');
   addColumn(db, 'items', 'final_file', 'TEXT');
+  addColumn(db, 'conversations', 'session_state', 'TEXT');
   addColumn(db, 'assignments', 'target', 'TEXT');
   addColumn(db, 'assignments', 'plan', 'TEXT');
   for (const column of [...USAGE_SUMS, 'session_id']) {
@@ -1356,9 +1359,11 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return (db.prepare(sql).all(...params, limit) as Row[]).map(toLog);
     },
 
-    /** Borra los registros de más de 30 días. */
+    /** Borra los registros y las respuestas de agentes de más de 30 días. */
     pruneLogs(): void {
-      db.prepare('DELETE FROM logs WHERE at < ?').run(new Date(clock().getTime() - LOG_RETENTION_MS).toISOString());
+      const limit = new Date(clock().getTime() - LOG_RETENTION_MS).toISOString();
+      db.prepare('DELETE FROM logs WHERE at < ?').run(limit);
+      db.prepare('DELETE FROM agent_runs WHERE at < ?').run(limit);
     },
 
     addLearning(input: {
@@ -1615,6 +1620,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     /** Los hilos del chat de cada perfil. */
     conversations: createConversations(db, now),
     sessions: createSessions(db, now),
+    agentRuns: createAgentRuns(db, now),
     attachments: createAttachments(db, now),
     /** Lo que el coordinador delega y propone en esos hilos. */
     coordination: createCoordination(db, now),

@@ -93,6 +93,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | 3 MB, 20 segundos (`PAGE_TIMEOUT_MS`) y 5 redirecciones (`MAX_REDIRECTS`) por enlace | `src/server/links.ts` · `PAGE_BYTES` | Técnico: una página que no termina detiene la respuesta |
 | Las ideas de un plan, hasta el tope por planificación del perfil (`max_pieces`) | `src/server/plans.ts` · `max_pieces` | Costo: se cambia en Automatización |
 | 3,5 MB por imagen y 20.000 caracteres por SVG | `src/server/resource-tools.ts` · `MAX_IMAGE_BYTES` | Técnico: el tope de Claude por imagen |
+| 60.000 tokens para seguir en la sesión del hilo cuando cambian piezas, y solo mientras el proveedor la conserva en caché: 5 minutos (`DEFAULT_CACHE_MINUTES`) si no dice cuánto | `src/server/chat.ts` · `SESSION_TOKENS` | Costo: más grande o ya fuera de caché, releerla cuesta más que rehacerla |
 | 40.000 caracteres del hilo | `src/server/chat.ts` · `HISTORY_CHARS` | Costo: lo anterior está en la sesión o se busca |
 | 20 MB y 200.000 caracteres de adjuntos por turno | `src/server/attachments.ts` · `TURN_BYTES` | Técnico |
 | Una respuesta con la forma que la app guarda | `src/server/agents.ts` · `withContract` | Técnico |

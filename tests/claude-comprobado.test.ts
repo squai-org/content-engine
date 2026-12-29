@@ -9,7 +9,7 @@ import type { AgentEvent, ExecutorInput, Writing } from '../src/server/agents.ts
 import { claudeExecutor } from '../src/server/claude.ts';
 import { CHECKED_VERSION, installedVersion, versionNotice } from '../src/server/claude-version.ts';
 import { createStore } from '../src/server/db.ts';
-import { LimitReachedError, SessionLostError } from '../src/server/domain.ts';
+import { type AgentTrace, contextTokens, LimitReachedError, SessionLostError } from '../src/server/domain.ts';
 import { serveTools } from '../src/server/mcp.ts';
 import { saveByPerson } from '../src/server/memory.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
@@ -50,7 +50,11 @@ test('Claude Code real: una sesión se retoma con lo que ya se dijo, también tr
   const onSession = (session: string) => { id = session; };
   await assert.rejects(ask({ prompt: 'PRIMER-ENCARGO', maxTurns: 1, session: { resume: null }, onSession }), LimitReachedError);
   assert.ok(id);
-  await ask({ prompt: 'SIGUE', session: { resume: id }, onSession });
+  const traces: AgentTrace[] = [];
+  await ask({ prompt: 'SIGUE', session: { resume: id }, onSession, onTrace: (trace) => traces.push(trace) });
+  const before = api.requests.length;
+  assert.deepEqual([traces[0].version, traces[0].retries, contextTokens(traces[0].calls) > 0, api.requests.length], [CHECKED_VERSION, 0, true, before]);
+  assert.ok(traces[0].model && traces[0].calls.length);
   assert.match(api.requests.at(-1) ?? '', /PRIMER-ENCARGO[\s\S]*SIGUE/);
   await assert.rejects(ask({ session: { resume: '00000000-0000-4000-8000-000000000000' } }), SessionLostError);
 });

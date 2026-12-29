@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, isBusy, type Job, type JobEvent, jobLabel, tokens, usd } from '../api.ts';
+import { type AgentRun, api, contextTokens, duration, isBusy, type Job, type JobEvent, jobLabel, tokens, usd } from '../api.ts';
 import { Icon, Markdown } from '../ui.tsx';
 
 type Turn =
@@ -126,15 +126,40 @@ function Message({ turn }: { turn: Turn }) {
   );
 }
 
+const SESSION: Record<AgentRun['session'], string> = { 'sin-sesion': '', nueva: 'sesión nueva', retomada: 'sesión retomada', rehecha: 'sesión rehecha' };
+
+/** Con qué respondió un agente y, al abrirlo, lo que leyó en cada llamada a Claude. */
+function RunDetail({ run }: { run: AgentRun }) {
+  const facts = [run.model, run.effort && `esfuerzo ${run.effort}`, run.version && `Claude Code ${run.version}`, SESSION[run.session], duration(run.duration_ms), `${tokens(contextTokens(run.calls))} de contexto`];
+  return (
+    <details className={`msg tool${run.ok ? '' : ' failed'}`}>
+      <summary>
+        <Icon name="bolt" size={14} />
+        <span>{[`Consumo de ${run.agent}`, ...facts].filter(Boolean).join(' · ')}</span>
+      </summary>
+      <pre>
+        {[
+          ...(run.reason ? [run.reason] : []),
+          ...(run.retries ? [`Reintentos de Claude: ${run.retries}`] : []),
+          ...run.calls.map(({ at_ms, input, cache_read, cache_write, helper }) =>
+            `${duration(at_ms)}${helper ? ' · quien ayuda' : ''} · ${tokens(input)} nuevos · ${tokens(cache_read)} de caché · ${tokens(cache_write)} a caché`),
+        ].join('\n') || 'Sin llamadas registradas.'}
+      </pre>
+    </details>
+  );
+}
+
 /** La ejecución elegida y su conversación, que se actualiza sola mientras sigue en curso. */
 export function useConversation(jobId: string | null) {
   const [job, setJob] = useState<Job | null>(null);
   const [events, setEvents] = useState<JobEvent[]>([]);
+  const [runs, setRuns] = useState<AgentRun[]>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
     setJob(null);
     setEvents([]);
+    setRuns([]);
     setError('');
     if (!jobId) return;
     let live = true;
@@ -142,9 +167,10 @@ export function useConversation(jobId: string | null) {
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        const data = await api<{ job: Job; events: JobEvent[] }>(`/jobs/${jobId}?after=${last}`);
+        const data = await api<{ job: Job; events: JobEvent[]; runs: AgentRun[] }>(`/jobs/${jobId}?after=${last}`);
         if (!live) return;
         setJob(data.job);
+        setRuns(data.runs);
         if (data.events.length) {
           last = data.events[data.events.length - 1].id;
           setEvents((current) => [...current, ...data.events]);
@@ -161,10 +187,10 @@ export function useConversation(jobId: string | null) {
     };
   }, [jobId]);
 
-  return { job, events, error };
+  return { job, events, runs, error };
 }
 
-export function Conversation({ job, events }: { job: Job; events: JobEvent[] }) {
+export function Conversation({ job, events, runs }: { job: Job; events: JobEvent[]; runs: AgentRun[] }) {
   const list = useMemo(() => turns(events), [events]);
   const busy = isBusy(job.status);
   return (
@@ -190,6 +216,9 @@ export function Conversation({ job, events }: { job: Job; events: JobEvent[] }) 
       </div>
       {list.map((turn) => (
         <Message key={turn.event.id} turn={turn} />
+      ))}
+      {runs.map((run) => (
+        <RunDetail key={run.id} run={run} />
       ))}
       {job.status === 'running' && (
         <div className="msg assistant">

@@ -20,7 +20,7 @@ export function ItemRuns({ jobs, initial, onAct, onShowLogs }: Props) {
   useEffect(() => {
     if (initial) section.current?.scrollIntoView({ block: 'start' });
   }, [initial]);
-  const { job, events } = useConversation(selected);
+  const { job, events, runs } = useConversation(selected);
   const scroll = useAutoScroll(events.length);
   const busy = job ? isBusy(job.status) : false;
 
@@ -56,7 +56,7 @@ export function ItemRuns({ jobs, initial, onAct, onShowLogs }: Props) {
       {job && (
         <>
           <div className="chat" ref={scroll.ref} onScroll={scroll.onScroll}>
-            <Conversation job={job} events={events} />
+            <Conversation job={job} events={events} runs={runs} />
           </div>
           <button type="button" onClick={() => onShowLogs({ job: job.id })}>
             <Icon name="doc" size={14} />

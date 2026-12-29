@@ -2,6 +2,8 @@
 import { annotationLabel, type AttachmentView, type Format, type ItemView, type Job, type JobStatus, type ResourceKind, type Status } from '../server/domain.ts';
 
 export type {
+  AgentRun,
+  AgentSummary,
   Propuesta,
   ResourceKind,
   VisualResource,
@@ -49,7 +51,7 @@ export type {
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
 export type { Activity, ActivityStep, AttachmentUse, AttachmentView, Card, ConversationSummary, CopyRef, ConversationView, Mention, Output, Pending } from '../server/domain.ts';
-export { ATTACHMENT_MAX_MB, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
+export { ATTACHMENT_MAX_MB, contextTokens, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
 export {
   accountName,
   RESOURCE_KINDS,
@@ -136,6 +138,12 @@ export function usd(amount: number): string {
 /** Tokens en miles ("12,3 k") desde mil. */
 export function tokens(count: number): string {
   return count < 1000 ? String(count) : `${(count / 1000).toLocaleString('es', { maximumFractionDigits: 1 })} k`;
+}
+
+/** Duración corta: «45 s», «3 min 20 s». */
+export function duration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }
 
 export const JOB_LABEL: Record<JobStatus, string> = {
