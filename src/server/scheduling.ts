@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
 import { carouselProblem, formatIn, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
-import { missing } from './final-files.ts';
+import { jpegFor, missing } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
 import type { ActionKind } from './proposals.ts';
@@ -43,9 +43,12 @@ export function output(ctx: Context, item: Item): Output {
   const destinations = pending.map((publication, index) => {
     const { profile_id, network, copy, first_comment, copy_version } = publication;
     const account = accounts[index];
-    return { profile_id, network, copy, first_comment, copy_version, format: formatIn(item, publication), profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()) };
+    return { profile_id, network, copy, first_comment, copy_version, format: formatIn(item, publication), profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()), ...(jpegFor(item, network) && { jpg: true as const }) };
   });
-  const { title, format, iteration, assets, scheduled_at, status } = item;
+  const { title, format, iteration, scheduled_at, status } = item;
+  // Si todos reciben la copia en JPG, se muestra esa: es exactamente lo que sale.
+  const jpeg = destinations.length > 0 && destinations.every(({ jpg }) => jpg) ? item.final_file?.jpeg : undefined;
+  const assets = jpeg ? [jpeg.asset] : item.assets;
   const shown = { title, format, iteration, assets, scheduled_at, destinations };
   const state = [status, accounts.map((account) => account?.accountId), pending.map((publication) => [publication.status, publication.withdrawn])];
   return {

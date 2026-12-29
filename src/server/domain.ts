@@ -290,6 +290,8 @@ export type FinalFile = {
   attachment: string;
   name: string;
   bytes: number;
+  /** La copia en JPG para las redes que no reciben la imagen original. No existe si ningún destino la necesitó. */
+  jpeg?: { asset: string; bytes: number };
   /** Las medidas de una imagen; null en un video. */
   size: { width: number; height: number } | null;
   /** La duración de un video; null en una imagen. */
@@ -1135,7 +1137,8 @@ export type CopyRef = Pick<CopyVersion, 'profile_id' | 'network' | 'number'>;
 export type CopyText = Pick<Publication, 'copy' | 'first_comment'>;
 
 /** Una cuenta donde falta que salga la pieza, con el texto exacto que recibiría. */
-export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean; format: Format };
+/** `jpg`: ese destino recibe la copia en JPG y no el archivo original. */
+export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean; format: Format; jpg?: true };
 /** Lo que saldría de una pieza si la persona lo confirma: el archivo, su versión y cada cuenta con su texto. */
 export type Output = Pick<Item, 'title' | 'format' | 'iteration' | 'assets' | 'scheduled_at'> & {
   /** El perfil dueño. */

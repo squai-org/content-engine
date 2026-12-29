@@ -10,8 +10,8 @@ import { assign, cancel, requireRoom, resume } from './assignments.ts';
 import { attachmentFile } from './attachments.ts';
 import * as channels from './channels.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Assignment, type ChannelId, channelId, type ChannelKey, type FinalFile, type Format, formatIn, InputError, isNetwork, isVideo, type Item, type Job, type Publication, type TextField } from './domain.ts';
-import { isWaiting, missing, STORED_AS, TEXT_FIELDS, textNames, updateFile } from './final-files.ts';
+import { type ActionProposal, type Assignment, type ChannelId, channelId, type ChannelKey, type FinalFile, type Format, formatIn, InputError, isNetwork, isVideo, type Item, type Job, type Network, NETWORK_LABEL, type Publication, type TextField } from './domain.ts';
+import { isWaiting, missing, needsJpeg, STORED_AS, TEXT_FIELDS, textNames, updateFile } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
 import { requirePiece } from './pieces.ts';
@@ -85,11 +85,9 @@ async function measured(ctx: Context, path: string, name: string): Promise<Pick<
 }
 
 /** Pone el archivo como versión nueva de la pieza. Lo que ya estaba aprobado deja de estarlo: era para otro archivo. */
-async function place(ctx: Context, item: Item, source: Source, jpeg: boolean): Promise<Item> {
-  const original = await measured(ctx, source.path, source.name);
-  const extension = jpeg ? '.jpg' : source.extension;
-  const asset = `${item.id}/v${item.iteration + 1}${extension}`;
-  let kept = original;
+async function place(ctx: Context, item: Item, source: Source): Promise<Item> {
+  const kept = await measured(ctx, source.path, source.name);
+  const asset = `${item.id}/v${item.iteration + 1}${source.extension}`;
   const current = ctx.store.getItem(item.id);
   if (!current) throw new InputError('La pieza ya no existe.', 404);
   if (current.status === 'aprobada' || current.status === 'error') lifecycle.edit(ctx, item.id, { status: 'revision' });
@@ -99,17 +97,37 @@ async function place(ctx: Context, item: Item, source: Source, jpeg: boolean): P
     render: async (files) => {
       const target = files.path(asset);
       mkdirSync(dirname(target), { recursive: true });
-      if (jpeg) {
-        await ctx.media.toJpeg(source.path, target);
-        kept = await measured(ctx, target, source.name);
-      } else await copyFile(source.path, target);
+      await copyFile(source.path, target);
       return [asset];
     },
   });
   if (!mediaFolder(ctx.config).has(asset)) throw new InputError('No se pudo guardar el archivo.');
   if (placed.status !== 'revision') ctx.store.setStatus(item.id, 'revision', null);
-  ctx.store.addEvent(item.id, 'archivo', jpeg ? `${source.name}, convertido a JPG` : source.name);
-  return updateFile(ctx, item.id, { ...kept, attachment: source.attachment, name: source.name });
+  ctx.store.addEvent(item.id, 'archivo', source.name);
+  return updateFile(ctx, item.id, { ...kept, jpeg: undefined, attachment: source.attachment, name: source.name });
+}
+
+/**
+ * Deja lista la copia en JPG de la imagen si alguna de esas redes no recibe el original, que queda como llegó. Los
+ * destinos que sí lo reciben no cambian, así que sumar o quitar una red no toca lo que ya se confirmó en otra.
+ */
+export async function convertFor(ctx: Context, id: string, networks: Network[]): Promise<void> {
+  const item = ctx.store.getItem(id);
+  const [original] = item?.assets ?? [];
+  const network = networks.find((each) => original && needsJpeg(each, original));
+  if (!item?.final_file || !network || item.final_file.jpeg || !lifecycle.allowed(item).content) return;
+  const { name } = item.final_file;
+  const media = mediaFolder(ctx.config);
+  const asset = `${id}/v${item.iteration}.jpg`;
+  try {
+    await ctx.media.toJpeg(media.path(original), media.path(asset));
+  } catch (error) {
+    ctx.log.error('archivo', `No se pudo convertir «${name}» a JPG: ${String(error)}`, { item_id: id });
+    throw new InputError(`«${name}» no se pudo convertir a JPG, y ${NETWORK_LABEL[network]} no recibe el original. Inténtalo otra vez o adjunta un JPG.`);
+  }
+  if (ctx.store.getItem(id)?.assets[0] !== original) throw new InputError('El archivo cambió mientras se convertía. Inténtalo otra vez.', 409);
+  updateFile(ctx, id, { jpeg: { asset, bytes: statSync(media.path(asset)).size } });
+  ctx.store.addEvent(id, 'archivo', `${name}, con copia en JPG para ${NETWORK_LABEL[network]}`);
 }
 
 /** Lo que se está escribiendo sobre el archivo anterior empieza otra vez con el nuevo. */
@@ -277,21 +295,21 @@ export async function prepareFile(ctx: Context, origin: Origin, input: Record<st
   const fresh = destinations.filter((destination) => redacted(destination).length && (!known || (lastDraft(ctx, conversation_id, known.id, destination, redacted(destination))?.status ?? 'hecho') === 'hecho'));
   if (fresh.length) requireRoom(ctx, origin, fresh.length);
 
-  const jpeg = input.convertir_a_jpg === true;
   const base = source ?? sourceOf(ctx, owner, (known?.final_file as FinalFile).attachment);
-  if (jpeg && isVideo(base.extension)) throw new InputError('Solo una imagen se convierte a JPG. Para un video, pide el archivo en el formato que hace falta.');
   const replaced = !!known && !!source && source.attachment !== known.final_file?.attachment;
 
   let item = known ?? newPiece(ctx, origin, title, destinations.map(({ key }) => key), base, when);
   try {
-    if (item.iteration === 0 || replaced || (jpeg && extname(item.assets[0] ?? '') !== '.jpg')) item = await place(ctx, item, base, jpeg && base.extension !== '.jpg');
+    if (item.iteration === 0 || replaced) item = await place(ctx, item, base);
+    if (replaced) await rewrite(ctx, item.id);
+    const staying = now.filter((entry) => !lifecycle.isSent(entry) && !removed.some((key) => same(entry, key)));
+    await convertFor(ctx, item.id, [...staying, ...destinations.map(({ key }) => key)].map(({ network }) => network));
   } catch (error) {
     // Sin archivo no hay pieza: la que se acaba de abrir no se queda a medias.
     if (!known) await lifecycle.remove(ctx, item.id);
     throw error;
   }
   const { id } = item;
-  if (replaced) await rewrite(ctx, id);
   for (const { key, story } of destinations) lifecycle.activateChannel(ctx, id, key.profile_id, key.network, story ? 'story' : 'post');
   for (const key of removed) lifecycle.deactivateChannel(ctx, id, key.profile_id, key.network);
   const { waiting = [] } = ctx.store.getItem(id)?.final_file ?? {};

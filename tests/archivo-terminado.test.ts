@@ -3,14 +3,17 @@
  * cada destino con su copy, y nada se confirma mientras falte un dato. Con reloj, cola, proveedor y redes simulados.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
+import type { Context } from '../src/server/context.ts';
 import { type ConversationView, type Item, type ItemView, type Output, zonedToUtc } from '../src/server/domain.ts';
 import { prepareFile } from '../src/server/final-file-preparation.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
+import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { linkedinAccount, login, setup, useTool } from './support.ts';
 
 const at = (date: string, time: string) => zonedToUtc(date, time, 'America/Bogota').toISOString();
@@ -30,6 +33,9 @@ const to = (canal: string, copy: string | null = null, more: Args = {}) => ({
 });
 const written = (canal: string, more: Args = {}) => to(canal, null, { copy_estado: 'redactar', ...more });
 const kept = (canal: string, more: Args = {}) => to(canal, null, { copy_estado: 'igual', ...more });
+
+/** El archivo con que quedó un destino. */
+const sentTo = (ctx: Context, id: string, network: string) => ctx.store.listPublications(id).find((entry) => entry.network === network)?.assets?.[0] ?? '';
 
 /** El hilo de Squai el lunes 29 de marzo de 2027 a las 8:00 de Bogotá, con Instagram y LinkedIn conectados. */
 async function scene() {
@@ -70,7 +76,7 @@ async function scene() {
   const path = 'profiles/squai/conversations';
   /** Un mensaje de la persona, con lo que el coordinador hace en ese turno. */
   const say = async (args: Args | null, attachments: string[] = [], name = 'preparar_archivo') => {
-    turn = args && { name, args: name === 'preparar_archivo' ? { pieza: '', adjunto: '', titulo: 'Taller', cuando: '', destinos: [], quitar: [], convertir_a_jpg: false, ...args } : args };
+    turn = args && { name, args: name === 'preparar_archivo' ? { pieza: '', adjunto: '', titulo: 'Taller', cuando: '', destinos: [], quitar: [], ...args } : args };
     const body = { text: 'Programa esta imagen', key: crypto.randomUUID(), attachments: attachments.map((id) => ({ id, use: 'publicar' })) };
     thread = (await api('POST', thread ? `${path}/${thread}/messages` : path, body)).id;
     await ctx.queue.work('chat');
@@ -96,11 +102,11 @@ test('el caso real: un PNG para Instagram y LinkedIn mañana a las 4 pide solo l
   const png = await attach('taller.png', PNG);
   const first = await say({ adjunto: png, cuando: TOMORROW, destinos: [to('instagram'), to('linkedin')] }, [png]);
   assert.equal(first.propuesta, null);
-  assert.deepEqual(first.falta.map((line) => line.split(':')[0]), ['Squai en Instagram', 'Squai en Instagram', 'Squai en LinkedIn']);
-  assert.match(first.falta.join('\n'), /no recibe PNG[\s\S]*convertirla a JPG[\s\S]*Falta el copy/);
+  assert.deepEqual(first.falta.map((line) => line.split(':')[0]), ['Squai en Instagram', 'Squai en LinkedIn']);
+  assert.doesNotMatch(first.falta.join('\n'), /PNG|JPG/);
   assert.deepEqual([await open(), (await items()).map(({ status }) => status)], [[], ['revision']]);
 
-  const second = await say({ pieza: first.pieza, convertir_a_jpg: true, destinos: [to('instagram', 'Copy de IG\n\n#taller '), to('linkedin', 'Copy de LinkedIn')] });
+  const second = await say({ pieza: first.pieza, destinos: [to('instagram', 'Copy de IG\n\n#taller '), to('linkedin', 'Copy de LinkedIn')] });
   assert.deepEqual(second.falta, []);
   const [card] = await open();
   assert.deepEqual([card.summary.title, card.summary.confirm, card.summary.output?.timezone], ['Programar «Taller» para el martes, 30 de marzo de 2027, 16:00', 'Programar', 'America/Bogota']);
@@ -108,11 +114,14 @@ test('el caso real: un PNG para Instagram y LinkedIn mañana a las 4 pide solo l
   await decide(card.id);
   const [item] = await items();
   assert.deepEqual([item.status, item.scheduled_at], ['aprobada', at('2027-03-30', '16:00')]);
-  assert.match(stored(item.assets[0]).toString(), /^jpg:/);
+  // El original queda como llegó; solo Instagram recibe el JPG, y la tarjeta lo dice.
+  assert.deepEqual(stored(item.assets[0]), PNG);
+  assert.deepEqual(card.summary.output?.destinations.map(({ jpg }) => !!jpg), [true, false]);
   await tick('2027-03-30', '15:59');
   assert.equal(instagram.published.length, 0);
   await tick('2027-03-30', '16:00');
   assert.deepEqual([instagram.published.map(({ caption }) => caption), linkedin.published.map(({ caption }) => caption)], [['Copy de IG\n\n#taller '], ['Copy de LinkedIn']]);
+  assert.deepEqual([stored(sentTo(ctx, item.id, 'instagram')).toString().slice(0, 4), stored(sentTo(ctx, item.id, 'linkedin'))], ['jpg:', PNG]);
   assert.deepEqual(ctx.store.listJobs().map(({ action }) => action).filter((action) => action !== 'chat'), [], 'nadie lo produjo');
 });
 
@@ -280,6 +289,80 @@ test('un destino confirmado sale aunque se sume otro incompleto, y se avisa', as
   assert.deepEqual([ya_confirmados, falta], [['squai/instagram'], ['Squai en LinkedIn: Falta el copy.']]);
   await tick('2027-03-30', '16:00');
   assert.deepEqual([instagram.published.length, linkedin.published.length], [1, 0]);
+});
+
+test('sumar Instagram a un PNG ya programado hace su JPG sin tocar lo confirmado; quitarlo deja solo el original', async () => {
+  const { attach, say, open, decide, call, tick, stored, instagram, linkedin, ctx } = await scene();
+  const png = await attach('taller.png', PNG);
+  const { pieza } = await say({ adjunto: png, cuando: TOMORROW, destinos: [to('linkedin', 'LI')] }, [png]);
+  const file = () => ctx.store.getItem(pieza)?.final_file;
+  assert.equal(file()?.jpeg, undefined, 'LinkedIn recibe PNG: no se convierte nada');
+  await decide((await open())[0].id);
+
+  const added = await say({ pieza, destinos: [to('instagram', 'IG')] });
+  assert.deepEqual([added.falta, added.ya_confirmados, ctx.store.getItem(pieza)?.iteration], [[], ['squai/linkedin'], 1]);
+  assert.match(stored(file()?.jpeg?.asset ?? '').toString(), /^jpg:/);
+  await say({ pieza, quitar: ['squai/instagram'] });
+  assert.deepEqual([(await open()).filter(({ summary }) => summary.output?.destinations.some(({ jpg }) => jpg)).length, ctx.store.getItem(pieza)?.status], [0, 'aprobada']);
+
+  // Desde la pieza, sumar Instagram también lo prepara.
+  assert.equal((await call('PUT', `items/${pieza}/publications/squai/instagram`)).status, 200);
+  await say({ pieza, destinos: [to('instagram', 'IG otra vez')] });
+  await decide((await open())[0].id);
+  await tick('2027-03-30', '16:00');
+  assert.deepEqual([instagram.published.length, linkedin.published.length], [1, 1]);
+  assert.deepEqual([stored(sentTo(ctx, pieza, 'instagram')).toString().slice(0, 4), stored(sentTo(ctx, pieza, 'linkedin'))], ['jpg:', PNG]);
+});
+
+test('sumar Instagram desde la pieza convierte el PNG aunque nadie vuelva al chat', async () => {
+  const { attach, say, call, ctx } = await scene();
+  const png = await attach('taller.png', PNG);
+  const { pieza } = await say({ adjunto: png, cuando: TOMORROW, destinos: [to('linkedin', 'LI')] }, [png]);
+  ctx.media.toJpeg = async () => { throw new Error('sin navegador'); };
+  const failed = await call('PUT', `items/${pieza}/publications/squai/instagram`);
+  assert.match(failed.body.error, /no se pudo convertir a JPG/);
+  assert.equal(ctx.store.listPublications(pieza).length, 1, 'el destino no queda a medias');
+  ctx.media.toJpeg = async (_source, target) => writeFileSync(target, 'jpg:');
+  await call('PUT', `items/${pieza}/publications/squai/instagram`);
+  assert.ok(ctx.store.getItem(pieza)?.final_file?.jpeg);
+});
+
+test('otro archivo descarta el JPG del anterior, y el límite de peso de Instagram se mide sobre el JPG', async () => {
+  const { attach, say, output, stored, ctx } = await scene();
+  const heavy = Buffer.concat([PNG, Buffer.alloc(9 * 1024 * 1024)]);
+  const [one, two, three] = [await attach('uno.png', heavy), await attach('dos.png', PNG), await attach('tres.jpg', JPG)];
+  ctx.media.toJpeg = async (source, target) => writeFileSync(target, `jpg:${readFileSync(source).length}`);
+  const { pieza, falta } = await say({ adjunto: one, cuando: TOMORROW, destinos: [to('instagram', 'IG')] }, [one, two, three]);
+  assert.deepEqual(falta, []);
+  await say({ pieza, adjunto: two });
+  const jpeg = ctx.store.getItem(pieza)?.final_file?.jpeg?.asset ?? '';
+  assert.deepEqual([jpeg, stored(jpeg).toString()], [`${pieza}/v2.jpg`, `jpg:${PNG.length}`]);
+  // Con Instagram solo, la tarjeta enseña el JPG: es lo que sale.
+  assert.deepEqual((await output(pieza)).assets, [jpeg]);
+  await say({ pieza, adjunto: three });
+  assert.deepEqual([ctx.store.getItem(pieza)?.final_file?.jpeg, stored(ctx.store.getItem(pieza)?.assets[0] ?? '')], [undefined, JPG]);
+});
+
+test('la actualización 271 quita la pregunta del JPG a quien ya tenía la 231, sin tocar una frase cambiada', () => {
+  const ASKED = 'hazlo solo si la persona acepta';
+  const run = (edit: (text: string) => string) => {
+    const { ctx } = setup(async () => null, {}, { updates: [201, 231] });
+    const path = join(ctx.workspace.root, '.claude/agents/coordinador.md');
+    const read = () => readFileSync(path, 'utf8');
+    writeFileSync(path, edit(read()));
+    const before = read();
+    const update = WORKSPACE_UPDATES.filter(({ number }) => number === 271);
+    applyWorkspaceUpdates(ctx, update);
+    const after = read();
+    revertWorkspaceUpdate(ctx, 271);
+    assert.equal(read(), before, 'se puede deshacer');
+    return after;
+  };
+  const shipped = run((text) => text);
+  assert.ok(!shipped.includes(ASKED));
+  assert.match(shipped, /copia en JPG/);
+  const mine = 'Pregúntame siempre antes de convertir.';
+  assert.ok(run((text) => text.replace(ASKED, mine)).includes(mine));
 });
 
 test('un video terminado no se toma como la grabación de un reel, ni desde el chat ni desde la pieza', async () => {

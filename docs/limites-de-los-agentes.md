@@ -55,7 +55,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Un aprendizaje queda pendiente | `src/server/learnings.ts` · `propose` | Permiso |
 | Un archivo terminado no se produce ni se edita | `src/server/lifecycle.ts` · `FINAL` | Permiso: la persona pidió publicarlo tal cual |
 | Un archivo terminado no se confirma mientras falte un dato de algún destino | `src/server/final-files.ts` · `missing` | Permiso: la persona aprueba lo que ve completo |
-| El archivo cumple lo que admite cada red; un PNG solo pasa a JPG si la persona acepta | `src/server/final-files.ts` · `fileProblem` | Técnico: la red lo rechazaría |
+| El archivo cumple lo que admite cada red; la red que no recibe la imagen original recibe una copia en JPG, y la tarjeta lo dice | `src/server/final-files.ts` · `fileProblem` | Técnico: la red lo rechazaría |
 
 ## Composición
 
