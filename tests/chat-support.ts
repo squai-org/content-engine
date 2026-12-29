@@ -18,7 +18,7 @@ export async function scene() {
   const results: string[] = [];
   /** Lo que recibió cada ejecución. */
   const inputs: ExecutorInput[] = [];
-  const { ctx, rendered, folderRenders, failRender } = setup(async (input: ExecutorInput) => {
+  const { ctx, rendered, folderRenders, failRender, published, linkedin } = setup(async (input: ExecutorInput) => {
     inputs.push(input);
     if (input.agent !== 'coordinador') {
       const channel = /Canales activos: ([\w-]+\/\w+)/.exec(input.prompt)?.[1];
@@ -73,5 +73,5 @@ export async function scene() {
     assert.equal(item.status, 'preproduccion', item.error ?? '');
     return item;
   };
-  return { ctx, rendered, folderRenders, failRender, results, inputs, call, say, cards, decide, agree, read, piece };
+  return { ctx, rendered, folderRenders, failRender, published, linkedin, results, inputs, call, say, cards, decide, agree, read, piece };
 }

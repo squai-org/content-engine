@@ -208,7 +208,7 @@ async function associate(ctx: Context, profile: string, id: string, upload: Uplo
   }
   const item = ownItem(ctx, profile, upload.item);
   if (upload.target === 'footage') {
-    return { item: await lifecycle.replaceFootage(ctx, item.id, () => media.saveFootage(item.id, extension, stream(whole))) };
+    return { item: await lifecycle.replaceFootage(ctx, item.id, () => media.stageFootage(item.id, extension, stream(whole))) };
   }
   const asset = media.adopt(item.id, extension, whole);
   try {

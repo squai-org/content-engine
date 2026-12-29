@@ -2262,6 +2262,7 @@ export type PreproductionCard = {
   type: 'preproduccion';
   id: string;
   piece: CardPiece;
+  kind: 'motion' | 'reel' | 'story de video';
   /** De qué contenido es lo que se muestra: se aprueba ese o ninguno. */
   version: string;
   /** `esperando`: aprobada, solo le falta el material de la persona. `lista`: ya tiene su primera versión. */

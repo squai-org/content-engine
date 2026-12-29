@@ -90,7 +90,7 @@ test('un reel con video grabado necesita material: se detiene en preproducción 
   const { ctx, folderRenders, rendered } = setup(async () => ({}));
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
   const media = mediaFolder(ctx.config);
-  await lifecycle.replaceFootage(ctx, reel.id, () => media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));
+  await lifecycle.replaceFootage(ctx, reel.id, () => media.stageFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));
   await ctx.queue.work();
 
   const preproducido = ctx.store.getItem(reel.id) as Item;
