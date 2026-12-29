@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { currentFigures } from '../src/server/domain.ts';
-import { extractFigures, unsupportedFigures } from '../src/server/figures.ts';
+import { extractFigures } from '../src/server/learning-figures.ts';
 
 const found = (text: string) => extractFigures(text).map(({ value, unit }) => `${value} ${unit}`);
 
@@ -52,16 +52,6 @@ test('normaliza el formato: espacios, separadores de miles, decimales y sinónim
   assert.equal(key('1 semana'), '1 semanas');
   assert.equal(key('300 alumnos'), key('300 estudiantes'));
   assert.equal(key('5 dias'), key('5 días'));
-});
-
-test('una cifra tiene respaldo si coinciden valor y categoría de unidad', () => {
-  const sources = ['Grupos de hasta 15 personas.', 'Precio: USD 1.200.'];
-  const unsupported = unsupportedFigures(['Somos 15 personas, cobramos $1,200 y duramos 15 semanas. Ahorra 20 %.'], sources);
-  assert.deepEqual(
-    unsupported.map((figure) => figure.text),
-    ['15 semanas', '20 %'],
-  );
-  assert.deepEqual(unsupportedFigures(['20 % y luego 20%'], []).map((figure) => figure.text), ['20 %']);
 });
 
 test('el aviso de cifras es el de la versión actual de la pieza', () => {

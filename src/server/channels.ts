@@ -9,6 +9,7 @@ import {
   type ChannelKey,
   type Format,
   formatFits,
+  namedMetrics,
   performanceOf,
   type Insights,
   InputError,
@@ -131,6 +132,33 @@ export async function insights(ctx: Deps, channel: Channel, refresh = false): Pr
   const fresh = await ctx.networks[channel.network].insights(channel, cached);
   ctx.store.setSetting(insightsKey(channel), fresh);
   return fresh;
+}
+
+/** Muestra cronológica de la cuenta conectada, sin clasificar las publicaciones. */
+export function observations(ctx: Deps, channel: Channel, insights: Insights) {
+  const settings = ctx.store.getPlanning(channel.profile_id);
+  const days = settings.performance_days;
+  const now = ctx.now().getTime();
+  const byLink = new Map(insights.media.map((entry) => [entry.permalink, entry]));
+  const rows = ctx.store.channelPosts(channel).flatMap(({ item_id, permalink }) => {
+    const metrics = byLink.get(permalink);
+    if (!metrics) return [];
+    const at = Date.parse(metrics.timestamp);
+    if (!(at >= now - days * 86_400_000 && at <= now)) return [];
+    const item = ctx.store.getItem(item_id);
+    if (!item || item.profile_id !== channel.profile_id) return [];
+    const { likes, comments, reach, saved, shares, views, unreported } = metrics;
+    return [{
+      pieza: item.id, titulo: item.title, formato: item.format, publicada: metrics.timestamp,
+      lectura: new Date(metrics.measuredAt ?? insights.fetchedAt).toISOString(),
+      ...namedMetrics({
+        likes: unreported?.includes('likes') ? null : likes,
+        comments: unreported?.includes('comments') ? null : comments,
+        reach, saved, shares, views, conversions: item.conversions,
+      }),
+    }];
+  }).sort((a, b) => Date.parse(a.publicada) - Date.parse(b.publicada));
+  return { days, rows, small: rows.length < settings.performance_min_sample };
 }
 
 /** El rendimiento del perfil en su cuenta: lo de otro perfil que salió en ella no cuenta. Sin `days`, los de su planificación. */

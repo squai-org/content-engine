@@ -109,7 +109,7 @@ test('la story de foto se preproduce sin plantilla ni música, espera la foto y 
   assert.deepEqual([last?.width, last?.height], [1080, 1920]);
   // Sabe qué tapan los controles de la red, según el sistema de video del perfil, y mira la foto con una cuadrícula.
   assert.match(placements[0].prompt, /entre x 65 y 1015 y entre y 250 y 1580/);
-  assert.match(placements[0].prompt, /\.capturas\/1-guia\.jpg/);
+  assert.match(placements[0].prompt, /\.capturas[\\/]1-guia\.jpg/);
   assert.match(placements[0].prompt, /Sin caras detectadas/);
   assert.doesNotMatch(placements[0].prompt, /buscar_foto/);
 });
@@ -216,10 +216,10 @@ test('la actualización 137 agrega al sistema de diseño el tamaño del texto de
   writeFileSync(path, without);
 
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 137));
-  const values = ctx.workspace.profile('squai').values(SISTEMA_DE_DISENO);
-  assert.equal(values.number('story_foto.texto_ancho_minimo'), 400);
-  assert.equal(values.number('story_foto.texto_alto_minimo'), 160);
-  assert.equal(values.number('story_foto.texto_alto_sin_ubicacion'), 420);
+  const design = ctx.workspace.profile('squai').read('bases', SISTEMA_DE_DISENO.document)!;
+  assert.match(design, /^story_foto\.texto_ancho_minimo: 400$/m);
+  assert.match(design, /^story_foto\.texto_alto_minimo: 160$/m);
+  assert.match(design, /^story_foto\.texto_alto_sin_ubicacion: 420$/m);
 
   revertWorkspaceUpdate(ctx, 137);
   assert.equal(readFileSync(path, 'utf8'), without);

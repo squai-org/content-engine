@@ -70,7 +70,7 @@ test('el reporte lista las reglas del código que incumple la propuesta', async 
   const bad = { ...proposal, copies: copies(''), slides: [] };
   const { run } = fakeRun({ 'Qué delegar a un agente': bad }, tick);
   const result = await runRegression({ label: 'x', fixtures: [carrusel], workspace: workspace(), run, clock: () => tick.now });
-  assert.deepEqual(result.pieces[0].violations, ['El copy está vacío.', 'Un carrusel necesita entre 4 y 8 láminas.']);
+  assert.deepEqual(result.pieces[0].violations, ['El copy está vacío.', 'Un carrusel necesita al menos dos láminas.']);
 });
 
 test('una pieza cuyo executor falla queda con su error y las demás siguen', async () => {
@@ -134,7 +134,7 @@ test('comparar marca las piezas que solo están en una corrida', async () => {
 
 test('el reporte incluye las cifras sin respaldo de la respuesta', async () => {
   const tick = { now: 0 };
-  const withFigure = { ...proposal, copies: copies('Delegar bien ahorra un 37 % del tiempo.') };
+  const withFigure = { ...proposal, figures: [{ text: '37 %', source: 'ausente.md' }], copies: copies('Delegar bien ahorra un 37 % del tiempo.') };
   const { run } = fakeRun({ 'Qué delegar a un agente': withFigure }, tick);
   const result = await runRegression({ label: 'x', fixtures: [carrusel], workspace: workspace(), run, clock: () => tick.now });
   assert.match(result.pieces[0].violations.join('\n'), /Cifras sin respaldo[^\n]*"37 %"/);

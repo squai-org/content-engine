@@ -204,8 +204,26 @@ test('regenerar conserva las reglas aplicadas de la versión anterior y suma las
   assert.deepEqual((await read()).spec?.rules, [voz, icp]);
 });
 
+test('corregir solo el copy conserva la declaración y el aviso de la lámina intacta sin reintentar', async () => {
+  let revisions = 0;
+  const figures = [{ text: '17 sedes', source: 'ausente.md' }];
+  const { ctx, patch, read } = await inReview(async ({ agent }) => {
+    if (agent === 'productor') return { ...fourSlides, figures, slides: fourSlides.slides.map((slide) => ({ ...slide, body: '17 sedes' })) };
+    revisions++;
+    return { ...rewriteAll(), figures: [] };
+  });
+  assert.equal((await patch({ status: 'ajustes', annotations: [{ target: 'copy', text: 'Más corto.' }] })).status, 200);
+  await ctx.queue.work();
+  const after = await read();
+  assert.equal(revisions, 1);
+  assert.equal(after.iteration, 2);
+  assert.deepEqual(after.spec?.figures, figures);
+  assert.equal(currentFigures(after.events ?? []), '17 sedes');
+});
+
 test('regenerar revisa las cifras solo de la parte pedida; el aviso sigue siendo el de la versión', async () => {
   const withFigure = {
+    figures: [{ text: '3 veces', source: 'ausente.md' }],
     ...fourSlides,
     slides: [fourSlides.slides[0], { ...fourSlides.slides[1], body: '3 veces más rápido.' }, ...fourSlides.slides.slice(2)],
   };
@@ -214,7 +232,7 @@ test('regenerar revisa las cifras solo de la parte pedida; el aviso sigue siendo
   const { ctx, regenerate, read } = await inReview(async ({ agent, prompt }) => {
     if (agent === 'productor') return structuredClone(withFigure);
     revisor.push(prompt);
-    return { ...structuredClone(withFigure), copies: copies(copy) };
+    return { ...structuredClone(withFigure), figures: [{ text: '37 %', source: 'ausente.md' }], copies: copies(copy) };
   });
   const figures = (item: ItemView) => currentFigures(item.events ?? []);
   assert.equal(figures(await read()), '3 veces');

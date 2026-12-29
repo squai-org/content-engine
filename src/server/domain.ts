@@ -31,7 +31,7 @@ export const isVisual = (format: Format): boolean => format !== 'texto';
  */
 export type TemplateNeed = { format: Format; footage?: boolean; backdrop?: boolean };
 
-/** Lo más que pesa una foto de fondo, subida por la persona o bajada de Pexels. */
+/** Lo más que pesa una foto de fondo, subida por la persona o bajada de una fuente autorizada. */
 export const PHOTO_MAX_BYTES = 15 * 1024 * 1024;
 export const PHOTO_TOO_BIG = `La foto pesa más de ${PHOTO_MAX_BYTES / 1024 / 1024} MB.`;
 
@@ -187,11 +187,14 @@ export type Guion = { beats: { role: string; text: string; cta: string; seconds:
 /** La propuesta de composición de un video, en texto libre. Qué partes tiene lo decide la skill que la escribe. */
 export type Propuesta = { titulo: string; texto: string }[];
 
+export type Figure = { text: string; source: string };
+
 /**
  * Lo que propone Claude para el visual de la pieza: las láminas de una plantilla o el guion y la propuesta de un video.
  * Las versiones de video hechas con el motor anterior guardan además campos que nadie lee; solo `guion` se conserva.
  */
 export type Spec = {
+  figures?: Figure[];
   template: string;
   slides: Slide[];
   script: string;
@@ -1667,77 +1670,35 @@ export function normalizeNewItem(input: unknown): NewItemResult {
   };
 }
 
-const EMOJI = /\p{Extended_Pictographic}/gu;
-export const MAX_CAPTION = 2200;
+/** Límites del copy por destino, consultados el 2026-12-29. */
+export const MAX_CAPTION: Record<Network, number> = {
+  // https://support.buffer.com/en-us/articles/using-instagram-with-buffer-YSjg2dXFV8
+  instagram: 2200,
+  // https://www.linkedin.com/help/linkedin/answer/a528176
+  linkedin: 3000,
+};
 export const MAX_HASHTAGS = 30;
 
-/** "un emoji", "2 emojis": la cantidad con su palabra, en singular si es una. */
-function counted(count: number, one: string, many: string): string {
-  return count === 1 ? one : `${count} ${many}`;
-}
-
-export function proposalViolations(format: Format, copy: string, slides: Slide[], rules: DesignRules): string[] {
-  return [...copyViolations(copy, rules), ...slideViolations(format, slides, rules)];
-}
-
-/** Las reglas del copy de un canal: los límites de la red y los emojis del sistema de diseño; vacío si sirve. */
 /** Lo que impide usar un texto, diga lo que diga: no hay nada escrito o no cabe en la red. */
-export function textProblems(copy: string): string[] {
+export function textProblems(copy: string, network: Network): string[] {
   if (!copy.trim()) return ['El copy está vacío.'];
-  return copy.length > MAX_CAPTION ? [`El copy supera ${MAX_CAPTION} caracteres.`] : [];
+  return copyLimitProblems(copy, network);
 }
 
-export function copyViolations(copy: string, rules: DesignRules): string[] {
-  const problems = textProblems(copy);
-  if ((copy.match(EMOJI) ?? []).length > rules.copyEmojis) {
-    problems.push(rules.copyEmojis ? `El copy admite máximo ${counted(rules.copyEmojis, 'un emoji', 'emojis')}.` : 'El copy no admite emojis.');
+export function copyLimitProblems(copy: string, network: Network): string[] {
+  const max = MAX_CAPTION[network];
+  if (copy.length > max) return [`El copy supera el límite de ${NETWORK_LABEL[network]} de ${max} caracteres (tiene ${copy.length}).`];
+  if (network === 'instagram' && (copy.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > MAX_HASHTAGS) {
+    return [`Instagram recibe hasta ${MAX_HASHTAGS} hashtags.`];
   }
-  if ((copy.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > MAX_HASHTAGS) {
-    problems.push(`El copy supera ${MAX_HASHTAGS} hashtags.`);
-  }
-  return problems;
+  return [];
 }
 
-/** Los emojis del texto de la pieza visual (láminas o guion), según el sistema de diseño. */
-export function visualEmojiViolations(text: string, rules: DesignRules): string[] {
-  if ((text.match(EMOJI) ?? []).length <= rules.visualEmojis) return [];
-  return [rules.visualEmojis ? `La pieza visual admite máximo ${counted(rules.visualEmojis, 'un emoji', 'emojis')}.` : 'La pieza visual no admite emojis.'];
-}
-
-/** Las reglas de la pieza visual: los emojis y la cantidad de láminas del formato. Qué dice cada una lo decide quien la escribe. */
-export function slideViolations(format: Format, slides: Slide[], rules: DesignRules): string[] {
-  const visualText = slides
-    .map((slide) => `${slide.kicker} ${slide.title} ${slide.body} ${slide.note ?? ''} ${slide.source ?? ''}`)
-    .join(' ');
-  const problems = visualEmojiViolations(visualText, rules);
-  const count = rules.slides[format];
-  if (count && (slides.length < count.min || slides.length > count.max)) {
-    problems.push(
-      count.min === count.max
-        ? `Un ${format} necesita exactamente ${counted(count.min, 'una lámina', 'láminas')}.`
-        : `Un ${format} necesita entre ${count.min} y ${count.max} láminas.`,
-    );
-  }
-  if (format === 'texto' && slides.length) problems.push('Un texto es solo copy: no lleva láminas.');
-  return problems;
-}
-
-/** La única fuente de fotos que no sube la persona: su licencia permite publicarlas. */
-export const PEXELS_PHOTO = /^https:\/\/images\.pexels\.com\/photos\/\d+\//;
-
-/**
- * Las reglas de copy y láminas que llegan al agente: las mismas con las que el servidor valida.
- */
-export function designBrief(format: Format, rules: DesignRules): string {
-  const count = rules.slides[format];
-  return [
-    'Reglas del sistema de diseño:',
-    `- El copy lleva ${rules.copyEmojis ? `máximo ${counted(rules.copyEmojis, 'un emoji', 'emojis')}` : 'ningún emoji'}.`,
-    format === 'texto' ? '' : `- La pieza visual ${rules.visualEmojis ? `lleva máximo ${counted(rules.visualEmojis, 'un emoji', 'emojis')}` : 'no lleva emojis'}.`,
-    count ? `- Un ${format} lleva ${count.min === count.max ? counted(count.min, 'una lámina', 'láminas') : `de ${count.min} a ${count.max} láminas`}.` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
+/** Estructura del formato y límites de publicación. */
+export function slideProblem(format: Format, count: number, networks: Network[]): string {
+  if (format === 'carrusel') return count < 2 ? 'Un carrusel necesita al menos dos láminas.' : carouselProblem(count, networks);
+  if ((format === 'post' || format === 'story') && count !== 1) return `Un ${format} necesita exactamente una lámina.`;
+  return format === 'texto' && count ? 'Un texto es solo copy: no lleva láminas.' : '';
 }
 
 /** El texto sin tildes ni otras marcas diacríticas: "Situación" → "Situacion". */
@@ -1850,62 +1811,11 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
   },
 };
 
-/** Los formatos cuya cantidad de láminas dice el sistema de diseño: un texto no lleva láminas. */
-const SLIDE_FORMATS: readonly Format[] = FORMATS.filter((format) => format !== 'texto');
-
-/**
- * El bloque de valores del sistema de diseño de cada perfil (`sistema-de-diseno.md`): los emojis del copy y de
- * la pieza visual, las láminas de cada formato. Los límites de cada red siguen en el código. `titulo_con_foto.*` y `story_foto.*` ya no se
- * leen, porque el productor compone mirando la pieza, ni `cta.*`, porque qué pide una pieza lo decide una skill de su perfil;
- * se aceptan porque los documentos de antes las traen.
- */
-export const SISTEMA_DE_DISENO: ValueSchema = {
-  document: 'sistema-de-diseno.md',
-  retired: /^cta\./,
-  keys: {
-    'copy.emojis_maximos': 'numero',
-    'visual.emojis_maximos': 'numero',
-    'laminas.*': 'rango',
-    'titulo_con_foto.resaltados': 'numero',
-    'titulo_con_foto.palabras_por_resaltado': 'rango',
-    'story_foto.texto_ancho_minimo': 'numero',
-    'story_foto.texto_alto_minimo': 'numero',
-    'story_foto.texto_alto_sin_ubicacion': 'numero',
-  },
-  check(values) {
-    const problems: string[] = [];
-    for (const format of values.names('laminas.')) {
-      if (!SLIDE_FORMATS.includes(format as Format)) {
-        problems.push(`laminas.${format} no es un formato con láminas: ${SLIDE_FORMATS.join(', ')}.`);
-      }
-    }
-    for (const key of ['copy.emojis_maximos', 'visual.emojis_maximos']) {
-      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 0)) problems.push(`${key} es un entero desde 0.`);
-    }
-    return problems;
-  },
-};
-
-/** Las reglas de copy y láminas de un perfil, leídas del bloque de valores de su sistema de diseño. */
-export type DesignRules = {
-  copyEmojis: number;
-  visualEmojis: number;
-  /** Las láminas de cada formato que el documento limita; el que no aparece no tiene límite. */
-  slides: Partial<Record<Format, Range>>;
-};
-
-export function designRules(values: Values): DesignRules {
-  const formats = values.names('laminas.');
-  if (!formats.length) values.missing('laminas.*');
-  return {
-    copyEmojis: values.number('copy.emojis_maximos'),
-    visualEmojis: values.number('visual.emojis_maximos'),
-    slides: Object.fromEntries(formats.map((format) => [format, values.range(`laminas.${format}`)])),
-  };
-}
+/** Las migraciones históricas conservan la ruta. Las preferencias se leen como parte de la marca. */
+export const SISTEMA_DE_DISENO = { document: 'sistema-de-diseno.md' };
 
 /** Los bloques de valores que se validan al guardar su documento desde Archivos. */
-export const VALUE_SCHEMAS: readonly ValueSchema[] = [SISTEMA_DE_VIDEO, SISTEMA_DE_DISENO];
+export const VALUE_SCHEMAS: readonly ValueSchema[] = [SISTEMA_DE_VIDEO];
 
 export const decimal = (value: number) => String(Math.round(value * 100) / 100).replace('.', ',');
 

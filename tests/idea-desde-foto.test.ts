@@ -111,6 +111,7 @@ test('una pieza nace de una foto sin título: el planner mira la foto y completa
   // El planner recibe la foto para mirarla, no una transcripción.
   const [input] = planner;
   assert.match(input.prompt, /Read/);
+  assert.doesNotMatch(input.prompt, /corto y, si suman|no repita su composición/);
   assert.ok(input.prompt.includes(completa.footage.split('/').pop() as string), 'el prompt nombra la foto');
   assert.ok(input.dirs?.length, 'el planner puede leer la carpeta de la foto');
   assert.doesNotMatch(input.prompt, /Transcripción/);

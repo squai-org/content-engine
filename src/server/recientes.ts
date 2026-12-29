@@ -64,7 +64,7 @@ export function recentPieces(ctx: RecentContext, profile: string, { except, open
   });
   const how = open === 'abrir' ? 'Con `abrir` ves cada una completa, con su imagen.' : 'Las que tienen `imagen` se miran con `Read`.';
   return {
-    text: `Lo último que hizo el perfil, para que esta pieza no repita su composición, su gancho ni su estructura. ${how}\n${lines.join('\n')}`,
+    text: `Lo último que hizo el perfil. ${how}\n${lines.join('\n')}`,
     dirs: open === 'ruta' ? [...new Set(pieces.flatMap(({ image }) => (image ? [dirname(image)] : [])))] : [],
   };
 }
