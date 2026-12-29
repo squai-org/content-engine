@@ -168,7 +168,7 @@ Un hilo del chat de un perfil, con su título, sus mensajes y las piezas y los r
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
 **Actividad de una respuesta**:
-Lo que el hilo muestra mientras el coordinador responde: qué hace ahora, los **pasos** que ya dio con lo que encontró en cada uno, su razonamiento resumido y la respuesta a medida que la escribe. Un paso existe porque una herramienta de la app corrió; ningún avance se calcula. Al responder queda plegada sobre la respuesta, y si se detiene o falla dice en qué quedó. Ver [ADR 0015](docs/adr/0015-actividad-en-vivo-del-chat.md).
+Lo que el hilo muestra mientras el coordinador responde: qué hace ahora, los **pasos** que ya dio con lo que encontró en cada uno, las **notas** cortas que dice entre uno y otro y la respuesta a medida que la escribe. Un paso existe porque una herramienta de la app corrió; ningún avance se calcula. Al responder queda cerrada en una línea sobre la respuesta, y si se detiene o falla dice en qué quedó. Su razonamiento no se muestra. Ver [ADR 0015](docs/adr/0015-actividad-en-vivo-del-chat.md) y [ADR 0023](docs/adr/0023-trabajo-de-la-ia-y-respuesta.md).
 _Avoid_: thinking, cargando, procesando
 
 **Cita**:

@@ -1,6 +1,6 @@
 /**
  * Lo que hace el coordinador mientras responde, para que la persona lo vea en el hilo: los pasos que da con las herramientas
- * de la app, el resumen de su razonamiento y la respuesta a medida que la escribe. Todo sale de lo que pasa de verdad: un
+ * de la app, lo que dice entre uno y otro y la respuesta a medida que la escribe. Todo sale de lo que pasa de verdad: un
  * paso existe porque la herramienta corrió, y ningún avance se calcula. Vive en memoria y al terminar queda con el mensaje.
  */
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -11,10 +11,10 @@ import type { Activity, ActivityStep, Job } from './domain.ts';
 import type { Tool } from './mcp.ts';
 import { ownPiece } from './pieces.ts';
 
-/** Cuánto del razonamiento se guarda y se muestra, desde lo más reciente. */
-const THOUGHT_CHARS = 20_000;
 /** Lo que se cita de un pedido del agente, como lo que buscó. */
 const QUOTE_CHARS = 60;
+/** Una nota es una o dos frases; lo que se pase de aquí ya no lo es. */
+const NOTE_CHARS = 400;
 /** Sin cambios, cada cuánto se avisa igual: mantiene abierta la conexión y nota si la persona se fue. */
 const BEAT_MS = 10_000;
 /** Lo menos que pasa entre dos avisos: el texto llega más seguido de lo que se alcanza a leer. */
@@ -36,10 +36,10 @@ type Titles = (id: unknown) => string;
 
 const count = (total: unknown, one: string, many: string) => `${Number(total) || 0} ${Number(total) === 1 ? one : many}`;
 const text = (value: unknown) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
-function quote(value: unknown): string {
-  const line = text(value);
-  return `«${line.length > QUOTE_CHARS ? `${line.slice(0, QUOTE_CHARS - 1).trimEnd()}…` : line}»`;
-}
+const short = (line: string, max: number) => (line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line);
+const quote = (value: unknown) => `«${short(text(value), QUOTE_CHARS)}»`;
+/** Lo que dijo antes de un paso, en una línea y sin marcas. Con forma de JSON es la respuesta escrita como texto. */
+const noteOf = (said: string) => (/^\s*(\{|```)/.test(said) ? '' : short(text(said.replace(/\*\*|`/g, '')), NOTE_CHARS));
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
 function day(value: unknown): string {
   const [, month, date] = /^\d{4}-(\d{2})-(\d{2})/.exec(text(value)) ?? [];
@@ -165,8 +165,8 @@ export type Tracker = {
   view(): Activity;
   /** Espera a que haya algo después de `seen`; devuelve por dónde va. */
   after(seen: number, wait: number, signal?: AbortSignal): Promise<number>;
-  /** Lo que queda con el mensaje. `reply`: lo que respondió, o null si no llegó a responder. */
-  end(reply: string | null): Activity;
+  /** Lo que queda con el mensaje. Si no llegó a responder, también en qué quedó. */
+  end(answered: boolean): Activity;
   close(): void;
 };
 
@@ -176,11 +176,12 @@ const trackersOf = ({ store }: Context) => trackers.get(store) ?? trackers.set(s
 /** Sigue la respuesta de un mensaje. `answerOf` saca el texto para la persona de la respuesta a medias. */
 export function track(ctx: Context, profile: string, message: number, answerOf: (json: string) => string): Tracker {
   const title = titlesOf(ctx, profile);
-  const pieces = ctx.store.listItems().filter(({ profile_id }) => profile_id === profile).length;
-  const opening = `Leyendo tu mensaje${pieces ? ` y ${pieces === 1 ? 'la pieza' : `las ${pieces} piezas`} del perfil` : ''}`;
   const started = performance.now();
   const steps: (ActivityStep & Pick<Story, 'looks'>)[] = [];
-  const thoughts = new Map<number, string>();
+  /** Lo que ha dicho desde el último paso. Se cuenta solo si da otro: sin él, es la respuesta o su despedida. */
+  const said = new Map<number, string>();
+  /** Hasta qué bloque se contó: lo que llegue tarde de uno ya contado no se repite. */
+  let told = -1;
   let answer: string | null = null;
   let version = 0;
   const waiting = new Set<() => void>();
@@ -194,26 +195,11 @@ export function track(ctx: Context, profile: string, message: number, answerOf: 
     if (running) return running.text;
     if (answer !== null) return 'Escribiendo la respuesta';
     const last = steps.at(-1);
-    return last ? (last.looks ? AFTER_LOOKING : 'Preparando la respuesta') : opening;
-  }
-
-  /** `reply` no se repite aquí: el coordinador a veces responde con texto suelto, que llega como un comentario. */
-  function reasoning(reply: string | null = null): string[] {
-    const kept: string[] = [];
-    let room = THOUGHT_CHARS;
-    for (const thought of [...thoughts.values()].reverse()) {
-      const trimmed = thought.trim();
-      // Un comentario con forma de JSON es la respuesta escrita como texto, no algo para leer aquí.
-      if (!trimmed || trimmed === reply || /^(\{|```)/.test(trimmed)) continue;
-      if (room <= 0) break;
-      kept.unshift(trimmed.slice(-room));
-      room -= trimmed.length;
-    }
-    return kept;
+    return last ? (last.looks ? AFTER_LOOKING : 'Preparando la respuesta') : 'Leyendo tu mensaje';
   }
 
   const seconds = () => Math.round((performance.now() - started) / 1000);
-  const told = ({ id, text, status }: ActivityStep): ActivityStep => ({ id, text, status });
+  const shown = ({ id, text, status }: ActivityStep): ActivityStep => ({ id, text, status });
 
   const tracker: Tracker = {
     watch: (tools) =>
@@ -221,6 +207,9 @@ export function track(ctx: Context, profile: string, message: number, answerOf: 
         ...tool,
         async run(args) {
           const { doing, done, looks } = storyOf(tool.name, args, title);
+          for (const note of [...said.values()].map(noteOf)) if (note) steps.push({ id: steps.length + 1, text: note, status: 'nota' });
+          told = Math.max(told, ...said.keys());
+          said.clear();
           const step: (typeof steps)[number] = { id: steps.length + 1, text: doing, status: 'en-curso', looks };
           steps.push(step);
           changed();
@@ -237,16 +226,20 @@ export function track(ctx: Context, profile: string, message: number, answerOf: 
         },
       })),
     restart() {
-      thoughts.clear();
+      said.clear();
+      told = -1;
       answer = null;
       changed();
     },
     write({ kind, block, text }) {
-      if (kind === 'respuesta') answer = answerOf(text);
-      else thoughts.set(block, text);
+      if (kind === 'nota') {
+        if (block > told) said.set(block, text);
+        return;
+      }
+      answer = answerOf(text);
       changed();
     },
-    view: () => ({ now: now(), steps: steps.map(told), thoughts: reasoning(), text: answer ?? '', seconds: seconds() }),
+    view: () => ({ now: now(), steps: steps.map(shown), text: answer ?? '', seconds: seconds() }),
     after: (seen, wait, signal) =>
       new Promise((done) => {
         const finish = () => {
@@ -260,10 +253,9 @@ export function track(ctx: Context, profile: string, message: number, answerOf: 
         signal?.addEventListener('abort', finish, { once: true });
         if (version > seen || signal?.aborted) finish();
       }),
-    end: (reply) => ({
-      now: reply === null ? now() : null,
-      steps: steps.filter(({ status }) => status !== 'en-curso').map(told),
-      thoughts: reasoning(reply),
+    end: (answered) => ({
+      now: answered ? null : now(),
+      steps: steps.filter(({ status }) => status !== 'en-curso').map(shown),
       text: '',
       seconds: seconds(),
     }),
@@ -278,7 +270,7 @@ export function track(ctx: Context, profile: string, message: number, answerOf: 
 
 /** Cómo va la respuesta de un mensaje que la espera. */
 export const current = (ctx: Context, message: number): Activity =>
-  trackersOf(ctx).get(message)?.view() ?? { now: 'En cola para responder', steps: [], thoughts: [], text: '', seconds: 0 };
+  trackersOf(ctx).get(message)?.view() ?? { now: 'En cola para responder', steps: [], text: '', seconds: 0 };
 
 /** Al cortar `signal` deja de esperar, sin fallar. */
 const pause = (ms: number, signal: AbortSignal) => sleep(ms, undefined, { signal }).catch(() => undefined);

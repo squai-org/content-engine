@@ -1,4 +1,4 @@
-/** El recorrido de una respuesta en vivo, en el navegador: pasos, razonamiento, texto que se escribe, detener y sin conexión (#194). */
+/** El recorrido de una respuesta en vivo, en el navegador: notas, pasos, texto que se escribe, detener y sin conexión (#194). */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -24,7 +24,9 @@ function gate() {
   return { open, passed };
 }
 
-test('El chat muestra en vivo lo que hace el coordinador y lo deja plegado al responder', {
+const HECHO = ['Voy a mirar qué piezas hablan de agentes.', 'Buscó «agentes» en las piezas: 1 resultado', 'Abriendo una pieza: no se pudo'];
+
+test('El chat muestra en vivo lo que hace el coordinador y lo deja cerrado sobre la respuesta', {
   skip: shell ? false : 'no hay headless shell de playwright', timeout: 240_000,
 }, async (t) => {
   const webDir = mkdtempSync(join(tmpdir(), 'ce-web-'));
@@ -36,7 +38,7 @@ test('El chat muestra en vivo lo que hace el coordinador y lo deja plegado al re
     stopped.catch(() => {});
     const wait = (index: number) => Promise.race([gates[index].passed, stopped]);
     await wait(0);
-    write('razonamiento', 0, 'Primero miro qué piezas hablan de agentes.\n\nDespués reviso si alguna ya tiene fecha.');
+    write('nota', 0, 'Voy a mirar qué piezas hablan de agentes.');
     await wait(1);
     await useTool(input, 'buscar', { texto: 'agentes', seccion: 'piezas' });
     await useTool(input, 'abrir', { id: 'piezas:no-existe' });
@@ -63,7 +65,7 @@ test('El chat muestra en vivo lo que hace el coordinador y lo deja plegado al re
   await page.route('**/*', (route) => (new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()));
   const box = page.getByRole('textbox', { name: 'Mensaje' });
   const now = page.locator('.sq-actividad-ahora [role=status]');
-  const steps = page.getByRole('list', { name: 'Pasos' });
+  const steps = page.getByRole('list', { name: 'Lo que hizo' });
   const writing = page.locator('.sq-chat-escribiendo');
   const turn = page.locator('.sq-chat-turno').last();
   const shot = async (name: string) => {
@@ -107,35 +109,22 @@ test('El chat muestra en vivo lo que hace el coordinador y lo deja plegado al re
 
   let work: Promise<unknown>;
 
-  await step('qué hace ahora', 'dice que lee el mensaje y las piezas, con la barra y el tiempo', async () => {
+  await step('qué hace ahora', 'dice que lee el mensaje, con la barra y el tiempo', async () => {
     work = ask('¿Qué falta?');
-    await now.getByText('Leyendo tu mensaje y la pieza del perfil').waitFor();
+    await now.getByText('Leyendo tu mensaje', { exact: true }).waitFor();
     await page.locator('.sq-actividad .sq-progreso').waitFor();
     await page.locator('.sq-actividad-tiempo').getByText(/^\d+ s$/).waitFor();
     assert.equal(await steps.count(), 0);
     await shot('leyendo');
   });
 
-  await step('razonamiento', 'asoma mientras piensa y se abre entero con el teclado', async () => {
+  await step('pasos', 'la nota va antes de lo que anuncia, cada paso dice qué encontró, y el que falló también se ve', async () => {
     gates[0].open();
-    await page.locator('.sq-actividad-asomo').getByText('Primero miro qué piezas').waitFor();
-    await shot('razonando');
-    const toggle = page.getByRole('button', { name: 'Ver el razonamiento' });
-    await toggle.focus();
-    await page.keyboard.press('Enter');
-    const hide = page.getByRole('button', { name: 'Ocultar el razonamiento' });
-    assert.equal(await hide.getAttribute('aria-expanded'), 'true');
-    await page.locator('.sq-actividad-razones').getByText('Después reviso si alguna ya tiene fecha.').waitFor();
-    assert.equal(await page.locator('.sq-actividad-asomo').count(), 0);
-    await page.keyboard.press('Enter');
-    await toggle.waitFor();
-  });
-
-  await step('pasos', 'cada uno dice qué encontró, y el que falló también se ve', async () => {
     gates[1].open();
     await steps.getByText('Buscó «agentes» en las piezas: 1 resultado').waitFor();
     await steps.getByText('Abriendo una pieza: no se pudo').waitFor();
     await now.getByText('Revisando lo que encontró').waitFor();
+    assert.deepEqual(await steps.getByRole('listitem').allTextContents(), HECHO);
     await shot('pasos');
   });
 
@@ -145,30 +134,35 @@ test('El chat muestra en vivo lo que hace el coordinador y lo deja plegado al re
     assert.equal(await writing.getAttribute('aria-busy'), 'true');
     assert.doesNotMatch((await writing.textContent())!, /\*|\{/);
     await now.getByText('Escribiendo la respuesta').waitFor();
-    assert.equal(await page.locator('.sq-actividad-asomo').count(), 0);
-    // La respuesta pesa más que los pasos, y los pasos más que el botón y el tiempo.
+    assert.equal(await steps.count(), 0, 'lo que hizo se recoge con la primera palabra');
+    // La respuesta pesa más que el trabajo.
     const size = (selector: string) => page.locator(selector).first().evaluate((node) => getComputedStyle(node).fontSize);
     assert.deepEqual(
-      await Promise.all(['.sq-chat-de-persona > p', '.sq-chat-escribiendo p', '.sq-actividad-pasos li', '.sq-actividad-tiempo', '.sq-actividad .sq-chat-ver'].map(size)),
-      ['16px', '16px', '14px', '12px', '12px'],
+      await Promise.all(['.sq-chat-de-persona > p', '.sq-chat-escribiendo p', '.sq-actividad-ahora p', '.sq-actividad-tiempo'].map(size)),
+      ['16px', '16px', '14px', '14px'],
     );
     await page.getByRole('button', { name: 'Detener' }).waitFor();
     await shot('escribiendo');
   });
 
-  await step('respondido', 'la respuesta queda completa y los pasos, plegados sobre ella', async () => {
+  await step('respondido', 'la respuesta queda completa y lo que hizo, cerrado en una línea sobre ella', async () => {
     gates[3].open();
     await work;
     await page.getByRole('log').getByText('Falta producirla esta semana.').waitFor();
     await writing.waitFor({ state: 'detached' });
     assert.equal(await page.locator('.sq-progreso').count(), 0);
-    const summary = page.getByRole('button', { name: /^2 pasos en / });
+    const summary = page.getByRole('button', { name: /^Trabajó \d+ s$/ });
     assert.equal(await summary.getAttribute('aria-expanded'), 'false');
+    assert.equal(await summary.evaluate((node) => getComputedStyle(node).fontSize), '14px');
+    // La raya queda entre el trabajo y la respuesta.
+    const [line, reply] = await Promise.all([page.locator('.sq-actividad-raya').boundingBox(), page.locator('.sq-chat-de-coordinador').boundingBox()]);
+    assert.ok(line!.height === 1 && line!.y < reply!.y);
     await shot('respondido');
     await page.reload();
-    await summary.click();
-    await steps.getByText('Buscó «agentes» en las piezas: 1 resultado').waitFor();
-    await page.locator('.sq-actividad-razones').getByText('Primero miro qué piezas').waitFor();
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    await steps.waitFor();
+    assert.deepEqual(await steps.getByRole('listitem').allTextContents(), HECHO);
     await shot('respondido-abierto');
   });
 
@@ -176,11 +170,11 @@ test('El chat muestra en vivo lo que hace el coordinador y lo deja plegado al re
     work = ask('Otra vez');
     gates[0].open();
     gates[1].open();
-    await turn.getByRole('list', { name: 'Pasos' }).waitFor();
+    await turn.getByRole('list', { name: 'Lo que hizo' }).waitFor();
     await page.getByRole('button', { name: 'Detener' }).click();
     await work;
     await page.getByRole('alert').getByText('La respuesta se detuvo.').waitFor();
-    await turn.getByText('Quedó en: Revisando lo que encontró').waitFor();
+    await turn.getByText('Detenido en: Revisando lo que encontró').waitFor();
     assert.equal(await turn.locator('.sq-progreso').count(), 0);
     await shot('detenida');
   });

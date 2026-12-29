@@ -15,8 +15,12 @@ export type StreamEvent = {
 /** Con esta herramienta entrega Claude Code la respuesta que pide `--json-schema`. */
 const ANSWER_TOOL = 'StructuredOutput';
 
+/**
+ * Las notas de avance llegan en un bloque de pensamiento propio, o en uno de texto; el razonamiento llega vacío.
+ * https://platform.claude.com/docs/en/build-with-claude/thinking/progress-updates
+ */
 const kindOf = ({ type, name }: NonNullable<StreamEvent['content_block']>): Writing['kind'] | null =>
-  type === 'thinking' ? 'razonamiento' : type === 'text' ? 'comentario' : type === 'tool_use' && name === ANSWER_TOOL ? 'respuesta' : null;
+  type === 'thinking' || type === 'text' ? 'nota' : type === 'tool_use' && name === ANSWER_TOOL ? 'respuesta' : null;
 
 /** Avisa con todo lo que lleva el bloque, no con el trozo: perder o repetir un aviso no descuadra el texto. */
 export function writingReader(emit: (writing: Writing) => void): (event: StreamEvent) => void {
