@@ -19,6 +19,7 @@ import {
   type Assignment,
   type Card,
   type Conversation,
+  channelId,
   type ConversationView,
   FinalError,
   InputError,
@@ -37,6 +38,7 @@ import {
   type Reference,
 } from './domain.ts';
 import * as editorial from './editorial.ts';
+import * as finalFiles from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { ideas, repeats } from './memory-notes.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
@@ -75,7 +77,7 @@ type Reply = { respuesta?: unknown; piezas?: unknown };
 
 function pendingReason(ctx: Context, item: ItemView): string | null {
   if (item.status === 'error') return 'Resolver el error';
-  if (item.status === 'revision') return 'Revisar la versión';
+  if (item.status === 'revision') return item.final_file && finalFiles.missing(ctx, item).length ? 'Completar los datos para publicarla' : 'Revisar la versión';
   if (item.status === 'preproduccion') return item.allowed.approve ? 'Aprobar la preproducción' : null;
   if (item.status === 'esperando-material') return 'Subir el material';
   if (item.active_channels.some(({ status }) => status === 'error' || status === 'esperando-reconexion')) return 'Revisar la publicación';
@@ -216,13 +218,15 @@ function piecesText(ctx: Context, profile: string): string {
   const pieces = [...all.filter((item) => item.status !== 'publicada'), ...published.slice(0, MAX_PUBLISHED)].slice(0, MAX_PIECES);
   const lines = pieces.map((piece) => {
     const item = lifecycle.view(ctx, piece);
-    const need = item.status === 'publicada' ? null : materialNeed(item);
+    const need = item.status === 'publicada' || item.final_file ? null : materialNeed(item);
     return JSON.stringify({
       id: item.id,
       titulo: item.title,
       formato: item.format,
       estado: item.status,
       espera_de_la_persona: pendingReason(ctx, item),
+      // Un archivo ya hecho: qué se pidió con él y qué falta para confirmarlo.
+      archivo_terminado: item.final_file ? { nombre: item.final_file.name, adjunto: item.final_file.attachment, pedida_para: item.final_file.when, destinos: item.active_channels.map(channelId), falta: finalFiles.missing(ctx, item) } : undefined,
       // Lo que aporta la persona, para no pedirle otra vez lo que ya entregó.
       material: need ? { tipo: need, entregado: !missingMaterial(item) } : undefined,
       fecha: item.scheduled_at && localTime(ctx, new Date(item.scheduled_at)),

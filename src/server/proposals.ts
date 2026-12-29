@@ -9,6 +9,7 @@ import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
 import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, isVisual, type Item, NETWORK_LABEL, spokenSlides } from './domain.ts';
 import { changeFiles } from './file-changes.ts';
+import { missing } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { undoMemory } from './memory.ts';
 import { photoStory } from './photo-stories.ts';
@@ -340,10 +341,15 @@ export function reviewable(ctx: Context, item: Item): CopyRef | null {
   return text ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number } : null;
 }
 
+/** Si la tarjeta de un archivo terminado muestra algo que ya no es lo que saldría, o a algún destino le falta un dato. */
+const outdated = (ctx: Context, { kind, status, profile_id, payload, expected_version }: ActionProposal, item: Item | null): boolean =>
+  status === 'propuesta' && !!item?.final_file && (missing(ctx, item).length > 0 || ACTION_KINDS[kind]?.version?.(ctx, profile_id, payload) !== expected_version);
+
 export function card(ctx: Context, proposal: ActionProposal): Card {
-  const { id, kind, summary, status, error, outcome, profile_id, item_id } = proposal;
+  const { id, kind, summary, outcome, profile_id, item_id } = proposal;
   const text = summary.output?.destinations.find(({ copy_version }) => copy_version !== null);
   const item = ownPiece(ctx, profile_id, item_id);
+  const [status, error] = outdated(ctx, proposal, item) ? ['vencida' as const, STALE] : [proposal.status, proposal.error];
   const work = item && workOf(ctx, proposal, item);
   const copy = text
     ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number }

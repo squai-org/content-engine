@@ -3,9 +3,9 @@
  * las veces que haga falta, y solo cuando a ningún destino le falta nada deja la propuesta que la persona confirma.
  * Guardar los datos nunca aprueba, programa ni publica.
  */
-import { statSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { assign, resume } from './assignments.ts';
 import { attachmentFile } from './attachments.ts';
 import * as channels from './channels.ts';
@@ -88,10 +88,8 @@ async function measured(ctx: Context, path: string, name: string): Promise<Pick<
 /** Pone el archivo como versión nueva de la pieza. Lo que ya estaba aprobado deja de estarlo: era para otro archivo. */
 async function place(ctx: Context, item: Item, source: Source, jpeg: boolean): Promise<Item> {
   const original = await measured(ctx, source.path, source.name);
-  const media = mediaFolder(ctx.config);
   const extension = jpeg ? '.jpg' : source.extension;
   const asset = `${item.id}/v${item.iteration + 1}${extension}`;
-  // Se deja fuera de la carpeta de la pieza hasta tenerlo entero: así nadie ve una versión a medias.
   let kept = original;
   const current = ctx.store.getItem(item.id);
   if (!current) throw new InputError('La pieza ya no existe.', 404);
@@ -101,6 +99,7 @@ async function place(ctx: Context, item: Item, source: Source, jpeg: boolean): P
     spec: SPEC,
     render: async (files) => {
       const target = files.path(asset);
+      mkdirSync(dirname(target), { recursive: true });
       if (jpeg) {
         await ctx.media.toJpeg(source.path, target);
         kept = await measured(ctx, target, source.name);
@@ -108,7 +107,7 @@ async function place(ctx: Context, item: Item, source: Source, jpeg: boolean): P
       return [asset];
     },
   });
-  if (!media.has(asset)) throw new InputError('No se pudo guardar el archivo.');
+  if (!mediaFolder(ctx.config).has(asset)) throw new InputError('No se pudo guardar el archivo.');
   const file = placed.final_file as FinalFile;
   if (placed.status !== 'revision') ctx.store.setStatus(item.id, 'revision', null);
   ctx.store.addEvent(item.id, 'archivo', jpeg ? `${source.name}, convertido a JPG` : source.name);
@@ -120,11 +119,15 @@ function setFormats(ctx: Context, item: Item, stories: Map<ChannelId, boolean>):
   const video = !IMAGE_EXTENSIONS.includes(extname(item.assets[0] ?? ''));
   const feed: Format = video ? 'reel' : 'post';
   const publications = ctx.store.listPublications(item.id);
-  const wanted = publications.map((publication) => (stories.get(channelId(publication)) ?? formatIn(item, publication) === 'story') ? 'story' as const : feed);
+  const wanted = publications.map((publication): Format => {
+    const now = formatIn(item, publication);
+    if (lifecycle.isSent(publication)) return now;
+    return stories.get(channelId(publication)) ?? now === 'story' ? 'story' : feed;
+  });
   const format = wanted.every((each) => each === 'story') ? 'story' : feed;
   publications.forEach((publication, index) => {
     const own = wanted[index] === format ? null : wanted[index];
-    if (own !== publication.format && !lifecycle.isSent(publication)) ctx.store.updatePublication(item.id, publication.profile_id, publication.network, { format: own });
+    if (own !== publication.format) ctx.store.updatePublication(item.id, publication.profile_id, publication.network, { format: own });
   });
   return ctx.store.updateItem(item.id, { format, story_material: video ? 'video' : 'foto' });
 }
@@ -216,22 +219,19 @@ export type Preparation = { pieza: string; titulo: string; falta: string[]; enca
 
 /** Crea o completa la pieza con lo que se sabe hasta ahora. Repetir el mismo pedido no la duplica. */
 export async function prepareFile(ctx: Context, origin: Origin, input: Record<string, unknown>): Promise<Preparation> {
-  const { profile_id: owner, conversation_id, message_id } = origin;
+  const { profile_id: owner, conversation_id } = origin;
   const attachment = text(input.adjunto).trim();
   if (attachment && !ctx.store.conversations.hasAttachment(conversation_id, attachment)) throw new InputError('Ese archivo no se envió en este hilo. Pide que lo adjunten aquí; no uses otro en su lugar.');
   const source = attachment ? sourceOf(ctx, owner, attachment) : null;
-  const known = text(input.pieza).trim()
-    ? requirePiece(ctx, owner, text(input.pieza).trim())
-    // Un turno cortado se repite entero: su archivo ya tiene pieza.
-    : ctx.store.listItems().find((item) => item.message_id === message_id && item.profile_id === owner && item.final_file?.attachment === attachment) ?? null;
+  const destinations = list(input.destinos).map((entry) => readDestination(owner, entry));
+  const removed = list(input.quitar).map((entry) => readChannel(owner, entry));
+  if (new Set([...destinations.map(({ key }) => key), ...removed].map(channelId)).size !== destinations.length + removed.length) throw new InputError('Hay un destino repetido.');
+  const known = text(input.pieza).trim() ? requirePiece(ctx, owner, text(input.pieza).trim()) : alreadyOpen(ctx, origin, attachment, destinations);
   if (known && !known.final_file) throw new InputError(`«${known.title}» no es un archivo terminado: usa \`proponer_publicacion\`.`, 409);
   if (known && !lifecycle.allowed(known).content) throw new InputError(`«${known.title}» ya no se puede cambiar: está en ${known.status}.`, 409);
   if (!known && !source) throw new InputError('Falta el archivo. Pide que lo adjunten; no uses otra pieza en su lugar.');
   const title = known?.title || text(input.titulo).trim() || (source as Source).name;
 
-  const destinations = list(input.destinos).map((entry) => readDestination(owner, entry));
-  const removed = list(input.quitar).map((entry) => readChannel(owner, entry));
-  if (new Set([...destinations.map(({ key }) => key), ...removed].map(channelId)).size !== destinations.length + removed.length) throw new InputError('Hay un destino repetido.');
   const now = known ? ctx.store.listPublications(known.id) : [];
   for (const destination of destinations) checkDestination(ctx, known, destination, owner, now.find((entry) => same(entry, destination.key)));
   for (const key of removed) if (!now.some((entry) => same(entry, key))) throw new InputError(`La pieza no sale en ${channelId(key)}.`, 404);
@@ -254,9 +254,10 @@ export async function prepareFile(ctx: Context, origin: Origin, input: Record<st
     throw error;
   }
   const { id } = item;
-  for (const { key } of destinations) lifecycle.activateChannel(ctx, id, key.profile_id, key.network);
+  for (const { key, story } of destinations) lifecycle.activateChannel(ctx, id, key.profile_id, key.network, story ? 'story' : 'post');
   for (const key of removed) lifecycle.deactivateChannel(ctx, id, key.profile_id, key.network);
-  setFormats(ctx, item, new Map(destinations.flatMap(({ key, story }) => (story === null ? [] : [[channelId(key), story] as const]))));
+  // Un destino nuevo sin formato sale como publicación; uno que ya estaba sigue como estaba.
+  setFormats(ctx, item, new Map(destinations.flatMap(({ key, story }) => (story === null && now.some((entry) => same(entry, key)) ? [] : [[channelId(key), story ?? false] as const]))));
   if (when) ctx.store.updateItem(id, { final_file: { ...(ctx.store.getItem(id)?.final_file as FinalFile), when } });
   const drafts = destinations.flatMap((destination) => {
     const fields = saveTexts(ctx, id, destination);
@@ -265,6 +266,15 @@ export async function prepareFile(ctx: Context, origin: Origin, input: Record<st
   const { proposal, problems } = offer(ctx, origin, ctx.store.getItem(id) as Item);
   return { pieza: id, titulo: title, falta: problems, encargos: drafts.map((each) => ({ encargo: each.id, estado: each.status })), propuesta: proposal?.id ?? null };
 }
+
+/**
+ * La pieza que este hilo ya abrió con ese archivo para alguno de esos destinos y todavía se puede cambiar: un turno
+ * cortado se repite entero. El mismo archivo para otra red es otra pieza: puede salir en otra fecha.
+ */
+const alreadyOpen = (ctx: Context, { profile_id, conversation_id }: Origin, attachment: string, destinations: Destination[]): Item | null =>
+  ctx.store.listItems().find((item) =>
+    item.conversation_id === conversation_id && item.profile_id === profile_id && item.final_file?.attachment === attachment && lifecycle.allowed(item).content &&
+    ctx.store.listPublications(item.id).some((entry) => destinations.some(({ key }) => same(entry, key)))) ?? null;
 
 /** La pieza de un archivo, marcada desde el primer momento: ninguna automatización la toma por una idea. */
 function newPiece(ctx: Context, { profile_id, conversation_id, message_id }: Origin, title: string, keys: ChannelKey[], source: Source, when: string): Item {

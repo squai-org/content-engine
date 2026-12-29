@@ -8,6 +8,7 @@ import {
   type Assignment,
   type CopyText,
   type CopyVersion,
+  isVideo,
   isVisual,
   type ChannelCopy,
   DAY_MS,
@@ -126,6 +127,7 @@ function enter(ctx: Context, item: Item, status: Status, error: string | null = 
 }
 
 function fireAutomations(ctx: Context, item: Item): void {
+  if (item.final_file) return;
   for (const hook of automations.onStatus(ctx.store, item.status)) {
     const current = ctx.store.getItem(item.id);
     if (!current || !RUNNABLE_FROM[hook.action].includes(current.status)) continue;
@@ -140,6 +142,8 @@ function fireAutomations(ctx: Context, item: Item): void {
     if (job) automations.logFired(ctx, hook, { item_id: item.id, job_id: job.id });
   }
 }
+
+const FINAL = 'Es un archivo terminado: no se produce ni se edita. Para cambiarlo, adjunta otro en el chat.';
 
 /** Encola la acción de una automatización o de una subida; si no puede, lo deja como aviso en el historial. */
 function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null {
@@ -190,7 +194,7 @@ function queueRun(
   item: Item,
   target: RegenerationTarget | null = null,
 ): Job | null {
-  if (item.final_file) throw new LifecycleError('Es un archivo terminado: no se produce ni se edita. Para cambiarlo, adjunta otro en el chat.', 409);
+  if (item.final_file) throw new LifecycleError(FINAL, 409);
   const agent = agentFor(ctx, action);
   // Una regeneración no necesita anotación: sin ella, el revisor propone otra versión de esa parte.
   if (action === 'revise' && target === null && !item.annotations.length) {
@@ -761,7 +765,7 @@ export function regenerate(ctx: Context, id: string, target: RegenerationTarget)
 
 /** Las versiones guardadas que todavía se pueden volver a dibujar, de la primera a la última. */
 export function redrawable(ctx: Context, item: Item): number[] {
-  if (item.cleaned_at) return [];
+  if (item.cleaned_at || item.final_file) return [];
   const folder = compositionFolder(ctx.config);
   const media = mediaFolder(ctx.config);
   return ctx.store.listItemVersions(item.id).filter(({ iteration, insumos, spec }) => {
@@ -1071,13 +1075,13 @@ function publicationOf(ctx: Context, id: string, profile: string, network: Netwo
 }
 
 /** Activa la pieza en un canal conectado donde puede salir: queda una publicación vacía para su copy. */
-export function activateChannel(ctx: Context, id: string, profile: string, network: Network): Item {
+export function activateChannel(ctx: Context, id: string, profile: string, network: Network, format?: Format): Item {
   const item = channelsEditable(ctx, id);
   if (ctx.store.listPublications(id).some((entry) => entry.profile_id === profile && entry.network === network)) return item;
   const owner = ctx.store.getProfile(item.profile_id);
   const target = ctx.store.getProfile(profile);
   if (!owner || !target) throw new LifecycleError('No existe ese perfil.', 404);
-  const refused = channels.refusal(ctx, owner, { profile_id: profile, network }, item.format);
+  const refused = channels.refusal(ctx, owner, { profile_id: profile, network }, format ?? item.format);
   if (refused) throw new LifecycleError(refused, 409);
   ctx.store.addPublication(id, profile, network);
   // Lo que se suma a una pieza ya aprobada lleva la misma salida que sus demás destinos, pero nadie lo confirmó todavía.
@@ -1357,6 +1361,7 @@ function soundCredits(ctx: Context, item: Item, received: string[]): SoundCredit
 export function attach(ctx: Context, id: string, asset: string, append: boolean): Item {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (item.final_file) throw new LifecycleError(FINAL, 409);
   const updated = edit(ctx, id, { assets: append ? [...item.assets, asset] : [asset] });
   ctx.store.addEvent(id, 'archivo', asset);
   return updated;
@@ -1395,7 +1400,7 @@ function publicationAssets(ctx: Context, id: string): string[] {
 
 /** Lo que no se borra al cambiar de versión: lo que tiene cada publicación y las láminas de cada versión, para compararlas. */
 const keptAssets = (ctx: Context, id: string): string[] =>
-  [...publicationAssets(ctx, id), ...ctx.store.listItemVersions(id).flatMap(({ assets }) => assets.filter((asset) => !asset.endsWith('.mp4')))];
+  [...publicationAssets(ctx, id), ...ctx.store.listItemVersions(id).flatMap(({ assets }) => assets.filter((asset) => !isVideo(asset)))];
 
 /**
  * Guarda la versión siguiente de la pieza. En este orden: renderiza, se detiene si la ejecución
