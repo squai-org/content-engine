@@ -9,7 +9,6 @@ import { createLabel, Plan } from './Plan.tsx';
 import { Preproduccion } from './Preproduccion.tsx';
 import { Progreso } from './Progreso.tsx';
 import { Resultados } from './Resultados.tsx';
-import { Salida } from './Salida.tsx';
 import { Eleccion, Selector } from './Selector.tsx';
 import './Tarjetas.css';
 
@@ -159,7 +158,6 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
         {work?.notices.map((notice) => <p key={notice} className="sq-tarjeta-pedido cuerpo">{notice}</p>)}
         {done && <p className="nota">{stage(piece)}</p>}
         {status === 'propuesta' && summary.sample && summary.sample.length > 0 && <Muestra images={summary.sample} />}
-        {status === 'propuesta' && summary.output && <Salida output={summary.output} />}
         {status === 'propuesta' && summary.choices && (
           <Eleccion label={summary.choices.label}>
             <Selector label={summary.choices.label} value={choice ?? summary.choices.value} options={summary.choices.options} onChange={setChoice} />

@@ -95,10 +95,11 @@ const ofProfile = ({ store }: Pick<Context, 'store'>, profile: string, status: L
  * Deja pendiente lo que propone el revisor al aplicar ajustes, en el perfil de la pieza; vacío no
  * propone nada. Lo que ya espera decisión no se repite, y lo que la persona descartó o retiró no se vuelve a proponer.
  */
-export function propose(ctx: Pick<Context, 'store'>, item: Item, text: string, scopeKind: unknown, reason = ''): Learning | null {
+export function propose(ctx: Pick<Context, 'store' | 'workspace'>, item: Item, text: string, scopeKind: unknown, reason = ''): Learning | null {
   const value = clean(text);
   if (!value || repeats(value, ctx.store.memory.forgotten(item.profile_id))) return null;
   if (ofProfile(ctx, item.profile_id, 'aprobado').some((learning) => learning.text === value && applies(learning, item))) return null;
+  if (ofProfile(ctx, item.profile_id, 'promovido').some((learning) => learning.text === value && applies(learning, item) && stillPromoted(ctx, learning))) return null;
   const scope = suggestedScope(scopeKind, item);
   const waiting = ofProfile(ctx, item.profile_id, 'pendiente').find((learning) => sameScope(learning.scope, scope) && repeats(value, [learning.text]));
   return waiting ?? ctx.store.addLearning({ text: value, scope, profile_id: item.profile_id, status: 'pendiente', item_id: item.id, reason });
@@ -212,14 +213,14 @@ export type Approval = {
  * fusionarlo; si el perfil ya tiene `learningsLimit` activos, pide promover o archivar uno.
  */
 export function approve(ctx: Ctx, id: number, input: Approval): Learning {
-  const learning = approved(ctx, id, input);
+  const learning = applyApproval(ctx, id, input);
   // Lo que la persona aprueba deja de contar como quitado, y la tarjeta que siga abierta en otro hilo ya no espera nada.
   ctx.store.memory.recall(learning.profile_id, [learning.text]);
   ctx.store.coordination.closeOpen(learning.profile_id, learningTarget(id), 'confirmada', `«${learning.text}»\nYa está en Memoria.`);
   return learning;
 }
 
-function approved(ctx: Ctx, id: number, input: Approval): Learning {
+function applyApproval(ctx: Ctx, id: number, input: Approval): Learning {
   const learning = find(ctx, id, ['pendiente']);
   if (input.merge != null) {
     const target = find(ctx, Number(input.merge), ['aprobado']);

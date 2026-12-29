@@ -14,7 +14,7 @@ Quien compone recibía las plantillas del formato como una lista de nombres de a
 - **Se cita como `plantilla:<id>-v<n>`**, con el número de su historial. El nombre es una etiqueta. Lo que cita una pieza se fija con sus insumos, y una plantilla retirada sigue sirviendo mientras su historial la conserve.
 - **Un diseño guardado lleva todas sus láminas** y lo que ellas usan, dentro del mismo archivo. No se convierte en campos: conserva los textos de la pieza de la que salió y quien compone los cambia. La hoja de marca no se copia, para que siga la vigente. Una foto que no es de la Biblioteca se guarda como recurso oculto.
 - **Guardar es una propuesta** del ADR 0006. El nombre repetido se rechaza: la persona elige otro nombre o una versión nueva. Antes de guardar se dibuja para comprobar que sirve.
-- **Quien compone elige.** Recibe el contexto y una muestra dibujada de cada plantilla del formato, y trae otras con `abrir_plantilla`. El código no puntúa, ordena ni recomienda. Cómo se decide está en la skill de láminas y en el coordinador, que cambia la actualización 221.
+- **Quien compone elige.** Recibe el contexto y una muestra dibujada de cada plantilla del formato, y trae otras con `abrir_plantilla`. El código no puntúa, ordena ni recomienda. Cómo se decide está en la skill de láminas y en el coordinador, que cambia la actualización 276.
 - **Una plantilla citada que falta no se reemplaza.** Desde el hilo no se propone la producción hasta resolverlo. En una ejecución automática la pieza se compone sin ella y lo avisa.
 
 ## Alternativas

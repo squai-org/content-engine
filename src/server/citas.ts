@@ -7,7 +7,7 @@ import type { Context } from './context.ts';
 import { InputError, type Item, type Mention, type Publication, type Reference, type VisualResource } from './domain.ts';
 import { mediaFolder } from './media.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
-import { savedTemplate, sheetOf, templateCites } from './plantillas.ts';
+import { replaceTemplateCites, savedTemplate, sheetOf, templateCites } from './plantillas.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -124,10 +124,10 @@ export const missingTemplates = (ctx: Context, profile: string, text: string) =>
 
 /** Las plantillas citadas, por su nombre y su versión. */
 const withTemplateNames = (ctx: Context, profile: string, text: string): string =>
-  templateCites(text).reduce((all, each) => {
+  replaceTemplateCites(text, (each) => {
     const html = savedTemplate(ctx.workspace.profile(profile), each);
-    return html === null ? all : all.replaceAll(each.cite, `la plantilla «${sheetOf(each.id, html).name}», versión ${each.version}`);
-  }, text);
+    return html === null ? each.cite : `la plantilla «${sheetOf(each.id, html).name}», versión ${each.version}`;
+  });
 
 /** Comprueba lo que cita una indicación antes de ponerla en marcha. */
 export function requireCited(ctx: Context, profile: string, text: string, self?: string): void {

@@ -22,7 +22,7 @@ const NEVER = 'Empezar siempre con una broma.';
 
 test('Un aprendizaje se guarda, se descarta o se promueve en su hilo y se ve en Memoria del perfil', options, async (t) => {
   let rule = '';
-  const { page, url, ctx } = await openApp(t, ['Lago'], {}, async (_page, ctx) => {
+  const { page, url, ctx } = await openApp(t, ['Lago'], { hasTouch: true }, async (_page, ctx) => {
     ctx.executor = async (input: ExecutorInput) => {
       await useTool(input, 'proponer_aprendizaje', { propuesta: '', texto: rule, alcance: 'formato', valor: 'carrusel', pieza: '', motivo: 'Lo pidió la persona.', destino: '' });
       return { respuesta: 'Decídelo en la tarjeta.', piezas: [] };
@@ -99,7 +99,20 @@ test('Un aprendizaje se guarda, se descarta o se promueve en su hilo y se ve en 
   await page.keyboard.press('Enter');
   await step('queda elegido el documento', true, async () => (await where.innerText()).includes('Guía de voz y tono'));
   await shot(page, '06-destino-elegido');
-  await card.getByRole('button', { name: 'Guardar', exact: true }).click();
+  const save = card.getByRole('button', { name: 'Guardar', exact: true });
+  const pending = new Promise<import('playwright-core').Route>((resolve) => {
+    void page.route('**/proposals/*/confirm', (route) => resolve(route), { times: 1 });
+  });
+  await save.tap();
+  const request = await pending;
+  await step('mientras se guarda no se puede repetir ni descartar', [true, true], async () => [
+    await save.isDisabled(), await card.getByRole('button', { name: 'Descartar' }).isDisabled(),
+  ]);
+  await request.fulfill({ status: 409, json: { error: 'No se pudo guardar el aprendizaje.' } });
+  await step('el error permite volver a intentar', [true, true], async () => [
+    (await text()).includes('No se pudo guardar el aprendizaje.'), await save.isEnabled(),
+  ]);
+  await save.tap();
   await step('dice en qué documento quedó', true, async () => (await text()).includes('Guardado en «Guía de voz y tono»'));
   assert.match(ctx.workspace.profile('squai').read('bases', 'voz-y-tono.md') ?? '', /Tono formal\.\n\n- Solo en piezas de formato carrusel: Usar frases cortas\.\n$/);
   assert.doesNotMatch(ctx.workspace.profile('lago').read('bases', 'voz-y-tono.md') ?? '', /frases cortas/);

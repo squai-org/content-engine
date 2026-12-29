@@ -6,6 +6,7 @@
 import { approveEdit } from './youtube.ts';
 import { pieceOf } from './assignments.ts';
 import { changeLogo } from './brand.ts';
+import { replaceTemplateCites, savedTemplate } from './plantillas.ts';
 import { citedPieces, missingNotice, missingTemplates, requireCited, retiredResources, withCitedNames } from './citas.ts';
 import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
@@ -175,7 +176,8 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
       lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : [{ target: 'general' as const, text }])] });
     } else {
       // La persona ya decidió qué hacer sin la plantilla que falta: su cita deja de pedirse.
-      const before = missingTemplates(ctx, item.profile_id, item.message).reduce((text, { cite, id: name }) => text.replaceAll(cite, `la plantilla «${name}», que ya no está`), item.message);
+      const files = ctx.workspace.profile(item.profile_id);
+      const before = replaceTemplateCites(item.message, (ref) => savedTemplate(files, ref) === null ? `la plantilla retirada (${ref.id}, versión ${ref.version})` : ref.cite);
       lifecycle.edit(ctx, id, { message: [before, `Solo en ${slides.length ? spokenSlides(slides) : 'esta pieza'}: ${text}`].filter(Boolean).join('\n\n') });
     }
     lifecycle.keepCited(ctx, id);

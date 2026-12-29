@@ -142,11 +142,24 @@ test('promover lo escribe una sola vez en el documento del perfil que se elige, 
   const from = inputs.length;
   lifecycle.approve(ctx, underway.id);
   await ctx.queue.work();
-  await correct(underway.id, 'Portada más corta');
+  assert.deepEqual(await lessons(await correct(underway.id, 'Portada más corta')), [], 'no vuelve a ofrecer una regla vigente en el documento');
   const work = inputs.slice(from).filter(({ agent }) => agent !== 'coordinador');
   assert.ok(work.length && work.every(({ prompt }) => !prompt.includes(RULE)));
   assert.match((await memory()).find(({ title }) => title === RULE)?.detail ?? '', /voz y tono/);
   assert.equal(await receives(), true);
+});
+
+test('promover una corrección reemplaza el aprendizaje parecido del mismo alcance', async () => {
+  const { ready, correct, lessons, decide, lesson, call, read, learnings } = await scene();
+  const [first] = await lessons(await correct((await ready('Primera')).id));
+  await decide(first.id, 'confirm');
+  lesson.learning = 'Cerrar cada pieza con una pregunta cercana y breve.';
+  const [second] = await lessons(await correct((await ready('Segunda')).id));
+  assert.ok(second.summary.detail.includes(RULE));
+  const result = await call('POST', `/profiles/squai/proposals/${second.id}/confirm`, { choice: 'bases/voz-y-tono.md' });
+  assert.equal(result.body.status, 'confirmada');
+  assert.ok((await read()).includes(lesson.learning));
+  assert.ok(!(await learnings()).some(({ status }) => status === 'aprobado'));
 });
 
 test('una regla dictada en el chat queda propuesta, se cambia sin duplicarse y rige solo al guardarla', async () => {

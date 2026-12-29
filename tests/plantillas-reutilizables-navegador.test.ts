@@ -41,7 +41,7 @@ for (const format of ['post', 'carrusel'] as const) {
     let reply: { error?: string; propuesta?: string } = {};
     let make: (dir: string, titles: string[]) => object | void = () => {};
     let prompt = '';
-    const { page, ctx, url } = await openApp(t, ['Acme'], {}, async (_page, ctx) => {
+    const { page, ctx, url } = await openApp(t, ['Acme'], { hasTouch: true }, async (_page, ctx) => {
       ctx.renderSlides = slidesRenderer(headlessShell());
       // La producción la confirma la persona en el hilo.
       ctx.store.updateHook('producir-propuesta', { enabled: false });
@@ -143,7 +143,7 @@ for (const format of ['post', 'carrusel'] as const) {
     await step('avisa que el nombre ya existe', true, async () => feed.getByText(/Ya hay una plantilla «Idea con contraste»/).first().isVisible());
     await ask('Que sea una versión nueva', 'proponer_plantilla', saving(other, { reemplaza: 'plantilla:idea-con-contraste-v1' }));
     const renewed = feed.getByRole('region', { name: 'Guardar una versión nueva de la plantilla «Idea con contraste»' });
-    await renewed.getByRole('button', { name: 'Guardar versión nueva' }).click();
+    await renewed.getByRole('button', { name: 'Guardar versión nueva' }).tap();
     await step('queda como versión 2', true, async () => renewed.getByText('versión 2').isVisible());
 
     // La versión previa sigue sirviendo, junto a la vigente y a otra con el orden del catálogo invertido.

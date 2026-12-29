@@ -170,6 +170,8 @@ test('una pieza aprobada conserva la plantilla que citó aunque su historial se 
   const { hash } = captureInsumos(ctx, item);
   const html = files.read('templates', 'idea-con-contraste.html');
   const [cite] = templateCites(item.message);
+  const { withCitedNames } = await import('../src/server/citas.ts');
+  assert.equal(withCitedNames(ctx, 'squai', `${cite.cite} y ${cite.cite}2`), `la plantilla «Idea con contraste», versión 1 y ${cite.cite}2`);
   for (let index = 0; index < 60; index += 1) files.write('templates', 'idea-con-contraste.html', `${html}<!-- ${index} -->`, 'archivos');
   assert.equal(citedTemplate(ctx, { ...item, insumos: hash }, cite), html);
 });
@@ -201,12 +203,19 @@ test('un diseño guardado se lee igual que se escribió, y sus rutas siguen sirv
   assert.match(readFileSync(join(dir, 'plantillas/a-v1/lamina-1.html'), 'utf8'), /href="plantillas\/a-v1\/estilos\/a\.css"/);
 });
 
-test('la actualización 221 enseña a elegir por contexto, una vez y sin tocar lo demás', () => {
+test('un workspace nuevo enseña al productor a usar las plantillas desde la primera composición', () => {
+  const { ctx } = setup(async () => null);
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number >= 201));
+  const skill = readFileSync(join(ctx.workspace.root, '.claude/skills/composicion-de-laminas/SKILL.md'), 'utf8');
+  assert.match(skill, /## Plantillas[\s\S]*abrir_plantilla/);
+});
+
+test('la actualización 276 enseña a elegir por contexto, una vez y sin tocar lo demás', () => {
   const { ctx } = setup(async () => null);
   const path = join(ctx.workspace.root, '.claude/agents/coordinador.md');
   mkdirSync(join(path, '..'), { recursive: true });
   writeFileSync(path, '---\nname: coordinador\n---\n\nLo mío.\n');
-  const update = WORKSPACE_UPDATES.filter(({ number }) => number === 221);
+  const update = WORKSPACE_UPDATES.filter(({ number }) => number === 276);
   applyWorkspaceUpdates(ctx, update);
   const once = readFileSync(path, 'utf8');
   assert.match(once, /Lo mío\.[\s\S]*## Plantillas[\s\S]*proponer_plantilla/);

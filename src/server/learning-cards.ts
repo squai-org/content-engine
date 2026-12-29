@@ -68,7 +68,7 @@ export const saveLearning: ActionKind<{ learning: number }> = {
       target: learnings.learningTarget(learning.id),
       summary: {
         title: 'Guardar aprendizaje',
-        detail: [`«${learning.text}»`, ...learnings.provenance(ctx, learning), ...(twin ? [`En Memoria reemplaza a uno parecido: «${twin.text}»`] : [])].join('\n'),
+        detail: [`«${learning.text}»`, ...learnings.provenance(ctx, learning), ...(twin ? [`Reemplaza este aprendizaje de Memoria: «${twin.text}»`] : [])].join('\n'),
         confirm: 'Guardar',
         choices: choicesFor(ctx, profile, destino || MEMORY, [{ value: MEMORY, label: 'Memoria' }, ...ownDocuments(ctx, profile)]),
       },
@@ -77,8 +77,12 @@ export const saveLearning: ActionKind<{ learning: number }> = {
   version: versionOf,
   run(ctx, { learning: id }, _proposal, choice) {
     const learning = ctx.store.getLearning(id) as Learning;
-    if (choice !== MEMORY) return promoteTo(ctx, learning, choice);
     const twin = learnings.twinOf(ctx, learning);
+    if (choice !== MEMORY) {
+      const result = promoteTo(ctx, learning, choice);
+      if (twin) learnings.archive(ctx, twin.id);
+      return result;
+    }
     const { kind: scope, value } = learning.scope;
     // Uno parecido con otro alcance se queda: juntarlos cambiaría a qué piezas llega.
     learnings.approve(ctx, id, twin ? { merge: twin.id, text: learning.text } : { scope, value, ignoreDuplicate: true });

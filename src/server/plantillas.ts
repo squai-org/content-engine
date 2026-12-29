@@ -24,6 +24,9 @@ type History = Pick<ProfileFiles, 'read' | 'versions' | 'version' | 'write'>;
 
 export type TemplateCite = { cite: string; id: string; version: number };
 const CITE = /plantilla:([a-z0-9][a-z0-9-]*?)-v(\d+)(?![\w-])/g;
+export const replaceTemplateCites = (text: string, render: (ref: TemplateCite) => string): string =>
+  text.replace(CITE, (cite, id, version) => render({ cite, id, version: Number(version) }));
+
 export const templateCite = (id: string, version: number): string => `plantilla:${id}-v${version}`;
 export const templateFile = (id: string): string => `${id}.html`;
 export const templateId = (file: string): string => file.replace(/\.html$/, '');

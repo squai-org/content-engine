@@ -54,6 +54,11 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Un resultado con cifras se anota como hipótesis, con fecha y muestra | `src/server/memory-notes.ts` · `RESULT` | Permiso: qué es un hecho lo decide la persona |
 | Lo que la persona quitó de la memoria no vuelve | `src/server/memory-notes.ts` · `returning` | Permiso |
 | Aprobar, publicar y cambiar la marca | `src/server/proposals.ts` · `confirm` | Permiso |
+| Guardar un diseño o cambiar su contexto requiere confirmación. Un nombre repetido exige elegir otro o indicar qué plantilla actualizar | `src/server/plantillas-acciones.ts` · `requireFreeName` | Permiso |
+| Solo se guardan diseños cuyos archivos externos están en la Biblioteca | `src/server/plantillas-acciones.ts` · `designOf` | Procedencia |
+| Un cambio no puede perder las láminas ni repetir archivos | `src/server/plantillas.ts` · `designProblem` | Integridad |
+| No se produce un post o carrusel si falta una plantilla citada | `src/server/proposals.ts` · `produce` | Respetar la versión pedida |
+| Al abrir una plantilla se muestran hasta 4 imágenes | `src/server/catalog.ts` · `SHOWN` | Costo |
 | Un aprendizaje queda pendiente | `src/server/learnings.ts` · `propose` | Permiso |
 | Guardar, corregir, retirar o promover un aprendizaje desde el chat espera la confirmación de la persona | `src/server/learning-cards.ts` · `saveLearning` | Permiso |
 | Un archivo terminado no se produce ni se edita | `src/server/lifecycle.ts` · `FINAL` | Permiso: la persona pidió publicarlo tal cual |
