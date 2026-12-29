@@ -178,12 +178,13 @@ const SAMPLE_SLIDES: Slide[] = [
   },
 ];
 
+export const SAMPLE_PHOTO = 'https://images.pexels.com/photos/3184465/pexels-photo-3184465.jpeg?auto=compress&cs=tinysrgb&w=1600';
 const SAMPLE_PHOTO_SLIDE: Slide = {
   kicker: '',
   title: 'El problema no es el equipo, es el [[proceso]]',
   body: 'Ordenarlo primero hace que todo lo demás fluya.',
   note: '(una nota a mano)',
-  photo: 'https://images.pexels.com/photos/3184465/pexels-photo-3184465.jpeg?auto=compress&cs=tinysrgb&w=1600',
+  photo: SAMPLE_PHOTO,
   align: 'right',
   position: 'center',
 };

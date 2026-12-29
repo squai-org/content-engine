@@ -4,10 +4,12 @@ import { Boton } from './Boton.tsx';
 import { Conexion } from './Conexion.tsx';
 import { Enlace } from './Enlace.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
+import { Muestra } from './Muestra.tsx';
 import { createLabel, Plan } from './Plan.tsx';
 import { Preproduccion } from './Preproduccion.tsx';
 import { Progreso } from './Progreso.tsx';
 import { Resultados } from './Resultados.tsx';
+import { Eleccion, Selector } from './Selector.tsx';
 import './Tarjetas.css';
 
 type Assignment = Extract<Card, { type: 'encargo' }>;
@@ -137,6 +139,7 @@ type Props = { card: Card; profile: string; onOpen: OpenPiece; onDone: () => voi
 /** Una tarjeta del hilo. Solo existen estas y la de una publicación (`Publicacion.tsx`): lo que escribe el agente llega como texto, nunca como interfaz. */
 export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
   const [marked, setMarked] = useState<number[]>([]);
+  const [choice, setChoice] = useState<string | null>(null);
   if (card.type === 'propuesta') {
     const { id, kind, summary, status, error, outcome, piece, copy, work } = card;
     const done = piece && work && !work.busy;
@@ -144,7 +147,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
     const acts: Act[] =
       status === 'propuesta'
         ? [
-            { path: `${path}/confirm`, label: summary.confirm, tone: 'principal' },
+            { path: `${path}/confirm`, label: summary.confirm, tone: 'principal', ...(summary.choices && { body: { choice: choice ?? summary.choices.value } }) },
             { path: `${path}/discard`, label: 'Descartar', tone: 'neutro' },
           ]
         : [];
@@ -154,6 +157,12 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
         {kind === 'montaje' && outcome && <p className="nota">{outcome}</p>}
         {work?.notices.map((notice) => <p key={notice} className="sq-tarjeta-pedido cuerpo">{notice}</p>)}
         {done && <p className="nota">{stage(piece)}</p>}
+        {status === 'propuesta' && summary.sample && summary.sample.length > 0 && <Muestra images={summary.sample} />}
+        {status === 'propuesta' && summary.choices && (
+          <Eleccion label={summary.choices.label}>
+            <Selector label={summary.choices.label} value={choice ?? summary.choices.value} options={summary.choices.options} onChange={setChoice} />
+          </Eleccion>
+        )}
       </Frame>
     );
   }

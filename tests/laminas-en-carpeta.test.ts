@@ -73,7 +73,7 @@ test('un carrusel aprobado se compone en su carpeta: el productor escribe, mira 
   const [{ writable, tools, schema, prompt, profile }] = composing;
   assert.equal(writable, join(ctx.config.dataDir, 'composiciones', item.id, 'trabajo'));
   assert.deepEqual([tools, profile], [['Read', 'Glob', 'Grep', 'Skill', 'Write', 'Edit'], 'squai'], 'componer no tiene red');
-  assert.deepEqual(Object.keys((schema as { properties: object }).properties), ['revision', 'no_se_pudo'], 'solo responde lo que la app guarda');
+  assert.deepEqual(Object.keys((schema as { properties: object }).properties), ['revision', 'no_se_pudo', 'plantillas'], 'solo responde lo que la app guarda');
   assert.match(prompt, /Qué delegar/);
   assert.deepEqual(seen[0].map(({ type }) => type), ['text', ...Array.from({ length: 4 }, () => ['text', 'image']).flat()]);
   assert.equal(seen[1].filter(({ type }) => type === 'image').length, 1);

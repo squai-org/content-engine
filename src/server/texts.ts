@@ -7,9 +7,10 @@ import { ask, contextBrief, destinationBrief, finishedPieceBrief, itemBrief, typ
 import type { AssignmentKind } from './assignments.ts';
 import { catalogSize, identify, type Opened } from './catalog.ts';
 import type { Context } from './context.ts';
-import { type Assignment, type Item, type Figure, localClock, type ChannelKey, channelId, type CopyRef, type CopyText, InputError, isNetwork, NETWORK_LABEL, textProblems, type UsedReference } from './domain.ts';
+import { type Assignment, type Item, type Figure, localClock, type ChannelKey, channelId, type CopyRef, type CopyText, InputError, isNetwork, LEARNING_SCOPES, NETWORK_LABEL, textProblems, type UsedReference } from './domain.ts';
 import { FIGURES_SCHEMA, figureSources, guestSources, unsupportedFigures } from './figures.ts';
 import { perfilDePieza } from './insumos.ts';
+import { fromTextCorrection } from './learning-cards.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as facts from './memory-facts.ts';
 import { schemaOf, section } from './ideas.ts';
@@ -27,9 +28,16 @@ const ANSWER = {
   fuentes: SOURCES_SCHEMA,
 };
 const TEXT_SCHEMA = schemaOf({ title: { ...string, description: 'Un título corto para reconocer la pieza; no se publica.' }, ...ANSWER });
+/** Lo que se le pide a quien escribe un texto de una pieza que ya existe. */
 export const CORRECTION_SCHEMA = schemaOf(ANSWER);
-export type Written = { text: CopyText; title: string; note: string; sources: UsedReference[] };
-type Answer = { figures?: Figure[]; title?: string; copy?: string; first_comment?: string; motivo?: string; aclaracion?: string; fuentes?: CitedSource[] };
+const REVISION_SCHEMA = schemaOf({
+  ...ANSWER,
+  learning: { ...string, description: 'El aprendizaje de esta corrección, o vacío si no hay. Queda pendiente hasta que la persona lo apruebe.' },
+  learning_scope: { ...string, enum: [...LEARNING_SCOPES], description: 'A qué piezas aplicaría.' },
+});
+type Lesson = { learning?: string; learning_scope?: string };
+export type Written = { text: CopyText; title: string; note: string; sources: UsedReference[]; lesson: Lesson };
+type Answer = Lesson & { figures?: Figure[]; title?: string; copy?: string; first_comment?: string; motivo?: string; aclaracion?: string; fuentes?: CitedSource[] };
 
 /** Le pide el texto al agente. Devuelve su pregunta o un texto que el canal puede recibir. */
 export async function write(run: Run, destination: ChannelKey, item: Item | null, refs: string[], materials: Materials, schema: object, context: string, lines: string[], media: Media[] = []): Promise<{ question: string } | Written> {
@@ -62,7 +70,7 @@ export async function write(run: Run, destination: ChannelKey, item: Item | null
     if (missing.length) return { question: `¿Qué fuente respalda estas cifras? ${missing.map(({ text }) => text).join(', ')}` };
   }
   if (problems.length) throw new InputError(`El texto no se puede usar: ${problems.join(' ')} Reinténtalo.`);
-  return { text, title: answer.title?.trim() ?? '', note: answer.motivo?.trim() ?? '', sources: webSources(run, answer.fuentes) };
+  return { text, title: answer.title?.trim() ?? '', note: answer.motivo?.trim() ?? '', sources: webSources(run, answer.fuentes), lesson: { learning: answer.learning, learning_scope: answer.learning_scope } };
 }
 
 export const usedOf = (opened: Map<string, Opened>) => [...opened.values()].map((source) => ({ ...source, reason: '' }));
@@ -112,7 +120,7 @@ export const correccion: AssignmentKind = {
     // En la cuenta de otro perfil, recibe la pieza terminada en lugar de los materiales del dueño.
     const guest = profile_id !== item.profile_id;
     const own = ctx.store.listPublications(item.id).filter((publication) => publication.profile_id === item.profile_id);
-    const written = await write(run, target, item, guest ? [] : assignment.refs, materials, CORRECTION_SCHEMA, context, [
+    const written = await write(run, target, item, guest ? [] : assignment.refs, materials, REVISION_SCHEMA, context, [
       `Corrige el texto de «${item.title}» para ${NETWORK_LABEL[network]} de ${ctx.store.getProfile(profile_id)?.name ?? profile_id}, a partir de la versión ${base.number}.`,
       guest ? finishedPieceBrief(item, item.spec, own.map((publication) => ({ ...publication, channel: channelId(publication) }))) : section('Pieza', itemBrief(item)),
       section('Qué pide la persona', brief),
@@ -127,6 +135,7 @@ export const correccion: AssignmentKind = {
       create: () => {
         const corrected = lifecycle.correctCopy(ctx, target, written.text, { request: brief, assignment_id: id });
         facts.textCorrected(ctx, item, assignment, target, base.copy, written.text.copy);
+        fromTextCorrection(ctx, item, assignment, written.lesson);
         return corrected;
       },
     };

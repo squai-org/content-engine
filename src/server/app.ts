@@ -72,6 +72,8 @@ import { register as registerEditorial } from './routes/editorial.ts';
 import { register as registerLibrary } from './routes/library.ts';
 import { register as registerReports } from './routes/reports.ts';
 import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
+import { previewDesign, register as registerTemplates } from './routes/templates.ts';
+import { isDesign } from './plantillas.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST, READ_ONLY } from './workspace.ts';
 
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
@@ -277,6 +279,7 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/templates/preview', async (c) => {
     const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
     const files = workspace.profile(asked(body.profile).id);
+    if (isDesign(body.content ?? '')) return c.json(await previewDesign(ctx, files, body.content ?? ''));
     const result = preview(files, body.content ?? '', body.service ?? '');
     if (!result) {
       return c.json(
@@ -640,6 +643,7 @@ export function createApp(ctx: Context): Hono {
   registerPreproduction(app, ctx);
   registerOutput(app, ctx);
   registerLibrary(app, ctx);
+  registerTemplates(app, ctx);
   registerEditorial(app, ctx);
 
   registerResources(app, ctx);

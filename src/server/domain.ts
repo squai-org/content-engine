@@ -55,7 +55,7 @@ export type VisualResource = {
   /** Al listarlo: si es de la biblioteca General o del perfil. No se guarda. */
   scope?: LibraryScope;
 };
-export type ResourceOrigin = { type: 'subida' } | { type: 'comun'; path: string } | { type: 'restauracion'; version: number };
+export type ResourceOrigin = { type: 'subida' } | { type: 'plantilla' } | { type: 'comun'; path: string } | { type: 'restauracion'; version: number };
 /** De quién es un recurso de la Biblioteca: de todos los perfiles (General) o de uno. */
 export type LibraryScope = 'general' | 'perfil';
 /** Las vistas de la Biblioteca además de Todo, en el orden en que se ofrecen. */
@@ -70,7 +70,8 @@ export type LibraryEntry = {
   owner: LibraryScope;
   open:
     | { type: 'file'; kind: string; name: string }
-    | { type: 'template'; name: string }
+    /** `context`: para qué sirve la plantilla, si alguien lo escribió. */
+    | { type: 'template'; name: string; context: string }
     | { type: 'resource'; url: string }
     | { type: 'audio'; url: string }
     | { type: 'text'; text: string }
@@ -204,6 +205,8 @@ export type Spec = {
   tomas?: string;
   /** La propuesta de composición: la persona la edita y la aprueba con el guion. */
   propuesta?: Propuesta;
+  /** Las plantillas de las que partió esta versión, como `plantilla:<id>-v<n>`, según quien la compuso. */
+  templates?: string[];
   /** Los sonidos de Sonidos que el productor eligió para esta versión: su procedencia queda en la biblioteca. */
   sounds?: string[];
   /** La procedencia y la licencia de los sonidos del video publicado, fijadas al limpiar la pieza: no dependen de Sonidos. */
@@ -347,6 +350,8 @@ export type Insumos = {
   profile_skills: string[];
   /** Los recursos de la biblioteca y los que nombran las plantillas, por `<id>-v<n>`. */
   resources: Record<string, InsumoRecurso>;
+  /** Las plantillas que cita la pieza, cada una en su versión, por `plantilla:<id>-v<n>`. */
+  templates?: Record<string, string>;
 };
 
 /** Una versión de la pieza con su plan final y los insumos con que se produjo: lo que se reproduce sin Claude. */
@@ -1306,6 +1311,8 @@ export type Learning = {
   /** La pieza cuyo ajuste lo originó; null si se importó de la base de antes. */
   item_id: string | null;
   item_title: string | null;
+  /** Por qué se propuso: lo que pidió la corrección o lo que contó el coordinador. Vacío en los de antes. */
+  reason: string;
   /** La base o skill a la que se promovió, como `bases/voz-y-tono.md`. */
   promoted_to: string;
   /** El aprendizaje aprobado con el que se fusionó. */
@@ -2204,6 +2211,8 @@ export type Assignment = {
   created_at: string;
 };
 /** Una acción con consecuencias que el coordinador prepara y solo corre si la persona la confirma. */
+/** Algo que la persona elige en la tarjeta antes de confirmar; `value` es lo que llega elegido. */
+export type Choices = { label: string; value: string; options: { value: string; label: string }[] };
 export type ActionProposal = {
   id: string;
   profile_id: string;
@@ -2216,8 +2225,8 @@ export type ActionProposal = {
   target: string | null;
   /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
   expected_version: string | null;
-  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró. */
-  summary: { title: string; detail: string; confirm: string; output?: Output };
+  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró; `sample`, las imágenes de un diseño, por su dirección en la app. */
+  summary: { title: string; detail: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices };
   status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
   /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
   error: string | null;

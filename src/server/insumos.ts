@@ -8,6 +8,7 @@ import { closeSync, constants, copyFileSync, existsSync, mkdirSync, openSync, re
 import { dirname, extname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { Context } from './context.ts';
 import { FinalError, InputError, type Insumos, type InsumoRecurso, type Item, RESOURCE_KINDS, resourceKey, type Reproduccion } from './domain.ts';
+import { savedTemplate, type TemplateCite, templateCites } from './plantillas.ts';
 import { resourceRefs } from './resources.ts';
 import type { Workspace } from './workspace.ts';
 
@@ -131,18 +132,32 @@ function readInsumos(folder: Folder, hash: string): Insumos {
     files: hashes(value.files),
     profile_skills: skills as string[],
     resources: Object.fromEntries(Object.entries(resources).map(([key, entry]) => [key, resourceOf(entry)])),
+    ...(value.templates !== undefined && { templates: hashes(value.templates) }),
   };
 }
 
 type CaptureContext = Pick<Context, 'workspace'> & { config: { dataDir: string } };
 
-/** Suma a unos insumos ya fijados los recursos que la pieza cita y no tienen. Lo demás queda como estaba. */
+/** Las plantillas que cita la pieza y todavía no tiene fijadas, cada una en su versión. Las que ya no existen se resuelven al producir. */
+function captureTemplates(ctx: CaptureContext, item: Item, kept: Record<string, string> = {}): { templates?: Record<string, string>; texts: string[] } {
+  const live = ctx.workspace.profile(item.profile_id);
+  const folder = insumosFolder(ctx.config, item.id);
+  const added = templateCites(JSON.stringify([item.message, item.annotations])).filter(({ cite }) => !kept[cite]).flatMap((each) => {
+    const html = savedTemplate(live, each);
+    return html === null ? [] : [{ cite: each.cite, html }];
+  });
+  const templates = { ...kept, ...Object.fromEntries(added.map(({ cite, html }) => [cite, folder.put(html)])) };
+  return { ...(Object.keys(templates).length && { templates }), texts: added.map(({ html }) => html) };
+}
+
+/** Suma a unos insumos ya fijados los recursos y las plantillas que la pieza cita y no tienen. Lo demás queda como estaba. */
 function extendInsumos(ctx: CaptureContext, item: Item, hash: string): { hash: string; missing: string[] } {
   const folder = insumosFolder(ctx.config, item.id);
   const insumos = readInsumos(folder, hash);
   const live = ctx.workspace.profile(item.profile_id);
   const missing: string[] = [];
-  for (const key of resourceRefs(JSON.stringify([item.spec, item.message, item.annotations]))) {
+  const { templates, texts } = captureTemplates(ctx, item, insumos.templates);
+  for (const key of resourceRefs([JSON.stringify([item.spec, item.message, item.annotations]), ...texts].join('\n'))) {
     if (insumos.resources[key]) continue;
     try {
       const { resource: { retired: _, ...resource }, bytes } = live.resources.read(key);
@@ -151,7 +166,7 @@ function extendInsumos(ctx: CaptureContext, item: Item, hash: string): { hash: s
       missing.push(key);
     }
   }
-  return { hash: folder.put(JSON.stringify(insumos)), missing };
+  return { hash: folder.put(JSON.stringify({ ...insumos, ...(templates && { templates }) })), missing };
 }
 
 /**
@@ -165,7 +180,8 @@ export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string;
   const put = (content: string | Uint8Array) => folder.put(content);
   const live = ctx.workspace.profile(item.profile_id);
   const { files, profile_skills } = live.snapshot(put);
-  const texts = [JSON.stringify([item.spec, item.message, item.annotations]), ...Object.values(files).map((hash) => folder.get(hash)?.toString('utf8') ?? '')];
+  const { templates, texts: cited } = captureTemplates(ctx, item);
+  const texts = [JSON.stringify([item.spec, item.message, item.annotations]), ...cited, ...Object.values(files).map((hash) => folder.get(hash)?.toString('utf8') ?? '')];
   const library = new Set(live.resources.list().map(resourceKey));
   const resources: Record<string, InsumoRecurso> = {};
   const missing: string[] = [];
@@ -177,7 +193,7 @@ export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string;
       missing.push(key);
     }
   }
-  const insumos: Insumos = { profile: item.profile_id, files, profile_skills, resources };
+  const insumos: Insumos = { profile: item.profile_id, files, profile_skills, resources, ...(templates && { templates }) };
   return { hash: put(JSON.stringify(insumos)), missing };
 }
 
@@ -224,6 +240,14 @@ export function perfilDePieza(ctx: PiezaContext, item: PiezaRef): ProfileFiles {
     : ctx.workspace.profile(item.profile_id);
 }
 
+
+/** La plantilla que cita una pieza, en esa versión: la que se fijó con sus insumos o, si no tiene, la del historial. Null si no se conserva. */
+export function citedTemplate(ctx: PiezaContext, item: PiezaRef, cite: TemplateCite): string | null {
+  if (!item.insumos) return savedTemplate(ctx.workspace.profile(item.profile_id), cite);
+  const { insumos, blob } = frozen(ctx, { ...item, insumos: item.insumos });
+  const hash = insumos.templates?.[cite.cite];
+  return (hash && blob(hash)?.toString('utf8')) || null;
+}
 
 /** Lo que falta en el almacén de los insumos de la pieza, nombrado para avisarlo: nunca se sustituye por lo actual. */
 export function ausentes(ctx: PiezaContext, item: PiezaRef): string[] {

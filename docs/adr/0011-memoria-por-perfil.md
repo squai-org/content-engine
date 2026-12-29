@@ -25,6 +25,8 @@ Con Claude Code 2.1.358 se comprobó, contra una API falsa:
 - **Cada orden se puede deshacer** desde el chat. Vuelven las notas como estaban, salvo las que la persona tocó después y lo que quitó, y la tarjeta dice qué vuelve.
 - **Se ordena cuando el perfil se queda quieto.** Diez minutos después del último hecho, o una hora después del primero, y como mucho una vez por hora. Va en su propio lugar de la cola. Se apaga con `enabled: false` en su archivo; los hechos esperan.
 
+- **Un aprendizaje se decide en su hilo** ([#226](https://github.com/squai-org/content-engine/issues/226)). Es la tabla de siempre, sin otra memoria: la corrección deja el pendiente y una tarjeta de propuesta lo guarda en Memoria, lo escribe en un documento o skill del perfil o lo descarta. Mientras está pendiente, el coordinador solo sabe que hay una tarjeta, no qué dice. Lo descartado, lo retirado y la redacción que se corrigió pasan a la lista de lo quitado, y las conversaciones del perfil empiezan de nuevo.
+
 ## Alternativas
 
 - **Que cada agente anote al terminar.** Es lo que hace Claude Code en una terminal. Aquí varios agentes escribirían a la vez y uno de ellos lee la web.

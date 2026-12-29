@@ -14,7 +14,9 @@ import {
   resourceKey,
   type VisualResource,
 } from '../domain.ts';
+import { provenance, reach, stillPromoted } from '../learnings.ts';
 import { noteDetail, readNote } from '../memory-notes.ts';
+import { sheetOf } from '../plantillas.ts';
 import * as sounds from '../sounds.ts';
 import type { Kind } from '../workspace.ts';
 import { existingProfile, profileOfRoute } from './request.ts';
@@ -87,7 +89,8 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     // La estrategia se localiza siempre: sin ella, la entrada dice cómo pedirla.
     if (!bases.includes('estrategia.md')) add('recursos', 'bases/estrategia.md', 'Estrategia', 'perfil', null, 'Todavía no existe');
     for (const name of files.list('templates').filter((name) => name.endsWith('.html'))) {
-      add('marca', `templates/${name}`, bare(name), 'perfil', { type: 'template', name }, 'Template');
+      const { name: label, context } = sheetOf(bare(name), files.read('templates', name) ?? '');
+      add('marca', `templates/${name}`, label, 'perfil', { type: 'template', name, context }, context || 'Template');
     }
   }
   for (const [kind, detail, of] of DOCUMENTS) {
@@ -119,9 +122,12 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     const note = readNote(name, files.read('memoria', name) ?? '');
     file('memoria', 'memoria', name, note.title, noteDetail(note));
   }
-  for (const learning of store.listLearnings('aprobado')) {
-    if (learning.profile_id !== profile?.id) continue;
-    add('memoria', `learning/${learning.id}`, learning.text, 'perfil', { type: 'text', text: learning.text });
+  for (const learning of store.listLearnings()) {
+    const promoted = learning.status === 'promovido' && learning.profile_id === profile?.id && stillPromoted(ctx, learning);
+    if (learning.profile_id !== profile?.id || !(learning.status === 'aprobado' || promoted)) continue;
+    const [kind, ...name] = learning.promoted_to.split('/');
+    const where = promoted ? `Promovido a ${fileTitle(kind as Kind, name.join('/'))}` : `Aprendizaje aprobado para ${reach(ctx, learning)}`;
+    add('memoria', `learning/${learning.id}`, learning.text, 'perfil', { type: 'text', text: [learning.text, ...provenance(ctx, learning), ...(promoted ? [where] : [])].join('\n') }, where);
   }
   for (const hook of store.listHooks()) {
     add('rutinas', `hook/${hook.id}`, hook.name, 'general', { type: 'routine', hook });

@@ -1195,7 +1195,7 @@ test('cambiar la foto en revisión, ajustes o aprobada manda a ajustes, recompon
     assert.deepEqual([now?.title, now?.body, now?.note], [was?.title, was?.body, was?.note]);
     assert.equal(after?.footage, `${item.id}/material-foto.png`);
     assert.match(revisions[1].prompt, /La persona cambió la foto/);
-    assert.deepEqual(Object.keys((revisions[1].schema as { properties: object }).properties), ['revision', 'no_se_pudo']);
+    assert.deepEqual(Object.keys((revisions[1].schema as { properties: object }).properties), ['revision', 'no_se_pudo', 'plantillas']);
     assert.deepEqual(readFileSync(delivered(ctx, item.id, 2, 'foto/persona.png')), PNG);
     assert.ok(ctx.store.listEvents(item.id).some((event) => event.kind === 'ajustes' && /recomponer/.test(event.detail)));
     assert.deepEqual(ctx.store.listLearnings(), []);

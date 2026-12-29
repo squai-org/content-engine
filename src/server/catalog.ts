@@ -10,6 +10,7 @@ import type { Context } from './context.ts';
 import { InputError, type Item, LIBRARY_SECTIONS, type LibraryEntry, localClock, writtenNotes } from './domain.ts';
 import type { McpResult, Tool } from './mcp.ts';
 import { BACKDROP_TYPES } from './media.ts';
+import { currentTemplate, drawSample, formatsOf, savedTemplate, sheetOf, templateCite, templateId } from './plantillas.ts';
 import { descriptionsOf, provenanceOf, resourceDetail, type Shelf } from './resource-search.ts';
 import { finalImage } from './recientes.ts';
 import { imageContent, resourcePreview } from './resource-tools.ts';
@@ -203,7 +204,26 @@ function savedNumber(ctx: Context, profile: string, { kind, name }: File, conten
   return last && files.version(kind, name, last.id)?.content === content ? last.id : undefined;
 }
 
-function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: Record<string, unknown>): object {
+/** Cuántas láminas de su muestra llegan al abrir una plantilla. */
+const SHOWN = 4;
+
+/** De una plantilla llegan además su cita, su contexto y cómo se ve. */
+async function openTemplate(ctx: Context, profile: string, { name }: File, number: number, page: object): Promise<object> {
+  const files = ctx.workspace.profile(profile);
+  const id = templateId(name);
+  const current = currentTemplate(files, id);
+  const html = number ? savedTemplate(files, { id, version: number }) : (current?.html ?? null);
+  if (html === null || !formatsOf(html).length) return page;
+  const { context } = sheetOf(id, html);
+  const { images, problems } = await drawSample(ctx, files, html).catch((error: Error) => ({ images: [], problems: [error.message] }));
+  const sheet = { ref: templateCite(id, number || (current?.version as number)), formatos: formatsOf(html), contexto: context || 'Nadie ha escrito para qué sirve.', laminas: images.length, ...(problems.length && { sin_muestra: problems.join(' ') }) };
+  return {
+    content: [{ type: 'text', text: JSON.stringify({ ...page, ...sheet }) }, ...images.slice(0, SHOWN).flatMap((image) => imageContent(readFileSync(image), 'image/jpeg') ?? [])],
+    isError: false,
+  };
+}
+
+function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: Record<string, unknown>): object | Promise<object> {
   const entry = catalog(ctx, profile, editor).find((candidate) => candidate.id === id);
   if (!entry) throw new InputError('No existe ese material en este perfil.', 404);
   const from = Number.isInteger(desde) && Number(desde) > 0 ? Number(desde) : 0;
@@ -224,6 +244,7 @@ function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: R
     siguiente: content.length > end ? end : null,
     ...(editor && entry.file ? { historial: historyOf(ctx, profile, entry.file) } : {}),
   };
+  if (entry.file?.kind === 'templates' && entry.file.name.endsWith('.html') && !from) return openTemplate(ctx, profile, entry.file, saved === null ? 0 : Number(numero), page);
   const image = entry.image && !from ? imageContent(readFileSync(entry.image), BACKDROP_TYPES[extname(entry.image).toLowerCase()].mime) : null;
   return image ? { content: [{ type: 'text', text: JSON.stringify(page) }, image], isError: false } : page;
 }
@@ -248,7 +269,7 @@ export function readTools(reader: Reader): Tool[] {
     },
     {
       name: 'abrir',
-      description: `Abre el original de un material por su id; de un recurso visual llegan su ficha y su imagen, y de una pieza, además, cómo quedó. Si es largo llega por partes: \`siguiente\` es el valor de \`desde\` para continuar.${reader.editor ? ' De un archivo llegan también en \`historial\` sus versiones guardadas.' : ''}`,
+      description: `Abre el original de un material por su id; de un recurso visual llegan su ficha y su imagen, y de una pieza o una plantilla, además, cómo se ve. Si es largo llega por partes: \`siguiente\` es el valor de \`desde\` para continuar.${reader.editor ? ' De un archivo llegan también en \`historial\` sus versiones guardadas.' : ''}`,
       inputSchema: {
         type: 'object',
         properties: {

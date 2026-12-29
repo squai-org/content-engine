@@ -3,6 +3,7 @@
 import type { Context } from './context.ts';
 import {
   FORMATS,
+  InputError,
   isFormat,
   type Item,
   LEARNING_SCOPES,
@@ -14,8 +15,10 @@ import {
 } from './domain.ts';
 import type { LearningPatch } from './db.ts';
 import { similar } from './closeness.ts';
+import { keepInputs } from './lifecycle.ts';
 import { extractFigures } from './learning-figures.ts';
 import { banish } from './memory.ts';
+import { repeats } from './memory-notes.ts';
 import { serviceSheetName } from './workspace.ts';
 
 /** La base de antes, donde el revisor escribía los aprendizajes sin aprobación. */
@@ -24,13 +27,12 @@ export const LEGACY_LEARNINGS = 'aprendizajes.md';
 type Ctx = Pick<Context, 'store' | 'workspace' | 'config'>;
 
 /** Un error de una acción sobre un aprendizaje, con lo que la vista necesita para ofrecer salida. */
-export class LearningError extends Error {
-  readonly code: 400 | 404 | 409;
+export class LearningError extends InputError {
+  declare readonly code: 400 | 404 | 409;
   readonly details: { reason?: 'duplicado' | 'tope'; duplicate?: Learning };
 
   constructor(message: string, code: 400 | 404 | 409, details: LearningError['details'] = {}) {
-    super(message);
-    this.code = code;
+    super(message, code);
     this.details = details;
   }
 }
@@ -59,6 +61,8 @@ export function applies(learning: Pick<Learning, 'scope' | 'profile_id'>, target
 /** El nombre de un servicio es texto libre: dos que llevan a la misma ficha son el mismo. */
 const sameService = (one: string, other: string) => one === other || (serviceSheetName(one) !== null && serviceSheetName(one) === serviceSheetName(other));
 
+const sameScope = (one: LearningScope, other: LearningScope) => one.kind === other.kind && (one.kind === 'servicio' ? sameService(one.value, other.value) : one.value === other.value);
+
 /** Los servicios de los que puede aprender un perfil: los que nombran sus piezas, los que tienen ficha y los de su lista anterior. */
 export function servicesOf({ store, workspace }: Pick<Context, 'store' | 'workspace'>, profile: ProfileIdentity): string[] {
   const named = [
@@ -85,21 +89,65 @@ export function suggestedScope(kind: unknown, item: Pick<Item, 'format' | 'servi
   return GLOBAL;
 }
 
+const ofProfile = ({ store }: Pick<Context, 'store'>, profile: string, status: LearningStatus) => store.listLearnings(status).filter(({ profile_id }) => profile_id === profile);
+
 /**
  * Deja pendiente lo que propone el revisor al aplicar ajustes, en el perfil de la pieza; vacío no
- * propone nada.
+ * propone nada. Lo que ya espera decisión no se repite, y lo que la persona descartó o retiró no se vuelve a proponer.
  */
-export function propose(ctx: Pick<Context, 'store'>, item: Item, text: string, scopeKind: unknown): Learning | null {
+export function propose(ctx: Pick<Context, 'store' | 'workspace'>, item: Item, text: string, scopeKind: unknown, reason = ''): Learning | null {
   const value = clean(text);
-  if (!value) return null;
-  return ctx.store.addLearning({
-    text: value,
-    scope: suggestedScope(scopeKind, item),
-    profile_id: item.profile_id,
-    status: 'pendiente',
-    item_id: item.id,
-  });
+  if (!value || repeats(value, ctx.store.memory.forgotten(item.profile_id))) return null;
+  if (ofProfile(ctx, item.profile_id, 'aprobado').some((learning) => learning.text === value && applies(learning, item))) return null;
+  if (ofProfile(ctx, item.profile_id, 'promovido').some((learning) => learning.text === value && applies(learning, item) && stillPromoted(ctx, learning))) return null;
+  const scope = suggestedScope(scopeKind, item);
+  const waiting = ofProfile(ctx, item.profile_id, 'pendiente').find((learning) => sameScope(learning.scope, scope) && repeats(value, [learning.text]));
+  return waiting ?? ctx.store.addLearning({ text: value, scope, profile_id: item.profile_id, status: 'pendiente', item_id: item.id, reason });
 }
+
+export type Draft = { text?: unknown; scope?: unknown; value?: unknown; reason?: unknown; item?: string | null };
+
+/**
+ * Deja pendiente la regla que la persona dictó en el chat, o cambia el pendiente `id`. Repetir el turno no lo duplica.
+ */
+export function draft(ctx: Ctx, profile: ProfileIdentity, id: number | null, { text, scope, value, reason, item = null }: Draft): Learning {
+  const written = clean(text);
+  const current = id === null
+    ? ofProfile(ctx, profile.id, 'pendiente').find((learning) => repeats(written, [learning.text]))
+    : find(ctx, id, ['pendiente']);
+  if (!current && !written) throw new LearningError('Escribe el aprendizaje.', 400);
+  const chosen = scope || !current ? scopeOf(ctx, profile, scope || 'global', value) : current.scope;
+  if (!current) return ctx.store.addLearning({ text: written, scope: chosen, profile_id: profile.id, status: 'pendiente', item_id: item, reason: clean(reason) });
+  const next = { text: written || current.text, scope: chosen, reason: clean(reason) || current.reason };
+  // La tarjeta que ya se mostró dice otra cosa: la que sale ahora la reemplaza.
+  if (next.text !== current.text || !sameScope(chosen, current.scope)) ctx.store.coordination.closeOpen(profile.id, learningTarget(current.id), 'vencida', null);
+  return ctx.store.updateLearning(current.id, next);
+}
+
+/** A qué piezas llega, para que la persona lo lea. */
+export function reach({ store }: Pick<Context, 'store'>, { profile_id, scope: { kind, value } }: Pick<Learning, 'profile_id' | 'scope'>): string {
+  const name = store.getProfile(profile_id)?.name ?? profile_id;
+  return kind === 'global' ? `todas las piezas de ${name}` : `solo las piezas de ${name} ${kind === 'formato' ? 'de formato' : 'del servicio'} ${value}`;
+}
+
+const sourceOf = ({ item_id, item_title }: Learning): string => {
+  if (!item_id) return 'lo que pediste en el chat';
+  return item_title ? `corrección de «${item_title}»` : 'corrección de una pieza que ya no está';
+};
+
+/** De dónde sale, a qué piezas llega y por qué: lo que la persona lee al decidir y lo que queda en Memoria. */
+export const provenance = (ctx: Pick<Context, 'store'>, learning: Learning): string[] => [
+  `Origen: ${sourceOf(learning)}`,
+  `Alcance: ${reach(ctx, learning)}`,
+  ...(learning.reason ? [`Motivo: ${learning.reason}`] : []),
+];
+
+/** Lo que identifica al aprendizaje en las tarjetas que hablan de él. */
+export const learningTarget = (id: number) => `aprendizaje:${id}`;
+
+/** El aprobado con el que se junta uno que dice lo mismo para las mismas piezas; con otro alcance conviven. */
+export const twinOf = (ctx: Pick<Context, 'store'>, { id, profile_id, text, scope }: Learning): Learning | null =>
+  ofProfile(ctx, profile_id, 'aprobado').find((other) => other.id !== id && sameScope(other.scope, scope) && similar(other.text, text)) ?? null;
 
 /** Los textos de los aprendizajes aprobados que aplican a la pieza o al perfil, del más viejo al más nuevo. */
 export function forTarget(store: Pick<Context['store'], 'listLearnings'>, target: Target): string[] {
@@ -125,7 +173,7 @@ function find(ctx: Ctx, id: number, statuses: LearningStatus[]): Learning {
 }
 
 /** El texto de un aprendizaje que se aprueba: no vacío y sin cifras, que van en las bases o en la ficha. */
-function approvable(text: unknown): string {
+export function approvable(text: unknown): string {
   const value = clean(text);
   if (!value) throw new LearningError('Escribe el aprendizaje.', 400);
   const figures = extractFigures(value);
@@ -165,11 +213,20 @@ export type Approval = {
  * fusionarlo; si el perfil ya tiene `learningsLimit` activos, pide promover o archivar uno.
  */
 export function approve(ctx: Ctx, id: number, input: Approval): Learning {
+  const learning = applyApproval(ctx, id, input);
+  // Lo que la persona aprueba deja de contar como quitado, y la tarjeta que siga abierta en otro hilo ya no espera nada.
+  ctx.store.memory.recall(learning.profile_id, [learning.text]);
+  ctx.store.coordination.closeOpen(learning.profile_id, learningTarget(id), 'confirmada', `«${learning.text}»\nYa está en Memoria.`);
+  return learning;
+}
+
+function applyApproval(ctx: Ctx, id: number, input: Approval): Learning {
   const learning = find(ctx, id, ['pendiente']);
   if (input.merge != null) {
     const target = find(ctx, Number(input.merge), ['aprobado']);
     if (target.profile_id !== learning.profile_id) throw new LearningError('Ese aprendizaje es de otro perfil.', 400);
     const text = approvable(input.text ?? target.text);
+    if (text !== target.text) replaced(ctx, target);
     ctx.store.updateLearning(target.id, { text });
     return ctx.store.updateLearning(learning.id, { status: 'fusionado', merged_into: target.id });
   }
@@ -203,13 +260,18 @@ export function edit(ctx: Ctx, id: number, change: Change): Learning {
     const value = learning.status === 'aprobado' ? approvable(change.text) : clean(change.text);
     if (!value) throw new LearningError('Escribe el aprendizaje.', 400);
     patch.text = value;
+    if (learning.status === 'aprobado' && value !== learning.text) replaced(ctx, learning);
   }
   return ctx.store.updateLearning(learning.id, patch);
 }
 
+/** El texto de un aprobado cambia: el de antes queda retirado, también de las notas y de las conversaciones que lo leyeron. */
+const replaced = (ctx: Ctx, { profile_id, text }: Learning) => banish(ctx, profile_id, text);
+
 /** Lo que la persona no quiere como aprendizaje tampoco queda ni vuelve como nota de la memoria. */
 function drop(ctx: Ctx, { id, profile_id, text }: Learning, status: 'descartado' | 'archivado'): Learning {
   banish(ctx, profile_id, text);
+  ctx.store.coordination.closeOpen(profile_id, learningTarget(id), status === 'descartado' ? 'descartada' : 'vencida', null);
   return ctx.store.updateLearning(id, { status });
 }
 
@@ -221,12 +283,24 @@ export function archive(ctx: Ctx, id: number): Learning {
   return drop(ctx, find(ctx, id, ['aprobado']), 'archivado');
 }
 
+/** Un aprendizaje como frase de un documento, que no sabe de alcances: si no vale para todo, lo dice. */
+function ruleText({ text, scope }: Learning): string {
+  if (scope.kind === 'global') return text;
+  return `Solo en piezas ${scope.kind === 'formato' ? 'de formato' : 'del servicio'} ${scope.value}: ${text}`;
+}
+
+/** Si lo promovido sigue escrito en su documento o skill: la persona pudo cambiarlo ahí después. */
+export function stillPromoted({ workspace }: Pick<Context, 'workspace'>, learning: Learning): boolean {
+  const [kind, ...name] = learning.promoted_to.split('/');
+  return (kind === 'bases' || kind === 'skills') && !!workspace.files(learning.profile_id).read(kind, name.join('/'))?.includes(learning.text);
+}
+
 /**
- * Pasa un aprobado a una base o skill de su perfil: agrega su texto al final, con versión de origen
- * `aprendizaje`, y deja de inyectarse.
+ * Pasa un pendiente o un aprobado a una base o skill de su perfil: agrega su texto al final, con versión de origen
+ * `aprendizaje`, y deja de inyectarse. Las piezas en marcha conservan los documentos con los que empezaron.
  */
-export function promote(ctx: Ctx, id: number, target: { kind?: unknown; name?: unknown }): Learning {
-  const learning = find(ctx, id, ['aprobado']);
+export function promote(ctx: Context, id: number, target: { kind?: unknown; name?: unknown }): Learning {
+  const learning = find(ctx, id, ['pendiente', 'aprobado']);
   const kind = target.kind;
   const name = String(target.name ?? '');
   if ((kind !== 'bases' && kind !== 'skills') || name === LEGACY_LEARNINGS) {
@@ -237,6 +311,11 @@ export function promote(ctx: Ctx, id: number, target: { kind?: unknown; name?: u
   if (current === null) throw new LearningError(`No existe ${kind}/${name}.`, 404);
   // Una skill de General la leen todos los perfiles: lo aprendido con uno no va ahí.
   if (files.scope(kind, name) === 'general') throw new LearningError(`${name} es una skill de General: promueve a una base o skill del perfil.`, 400);
-  files.write(kind, name, `${current.trimEnd()}\n\n- ${learning.text}\n`, 'aprendizaje');
+  const next = `${current.trimEnd()}\n\n- ${ruleText(learning)}\n`;
+  files.check(kind, name, next);
+  keepInputs(ctx, learning.profile_id);
+  files.write(kind, name, next, 'aprendizaje');
+  ctx.store.memory.recall(learning.profile_id, [learning.text]);
+  ctx.store.coordination.closeOpen(learning.profile_id, learningTarget(id), 'confirmada', `«${learning.text}»\nYa se guardó en un documento del perfil.`);
   return ctx.store.updateLearning(learning.id, { status: 'promovido', promoted_to: `${kind}/${name}` });
 }

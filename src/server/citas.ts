@@ -7,6 +7,7 @@ import type { Context } from './context.ts';
 import { InputError, type Item, type Mention, type Publication, type Reference, type VisualResource } from './domain.ts';
 import { mediaFolder } from './media.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
+import { replaceTemplateCites, savedTemplate, sheetOf, templateCites } from './plantillas.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -117,10 +118,22 @@ export function missingNotice(ctx: Context, conversation: string | null, { cite,
   return why.includes('«') && !name ? why : `${name ?? cite}, ${why}`;
 }
 
+/** Las plantillas que cita un texto y este perfil no conserva en esa versión. */
+export const missingTemplates = (ctx: Context, profile: string, text: string) =>
+  templateCites(text).filter((each) => savedTemplate(ctx.workspace.profile(profile), each) === null);
+
+/** Las plantillas citadas, por su nombre y su versión. */
+const withTemplateNames = (ctx: Context, profile: string, text: string): string =>
+  replaceTemplateCites(text, (each) => {
+    const html = savedTemplate(ctx.workspace.profile(profile), each);
+    return html === null ? each.cite : `la plantilla «${sheetOf(each.id, html).name}», versión ${each.version}`;
+  });
+
 /** Comprueba lo que cita una indicación antes de ponerla en marcha. */
 export function requireCited(ctx: Context, profile: string, text: string, self?: string): void {
   const { unavailable } = citedPieces(ctx, profile, text, self);
   if (retiredResources(ctx, profile, text).length) unavailable.push({ cite: '', why: 'un recurso citado ya no está disponible en este perfil' });
+  for (const { cite } of missingTemplates(ctx, profile, text)) unavailable.push({ cite, why: `la plantilla ${cite} no existe en este perfil o ya no conserva esa versión` });
   if (unavailable.length) throw new InputError(`No se puede usar una referencia: ${unavailable.map(({ why }) => why).join('; ')}. No la cambies por otra sin que la persona lo diga.`, 409);
 }
 
@@ -136,7 +149,7 @@ export function withCitedNames(ctx: Context, profile: string, text: string): str
     const about = [piece.format, `versión ${version}`, ...(repeated ? [`creada el ${day.format(new Date(piece.created_at))}`] : [])].join(', ');
     return all.replaceAll(new RegExp(`${cite}(?!\\d)`, 'gi'), () => `«${piece.title}» (${about})`);
   }, text);
-  return withResourceNames(named, ctx.workspace.profile(profile).resources);
+  return withResourceNames(withTemplateNames(ctx, profile, named), ctx.workspace.profile(profile).resources);
 }
 
 const usable = (ctx: Context, profile: string, id: string): VisualResource | undefined =>

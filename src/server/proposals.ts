@@ -6,17 +6,20 @@
 import { approveEdit } from './youtube.ts';
 import { pieceOf } from './assignments.ts';
 import { changeLogo } from './brand.ts';
-import { citedPieces, missingNotice, requireCited, retiredResources, withCitedNames } from './citas.ts';
+import { replaceTemplateCites, savedTemplate } from './plantillas.ts';
+import { citedPieces, missingNotice, missingTemplates, requireCited, retiredResources, withCitedNames } from './citas.ts';
 import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
 import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, isVisual, type Item, NETWORK_LABEL, spokenSlides } from './domain.ts';
 import { changeFiles } from './file-changes.ts';
+import { changeLearning, saveLearning } from './learning-cards.ts';
 import { missing } from './final-files.ts';
 import { adaptVideo } from './final-video.ts';
 import * as lifecycle from './lifecycle.ts';
 import { undoMemory } from './memory.ts';
 import { photoStory } from './photo-stories.ts';
 import { ownPiece, requirePiece, versionOfPiece } from './pieces.ts';
+import { describeTemplate, saveTemplate } from './plantillas-acciones.ts';
 import * as profiles from './profiles.ts';
 import { useRecording } from './recordings.ts';
 import { saveResource } from './resource-saving.ts';
@@ -43,8 +46,11 @@ export type ActionKind<P = unknown> = {
   /**
    * La ejecuta y devuelve qué pasó, en una frase, con la pieza que haya creado. `InputError` o `LifecycleError`
    * significan que no llegó a hacer nada y se puede confirmar otra vez. Con cualquier otro error no se sabe: no se repite. Un envío externo usa `id` como clave.
+   * `choice` es lo que la persona eligió en la tarjeta, ya comprobado; vacío si no ofrece opciones.
    */
-  run(ctx: Context, payload: P, id: string): string | Created | Promise<string | Created>;
+  run(ctx: Context, payload: P, id: string, choice: string): string | Created | Promise<string | Created>;
+  /** Lo que además hay que dejar hecho cuando la persona la descarta. */
+  discard?(ctx: Context, payload: P): void;
   /** Pone a trabajar la pieza: la tarjeta sigue contando cómo va y abre lo que quedó. */
   tracksPiece?: true;
 };
@@ -59,6 +65,8 @@ const produce: ActionKind<{ item: string }> = {
     if (!allowed.runs.includes('produce') || working?.status === 'queued' || working?.status === 'running') {
       throw new InputError(`«${item.title}» no se puede producir ahora: está en ${item.status}.`, 409);
     }
+    const [lost] = ['post', 'carrusel'].includes(item.format) ? missingTemplates(ctx, profile, item.message) : [];
+    if (lost) throw new InputError(`«${item.title}» pide la plantilla ${lost.cite}, que ya no está. Pregunta a la persona cuál usar, o si se hace sin ella, y déjalo en la pieza con \`proponer_ajuste\`. No la cambies por otra.`, 409);
     const { unavailable } = citedPieces(ctx, profile, item.message, item.id);
     const missing = [
       ...unavailable.map((each) => ` Se hará sin una referencia: ${missingNotice(ctx, item.conversation_id, each)}.`),
@@ -167,7 +175,10 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
     if (way === 'version') {
       lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : [{ target: 'general' as const, text }])] });
     } else {
-      lifecycle.edit(ctx, id, { message: [item.message, `Solo en ${slides.length ? spokenSlides(slides) : 'esta pieza'}: ${text}`].filter(Boolean).join('\n\n') });
+      // La persona ya decidió qué hacer sin la plantilla que falta: su cita deja de pedirse.
+      const files = ctx.workspace.profile(item.profile_id);
+      const before = replaceTemplateCites(item.message, (ref) => savedTemplate(files, ref) === null ? `la plantilla retirada (${ref.id}, versión ${ref.version})` : ref.cite);
+      lifecycle.edit(ctx, id, { message: [before, `Solo en ${slides.length ? spokenSlides(slides) : 'esta pieza'}: ${text}`].filter(Boolean).join('\n\n') });
     }
     lifecycle.keepCited(ctx, id);
     // Lo escrito de un video es lo que la persona va a aprobar: la indicación lo cambia ahora.
@@ -252,7 +263,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo };
+export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -273,14 +284,16 @@ function own(ctx: Context, profile: string, id: string): ActionProposal {
 }
 
 /** Ejecuta la propuesta una sola vez. Repetir la confirmación devuelve lo que pasó con la primera. */
-export async function confirm(ctx: Context, profile: string, id: string, by: string): Promise<Card> {
+export async function confirm(ctx: Context, profile: string, id: string, by: string, choice?: unknown): Promise<Card> {
   const { coordination } = ctx.store;
   const proposal = own(ctx, profile, id);
-  const { status, kind, payload, expected_version } = proposal;
+  const { status, kind, payload, expected_version, summary: { choices } } = proposal;
   if (status === 'vencida') throw new InputError(STALE, 409);
   if (status === 'descartada' || status === 'reemplazada') throw new InputError('Esa propuesta ya no está vigente.', 409);
   if (status === 'propuesta') {
     const action = ACTION_KINDS[kind];
+    const chosen = String(choice ?? choices?.value ?? '');
+    if (choices && !choices.options.some(({ value }) => value === chosen)) throw new InputError('Esa opción no está en la propuesta.');
     // Una acción que ya no existe la dejó una versión anterior de la app: se pide otra vez.
     if (!action || (action.version && action.version(ctx, profile, payload) !== expected_version)) {
       coordination.settle(id, 'propuesta', 'vencida', { error: STALE });
@@ -297,7 +310,7 @@ export async function confirm(ctx: Context, profile: string, id: string, by: str
           }
         }
         started = true;
-        const done = await action.run(ctx, payload, id);
+        const done = await action.run(ctx, payload, id, choices ? chosen : '');
         coordination.settle(id, 'confirmando', 'confirmada', typeof done === 'string' ? { outcome: done } : done);
       } catch (error) {
         const refused = error instanceof InputError || error instanceof lifecycle.LifecycleError;
@@ -313,8 +326,9 @@ export async function confirm(ctx: Context, profile: string, id: string, by: str
 }
 
 export function discard(ctx: Context, profile: string, id: string): Card {
-  const { status } = own(ctx, profile, id);
+  const { status, kind, payload } = own(ctx, profile, id);
   if (status === 'confirmando' || status === 'confirmada') throw new InputError('Ya se confirmó: descartarla no la deshace.', 409);
+  if (status === 'propuesta') ACTION_KINDS[kind]?.discard?.(ctx, payload);
   ctx.store.coordination.settle(id, 'propuesta', 'descartada');
   return card(ctx, own(ctx, profile, id));
 }
