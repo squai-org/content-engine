@@ -457,14 +457,15 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       type: 'object',
       properties: {
         pieza: { ...string, description: 'El id de la pieza.' },
-        indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación. Un recurso se cita con la `ref` que devuelve `abrir`. Lo que citó la persona lleva su `cita` y qué se toma de ella.' },
+        indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación, pero parte de lo que hay en pantalla. No le repitas lo que queda igual ni le copies el guion. Un recurso se cita con la `ref` que devuelve `abrir`. Lo que citó la persona lleva su `cita` y qué se toma de ella.' },
         laminas: {
           type: 'array',
           items: { type: 'integer', minimum: 1 },
           description: 'Los números de las láminas que cambian, si la persona habla de algunas: las demás no se tocan. Vacío si habla de toda la pieza, o si quiere quitar, sumar o mover láminas.',
         },
+        guion: { ...string, enum: ['', 'igual', 'cambia'], description: 'En un video que ya tiene versión, si cambia lo que se lee o se dice: `cambia` solo si la persona pidió otras palabras; `igual` si habla de transiciones, efectos, sonido, ritmo o diseño. Vacío en lo demás.' },
       },
-      required: ['pieza', 'indicacion', 'laminas'],
+      required: ['pieza', 'indicacion', 'laminas', 'guion'],
       additionalProperties: false,
     },
     run(turn, args) {

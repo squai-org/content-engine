@@ -398,6 +398,29 @@ button.destructive:focus-visible {
   text-overflow: ellipsis;
 }
 
+.nav-note {
+  flex: none;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.nav-quiet {
+  color: var(--text-secondary);
+}
+
+/* La lista del menú dentro de un panel, para el dedo. */
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav-list > .nav-item {
+  width: 100%;
+  height: 44px;
+}
+
 .badge {
   min-width: 20px;
   padding: 1px 6px;
@@ -2245,6 +2268,7 @@ button.destructive:focus-visible {
 
   .brand,
   .nav-title,
+  .nav-threads,
   .sidebar-foot {
     display: none;
   }

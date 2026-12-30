@@ -25,6 +25,7 @@ import * as profiles from './profiles.ts';
 import { useRecording } from './recordings.ts';
 import { saveResource } from './resource-saving.ts';
 import { confirmOutput, publicationOf } from './scheduling.ts';
+import { ofPiece } from './work.ts';
 import { channelOfPiece } from './texts.ts';
 import { changeVoice } from './voiceover.ts';
 
@@ -141,9 +142,9 @@ function adjustScope(item: Item, way: 'version' | 'mensaje', slides: number[]): 
 }
 
 /** Lo que se pide solo para una pieza, o para algunas de sus láminas: queda en su versión de trabajo y no toca la marca. */
-const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
+const adjust: ActionKind<{ item: string; text: string; slides?: number[]; keepsScript?: boolean }> = {
   tracksPiece: true,
-  prepare(ctx, profile, { pieza, indicacion, laminas }) {
+  prepare(ctx, profile, { pieza, indicacion, laminas, guion }) {
     const item = requirePiece(ctx, profile, pieza);
     const text = typeof indicacion === 'string' ? indicacion.trim() : '';
     if (!text) throw new InputError('Falta la indicación para la pieza.');
@@ -155,26 +156,28 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
       throw new InputError('Hay anotaciones pendientes fuera de esas láminas. Aplícalas o retíralas antes de pedir este cambio.', 409);
     }
     const { title, keeps } = adjustScope(item, way, slides);
+    const video = way === 'version' && durationKey(item) !== null;
+    if (video && guion !== 'igual' && guion !== 'cambia') throw new InputError('Di en `guion` si lo que se lee o se dice en el video queda `igual` o `cambia`. Solo cambia si la persona pidió otras palabras.');
     return {
-      payload: { item: item.id, text, slides },
+      payload: { item: item.id, text, slides, ...(video && guion === 'igual' && { keepsScript: true }) },
       target: item.id,
       item_id: item.id,
       summary: {
         title,
-        detail: `${withCitedNames(ctx, profile, text)}\n${keeps}`,
+        detail: `${withCitedNames(ctx, profile, text)}\n${video ? `${guion === 'igual' ? 'El guion queda igual.' : 'Cambia el guion.'} ` : ''}${keeps}`,
         confirm: 'Ajustar la pieza',
       },
     };
   },
   version: versionOfPiece,
-  run(ctx, { item: id, text, slides = [] }) {
+  run(ctx, { item: id, text, slides = [], keepsScript }) {
     const item = ctx.store.getItem(id);
     const way = item && adjustable(ctx, item);
     if (!way) throw new InputError('La pieza ya no se puede ajustar.', 409);
     // Entre proponerlo y confirmarlo una referencia pudo dejar de estar.
     requireCited(ctx, item.profile_id, text, id);
     if (way === 'version') {
-      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : [{ target: 'general' as const, text }])] });
+      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : [{ target: 'general' as const, text, ...(keepsScript && { keepsScript: true as const }) }])] });
     } else {
       // La persona ya decidió qué hacer sin la plantilla que falta: su cita deja de pedirse.
       const files = ctx.workspace.profile(item.profile_id);
@@ -337,9 +340,12 @@ export function discard(ctx: Context, profile: string, id: string): Card {
 /** Las acciones con que un video llega a su preproducción o la cambia. */
 const PREPRODUCING = ['producir', 'ajustar', 'voz', 'grabacion'];
 
-/** Si la propuesta puso a escribir la preproducción de un video, y no a producir lo aprobado. */
+/**
+ * Si la propuesta puso a escribir la preproducción de un video, y no a producir lo aprobado. Una pieza con versiones puede
+ * no tener aprobación, porque volvió a idea o es de antes de anotarla: ya no se preproduce.
+ */
 export const asksPreproduction = ({ kind, status, confirmed_at }: ActionProposal, item: Item): boolean =>
-  PREPRODUCING.includes(kind) && status === 'confirmada' && durationKey(item) !== null && (!item.approved_at || (confirmed_at ?? '') <= item.approved_at);
+  PREPRODUCING.includes(kind) && status === 'confirmada' && durationKey(item) !== null && (item.approved_at ? (confirmed_at ?? '') <= item.approved_at : item.iteration === 0);
 
 /** Cómo va la pieza que puso a trabajar la propuesta, o null si no pone a trabajar ninguna. */
 export function workOf(ctx: Context, proposal: ActionProposal, item: Item): Extract<Card, { type: 'propuesta' }>['work'] {
@@ -382,5 +388,5 @@ export function card(ctx: Context, proposal: ActionProposal): Card {
   // Una vez decidida vale la fecha de la pieza, que se pudo mover después.
   const offered = !item || status === 'propuesta' || status === 'confirmando';
   const publication = kind === 'publicar' && item_id ? publicationOf(ctx, profile_id, item_id, offered ? (proposal.payload as { at: string }).at : null) : null;
-  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work, publication };
+  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work, progress: item && work?.busy ? ofPiece(ctx, item) : null, worked: status === 'confirmada' && !!ACTION_KINDS[kind]?.tracksPiece, publication };
 }

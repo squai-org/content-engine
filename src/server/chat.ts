@@ -38,6 +38,7 @@ import {
   missingMaterial,
   type Pending,
   PlainAnswerError,
+  principalOf,
   ProviderAuthError,
   type Reference,
   type ThreadSession,
@@ -60,6 +61,7 @@ const TURN_MINUTES = 5;
 const MAX_TEXT = 8000;
 const MAX_REFS = 10;
 const MAX_TITLE = 60;
+const PRINCIPAL = 'Principal';
 /** Cuánto del hilo recibe el agente al reconstruirlo, desde lo más reciente. */
 const HISTORY_CHARS = 40_000;
 const MAX_PUBLISHED = 20;
@@ -149,23 +151,40 @@ function conversation(ctx: Context, profile: string, id: string): Conversation {
   return found;
 }
 
-/** Lo que cada mensaje del hilo encargó o propuso. */
-function cardsOf(ctx: Context, id: string): Map<number, Card[]> {
+/** Lo que encargó o propuso cada mensaje del hilo, desde `from`. */
+function cardsOf(ctx: Context, id: string, from: number): Map<number, Card[]> {
   const { coordination } = ctx.store;
   const cards = new Map<number, Card[]>();
   const add = (message: number, card: Card) => cards.set(message, [...(cards.get(message) ?? []), card]);
-  for (const assignment of coordination.assignments(id)) add(assignment.message_id, assignments.card(ctx, assignment));
-  for (const proposal of coordination.proposals(id)) add(proposal.message_id, proposals.card(ctx, proposal));
+  for (const assignment of coordination.assignments(id)) if (assignment.message_id >= from) add(assignment.message_id, assignments.card(ctx, assignment));
+  for (const proposal of coordination.proposals(id)) if (proposal.message_id >= from) add(proposal.message_id, proposals.card(ctx, proposal));
   for (const { message_id, card } of resultsCards(ctx, id)) add(message_id, card);
   for (const { message_id, card } of connections.cards(ctx, id)) add(message_id, card);
   for (const { message_id, card } of preproduction.cards(ctx, id)) add(message_id, card);
   return cards;
 }
 
-export function view(ctx: Context, profile: string, id: string): ConversationView {
+/** Qué parte del hilo se pide: los últimos mensajes, y además desde `message` si queda antes. Sin nada, el hilo entero. */
+export type Window = { last?: number; message?: number };
+
+/** Dónde empieza lo que se pide. Una respuesta no se separa de su pregunta. */
+function startOf(messages: Message[], { last, message }: Window): number {
+  if (!last) return 0;
+  const sought = messages.findIndex(({ id }) => id === message);
+  let start = Math.max(0, messages.length - last);
+  if (sought >= 0) start = Math.min(start, sought);
+  while (start > 0 && messages[start].author !== 'persona') start -= 1;
+  return start;
+}
+
+export function view(ctx: Context, profile: string, id: string, window: Window = {}): ConversationView {
+  // Principal está desde el primer día: se puede abrir antes de escribir en ella.
+  if (id === principalOf(profile) && !ctx.store.conversations.get(profile, id)) return { id, profile_id: profile, title: PRINCIPAL, earlier: 0, messages: [] };
   const { title } = conversation(ctx, profile, id);
-  const saved = ctx.store.conversations.messages(id);
-  const cards = cardsOf(ctx, id);
+  const all = ctx.store.conversations.messages(id);
+  const earlier = startOf(all, window);
+  const saved = all.slice(earlier);
+  const cards = cardsOf(ctx, id, saved[0]?.id ?? 0);
   const messages = saved.map(({ conversation_id: _conversation, reply_to, ...message }) => ({
     ...message,
     // Las tarjetas van con la respuesta; mientras no la hay, con la pregunta.
@@ -174,7 +193,7 @@ export function view(ctx: Context, profile: string, id: string): ConversationVie
     attachments: message.attachments.map(attachmentView),
     activity: message.status === 'pendiente' ? activity.current(ctx, message.id) : message.activity,
   }));
-  return { id, profile_id: profile, title, messages };
+  return { id, profile_id: profile, title, earlier, messages };
 }
 
 const enqueue = (ctx: Context) => () => ctx.store.enqueue('chat', COORDINATOR, null) as Job;
@@ -192,25 +211,27 @@ export function start(ctx: Context, profile: string, body: unknown): Conversatio
   return view(ctx, profile, sent?.id ?? ctx.store.conversations.open(profile, titleOf(asked.text), asked, enqueue(ctx)));
 }
 
-export function send(ctx: Context, profile: string, id: string, body: unknown): ConversationView {
-  conversation(ctx, profile, id);
+export function send(ctx: Context, profile: string, id: string, body: unknown, window?: Window): ConversationView {
+  const fresh = id === principalOf(profile) && !ctx.store.conversations.get(profile, id);
+  if (!fresh) conversation(ctx, profile, id);
   const asked = question(ctx, profile, body);
   const sent = ctx.store.conversations.withKey(asked.key);
   if (sent && sent.id !== id) throw new InputError('Ese mensaje ya se envió.', 409);
-  if (!sent) {
+  if (fresh) ctx.store.conversations.open(profile, PRINCIPAL, asked, enqueue(ctx), id);
+  else if (!sent) {
     if (ctx.store.conversations.messages(id).at(-1)?.status === 'pendiente') throw new InputError('Espera la respuesta anterior.', 409);
     ctx.store.conversations.add(id, asked, enqueue(ctx));
   }
-  return view(ctx, profile, id);
+  return view(ctx, profile, id, window);
 }
 
 /** Vuelve a pedir la respuesta del último mensaje, si falló. */
-export function retry(ctx: Context, profile: string, id: string, messageId: number): ConversationView {
+export function retry(ctx: Context, profile: string, id: string, messageId: number, window?: Window): ConversationView {
   conversation(ctx, profile, id);
   const last = ctx.store.conversations.messages(id).at(-1);
   if (last?.id !== messageId || last.status !== 'fallido') throw new InputError('Ese mensaje no espera un reintento.', 409);
   ctx.store.conversations.retry(messageId, enqueue(ctx));
-  return view(ctx, profile, id);
+  return view(ctx, profile, id, window);
 }
 
 /** La respuesta de un mensaje mientras ocurre, cambio a cambio. Si ya no la espera, no trae nada. */
@@ -221,11 +242,11 @@ export function follow(ctx: Context, profile: string, id: string, messageId: num
 }
 
 /** Corta la respuesta en curso de un mensaje. Si ya terminó, no cambia nada. */
-export async function stop(ctx: Context, profile: string, id: string, messageId: number): Promise<ConversationView> {
+export async function stop(ctx: Context, profile: string, id: string, messageId: number, window?: Window): Promise<ConversationView> {
   conversation(ctx, profile, id);
   const job = ctx.store.conversations.messages(id).some((message) => message.id === messageId) && ctx.store.conversations.jobOf(messageId);
   if (job) await ctx.queue.cancel(job);
-  return view(ctx, profile, id);
+  return view(ctx, profile, id, window);
 }
 
 const localTime = (ctx: Context, date: Date) => {

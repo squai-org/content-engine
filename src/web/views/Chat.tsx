@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { type Activity, api, appBase, type ConversationView, type CopyRef } from '../api.ts';
+import { type Activity, api, appBase, type ConversationSummary, type ConversationView, type CopyRef } from '../api.ts';
 import { Boton } from '../components/Boton.tsx';
 import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
+import { Conversaciones } from '../components/Conversaciones.tsx';
 import { Icono } from '../components/Icono.tsx';
-import { useNarrow } from '../components/PanelLateral.tsx';
+import { PanelLateral, useNarrow } from '../components/PanelLateral.tsx';
 import { type OpenPiece, working } from '../components/Tarjetas.tsx';
+import { PanelTrabajo } from '../components/Trabajo.tsx';
 import { Visor } from '../components/Visor.tsx';
 import { useDraft } from '../drafts.ts';
 import { openProposal } from '../publicaciones.ts';
+import { useWorkPanel } from '../panel-trabajo.ts';
 
 const POLL_MS = 1000;
+/** Cuántos mensajes trae un hilo al abrirse, y cuántos más cada vez que se piden anteriores. */
+const PAGE = 60;
 
 /** El hilo guardado. Mientras espera una respuesta o un encargo lo vuelve a pedir, también después de recargar o de un corte de red. */
-function useThread(path: string | null) {
+function useThread(url: string | null) {
   const [thread, setThread] = useState<ConversationView | null>(null);
   const [error, setError] = useState('');
   const [round, setRound] = useState(0);
@@ -20,12 +25,12 @@ function useThread(path: string | null) {
   const polling = waiting || !!thread?.messages.some(({ cards }) => cards.some(working));
 
   useEffect(() => {
-    if (!path) return;
+    if (!url) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
-    async function poll(url: string) {
+    async function poll(from: string) {
       try {
-        const next = await api<ConversationView>(url);
+        const next = await api<ConversationView>(from);
         if (!live) return;
         setThread(next);
         setError('');
@@ -33,14 +38,14 @@ function useThread(path: string | null) {
         if (!live) return;
         setError((failure as Error).message);
       }
-      if (polling) timer = setTimeout(poll, POLL_MS, url);
+      if (polling) timer = setTimeout(poll, POLL_MS, from);
     }
-    poll(path);
+    poll(url);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [path, round, polling]);
+  }, [url, round, polling]);
 
   return { thread, setThread, error, setError, waiting, reload: () => setRound((value) => value + 1) };
 }
@@ -70,33 +75,48 @@ function useActivity(path: string | null, message: number | undefined, onEnd: ()
   return seen && seen.message === message ? seen.activity : null;
 }
 
+/** Cambia cuando algo del hilo avanza. */
+const pulseOf = (thread: ConversationView | null) => thread?.messages.flatMap(({ cards }) => cards.map(({ id, status }) => `${id}:${status}`)).join() ?? '';
+
 type Props = {
   profile: string;
   timezone: string;
   thread?: string;
+  /** Es la conversación fija del perfil. */
+  main: boolean;
+  /** Las demás conversaciones: donde no cabe el menú se abren desde aquí. */
+  threads: ConversationSummary[];
   /** El mensaje que se busca en el hilo. */
   message?: number;
   /** La pieza abierta al lado. */
   piece?: string;
   onPiece: (item: string) => void;
   onClosePiece: () => void;
+  /** El trabajo abierto al lado: su id, o `lista`. */
+  work?: string;
+  onWork: (work: string) => void;
+  onCloseWork: () => void;
   onThread: (id: string) => void;
   onNew: () => void;
-  /** A dónde lleva la flecha, y su nombre. */
-  back: string;
+  /** A dónde lleva la flecha. Sin él no hay flecha. */
+  back?: string;
   onBack: () => void;
   onOpen: (item: string) => void;
 };
 
 /** Un hilo del perfil, o uno nuevo mientras no se envía el primer mensaje. */
-export function Chat({ profile, timezone, thread: id, message: target, piece, onPiece, onClosePiece, onThread, onNew, back, onBack, onOpen }: Props) {
+export function Chat({ profile, timezone, thread: id, main, threads, message: target, piece, onPiece, onClosePiece, work, onWork, onCloseWork, onThread, onNew, back, onBack, onOpen }: Props) {
   const path = id ? `/profiles/${profile}/conversations/${id}` : null;
-  const { thread, setThread, error, setError, waiting, reload } = useThread(path);
+  const [count, setCount] = useState(PAGE);
+  const query = `?ultimos=${count}${target ? `&mensaje=${target}` : ''}`;
+  const { thread, setThread, error, setError, waiting, reload } = useThread(path && path + query);
   const draft = useDraft(profile, id);
   const last = thread?.messages.at(-1);
   const live = useActivity(path, waiting ? last?.id : undefined, reload);
   const activity = live ?? last?.activity;
   const narrow = useNarrow();
+  const panel = useWorkPanel(profile, pulseOf(thread), work, { waits: main, onWork, onCloseWork });
+  const [listing, setListing] = useState(false);
   const [copy, setCopy] = useState<CopyRef | null>(null);
   const [slide, setSlide] = useState<number>();
   /** Pide el foco para la caja; si el visor tapa el chat, espera a que se cierre. */
@@ -125,7 +145,7 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
 
   async function act(action: 'retry' | 'stop', message: number) {
     try {
-      setThread(await api<ConversationView>(`${path}/messages/${message}/${action}`, 'POST'));
+      setThread(await api<ConversationView>(`${path}/messages/${message}/${action}${query}`, 'POST'));
     } catch (failure) {
       setError((failure as Error).message);
     }
@@ -135,18 +155,30 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
     <>
     <ChatSurface
       follow={last ? `${last.id}-${last.status}-${waiting && activity ? [activity.text, activity.steps].map(({ length }) => length) : ''}` : ''}
+      start={thread?.messages[0]?.id}
       target={thread?.messages.some((entry) => entry.id === target) ? target : undefined}
       header={
         <header className="sq-chat-cabecera">
-          <button type="button" className="sq-chat-volver" aria-label={`Volver a ${back}`} onClick={onBack}>
-            <Icono name="volver" size={20} />
-          </button>
-          <h1 className="titulo-3">{thread?.title ?? (id ? 'Conversación' : 'Chat nuevo')}</h1>
-          {id && (
+          {back && (
+            <button type="button" className="sq-chat-volver" aria-label={`Volver a ${back}`} onClick={onBack}>
+              <Icono name="volver" size={20} />
+            </button>
+          )}
+          <h1 className="titulo-3">{thread?.title ?? (main ? 'Principal' : id ? 'Conversación' : 'Chat nuevo')}</h1>
+          {/* Donde cabe, las dos cosas están en el menú. */}
+          {narrow && main && (
+            <Boton tone="texto" aria-expanded={listing} onClick={() => setListing(true)}>
+              Conversaciones
+            </Boton>
+          )}
+          {narrow && !main && id && (
             <Boton tone="texto" onClick={onNew}>
               Nuevo chat
             </Boton>
           )}
+          <Boton aria-expanded={panel.open && !piece} onClick={panel.toggle}>
+            {panel.active ? `Trabajo · ${panel.active}` : panel.waits ? `Te esperan · ${panel.waits}` : 'Trabajo'}
+          </Boton>
         </header>
       }
       composer={
@@ -156,6 +188,7 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
             thread={id}
             draft={draft}
             focus={focus}
+            query={query}
             onStop={waiting && last ? () => act('stop', last.id) : undefined}
             onSent={(sent) => (id ? setThread(sent) : onThread(sent.id))}
           />
@@ -167,7 +200,20 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
           {error}
         </Fallo>
       )}
-      {thread && <Messages thread={thread} live={live} piece={piece} onOpen={open} onRetry={(message) => act('retry', message)} onChanged={reload} />}
+      {thread && thread.earlier > 0 && (
+        <div className="sq-chat-antes">
+          <Boton tone="texto" onClick={() => setCount(thread.messages.length + PAGE)}>
+            Ver mensajes anteriores
+          </Boton>
+        </div>
+      )}
+      {thread && <Messages thread={thread} live={live} piece={piece} work={piece ? null : panel.selected} onWork={onWork} onOpen={open} onRetry={(message) => act('retry', message)} onChanged={reload} />}
+      {thread && !thread.messages.length && (
+        <div className="sq-chat-vacio cuerpo">
+          <h2 className="titulo-3">Sin mensajes</h2>
+          <p>Pide una pieza, una idea o un cambio, o pregunta por lo que está pendiente en este perfil.</p>
+        </div>
+      )}
       {id && !thread && !error && (
         <div className="sq-chat-mensajes" role="status" aria-busy="true" aria-label="Cargando la conversación">
           <span className="sq-chat-hueco" />
@@ -192,13 +238,36 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
         slide={slide}
         proposal={thread && openProposal(thread.messages, piece)}
         onConfirmed={reload}
-        pulse={thread?.messages.flatMap(({ cards }) => cards.map(({ id: card, status }) => `${card}:${status}`)).join() ?? ''}
+        pulse={pulseOf(thread)}
         onClose={onClosePiece}
         onAsk={(title, version, seen) => ask(piece, title, version, seen)}
         onOpen={() => {
           // En pantallas pequeñas el visor taparía la pieza.
           if (narrow) onClosePiece();
           onOpen(piece);
+        }}
+      />
+    )}
+    {listing && narrow && (
+      <PanelLateral title="Conversaciones" onClose={() => setListing(false)}>
+        <div className="nav-list">
+          <Conversaciones threads={threads} onThread={onThread} onNew={onNew} />
+        </div>
+      </PanelLateral>
+    )}
+    {!piece && panel.open && (
+      <PanelTrabajo
+        {...panel.shown}
+        profile={profile}
+        timezone={timezone}
+        onOpenPiece={(item, version) => {
+          // En pantallas pequeñas el panel taparía la pieza.
+          if (narrow && !version) panel.close();
+          open(item, version);
+        }}
+        onChanged={() => {
+          panel.reload();
+          reload();
         }}
       />
     )}

@@ -21,6 +21,7 @@ import { serveTools } from './mcp.ts';
 import { publicationOf } from './scheduling.ts';
 import { openReferences, type References } from './referencias.ts';
 import { type Materials } from './web-sources.ts';
+import { ofAssignment } from './work.ts';
 
 /** Lo que dura un encargo si su agente no declara `maxMinutes`: acota también cuánto retiene un despliegue. */
 const ASSIGNMENT_MINUTES = 10;
@@ -189,6 +190,7 @@ export function card(ctx: Context, assignment: Assignment): Card {
     id, kind, brief, status, question, note, error,
     running: job?.status === 'running',
     now: job?.status === 'running' ? assignmentNow(ctx, assignment.target?.profile_id ?? profile_id, job) : null,
+    progress: job && ofAssignment(ctx, assignment),
     piece,
     copy: written && { profile_id: written.profile_id, network: written.network, number: written.number },
     plan: assignment.plan && planView(ctx, assignment, assignment.plan),

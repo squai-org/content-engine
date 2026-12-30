@@ -21,7 +21,7 @@ La descripción breve, en texto editable, de cómo será un video antes de compo
 _Avoid_: boceto, plan de gráficos, concepto
 
 **Tarjeta de preproducción**:
-Lo que un hilo muestra de un video desde que se escribe su preproducción hasta que tiene su primera versión: guion y propuesta con el botón para aprobarlos, el material que falta si falta alguno, el avance y el fallo con su reintento. Se arma con la pieza como está ahora, así que cuenta lo mismo en todos los hilos. Solo aprueba la versión que la persona tenía delante. Aparece sola donde se pidió el video; en otro hilo, si la persona pide verla.
+Lo que un hilo muestra de un video desde que se escribe su preproducción: guion y propuesta con el botón para aprobarlos, el material que falta si falta alguno, el avance y el fallo con su reintento, también mientras se ajusta. Se arma con la pieza como está ahora, así que cuenta lo mismo en todos los hilos. Solo aprueba la versión que la persona tenía delante. Aparece sola donde se pidió el video; en otro hilo, si la persona pide verla.
 _Avoid_: propuesta de acción (esa la prepara el coordinador)
 
 **Composición nativa**:
@@ -101,8 +101,12 @@ _Avoid_: hook (en prosa), trigger, disparador, regla automática
 
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render. El orden de la memoria va por el suyo.
-La vista Cola muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo.
+La pestaña Ejecuciones de Servidor muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo. La persona sigue lo suyo en el **trabajo**.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
+
+**Trabajo**:
+Lo que corre aparte del chat para un perfil, como lo ve la persona en el panel de la derecha: producir o ajustar una pieza, un **encargo**, el plan o el informe de la semana. Es uno solo aunque la cola lo corra varias veces, y dice qué hace ahora, cuánto lleva, qué ya hizo y, si espera turno, detrás de qué va. En el hilo lo muestra una tarjeta corta que abre su detalle. Se detiene y se repite desde ahí. No guarda nada: se arma con sus **ejecuciones**. Ver [ADR 0026](docs/adr/0026-el-trabajo-junto-al-chat.md).
+_Avoid_: tarea, job, proceso, subejecución
 
 **Llamada a la acción**:
 Lo que una pieza le pide al lector, o nada. La decide el agente con la skill `llamada-a-la-accion` del perfil, según la estrategia, la red y el formato, y va escrita en el copy y en la composición como cualquier otro texto: la app no la exige, no la corrige y no la guarda aparte. Una pieza publicada lleva además las conversaciones o inscripciones que generó, que se cargan a mano.
@@ -167,6 +171,10 @@ Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas c
 Un hilo del chat de un perfil, con su título, sus mensajes y las piezas y los recursos que cada mensaje cita, con la versión que tenían al enviarlo. Es de un solo perfil y se guarda en la base de datos: la sesión de Claude solo ahorra trabajo, y si falta o quedó vieja el hilo se reconstruye desde lo guardado. Que cambie una pieza no la deja vieja: el coordinador recibe solo esa. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
+**Principal**:
+La conversación fija de un perfil con el coordinador. Está desde el primer día, no termina y no aparece entre las demás. Lo que espera a la persona se ve a su lado, en el panel del **trabajo**. Ver [ADR 0027](docs/adr/0027-principal-es-una-conversacion-fija.md).
+_Avoid_: inicio, chat general
+
 **Actividad de una respuesta**:
 Lo que el hilo muestra mientras el coordinador responde: qué hace ahora, los **pasos** que ya dio con lo que encontró en cada uno, las **notas** cortas que dice entre uno y otro y la respuesta a medida que la escribe. Un paso existe porque una herramienta de la app corrió; ningún avance se calcula. Al responder queda cerrada en una línea sobre la respuesta, y si se detiene o falla dice en qué quedó. Su razonamiento no se muestra. Ver [ADR 0015](docs/adr/0015-actividad-en-vivo-del-chat.md) y [ADR 0023](docs/adr/0023-trabajo-de-la-ia-y-respuesta.md).
 _Avoid_: thinking, cargando, procesando
@@ -190,6 +198,10 @@ _Avoid_: asistente, bot
 **Encargo**:
 Un trabajo que el coordinador delega en un especialista desde un mensaje, como pensar una idea, investigar o planear. Es una ejecución de la cola: tiene estado, puede quedar esperando un dato, se detiene y se retoma sin crear otro. Su resultado queda ligado al perfil, al hilo y a la pieza, con los materiales que usó y su versión.
 _Avoid_: tarea, subagente
+
+**Subagente**:
+Alguien a quien un agente le pide ayuda dentro de su misma ejecución, como el crítico o quien busca una foto. Comparte su presupuesto y termina con ella. En el detalle del **trabajo** tiene su propia fila: qué le pidieron, qué hizo y con qué volvió. Solo se mira. Ver [ADR 0028](docs/adr/0028-subagentes-en-el-trabajo.md).
+_Avoid_: encargo, ayudante
 
 **Investigación**:
 El **encargo** que busca en los materiales del perfil y en la web, y devuelve hallazgos con sus fuentes. Separa lo que dice una fuente de lo que supone. No crea piezas ni guarda nada: la persona puede pedir que se conserve en el research del perfil.
@@ -240,7 +252,7 @@ Un dato opcional de una pieza que orienta a quien la produce: pilar, servicio, e
 _Avoid_: taxonomía, clasificación, etiqueta
 
 **Guion**:
-El texto de un video que escribe el productor en la preproducción: lo que la persona dirá al grabar o lo que cuenta el motion. Es texto libre que la persona edita y aprueba; cómo se escribe lo dice la skill `propuesta-de-composicion`. Los motion anteriores a la **composición nativa** guardaban un guion en beats, que se conserva y se lee como texto.
+El texto de un video que escribe el productor en la preproducción: lo que la persona dirá al grabar o lo que cuenta el motion. Es texto libre que la persona edita y aprueba; cómo se escribe lo dice la skill `propuesta-de-composicion`. Cada versión del video guarda el suyo, como quedó: si un ajuste cambia lo que se lee, cambia el guion de la pieza. Ver [ADR 0029](docs/adr/0029-el-guion-de-cada-version.md). Los motion anteriores a la **composición nativa** guardaban un guion en beats, que se conserva y se lee como texto.
 _Avoid_: script, escenas, storyboard
 
 **Personaje**:
@@ -280,7 +292,7 @@ Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. S
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
-Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. Las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y las láminas o el MP4 se conservan. Si todas son de láminas, solo cambian esas: el servidor deja las demás, y lo que comparten, como estaban. Una anotación general vale para toda la pieza; en un carrusel puede cambiar cuántas láminas son, su orden y todo su diseño. Ver [ADR 0013](docs/adr/0013-el-servidor-cumple-el-alcance-de-una-correccion.md).
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. Las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y las láminas o el MP4 se conservan. Si todas son de láminas, solo cambian esas: el servidor deja las demás, y lo que comparten, como estaban. En un video, si la persona confirmó en la tarjeta que el guion queda igual, el servidor pide que lo que se leía se siga leyendo. Una anotación general vale para toda la pieza; en un carrusel puede cambiar cuántas láminas son, su orden y todo su diseño. Ver [ADR 0013](docs/adr/0013-el-servidor-cumple-el-alcance-de-una-correccion.md).
 _Avoid_: nota, comentario, feedback
 
 **Regeneración**:

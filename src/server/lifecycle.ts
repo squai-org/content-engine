@@ -834,6 +834,17 @@ export function reproduceVersion(ctx: Context, id: string, iteration: number): J
   return job;
 }
 
+/** Si la pieza está en un estado desde el que se puede repetir esa ejecución. */
+export const canRerun = (job: Job, item: Item): boolean => item.status === 'error' || (isPieceAction(job.action) && RUNNABLE_FROM[job.action].includes(item.status));
+
+/** Repite una ejecución que terminó, falló o se detuvo, con el mismo alcance. */
+export function rerun(ctx: Context, job: Job): Job {
+  if (job.status === 'queued' || job.status === 'running') throw new LifecycleError('La ejecución sigue en curso.', 409);
+  if (job.action === 'produce' && typeof job.target === 'number' && job.item_id) return reproduceVersion(ctx, job.item_id, job.target);
+  if (job.target !== null && job.item_id) return regenerate(ctx, job.item_id, job.target);
+  return requestRun(ctx, job.action, job.item_id);
+}
+
 export function requestRun(ctx: Context, action: Action, itemId: string | null): Job {
   if (action === 'plan') return ctx.store.enqueue('plan', agentFor(ctx, 'plan'), null) as Job;
   // El informe lo arma el servidor, sin agente.

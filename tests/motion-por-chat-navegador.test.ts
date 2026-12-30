@@ -8,7 +8,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Item } from '../src/server/domain.ts';
 import { RenderFailure } from '../src/server/composicion.ts';
 import { activate, MP3, reelProposal, useTool, videoAnswer } from './support.ts';
-import { openApp, options, step } from './web-support.ts';
+import { answered, openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -40,6 +40,7 @@ async function scene(t: TestContext, voiceover: boolean) {
     await page.getByRole('button', { name: 'Enviar' }).click();
     await feed.getByText(text, { exact: true }).waitFor();
     await ctx.queue.work('chat');
+    await answered(page);
   };
   const work = async () => { while (await ctx.queue.work()); };
   const item = () => ctx.store.getItem(id) as Item;
@@ -48,7 +49,7 @@ async function scene(t: TestContext, voiceover: boolean) {
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await ask('Haz el motion de agentes', 'proponer_produccion', { pieza: id });
   await feed.getByRole('region', { name: `Producir «${TITLE}»` }).getByRole('button', { name: 'Producir' }).click();
-  await step('mientras se escribe, el hilo lo dice', true, () => card.getByText('En curso', { exact: true }).isVisible());
+  await step('mientras se escribe, el hilo lo dice', true, () => card.getByText('Espera turno', { exact: true }).isVisible());
   await work();
   return { page, ctx, id, feed, card, ask, work, item, says, press };
 }
@@ -62,7 +63,7 @@ test('sin narración: se lee el plan, se aprueba con el teclado una sola vez y t
   await shot(page, '223-01-plan-claro');
   await press('Aprobar y producir').focus();
   await page.keyboard.press('Enter');
-  await step('una aprobación la pone a producir', ['produciendo', 0, true], async () => [item().status, await press('Aprobar y producir').count(), await says('En curso')]);
+  await step('una aprobación la pone a producir', ['produciendo', 0, true], async () => [item().status, await press('Aprobar y producir').count(), await says('Espera turno')]);
   await shot(page, '223-02-produciendo-claro');
   await work();
   await step('al terminar, el hilo lo dice sin recargar', [true, 'revision', 1], async () => [await says('Listo'), item().status, ctx.store.listEvents(id).filter(({ kind }) => kind === 'aprobacion').length]);
@@ -119,7 +120,7 @@ test('con narración: aprobado, solo falta la voz; subirla desde un teléfono pr
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await shot(page, '223-05-voz-error-telefono-oscuro');
   await file.setInputFiles({ name: 'voz.mp3', mimeType: 'audio/mpeg', buffer: MP3 });
-  await step('la voz pone a producir lo aprobado', ['produciendo', true], async () => [item().status, await says('En curso')]);
+  await step('la voz pone a producir lo aprobado', ['produciendo', true], async () => [item().status, await says('Espera turno')]);
   // La misma voz llega otra vez, como al repetir un envío cortado.
   assert.equal(await page.evaluate(async ([path, bytes]) => (await fetch(path as string, { method: 'POST', body: new Uint8Array(bytes as number[]) })).status, [`/api/items/${id}/voice?name=voz.mp3`, [...MP3]] as const), 200);
   await work();

@@ -43,7 +43,7 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await say('Dame una idea sobre inventario');
   await ctx.queue.work('chat');
-  await step('el encargo aparece en el hilo', ['Idea nueva', 'En cola', 'Una idea sobre inventario', 'Detener'], textOf(page, 'Idea nueva'));
+  await step('el encargo aparece en el hilo', ['Idea nueva', 'Espera turno', 'Empieza en un momento.'], async () => (await textOf(page, 'Idea nueva')()).slice(0, 3));
   await ctx.queue.work('encargo');
   await step(
     'la pregunta llega sin recargar',
@@ -108,7 +108,8 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   await confirm.focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
-  await step('se ejecuta una sola vez', ['En curso', 'La producción está en marcha.', 1], async () => [...(await textOf(page, title)()).slice(1, 3), productions()]);
+  // La idea de antes ya está en la fila: sus textos van primero.
+  await step('se ejecuta una sola vez', ['Espera turno', 'Empieza cuando termine «Contar una sola vez».', 1], async () => [...(await textOf(page, title)()).slice(1, 3), productions()]);
 
   // Si la pieza cambia antes de confirmar, no se ejecuta y se explica.
   const other = ctx.store.createItem({ title: 'Pieza que cambia', format: 'post', profile_id: 'squai' });

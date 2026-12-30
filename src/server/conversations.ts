@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { createAttachments, type NewAttachment } from './attachments-store.ts';
-import type { Activity, Conversation, ConversationSummary, Job, Message, Profile, Reference, ThreadSession } from './domain.ts';
+import { type Activity, type Conversation, type ConversationSummary, type Job, type Message, principalOf, type Profile, type Reference, type ThreadSession } from './domain.ts';
 
 /** Los hilos y sus mensajes: la historia del producto. La sesión del proveedor es una optimización que puede faltar. */
 export const CONVERSATIONS_SCHEMA = `
@@ -88,14 +88,15 @@ export function createConversations(db: DatabaseSync, now: () => string) {
     (db.prepare('SELECT * FROM conversation_messages WHERE conversation_id = ? ORDER BY id').all(id) as Row[]).map(toMessage);
 
   return {
+    /** Los hilos que la persona abrió aparte. La conversación de Principal no va: siempre está a la mano. */
     list(profile: Profile['id']): ConversationSummary[] {
       return db
         .prepare(
           `SELECT id, title, updated_at,
              (SELECT status FROM conversation_messages WHERE conversation_id = conversations.id ORDER BY id DESC LIMIT 1) AS status
-           FROM conversations WHERE profile_id = ? ORDER BY updated_at DESC, rowid DESC`,
+           FROM conversations WHERE profile_id = ? AND id <> ? ORDER BY updated_at DESC, rowid DESC`,
         )
-        .all(profile) as unknown as ConversationSummary[];
+        .all(profile, principalOf(profile)) as unknown as ConversationSummary[];
     },
 
     /** El hilo, solo si es de ese perfil. */
@@ -121,9 +122,8 @@ export function createConversations(db: DatabaseSync, now: () => string) {
     },
 
     /** Abre un hilo con su primer mensaje. El mensaje y su ejecución se guardan juntos o no se guardan. */
-    open(profile: Profile['id'], title: string, question: Question, enqueue: () => Job): string {
+    open(profile: Profile['id'], title: string, question: Question, enqueue: () => Job, id: string = randomUUID()): string {
       return transaction(() => {
-        const id = randomUUID();
         const at = now();
         db.prepare('INSERT INTO conversations (id, profile_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(id, profile, title, at, at);
         insertQuestion(id, question, enqueue());

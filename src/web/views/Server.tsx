@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { type AgentSummary, api, duration, type ServerSnapshot, usd } from '../api.ts';
+import { type AgentSummary, api, duration, type ServerSnapshot, type Usage, usd } from '../api.ts';
 import { Icon, Ring, Segmented, Sparkline } from '../ui.tsx';
+import { Ejecuciones } from './Ejecuciones.tsx';
 import { Logs, type LogsScope } from './Logs.tsx';
 
 const GB = 1024 ** 3;
@@ -146,8 +147,10 @@ function Machine() {
 /** Qué hizo cada agente en los últimos días. Se consulta al abrirla, no se refresca sola. */
 function Agents() {
   const [data, setData] = useState<{ days: number; agents: AgentSummary[] } | null>(null);
+  const [week, setWeek] = useState<Usage | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
+    api<{ week: Usage }>('/costs').then((costs) => setWeek(costs.week), () => {});
     api<{ days: number; agents: AgentSummary[] }>('/server/agents').then(setData, (failure: Error) => setError(failure.message));
   }, []);
 
@@ -178,15 +181,16 @@ function Agents() {
             </div>
           ))}
         </div>
+        {week && <p className="muted note">Esta semana, entre todos: {usd(week.cost_usd)}.</p>}
         <p className="muted note">El costo es el que estima Claude Code. El detalle de cada respuesta está en su ejecución.</p>
       </div>
     </div>
   );
 }
 
-type Tab = 'maquina' | 'agentes' | 'registros';
+type Tab = 'maquina' | 'ejecuciones' | 'agentes' | 'registros';
 
-export function Server({ logs }: { logs?: LogsScope }) {
+export function Server({ logs, ...runs }: { logs?: LogsScope } & Parameters<typeof Ejecuciones>[0]) {
   const [tab, setTab] = useState<Tab>(logs ? 'registros' : 'maquina');
   return (
     <section className="view">
@@ -197,13 +201,14 @@ export function Server({ logs }: { logs?: LogsScope }) {
           value={tab}
           options={[
             { value: 'maquina', label: 'Máquina' },
+            { value: 'ejecuciones', label: 'Ejecuciones' },
             { value: 'agentes', label: 'Agentes' },
             { value: 'registros', label: 'Registros' },
           ]}
           onChange={setTab}
         />
       </header>
-      {tab === 'maquina' ? <Machine /> : tab === 'agentes' ? <Agents /> : <Logs scope={logs} />}
+      {tab === 'maquina' ? <Machine /> : tab === 'ejecuciones' ? <Ejecuciones {...runs} /> : tab === 'agentes' ? <Agents /> : <Logs scope={logs} />}
     </section>
   );
 }

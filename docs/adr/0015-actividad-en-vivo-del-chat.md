@@ -2,7 +2,7 @@
 
 Estado: aceptado (2026-12-28)
 
-Amplía el [ADR 0006](0006-encargos-y-propuestas-del-coordinador.md). El [ADR 0023](0023-trabajo-de-la-ia-y-respuesta.md) cambia lo que dice del razonamiento: ya no se pide ni se muestra.
+Amplía el [ADR 0006](0006-encargos-y-propuestas-del-coordinador.md). El [ADR 0023](0023-trabajo-de-la-ia-y-respuesta.md) cambia lo que dice del razonamiento: ya no se pide ni se muestra. El [ADR 0026](0026-el-trabajo-junto-al-chat.md) lleva a un panel lo que corre aparte, que se detiene desde ahí.
 
 ## Contexto
 
