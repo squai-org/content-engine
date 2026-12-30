@@ -1,7 +1,7 @@
 /** La app compilada en un navegador, para las pruebas de la interfaz. */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -30,6 +30,23 @@ after(async () => {
   if (webDir) rmSync(webDir, { recursive: true, force: true });
 });
 
+/** Con `CE_CAPTURAS=<carpeta>` las pruebas dejan capturas para revisar la interfaz. */
+export async function capture(page: Page, name: string) {
+  const folder = process.env.CE_CAPTURAS;
+  if (!folder) return;
+  mkdirSync(folder, { recursive: true });
+  // Que terminen de aparecer menús y diálogos.
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(folder, `${name}.png`), animations: 'disabled' });
+}
+
+/** Si el texto principal es claro, la app se ve en oscuro. */
+export const appTheme = (page: Page) => async () =>
+  page.evaluate(() => {
+    const [red, green, blue] = getComputedStyle(document.querySelector('main')!).color.match(/[\d.]+/g)!.map(Number);
+    return red + green + blue > 382 ? 'oscuro' : 'claro';
+  });
+
 /** Un paso del recorrido: si lo observado no llega a ser lo esperado, el fallo nombra el paso y los dos valores. */
 export async function step<T>(name: string, expected: T, observe: () => Promise<T>) {
   const limit = Date.now() + 5_000;
@@ -45,6 +62,12 @@ export async function step<T>(name: string, expected: T, observe: () => Promise<
   } while (Date.now() < limit);
   assert.fail(`Paso: ${name}\nEsperado: ${JSON.stringify(expected)}\nObservado: ${JSON.stringify(observed)}`);
 }
+
+/**
+ * Espera a que el hilo ya tenga la respuesta. Hasta entonces la tarjeta va con la pregunta, y al llegar pasa a la respuesta:
+ * tocarla en medio falla porque ese elemento ya no está. «Enviar» solo se ve cuando no hay una respuesta en curso.
+ */
+export const answered = (page: Page) => page.getByRole('button', { name: 'Enviar', exact: true }).waitFor();
 
 /** La app compilada, con datos temporales, sin red externa y con la sesión abierta. */
 export async function openApp(

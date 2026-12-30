@@ -12,6 +12,7 @@ import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/work
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import { detail } from '../src/server/work.ts';
 import { produceNew, proposal, setup } from './support.ts';
 
 const CRITIC = '.claude/agents/critico.md';
@@ -62,6 +63,15 @@ test('encendida, ve el resultado, el encargo y la marca, sin herramientas ni la 
   assert.match(composing[1].prompt, /Decide tú/);
   assert.doesNotMatch(composing[1].prompt, /falló/);
   assert.equal(item.iteration, 1);
+});
+
+test('se ve en el trabajo de la pieza como alguien más, con lo que anotó', async () => {
+  const { ctx } = world(true);
+  const item = await produced(ctx);
+  const [critic, ...others] = detail(ctx, item.profile_id, `pieza-${item.id}`).helpers;
+  assert.equal(others.length, 0);
+  assert.deepEqual([critic.title, critic.status, critic.found], ['Crítico', 'hecho', '- Lámina 2: el título se pierde sobre el fondo.']);
+  assert.match(critic.brief, /sin saber cómo se hizo/);
 });
 
 test('sin observaciones, o si falla, la pieza sigue su camino', async () => {

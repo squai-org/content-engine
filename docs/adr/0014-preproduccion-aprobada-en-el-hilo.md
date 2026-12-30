@@ -2,7 +2,7 @@
 
 Estado: aceptado (2026-12-27)
 
-Amplía el [ADR 0005](0005-video-con-composicion-nativa.md) y el [ADR 0006](0006-encargos-y-propuestas-del-coordinador.md).
+Amplía el [ADR 0005](0005-video-con-composicion-nativa.md) y el [ADR 0006](0006-encargos-y-propuestas-del-coordinador.md). El [ADR 0025](0025-una-tarjeta-por-pieza.md) la junta con las demás tarjetas que hicieron trabajar la pieza.
 
 ## Contexto
 

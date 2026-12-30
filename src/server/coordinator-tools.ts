@@ -457,7 +457,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       type: 'object',
       properties: {
         pieza: { ...string, description: 'El id de la pieza.' },
-        indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación. Un recurso se cita con la `ref` que devuelve `abrir`. Lo que citó la persona lleva su `cita` y qué se toma de ella.' },
+        indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación, pero parte de lo que hay en pantalla. No le repitas lo que queda igual ni le copies el guion. Un recurso se cita con la `ref` que devuelve `abrir`. Lo que citó la persona lleva su `cita` y qué se toma de ella.' },
         laminas: {
           type: 'array',
           items: { type: 'integer', minimum: 1 },
@@ -477,8 +477,9 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
           },
         },
         version: { type: 'integer', minimum: 0, description: 'La versión de la pieza en que se vieron los `instantes`: la `version` de lo que citó. 0 sin instantes, o si habla del video de ahora.' },
+        guion: { ...string, enum: ['', 'igual', 'cambia'], description: 'En un video que ya tiene versión, si cambia lo que se lee o se dice: `cambia` solo si la persona pidió otras palabras; `igual` si habla de transiciones, efectos, sonido, ritmo o diseño. Vacío en lo demás.' },
       },
-      required: ['pieza', 'indicacion', 'laminas', 'instantes', 'version'],
+      required: ['pieza', 'indicacion', 'laminas', 'instantes', 'version', 'guion'],
       additionalProperties: false,
     },
     run(turn, args) {
@@ -563,6 +564,24 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
   },
   ...LEARNING_TOOLS,
+  {
+    name: 'proponer_guia',
+    description:
+      'Prepara el uso de uno o varios adjuntos de este hilo como la guía de marca del perfil, para que la persona lo confirme. El original se conserva y sus agentes lo leen. Sustituye a la guía anterior entera: incluye todos los archivos que la forman.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        adjuntos: { type: 'array', items: string, description: 'Los id de los adjuntos que forman la guía.' },
+        contenido: { ...string, description: 'Qué dice la guía, por temas, con sus valores y palabras exactos y la página si la hay. Solo lo que dice.' },
+      },
+      required: ['adjuntos', 'contenido'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      for (const id of Array.isArray(args.adjuntos) ? args.adjuntos : []) requireSentHere(turn, id, 'Ese archivo');
+      return proposed(turn, 'guia', args);
+    },
+  },
   {
     name: 'proponer_logo',
     description: 'Prepara el cambio del logo del perfil con una imagen adjunta en este chat, para que la persona lo confirme.',

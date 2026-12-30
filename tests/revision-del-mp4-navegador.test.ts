@@ -119,7 +119,7 @@ for (const [kind, { seed, phone }] of Object.entries(KINDS)) {
     turn = (prompt) => {
       const [, version] = /"version":(\d+)/.exec(prompt.slice(0, prompt.indexOf('"instante_citado"')).split('"id"').at(-1) ?? '') ?? [];
       const [, segundo] = /"instante_citado":\{"segundo":([\d.]+)/.exec(prompt) ?? [];
-      return ['proponer_ajuste', { pieza: id, indicacion: '', laminas: [], instantes: [{ segundo: Number(segundo), cambio: 'Texto más grande' }], version: Number(version) }];
+      return ['proponer_ajuste', { pieza: id, indicacion: '', laminas: [], instantes: [{ segundo: Number(segundo), cambio: 'Texto más grande' }], version: Number(version), guion: 'igual' }];
     };
     await send('Aquí el texto más grande');
     const change = feed.getByRole('region', { name: `Ajustar el video «${TITLE}»` });

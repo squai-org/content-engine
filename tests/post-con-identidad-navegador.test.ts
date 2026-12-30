@@ -14,7 +14,7 @@ import type { Item } from '../src/server/domain.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { slidesRenderer } from '../src/server/render.ts';
 import { copies, headlessShell, useTool } from './support.ts';
-import { look, near, openApp, options, step } from './web-support.ts';
+import { answered, look, near, openApp, options, step } from './web-support.ts';
 
 const captures = process.env.CE_CAPTURAS;
 if (captures) mkdirSync(captures, { recursive: true });
@@ -57,6 +57,7 @@ async function scene(t: Parameters<typeof openApp>[0], profile: string, compose:
     await page.getByRole('button', { name: 'Enviar' }).click();
     await feed.getByText(text, { exact: true }).waitFor();
     await ctx.queue.work('chat');
+    await answered(page);
   };
   const work = async () => { while (await ctx.queue.work()); };
   await page.goto(`${url}/?vista=chat&perfil=${profile}`);
@@ -80,7 +81,7 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
   await made.getByRole('button', { name: 'Producir' }).focus();
   await page.keyboard.press('Enter');
   await step('mientras trabaja, la tarjeta lo dice y no hay nada que revisar', [true, 0], async () => [
-    await made.getByText('En curso', { exact: true }).isVisible(),
+    await made.getByText('Espera turno', { exact: true }).isVisible(),
     await made.getByRole('button', { name: 'Revisar pieza' }).count(),
   ]);
   await work();

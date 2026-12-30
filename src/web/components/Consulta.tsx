@@ -15,6 +15,7 @@ import { Frame, Icon, Markdown, splitFrontmatter } from '../ui.tsx';
 import { originLabel, when } from '../views/History.tsx';
 import { usePreview } from '../views/Templates.tsx';
 import { Boton } from './Boton.tsx';
+import { Enlace } from './Enlace.tsx';
 import './Consulta.css';
 
 export type ConsultaView = LibrarySection | 'todo';
@@ -163,6 +164,7 @@ function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack }
         <span className="sq-consulta-insignia etiqueta">{owner}</span>
         <span className="sq-consulta-nota nota">Solo lectura · los cambios se piden en el chat</span>
       </header>
+      {entry.id === 'marca:bases/guia-de-marca.md' && profile && <Originales profile={profile} owner={owner} onAsk={onAsk} />}
       {open === null ? (
         <div className="sq-consulta-vacio">
           <h3 className="titulo-3">{owner} todavía no tiene estrategia</h3>
@@ -302,6 +304,31 @@ function Marca({ skill, profile, owner, entries, onOpen, onAsk }: {
       )}
       <Boton onClick={() => onAsk(`Quiero cambiar ${subject} de ${owner}: `)}>Pedir un cambio en el chat</Boton>
     </>
+  );
+}
+
+/** Los archivos de la guía que entregó la persona, para abrirlos tal como llegaron. */
+function Originales({ profile, owner, onAsk }: { profile: string; owner: string; onAsk: (text: string) => void }) {
+  const [files, setFiles] = useState<BrandValues['guide'] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api<BrandValues>(`/profiles/${profile}/brand`).then(({ guide }) => setFiles(guide), (failure: Error) => setError(failure.message));
+  }, [profile]);
+  return (
+    <section className="sq-consulta-historial" aria-label="Archivos originales">
+      <h3 className="etiqueta">Archivos originales</h3>
+      {error && <p className="sq-consulta-error" role="alert">{error}</p>}
+      {!files && !error && <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>}
+      <ul className="sq-consulta-valores">
+        {files?.map(({ name, url, mime }) => (
+          <li key={url}>
+            {mime.startsWith('image/') && <img className="sq-consulta-logo" src={`${appBase}api${url}`} alt="" />}
+            <span className="cuerpo"><Enlace href={`${appBase}api${url}`}>{name}</Enlace></span>
+          </li>
+        ))}
+      </ul>
+      <Boton onClick={() => onAsk(`Quiero cambiar la guía de marca de ${owner}: `)}>Pedir un cambio en el chat</Boton>
+    </section>
   );
 }
 

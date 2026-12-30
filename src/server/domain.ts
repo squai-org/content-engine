@@ -92,12 +92,17 @@ export const BRAND_SOURCES = {
   'sistema-de-video.md': { kind: 'bases', title: 'Sistema de video', skill: 'identidad-visual' },
   'personajes.md': { kind: 'bases', title: 'Personajes de marca', skill: 'identidad-visual' },
   'tokens.css': { kind: 'templates', title: 'Colores y tipografía', skill: 'identidad-visual' },
+  'guia-de-marca.md': { kind: 'bases', title: 'Guía original', skill: 'identidad-visual' },
 } as const satisfies Record<string, { kind: 'bases' | 'templates'; title: string; skill: BrandSkill }>;
 export type BrandSource = keyof typeof BRAND_SOURCES;
+/** El índice de la guía que entregó la persona: nombra sus archivos y dice qué trae. Es lo que se versiona. */
+export const GUIDE = 'guia-de-marca.md' satisfies BrandSource;
 export const isBrandFile = (kind: string, name: string) => Object.hasOwn(BRAND_SOURCES, name) && BRAND_SOURCES[name as BrandSource].kind === kind;
 export const BRAND_IN_CHAT = 'La marca se cambia pidiéndolo en el chat del perfil.';
 /** Los valores vigentes de la identidad visual; `use` dice si los usan las imágenes o el video. */
 export type BrandValues = {
+  /** Los archivos de la guía que entregó la persona, tal como llegaron. */
+  guide: { name: string; url: string; mime: string }[];
   logos: { name: string; url: string }[];
   colors: { name: string; value: string; use: 'imagen' | 'video' }[];
   fonts: { value: string; use: 'imagen' | 'video' }[];
@@ -221,9 +226,10 @@ export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId
 /**
  * `at`, si lo hay, es el instante del MP4 en segundos al que se refiere la anotación, y `version`, la de la pieza en que se
  * vio: dice de qué MP4 es. `scoped`: la persona confirmó en la
- * tarjeta que solo cambia su lámina, y quien compone no puede ampliarlo. Solo lo pone el servidor.
+ * tarjeta que solo cambia su lámina, y quien compone no puede ampliarlo. `keepsScript`: confirmó que el guion
+ * del video no cambia. Solo los pone el servidor.
  */
-export type Annotation = { target: AnnotationTarget; text: string; at?: number; version?: number; scoped?: true };
+export type Annotation = { target: AnnotationTarget; text: string; at?: number; version?: number; scoped?: true; keepsScript?: true };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
 export type RegenerationTarget = 'copy' | number;
 
@@ -663,7 +669,18 @@ export type Job = Usage & {
   item_title?: string | null;
 };
 
-export type JobEvent = { id: number; job_id: string; at: string; kind: string; name: string; body: string };
+export type JobEvent = {
+  id: number;
+  job_id: string;
+  at: string;
+  kind: string;
+  name: string;
+  body: string;
+  /** La llamada a una herramienta, igual en su resultado. */
+  call: string | null;
+  /** De quién es, si lo hizo alguien a quien el agente pidió ayuda: la llamada con que se la pidió. */
+  helper: string | null;
+};
 
 export type Hook = {
   id: string;
@@ -1470,6 +1487,9 @@ export function localClock(now: Date, timezone: string): { date: string; weekday
 /** La hora de una pieza a la que solo se le ha elegido el día. */
 export const DEFAULT_TIME = '12:00';
 
+/** El comienzo del día en curso, en el reloj de `timezone`. */
+export const dayStart = (now: Date, timezone: string): Date => zonedToUtc(localClock(now, timezone).date, '00:00', timezone);
+
 /** El lunes a las 00:00 de la semana en curso, en el reloj de `timezone`. */
 export function weekStart(now: Date, timezone: string): Date {
   const { date, weekday } = localClock(now, timezone);
@@ -2166,9 +2186,13 @@ export type Conversation = {
 };
 
 /** Un hilo en la lista de su perfil. */
+/** La conversación fija de un perfil, la que se abre en Principal. Su id sale del perfil: existe aunque todavía no tenga mensajes. */
+export const principalOf = (profile: Profile['id']): Conversation['id'] => `principal-${profile}`;
 export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_at'> & { status: Message['status'] };
 /** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
 export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
+  /** Cuántos mensajes hay antes de los que trae. */
+  earlier: number;
   messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs' | 'attachments'> & {
     refs: (Reference & { title: string | null })[];
     attachments: AttachmentView[];
@@ -2320,11 +2344,68 @@ export type PreproductionCard = {
   parts: Propuesta;
   /** Lo que pone la persona, como su voz en off; null si no pone nada. */
   material: { kind: MaterialNeed; ready: boolean } | null;
-  /** Mientras alguien trabaja en ella: si espera su turno (`en-cola`, o `reintento` tras un intento que falló) y cuánto va del render. */
-  progress: { waiting: 'en-cola' | 'reintento' | null; percent: number | null } | null;
+  /** Mientras alguien trabaja en ella. */
+  progress: Work | null;
   error: string | null;
   copy: CopyRef | null;
 };
+/** En qué va un trabajo: `en-espera` aún no empieza; `reintento` falló y se repite solo. */
+export type WorkStatus = 'en-curso' | 'en-espera' | 'reintento' | 'hecho' | 'fallido' | 'detenido';
+/**
+ * Un trabajo del perfil que corre aparte del chat, como está ahora: producir o ajustar una pieza, un encargo, el plan o el
+ * informe de la semana. Es uno solo aunque la cola lo haya corrido varias veces.
+ */
+export type Work = {
+  /** `pieza-<id>`, `encargo-<id>` o `ejecucion-<id>`: sigue igual al repetirlo. */
+  id: string;
+  /** null si todavía no tiene título propio: entonces `kind` dice qué se encargó. */
+  title: string | null;
+  kind: string;
+  status: WorkStatus;
+  /** Qué hace ahora; null si no está en curso. */
+  now: string | null;
+  /** Cuánto va del render; null si nadie lo informa. */
+  percent: number | null;
+  /** Lo que lleva, o lo que tardó la última vez; null si no llegó a empezar. */
+  seconds: number | null;
+  /** Lo que va antes en su turno. `title` es null si es de otro perfil o no es una pieza. */
+  ahead: { title: string | null; count: number } | null;
+  /** Cuándo se repite solo, y qué intento será. */
+  retry: { at: string; attempt: number; of: number } | null;
+  piece: CardPiece | null;
+};
+/** La herramienta con que un agente pide ayuda a otro en su misma ejecución. */
+export const HELPER_TOOL = 'Agent';
+/** Alguien a quien se le pidió ayuda dentro de un trabajo. Solo se mira: a quien se le habla es al coordinador. */
+export type WorkHelper = {
+  id: string;
+  title: string;
+  status: 'en-curso' | 'hecho' | 'fallido' | 'detenido';
+  now: string | null;
+  seconds: number;
+  /** Lo que le pidieron. */
+  brief: string;
+  steps: ActivityStep[];
+  /** Con qué volvió. */
+  found: string | null;
+};
+/** Un trabajo por dentro. */
+export type WorkDetail = Work & {
+  /** Lo que se encargó; null si no salió de un encargo. */
+  brief: string | null;
+  /** Lo que ya hizo, en palabras de la persona. */
+  steps: ActivityStep[];
+  /** Quienes ayudaron, en el orden en que se les pidió. */
+  helpers: WorkHelper[];
+  error: string | null;
+  /** Si se puede detener, y si se puede volver a correr. */
+  can: { stop: boolean; retry: boolean };
+  /** Con qué texto se abre la pieza terminada en el visor. */
+  copy: CopyRef | null;
+};
+/** El trabajo de un perfil. `ended`: lo que terminó hoy y no espera a la persona. */
+export type WorkBoard = { pending: Pending[]; running: Work[]; waiting: Work[]; ended: Work[] };
+
 /** La publicación de la que habla una tarjeta: con esto el hilo junta en una sola todo lo que se hizo con ella. */
 export type CardPublication = {
   /** Su pieza, aunque ya no exista. */
@@ -2352,6 +2433,8 @@ export type Card =
       running: boolean;
       /** Qué hace ahora quien lo recibió; null si no está en marcha. */
       now: string | null;
+      /** Mientras está `pendiente`. */
+      progress: Work | null;
       /** null si no hay o si el perfil ya no la tiene. */
       piece: CardPiece | null;
       /** La versión de texto que escribió, para abrirla en el visor. */
@@ -2369,6 +2452,10 @@ export type Card =
       copy: CopyRef | null;
       /** Cómo va la pieza que se puso a trabajar al confirmarla, y lo que hay que saber de ella, como algo que no se pudo cumplir. */
       work: { busy: boolean; error: string | null; notices: string[] } | null;
+      /** Mientras alguien trabaja en ella. */
+      progress: Work | null;
+      /** Si ya puso a trabajar la pieza: el hilo la junta con lo demás que la hizo trabajar. */
+      worked: boolean;
       /** Si lo que propone es publicarla o programarla. */
       publication: CardPublication | null;
     })

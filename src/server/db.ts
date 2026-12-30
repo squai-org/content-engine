@@ -113,7 +113,9 @@ CREATE TABLE IF NOT EXISTS job_events (
   at TEXT NOT NULL,
   kind TEXT NOT NULL,
   name TEXT NOT NULL DEFAULT '',
-  body TEXT NOT NULL DEFAULT ''
+  body TEXT NOT NULL DEFAULT '',
+  call TEXT,
+  helper TEXT
 );
 CREATE INDEX IF NOT EXISTS job_events_job ON job_events (job_id, id);
 CREATE TABLE IF NOT EXISTS hooks (
@@ -718,6 +720,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'learnings', 'copied_from', 'INTEGER');
   addColumn(db, 'learnings', 'profile_id', "TEXT NOT NULL DEFAULT ''", () => splitLearnings(db));
   addColumn(db, 'learnings', 'reason', "TEXT NOT NULL DEFAULT ''");
+  // De quién es cada paso cuando varios trabajan en la misma ejecución. Los de antes quedan sin ese dato.
+  addColumn(db, 'job_events', 'call', 'TEXT');
+  addColumn(db, 'job_events', 'helper', 'TEXT');
   dropColumns(db, 'learnings', ['profiles']);
   // La planificación que la versión anterior guardaba para todo pasa a ser la de squai y la clave vieja se borra.
   db.exec('BEGIN');
@@ -1157,7 +1162,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .all(limit) as unknown as Job[];
     },
 
-    /** La Cola: lo que espera o corre, y todo lo del planner, que no pertenece a ninguna pieza. */
+    /** Las ejecuciones que se ven en Servidor: lo que espera o corre, y todo lo del planner, que no pertenece a ninguna pieza. */
     listQueue(): Job[] {
       return db
         .prepare(
@@ -1166,6 +1171,23 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
            ORDER BY jobs.created_at DESC, jobs.rowid DESC`,
         )
         .all() as unknown as Job[];
+    },
+
+    /** Lo que espera o corre, en el orden en que la cola lo toma. */
+    activeJobs(): Job[] {
+      return db
+        .prepare(
+          `SELECT jobs.*, items.title AS item_title FROM jobs LEFT JOIN items ON items.id = jobs.item_id
+           WHERE jobs.status IN ('queued', 'running') ORDER BY (jobs.status = 'queued'), (jobs.action = 'montaje'), jobs.created_at, jobs.rowid`,
+        )
+        .all() as unknown as Job[];
+    },
+
+    /** Lo que terminó, falló o se detuvo desde `sinceIso`, de lo más antiguo a lo más reciente. */
+    endedJobs(sinceIso: string): Job[] {
+      return db
+        .prepare(`SELECT * FROM jobs WHERE status IN ('done', 'failed', 'cancelled') AND finished_at >= ? ORDER BY created_at, rowid`)
+        .all(sinceIso) as unknown as Job[];
     },
 
     latestJob(itemId: string): Job | null {
@@ -1207,13 +1229,15 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return Number(row.total);
     },
 
-    addJobEvent(jobId: string, kind: string, name: string, body: string): void {
-      db.prepare('INSERT INTO job_events (job_id, at, kind, name, body) VALUES (?, ?, ?, ?, ?)').run(
+    addJobEvent(jobId: string, kind: string, name: string, body: string, { call, helper }: Partial<Pick<JobEvent, 'call' | 'helper'>> = {}): void {
+      db.prepare('INSERT INTO job_events (job_id, at, kind, name, body, call, helper) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
         jobId,
         now(),
         kind,
         name,
         body.slice(0, MAX_EVENT_BODY),
+        call ?? null,
+        helper ?? null,
       );
     },
 
@@ -1223,12 +1247,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .all(jobId, afterId) as unknown as JobEvent[];
     },
 
-    /** Lo último que pidió o recibió una ejecución de sus herramientas en su intento más reciente. */
+    /** Lo último que pidió o recibió una ejecución de sus herramientas en su intento más reciente, sin contar a quien la ayuda. */
     lastToolEvent(jobId: string): JobEvent | null {
       const row = db
         .prepare(
-          `SELECT * FROM job_events WHERE job_id = ?1 AND kind IN ('tool', 'tool_result')
-             AND id > COALESCE((SELECT MAX(id) FROM job_events WHERE job_id = ?1 AND kind = 'prompt'), 0)
+          `SELECT * FROM job_events WHERE job_id = ?1 AND kind IN ('tool', 'tool_result') AND helper IS NULL
+             AND id > COALESCE((SELECT MAX(id) FROM job_events WHERE job_id = ?1 AND kind = 'prompt' AND helper IS NULL), 0)
            ORDER BY id DESC LIMIT 1`,
         )
         .get(jobId);

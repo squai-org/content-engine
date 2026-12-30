@@ -13,6 +13,7 @@ declare global {
 
 const THEME = 'contenido.tema';
 const PROFILE = 'contenido.perfil';
+const WORK = 'contenido.trabajo';
 
 // Con el almacenamiento bloqueado, la elección dura lo que la pestaña.
 function read(key: string): string | null {
@@ -42,3 +43,7 @@ export function saveTheme(theme: Theme) {
 /** El último perfil elegido. Puede que ya no exista. */
 export const savedProfile = () => read(PROFILE) ?? SQUAI.id;
 export const saveProfile = (id: string) => save(PROFILE, id);
+
+/** Si la persona cerró el panel del trabajo: entonces no se abre solo. */
+export const workClosed = () => read(WORK) === 'cerrado';
+export const saveWorkClosed = (closed: boolean) => save(WORK, closed ? 'cerrado' : 'abierto');

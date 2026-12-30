@@ -34,7 +34,7 @@ async function scene() {
   assert.deepEqual([item().status, item().iteration], ['revision', 1], item().error ?? '');
   const view = async () => (await call('GET', `/items/${id}`)).body as ItemView;
   const propose = async (next: Call, refs: object[] = []) => {
-    const path = await say('Cambia esto', next, [], refs);
+    const path = await say('Cambia esto', next, [], undefined, refs);
     return { path, card: (await cards(path)).at(-1) as Proposal | undefined, answer: env.results.at(-1) ?? '' };
   };
   const confirm = async (next: Call, refs?: object[]) => {
@@ -45,7 +45,7 @@ async function scene() {
     await drain();
     return { path, card };
   };
-  const adjust = (instantes: object[], extra: object = {}): Call => ['proponer_ajuste', { pieza: id, indicacion: '', laminas: [], instantes, version: item().iteration, ...extra }];
+  const adjust = (instantes: object[], extra: object = {}): Call => ['proponer_ajuste', { pieza: id, indicacion: '', laminas: [], instantes, version: item().iteration, guion: 'igual', ...extra }];
   const watch = async (version: number) => {
     const response = await env.request(`/items/${id}/composicion/video?version=${version}`);
     return { status: response.status, text: await response.text() };
@@ -74,10 +74,11 @@ test('un ajuste por instantes dice qué cambia, lo hace el mismo productor y con
   const since = inputs.length;
   const { card } = await confirm(adjust([{ segundo: 3.5, cambio: 'Texto más grande' }, { segundo: 8, cambio: 'Sin el golpe' }]));
   assert.equal(card.summary.title, `Ajustar el video «${TITLE}»`);
-  assert.match(card.summary.detail, /En 0:03\.5: Texto más grande\nEn 0:08\.0: Sin el golpe\n.*versión 1/s);
+  assert.match(card.summary.detail, /En 0:03\.5: Texto más grande\nEn 0:08\.0: Sin el golpe\nEl guion queda igual\. .*versión 1/s);
 
   const correction = inputs.slice(since).find(({ writable }) => writable);
   assert.equal(correction?.agent, composer, 'corrige quien lo compuso');
+  assert.match(correction?.prompt ?? '', /pidió conservar el guion/);
   assert.match(correction?.prompt ?? '', /- General en 0:03\.5: Texto más grande\n- General en 0:08\.0: Sin el golpe/);
   assert.deepEqual([item().status, item().iteration], ['revision', 2]);
   assert.notDeepEqual(item().assets, before.assets);

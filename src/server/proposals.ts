@@ -5,7 +5,7 @@
  */
 import { approveEdit } from './youtube.ts';
 import { pieceOf } from './assignments.ts';
-import { changeLogo } from './brand.ts';
+import { changeLogo, useGuide } from './brand.ts';
 import { replaceTemplateCites, savedTemplate } from './plantillas.ts';
 import { citedPieces, missingNotice, missingTemplates, requireCited, retiredResources, withCitedNames } from './citas.ts';
 import { compositionFolder } from './composicion.ts';
@@ -25,6 +25,7 @@ import * as profiles from './profiles.ts';
 import { useRecording } from './recordings.ts';
 import { saveResource } from './resource-saving.ts';
 import { confirmOutput, publicationOf } from './scheduling.ts';
+import { ofPiece } from './work.ts';
 import { channelOfPiece } from './texts.ts';
 import { changeVoice } from './voiceover.ts';
 
@@ -157,9 +158,9 @@ function adjustScope(item: Item, way: 'version' | 'mensaje', slides: number[]): 
 }
 
 /** Lo que se pide solo para una pieza, para algunas de sus láminas o para unos instantes de su video: queda en su versión de trabajo y no toca la marca. */
-const adjust: ActionKind<{ item: string; text: string; slides?: number[]; moments?: Moment[]; seen?: number }> = {
+const adjust: ActionKind<{ item: string; text: string; slides?: number[]; moments?: Moment[]; seen?: number; keepsScript?: boolean }> = {
   tracksPiece: true,
-  prepare(ctx, profile, { pieza, indicacion, laminas, instantes, version }) {
+  prepare(ctx, profile, { pieza, indicacion, laminas, instantes, version, guion }) {
     const item = requirePiece(ctx, profile, pieza);
     const text = typeof indicacion === 'string' ? indicacion.trim() : '';
     const moments = momentsAsked(instantes);
@@ -178,27 +179,30 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[]; moment
       throw new InputError('Hay anotaciones pendientes fuera de esas láminas. Aplícalas o retíralas antes de pedir este cambio.', 409);
     }
     const { title, keeps } = adjustScope(item, way, slides);
+    const video = way === 'version' && durationKey(item) !== null;
+    if (video && guion !== 'igual' && guion !== 'cambia') throw new InputError('Di en `guion` si lo que se lee o se dice en el video queda `igual` o `cambia`. Solo cambia si la persona pidió otras palabras.');
     return {
-      payload: { item: item.id, text, slides, ...(moments.length && { moments, seen }) },
+      payload: { item: item.id, text, slides, ...(moments.length && { moments, seen }), ...(video && guion === 'igual' && { keepsScript: true }) },
       target: item.id,
       item_id: item.id,
       summary: {
         title,
-        detail: `${withCitedNames(ctx, profile, change)}\n${keeps}`,
+        detail: `${withCitedNames(ctx, profile, change)}\n${video ? `${guion === 'igual' ? 'El guion queda igual.' : 'Cambia el guion.'} ` : ''}${keeps}`,
         confirm: 'Ajustar la pieza',
       },
     };
   },
   version: versionOfPiece,
-  run(ctx, { item: id, text, slides = [], moments = [], seen }) {
+  run(ctx, { item: id, text, slides = [], moments = [], seen, keepsScript }) {
     const item = ctx.store.getItem(id);
     const way = item && adjustable(ctx, item);
     if (!way) throw new InputError('La pieza ya no se puede ajustar.', 409);
     // Entre proponerlo y confirmarlo una referencia pudo dejar de estar.
     requireCited(ctx, item.profile_id, spokenChange(text, moments), id);
     if (way === 'version') {
-      const asked = slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : text ? [{ target: 'general' as const, text }] : [];
-      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...asked, ...moments.map((moment) => ({ target: 'general' as const, ...moment, version: seen }))] });
+      const kept = keepsScript && { keepsScript: true as const };
+      const asked = slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : text ? [{ target: 'general' as const, text, ...kept }] : [];
+      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...asked, ...moments.map((moment) => ({ target: 'general' as const, ...moment, version: seen, ...kept }))] });
     } else {
       // La persona ya decidió qué hacer sin la plantilla que falta: su cita deja de pedirse.
       const files = ctx.workspace.profile(item.profile_id);
@@ -288,7 +292,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate, pendientes: resolvePending };
+export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, guia: useGuide, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate, pendientes: resolvePending };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -361,9 +365,12 @@ export function discard(ctx: Context, profile: string, id: string): Card {
 /** Las acciones con que un video llega a su preproducción o la cambia. */
 const PREPRODUCING = ['producir', 'ajustar', 'voz', 'grabacion'];
 
-/** Si la propuesta puso a escribir la preproducción de un video, y no a producir lo aprobado. */
+/**
+ * Si la propuesta puso a escribir la preproducción de un video, y no a producir lo aprobado. Una pieza con versiones puede
+ * no tener aprobación, porque volvió a idea o es de antes de anotarla: ya no se preproduce.
+ */
 export const asksPreproduction = ({ kind, status, confirmed_at }: ActionProposal, item: Item): boolean =>
-  PREPRODUCING.includes(kind) && status === 'confirmada' && durationKey(item) !== null && (!item.approved_at || (confirmed_at ?? '') <= item.approved_at);
+  PREPRODUCING.includes(kind) && status === 'confirmada' && durationKey(item) !== null && (item.approved_at ? (confirmed_at ?? '') <= item.approved_at : item.iteration === 0);
 
 /** Cómo va la pieza que puso a trabajar la propuesta, o null si no pone a trabajar ninguna. */
 export function workOf(ctx: Context, proposal: ActionProposal, item: Item): Extract<Card, { type: 'propuesta' }>['work'] {
@@ -406,5 +413,5 @@ export function card(ctx: Context, proposal: ActionProposal): Card {
   // Una vez decidida vale la fecha de la pieza, que se pudo mover después.
   const offered = !item || status === 'propuesta' || status === 'confirmando';
   const publication = kind === 'publicar' && item_id ? publicationOf(ctx, profile_id, item_id, offered ? (proposal.payload as { at: string }).at : null) : null;
-  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work, publication };
+  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work, progress: item && work?.busy ? ofPiece(ctx, item) : null, worked: status === 'confirmada' && !!ACTION_KINDS[kind]?.tracksPiece, publication };
 }

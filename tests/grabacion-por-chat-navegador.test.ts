@@ -7,7 +7,7 @@ import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Item } from '../src/server/domain.ts';
 import { activate, reelProposal, useTool, videoAnswer } from './support.ts';
-import { openApp, options, step } from './web-support.ts';
+import { answered, openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -44,6 +44,7 @@ async function scene(t: TestContext, phone: boolean) {
     await page.getByRole('button', { name: 'Enviar' }).click();
     await feed.getByText(text, { exact: true }).waitFor();
     await ctx.queue.work('chat');
+    await answered(page);
   };
   /** La pieza con su guion y su propuesta escritos, por aprobar en el hilo. */
   const planned = async (seed: object) => {
@@ -115,7 +116,7 @@ for (const [kind, { seed, label }] of Object.entries(KINDS)) {
     await shot(page, `224-${kind}-03-corte-oscuro`);
     cut = false;
     await press('Reintentar').click();
-    await step('la grabación pone a producir lo aprobado', ['produciendo', true, 0], async () => [item(id).status, await says('En curso'), await press('Subir grabación').count()]);
+    await step('la grabación pone a producir lo aprobado', ['produciendo', true, 0], async () => [item(id).status, await says('Espera turno'), await press('Subir grabación').count()]);
     assert.deepEqual(sent, ['0', '1', '2'], 'solo se manda lo que faltaba');
     await work();
     await step('un solo video, con una sola aprobación', FINISHED, finished(id));
