@@ -246,7 +246,8 @@ async function openTemplate(ctx: Context, profile: string, { name }: File, numbe
 }
 
 function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: Record<string, unknown>): object | Promise<object> {
-  const entry = catalog(ctx, profile, editor).find((candidate) => candidate.id === id);
+  // La lista de piezas del chat las nombra con su id suelto: también abre.
+  const entry = catalog(ctx, profile, editor).find((candidate) => candidate.id === id || candidate.id === `piezas:${id}`);
   if (!entry) throw new InputError('No existe ese material en este perfil.', 404);
   const from = Number.isInteger(desde) && Number(desde) > 0 ? Number(desde) : 0;
   // Una versión guardada se lee para decidir si volver a ella: no cuenta como material usado.

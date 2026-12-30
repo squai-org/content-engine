@@ -115,6 +115,8 @@ test('el coordinador lee una versión anterior de un video, y una que no existe 
   assert.match(now, /historial.*numero.*1/);
   assert.match((await ask('abrir', { id: `piezas:${id}`, numero: 1 })).result, /Esta noche vas a tener las uvas en la mano/);
   assert.match((await ask('abrir', { id: `piezas:${id}`, numero: 9 })).result, /no tiene la versión 9/i);
+  // El id que ve en la lista de piezas del chat no lleva la sección.
+  assert.match((await ask('abrir', { id, numero: 1 })).result, /Esta noche vas a tener las uvas en la mano/);
 });
 
 test('pedir otras transiciones deja el guion igual: la tarjeta lo dice y, si el productor lo cambia, lo corrige antes de entregar', async () => {
