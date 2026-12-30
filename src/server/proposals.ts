@@ -24,6 +24,7 @@ import * as profiles from './profiles.ts';
 import { useRecording } from './recordings.ts';
 import { saveResource } from './resource-saving.ts';
 import { confirmOutput, publicationOf } from './scheduling.ts';
+import { createSpecialist } from './specialists.ts';
 import { channelOfPiece } from './texts.ts';
 import { changeVoice } from './voiceover.ts';
 
@@ -263,7 +264,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate };
+export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate, especialista: createSpecialist };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';

@@ -14,7 +14,7 @@ import { designProblem, formatsOf, sampleLinks, sheetOf, templateId } from './pl
 import type { ActionKind } from './proposals.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
 import { fileTitle } from './routes/library.ts';
-import { agentSettings, definitionProblem, type File, fileKey, isKind, manifestProblem, READ_ONLY, savedText, templateMeta } from './workspace.ts';
+import { agentSettings, definitionProblem, type File, fileKey, isKind, MANIFEST, manifestProblem, READ_ONLY, savedText, templateMeta } from './workspace.ts';
 
 /** Un cambio: volver a la versión `restaurar`, quitar la nota (`borrar`) o poner `instruccion` donde estaba `anterior` o al final de `seccion`. */
 type Edit = File & { seccion: string; anterior: string; instruccion: string; restaurar: number | null; borrar?: boolean };
@@ -122,6 +122,7 @@ function draft(ctx: Context, profile: string, edits: Edit[]): Change[] {
 
 /** Un archivo que no existe solo se crea entre los documentos del perfil: un agente o una skill no se dan de alta así. */
 function creatable(ctx: Context, profile: string, edit: Edit): void {
+  if (edit.kind === 'especialistas') throw new InputError('Ese especialista no existe en este perfil. Uno nuevo se da de alta con `proponer_especialista`.', 404);
   if (edit.anterior || edit.borrar || filesOf(ctx, profile).scope(edit.kind, edit.name) === 'general') throw new InputError(`No existe «${titleOf(edit)}» en este perfil.`, 404);
   if (edit.kind === 'memoria' && filesOf(ctx, profile).list('memoria').length >= MAX_NOTES) throw new InputError(`La memoria ya tiene ${MAX_NOTES} notas: suma esto a una de ellas o borra otra.`);
   if (edit.kind === 'servicios' && ctx.store.getProfile(profile)?.type === 'persona') throw new InputError('Un perfil de persona no ofrece servicios.');
@@ -149,8 +150,8 @@ function problemOf({ kind, name, before, after }: Omit<Change, 'edits'>, exists:
   const design = kind === 'templates' && name.endsWith('.html') ? designProblem(before, after) : null;
   if (design) return design;
   if (before === null) return null;
-  if (kind === 'agents' || kind === 'skills') return definitionProblem(kind, before, after);
-  return kind === 'manifiesto' ? manifestProblem(before, after, exists) : null;
+  if (kind === 'agents' || kind === 'skills' || kind === 'especialistas') return definitionProblem(kind === 'skills' ? 'skills' : 'agents', before, after);
+  return kind === 'manifiesto' && name === MANIFEST ? manifestProblem(before, after, exists) : null;
 }
 
 /** Los fragmentos que cambian entre dos contenidos, como pares de antes y después. */

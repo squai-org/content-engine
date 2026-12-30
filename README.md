@@ -113,6 +113,7 @@ Cómo se ve y suena un video se cambia en Biblioteca, sin desplegar:
 
 | Qué | Dónde |
 | --- | --- |
+| Qué agente atiende cada encargo del chat | `contexto/encargos.md` |
 | Qué skill usa cada paso | Líneas `preproduccion`, `composicion`, `sonido` y `grabacion` del productor en `contexto/manifiesto.md` |
 | Guion, tomas y propuesta que se aprueban, y qué partes tiene | Skill `propuesta-de-composicion` |
 | Escenas, ritmo, textos, personajes y autorrevisión | Skill `composicion-hyperframes` |

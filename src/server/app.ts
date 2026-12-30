@@ -74,6 +74,7 @@ import { register as registerReports } from './routes/reports.ts';
 import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
 import { previewDesign, register as registerTemplates } from './routes/templates.ts';
 import { isDesign } from './plantillas.ts';
+import { ATTENDANTS } from './attendants.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST, READ_ONLY } from './workspace.ts';
 
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
@@ -749,6 +750,7 @@ export function createApp(ctx: Context): Hono {
     if (scope.kind === 'manifiesto' && c.req.param('name') === MANIFEST) {
       throw new InputError('El manifiesto de contexto no se borra: edítalo.');
     }
+    if (scope.kind === 'manifiesto' && c.req.param('name') === ATTENDANTS) throw new InputError('El documento que dice quién atiende cada encargo no se borra: edítalo.');
     scope.files.remove(scope.kind, c.req.param('name'));
     return c.json({ ok: true });
   });

@@ -28,14 +28,17 @@ export const SOURCES_SCHEMA = {
   },
 };
 
-/** Las páginas que vio esta ejecución: las que abrió y las que le devolvió una búsqueda. */
+/** La herramienta sin el nombre de quien ayudó, si la usó un ayudante. */
+const toolOf = (name = '') => name.split(' · ').at(-1);
+
+/** Las páginas que vio esta ejecución, también por medio de quien le ayudó: las que abrió y las que le devolvió una búsqueda. */
 function seen({ seen: events = [] }: Run): Set<string> {
   const calls = new Map(events.flatMap(({ kind, call, name, body }) => (kind === 'tool' && call ? [[call, { name, body }] as const] : [])));
   return new Set(
     events.flatMap(({ kind, call, name, body }) => {
-      const asked = kind === 'tool_result' && name !== 'error' && call ? calls.get(call) : undefined;
-      if (asked?.name === 'WebSearch') return linksIn(body);
-      return asked?.name === 'WebFetch' ? [String((JSON.parse(asked.body) as { url?: string }).url)] : [];
+      const asked = kind === 'tool_result' && toolOf(name) !== 'error' && call ? calls.get(call) : undefined;
+      if (toolOf(asked?.name) === 'WebSearch') return linksIn(body);
+      return asked && toolOf(asked.name) === 'WebFetch' ? [String((JSON.parse(asked.body) as { url?: string }).url)] : [];
     }).map(linkKey),
   );
 }

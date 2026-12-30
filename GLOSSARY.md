@@ -191,6 +191,10 @@ _Avoid_: asistente, bot
 Un trabajo que el coordinador delega en un especialista desde un mensaje, como pensar una idea, investigar o planear. Es una ejecución de la cola: tiene estado, puede quedar esperando un dato, se detiene y se retoma sin crear otro. Su resultado queda ligado al perfil, al hilo y a la pieza, con los materiales que usó y su versión.
 _Avoid_: tarea, subagente
 
+**Especialista propio**:
+Un agente que la persona da de alta en el chat para un trabajo de un solo **perfil**, con su objetivo, sus instrucciones y sus herramientas permitidas. El coordinador le encarga por su nombre y su resumen queda en el hilo. Solo consulta: no crea piezas, no publica y no activa rutinas. Otro perfil no lo ve.
+_Avoid_: agente (ese es de la app y General), subagente, asistente
+
 **Investigación**:
 El **encargo** que busca en los materiales del perfil y en la web, y devuelve hallazgos con sus fuentes. Separa lo que dice una fuente de lo que supone. No crea piezas ni guarda nada: la persona puede pedir que se conserve en el research del perfil.
 _Avoid_: research semanal (ese lo escribe una rutina)

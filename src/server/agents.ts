@@ -89,7 +89,7 @@ import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { prepareReferences, type References } from './referencias.ts';
 import { gsapPath } from './render.ts';
-import { agentDefinition, body, EFFECTS_DIR, VIDEO_ASSETS, withSkillTexts } from './workspace.ts';
+import { agentDefinition, agentSettings, body, EFFECTS_DIR, VIDEO_ASSETS, withSkillTexts } from './workspace.ts';
 import { jpegSize } from './pdf.ts';
 import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
 import { type McpServer, serveTools } from './mcp.ts';
@@ -155,6 +155,8 @@ export type ExecutorInput = AgentSettings & {
   /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames, las herramientas del chat): solo esos. */
   servers?: McpServer[];
   noTools?: boolean;
+  /** Con `noTools`: puede pedir ayuda a los agentes que nombra su archivo, que reciben sus mismos servidores y nada más. */
+  delegates?: boolean;
   /** Sin las notas de Claude del perfil: para quien debe mirar sin saber lo de antes. */
   withoutMemory?: boolean;
   /** Con `noTools`: conserva las de buscar y leer en la web que declare su archivo. */
@@ -847,7 +849,9 @@ function pieceInstructions({ ctx, job, profile }: Run, agent: string): string | 
  * `skillsKey`: la clave del manifiesto con que se eligieron las skills, si no es la de la pieza. `drafts`: si el agente
  * tiene dónde escribir borradores, o la carpeta donde los guarda quien llama. `limits`: topes en lugar de los de su archivo.
  */
-type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'withoutMemory' | 'web' | 'session' | 'media' | 'onSession' | 'onUsage' | 'onTrace' | 'onWriting' | 'signal'> & {
+export type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'delegates' | 'withoutMemory' | 'web' | 'session' | 'media' | 'onSession' | 'onUsage' | 'onTrace' | 'onWriting' | 'signal'> & {
+  /** El archivo de quien responde, si no es un agente del workspace: de ahí salen sus instrucciones, sus herramientas y sus topes. */
+  definition?: string;
   /** Por qué esta respuesta no retoma la sesión que había. */
   rebuilt?: string;
 };
@@ -857,16 +861,16 @@ export async function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, withoutMemory, web, session, media, onSession, onUsage, onTrace, onWriting, signal = run.signal, skillsKey, drafts, limits, rebuilt }: AskOptions = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, delegates, withoutMemory, web, session, media, onSession, onUsage, onTrace, onWriting, signal = run.signal, definition, skillsKey, drafts, limits, rebuilt }: AskOptions = {},
 ): Promise<T> {
   const folder = drafts === true ? draftsFolder(run) : drafts || null;
   const message = folder ? `${prompt}\n\n${draftsBrief(folder)}` : prompt;
   log(run, 'prompt', agent, message);
   if (rebuilt) log(run, 'step', 'Sesión rehecha', rebuilt);
   const available = [...(servers ?? []), ...resourceServers(run)];
-  const instructions = pieceInstructions(run, agent);
+  const instructions = definition ?? pieceInstructions(run, agent);
   const skills = noTools ? null : skillFolder(run, agent, skillsKey);
-  const settings = { ...run.ctx.workspace.agentSettings(agent), ...limits };
+  const settings = { ...(definition ? agentSettings(definition).settings : run.ctx.workspace.agentSettings(agent)), ...limits };
   const started = Date.now();
   let trace: AgentTrace | null = null;
   let used: Usage | null = null;
@@ -899,6 +903,7 @@ export async function ask<T>(
     ...(skills ? { skills } : {}),
     ...(available.length ? { servers: available } : {}),
     ...(noTools ? { noTools } : {}),
+    ...(delegates ? { delegates } : {}),
     ...(withoutMemory ? { withoutMemory } : {}),
     ...(web ? { web } : {}),
     ...(session ? { session } : {}),
