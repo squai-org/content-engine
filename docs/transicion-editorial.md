@@ -26,7 +26,7 @@ Las rutas piden sesión.
 - `POST /api/profiles/<perfil>/editorial/discard` con `{"field", "value"}`: descarta un pendiente.
 - `POST /api/profiles/<perfil>/editorial/revert`: retira de la estrategia solo lo añadido y conserva los cambios posteriores. Si la persona editó ese texto, no toca nada y responde `"kept": true`.
 
-Un pendiente también se cierra al nombrarlo en la estrategia o al crear su ficha. Un perfil revertido no se migra solo en los siguientes arranques.
+Desde el chat, el coordinador prepara con `proponer_resolver_pendientes` enlazar un servicio con una ficha existente o descartar un dato, y se aplica al confirmarlo. No cambia la estrategia ni las fichas. Un pendiente también se cierra al nombrarlo en la estrategia o al crear su ficha. Un perfil revertido no se migra solo en los siguientes arranques.
 
 ## Pasos para #236 y #230
 

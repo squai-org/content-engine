@@ -1,7 +1,7 @@
 /** La app compilada en un navegador, para las pruebas de la interfaz. */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -29,6 +29,23 @@ after(async () => {
   await browser?.close();
   if (webDir) rmSync(webDir, { recursive: true, force: true });
 });
+
+/** Con `CE_CAPTURAS=<carpeta>` las pruebas dejan capturas para revisar la interfaz. */
+export async function capture(page: Page, name: string) {
+  const folder = process.env.CE_CAPTURAS;
+  if (!folder) return;
+  mkdirSync(folder, { recursive: true });
+  // Que terminen de aparecer menús y diálogos.
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(folder, `${name}.png`), animations: 'disabled' });
+}
+
+/** Si el texto principal es claro, la app se ve en oscuro. */
+export const appTheme = (page: Page) => async () =>
+  page.evaluate(() => {
+    const [red, green, blue] = getComputedStyle(document.querySelector('main')!).color.match(/[\d.]+/g)!.map(Number);
+    return red + green + blue > 382 ? 'oscuro' : 'claro';
+  });
 
 /** Un paso del recorrido: si lo observado no llega a ser lo esperado, el fallo nombra el paso y los dos valores. */
 export async function step<T>(name: string, expected: T, observe: () => Promise<T>) {

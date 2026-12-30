@@ -127,6 +127,10 @@ _Avoid_: template (en prosa), diseño, tema
 **Edición de una plantilla**:
 Templates abre el archivo HTML del perfil en Diseño y Código. La vista previa usa los estilos del perfil y contenido de muestra. Guardar escribe una versión del archivo y el historial permite recuperar el contenido anterior. Abrir la plantilla deja intactos el archivo y las piezas ya generadas.
 
+**Guía de marca original**:
+El manual, documento o imágenes con que la persona dice cómo es su marca, tal como los entregó en el chat. Rige al confirmarla, para las piezas nuevas de ese perfil, y es la fuente prioritaria: los demás documentos de la **marca del perfil** solo completan lo que no dice. Su índice es `guia-de-marca.md`. Un adjunto que nadie confirmó como guía es solo una referencia. Ver [ADR 0025](docs/adr/0025-guia-de-marca-original.md).
+_Avoid_: manual de marca (en la interfaz), brandbook
+
 **Marca del perfil**:
 Los documentos que dicen cómo se ve y cómo habla un perfil: `ficha.md`, `voz-y-tono.md`, `sistema-de-diseno.md`, `tokens.css`, `DESIGN.md` (la **marca de video**), `sistema-de-video.md` y `personajes.md`, más sus logos. Biblioteca → Marca los reúne en dos skills de solo lectura, «Identidad visual» y «Voz y tono», que muestran los valores vigentes sin guardar otra copia. Solo cambia con una propuesta confirmada en el chat y rige para las piezas nuevas: las que ya empezaron conservan la marca con la que empezaron. Una preferencia de la marca admite excepciones; una excepción se queda en su pieza y no cambia la marca.
 

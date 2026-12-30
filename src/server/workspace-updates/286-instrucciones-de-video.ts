@@ -32,7 +32,7 @@ export const instruccionesDeVideo: WorkspaceUpdate = {
     for (const [path, text] of SECTIONS) {
       const before = read(path);
       if (before === null) continue;
-      const missing = text.trimEnd().split(/\n(?=## )/).filter((section) => !unix(before).split('\n').includes(section.split('\n')[0]));
+      const missing = unix(text).trimEnd().split(/\n(?=## )/).filter((section) => !unix(before).split('\n').includes(section.split('\n')[0]));
       if (missing.length) write(path, `${before.trimEnd()}\n\n${missing.map((section) => section.trimEnd()).join('\n\n')}\n`);
     }
     for (const { id } of profiles) {

@@ -1,3 +1,4 @@
+import { guiasDeMarca } from './210-guias-de-marca.ts';
 import { memoriaEnElHilo } from './226-memoria-en-el-hilo.ts';
 import { bibliotecaDeGraficos } from './130-biblioteca-de-graficos.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
@@ -44,6 +45,7 @@ import { archivoTerminado } from './231-archivo-terminado.ts';
 import { storiesDeFoto } from './222-stories-de-foto.ts';
 import { memoriaPorPerfil } from './250-memoria-por-perfil.ts';
 import { preproduccionEnElChat } from './223-preproduccion-en-el-chat.ts';
+import { coordinadorResuelvePendientes } from './234-coordinador-resuelve-pendientes.ts';
 import { sinTaxonomia } from './235-sin-taxonomia.ts';
 import { grabacionEnElChat } from './224-grabacion-en-el-chat.ts';
 import { propuestaDeComposicion } from './148-propuesta-de-composicion.ts';
@@ -57,4 +59,4 @@ import { plantillasReutilizables } from './276-plantillas-reutilizables.ts';
 import { instruccionesDeVideo } from './286-instrucciones-de-video.ts';
 
 /** Un módulo por actualización. No modificar números ya desplegados. */
-export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla, composicionNativa, audioAutonomo, reelNativo, marcaDeVideo, propuestaDeComposicion, componentesDeMarca, retiroDelMotor, coordinadorConEncargos, coordinadorConAdjuntos, coordinadorConAltaDePerfil, coordinadorConCuentas, coordinadorConMarca, textoDeLinkedin, coordinadorQuePrograma, coordinadorConResultados, llamadaALaAccion, coordinadorConArchivos, libertadCreativa, coordinadorQuePlanea, memoriaPorPerfil, composicionLibre, storiesDeFoto, sinTaxonomia, preproduccionEnElChat, carruselPorLamina, grabacionEnElChat, archivoTerminado, menciones, youtube, jpgSinPreguntar, videoPorDestino, criteriosCreativos, notasDeAvance, plantillasReutilizables, memoriaEnElHilo, instruccionesDeVideo];
+export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla, composicionNativa, audioAutonomo, reelNativo, marcaDeVideo, propuestaDeComposicion, componentesDeMarca, retiroDelMotor, coordinadorConEncargos, coordinadorConAdjuntos, coordinadorConAltaDePerfil, coordinadorConCuentas, coordinadorConMarca, textoDeLinkedin, coordinadorQuePrograma, coordinadorConResultados, llamadaALaAccion, coordinadorConArchivos, libertadCreativa, coordinadorQuePlanea, memoriaPorPerfil, composicionLibre, storiesDeFoto, coordinadorResuelvePendientes, sinTaxonomia, preproduccionEnElChat, carruselPorLamina, grabacionEnElChat, archivoTerminado, menciones, youtube, jpgSinPreguntar, videoPorDestino, criteriosCreativos, notasDeAvance, plantillasReutilizables, memoriaEnElHilo, guiasDeMarca, instruccionesDeVideo];

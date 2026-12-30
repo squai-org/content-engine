@@ -89,7 +89,8 @@ test('se encuentran, se abren y se cambian los agentes y el manifiesto, con su h
   assert.equal(second.historial.length, 2);
   const [now, before] = second.historial;
   assert.ok(now.numero > before.numero && before.fecha);
-  assert.equal((await open(found.id, { numero: before.numero })).contenido, first.contenido);
+  // Las versiones se guardan con LF; el archivo de partida puede llegar con CRLF desde un checkout en Windows.
+  assert.equal((await open(found.id, { numero: before.numero })).contenido, first.contenido.replaceAll('\r\n', '\n'));
   assert.match((await open(found.id, { numero: 99 })).error, /versión 99/);
 
   const manifest = await open('sistema:manifiesto/manifiesto.md');

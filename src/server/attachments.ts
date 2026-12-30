@@ -271,6 +271,35 @@ export function requested(ctx: Context, profile: string, list: unknown): NewAtta
   return chosen;
 }
 
+/**
+ * Por qué Claude no podría leer un archivo que por fuera parece bueno; null si se puede. La API rechaza el turno entero por
+ * un PDF con contraseña o un archivo cortado, así que se dice antes de enviarlo.
+ */
+function damage(mime: string, bytes: Buffer): string | null {
+  const text = () => bytes.toString('latin1');
+  if (mime === 'application/pdf' && /\/Encrypt\s*(?:\d+\s+\d+\s+R|<<)/.test(text())) return 'No se puede leer: el PDF está protegido con contraseña.';
+  const whole =
+    mime === 'application/pdf' ? bytes.includes('startxref')
+    : mime === 'image/png' ? bytes.includes('IEND')
+    : mime === 'image/jpeg' ? bytes.includes(Buffer.from([0xff, 0xd9]))
+    : mime === 'image/webp' ? bytes.length >= 12 && bytes.length >= bytes.readUInt32LE(4) + 8
+    : true;
+  return whole ? null : 'No se puede leer: el archivo está dañado o incompleto.';
+}
+
+/** El contenido de un adjunto que un agente puede leer, comprobado. Lanza `InputError` con el motivo si no se puede. */
+export function readableFile(ctx: Context, profile: string, id: string): { attachment: Attachment; bytes: Buffer; text: boolean } {
+  const { folder, file, attachment } = attachmentFile(ctx, profile, id);
+  const reads = typeOf(attachment)?.reads;
+  if (reads !== 'media' && reads !== 'text') throw new InputError(`«${attachment.name}» está en un formato que los agentes no leen. Pide el documento en PDF, en texto o como imagen.`);
+  const path = join(folder, file);
+  if (!existsSync(path)) throw new InputError(`«${attachment.name}» ya no está en el servidor.`, 404);
+  const bytes = readFileSync(path);
+  const problem = damage(attachment.mime, bytes);
+  if (problem) throw new InputError(`«${attachment.name}»: ${problem}`);
+  return { attachment, bytes, text: reads === 'text' };
+}
+
 /** Los datos de un adjunto que van con su mensaje en el hilo, sin el contenido. */
 export const attachmentLabel = ({ id, name, use }: Attachment) => ({ id, nombre: name, uso: use });
 
@@ -296,9 +325,12 @@ export function deliver(ctx: Context, attachments: Attachment[]): { lines: strin
       characters += kept.length;
       return { ...line, texto: kept, ...(kept.length < content.length ? { aviso: 'El texto no cabe entero: falta el final.' } : {}) };
     }
+    const data = readFileSync(path);
+    const problem = damage(attachment.mime, data);
+    if (problem) return { ...line, aviso: problem };
     if (bytes + attachment.size > TURN_BYTES) return { ...line, aviso: 'No cabe con los demás adjuntos: el agente no ve su contenido.' };
     bytes += attachment.size;
-    media.push({ label: `Adjunto ${attachment.id}`, mime: attachment.mime, data: readFileSync(path).toString('base64') });
+    media.push({ label: `Adjunto ${attachment.id}`, mime: attachment.mime, data: data.toString('base64') });
     return { ...line, contenido: `Va aparte, después del texto «Adjunto ${attachment.id}».` };
   });
   return { lines: lines.map((line) => JSON.stringify(line)), media };

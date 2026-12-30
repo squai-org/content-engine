@@ -92,12 +92,17 @@ export const BRAND_SOURCES = {
   'sistema-de-video.md': { kind: 'bases', title: 'Sistema de video', skill: 'identidad-visual' },
   'personajes.md': { kind: 'bases', title: 'Personajes de marca', skill: 'identidad-visual' },
   'tokens.css': { kind: 'templates', title: 'Colores y tipografía', skill: 'identidad-visual' },
+  'guia-de-marca.md': { kind: 'bases', title: 'Guía original', skill: 'identidad-visual' },
 } as const satisfies Record<string, { kind: 'bases' | 'templates'; title: string; skill: BrandSkill }>;
 export type BrandSource = keyof typeof BRAND_SOURCES;
+/** El índice de la guía que entregó la persona: nombra sus archivos y dice qué trae. Es lo que se versiona. */
+export const GUIDE = 'guia-de-marca.md' satisfies BrandSource;
 export const isBrandFile = (kind: string, name: string) => Object.hasOwn(BRAND_SOURCES, name) && BRAND_SOURCES[name as BrandSource].kind === kind;
 export const BRAND_IN_CHAT = 'La marca se cambia pidiéndolo en el chat del perfil.';
 /** Los valores vigentes de la identidad visual; `use` dice si los usan las imágenes o el video. */
 export type BrandValues = {
+  /** Los archivos de la guía que entregó la persona, tal como llegaron. */
+  guide: { name: string; url: string; mime: string }[];
   logos: { name: string; url: string }[];
   colors: { name: string; value: string; use: 'imagen' | 'video' }[];
   fonts: { value: string; use: 'imagen' | 'video' }[];
@@ -984,6 +989,8 @@ export type EditorialEntry = {
   value: string;
   state: 'migrado' | 'omitido' | 'pendiente';
   reason: string;
+  /** El archivo de la ficha que la persona eligió para un servicio, si no es el de su nombre. */
+  linked?: string;
   /** La ficha vigente de un servicio: su referencia, quién escribió esa versión y hasta cuándo valen sus datos. */
   sheet?: { ref: string; version: number; origin: VersionOrigin; at: string; valid_until: string[] };
 };

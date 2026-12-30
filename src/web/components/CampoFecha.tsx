@@ -219,7 +219,10 @@ export function CampoFecha({ label, value, onChange, onInvalid, today, disabled 
           onChange={(event) => setText(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') commit();
+            if (event.key !== 'Enter') return;
+            // Intro aplica lo escrito; no envía el formulario antes de que se vea la fecha.
+            event.preventDefault();
+            commit();
           }}
         />
         {error && (
