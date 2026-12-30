@@ -23,7 +23,7 @@ async function world() {
     const kind = fields.includes('propuesta') ? 'propuesta' : fields.includes('imports') ? 'buscar' : fields.includes('aprobado') ? (input.prompt.includes('Mira los márgenes') ? 'mirar' : 'oir') : fields.includes('revision') ? 'componer' : `otro: ${input.agent} ${fields.join(',')}`;
     asked.push(kind);
     prompts.push(input.prompt);
-    if (['propuesta', 'buscar', 'oir', 'componer'].includes(kind)) return null;
+    if (['propuesta', 'buscar', 'oir', 'mirar', 'componer'].includes(kind)) return null;
     throw new Error(`Petición inesperada: ${kind}`);
   }, {}, { voice: async (_source, target) => { writeFileSync(target, 'voz'); return 9; } });
   applyWorkspaceUpdates(env.ctx, WORKSPACE_UPDATES.filter(({ number }) => [120, 122].includes(number)));
@@ -70,7 +70,7 @@ for (const { name, fields, upload, material, required } of FORMATS) {
     await drain();
     const item = await get(id);
     assert.equal(item.status, 'revision', item.error ?? '');
-    assert.deepEqual([...new Set(asked)].sort(), ['buscar', 'componer', 'oir', 'propuesta']);
+    assert.deepEqual([...new Set(asked)].sort(), ['buscar', 'componer', 'mirar', 'oir', 'propuesta']);
     assert.deepEqual([rendered.length, folderRenders.length], [0, 1]);
   });
 
