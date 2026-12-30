@@ -1811,6 +1811,8 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     'zona_segura.arriba': 'numero',
     'zona_segura.abajo': 'numero',
     'zona_segura.lados': 'numero',
+    'zona_segura.reel_arriba': 'numero',
+    'zona_segura.reel_abajo': 'numero',
     'ubicacion.botones_x': 'numero',
     'ubicacion.botones_y': 'numero',
     'motion.partes_excluidas': 'lista',
@@ -1818,7 +1820,7 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
   retired: /^(guion|graficos|musica|subtitulos|camara)\.|^mezcla\.(cama-db|ducking-db|ataque-s|recuperacion-s|pausa-s|entrada-s|salida-s|efectos-db)$|^ubicacion\.(cta_y|cta_segundos|rebote|flote)$|^motion\.(altura_personaje|piezas_sin_repetir)$/,
   check(values) {
     const problems: string[] = [];
-    for (const key of ['zona_segura.arriba', 'zona_segura.abajo', 'zona_segura.lados']) {
+    for (const key of ['zona_segura.arriba', 'zona_segura.abajo', 'zona_segura.lados', 'zona_segura.reel_arriba', 'zona_segura.reel_abajo']) {
       if (values.has(key) && !(values.number(key) >= 0 && values.number(key) < 900)) problems.push(`${key} va de 0 a 900 px.`);
     }
     for (const key of ['ubicacion.botones_x', 'ubicacion.botones_y']) {
@@ -1857,7 +1859,7 @@ export type FrameInstant = { element: string; at: number };
 
 /** El lienzo del reel, en px. */
 export const CANVAS = { width: 1080, height: 1920 };
-/** La zona segura de Reels y Stories, por sus bordes en px del lienzo 1080×1920. */
+/** La zona segura de un reel o una story, por sus bordes en px del lienzo 1080×1920. */
 export type SafeZone = { left: number; right: number; top: number; bottom: number };
 /**
  * Lo que se reserva en el lienzo de un video: la zona segura y la columna de botones de la red, que valen siempre, y
@@ -1873,21 +1875,28 @@ export type VideoZone = {
   float: number;
 };
 
+/**
+ * Lo que tapa Instagram en un reel, en px: más que en una story, porque abajo van la cuenta, el texto y la música. Meta pide
+ * dejar libre el 14 % de arriba y el 35 % de abajo. Vale si el perfil no dice otra cosa.
+ */
+const REEL_MARGINS = { 'zona_segura.reel_arriba': 270, 'zona_segura.reel_abajo': 672 };
+
 /** La zona segura del sistema de video del perfil: lo que tapan arriba, abajo y a los lados los controles de la red. */
-export function safeZone(values: Values): SafeZone {
+export function safeZone(values: Values, screen: 'story' | 'reel'): SafeZone {
   const sides = values.number('zona_segura.lados');
+  const reel = (key: keyof typeof REEL_MARGINS) => (values.has(key) ? values.number(key) : REEL_MARGINS[key]);
   return {
     left: sides,
     right: CANVAS.width - sides,
-    top: values.number('zona_segura.arriba'),
-    bottom: CANVAS.height - values.number('zona_segura.abajo'),
+    top: screen === 'reel' ? reel('zona_segura.reel_arriba') : values.number('zona_segura.arriba'),
+    bottom: CANVAS.height - (screen === 'reel' ? reel('zona_segura.reel_abajo') : values.number('zona_segura.abajo')),
   };
 }
 
 /** Lo técnico del lienzo, sin funciones: la zona segura y los botones; nada se mueve ni hay franja. */
-export function screenZone(values: Values): VideoZone {
+export function screenZone(values: Values, screen: 'story' | 'reel'): VideoZone {
   return {
-    safe: safeZone(values),
+    safe: safeZone(values, screen),
     captions: null,
     buttons: { left: values.number('ubicacion.botones_x'), top: values.number('ubicacion.botones_y') },
     ctaY: null,

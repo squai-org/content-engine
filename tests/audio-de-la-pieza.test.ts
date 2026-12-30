@@ -47,6 +47,8 @@ function audioSetup(options: {
         return options.searches(input, searchInputs.length);
       }
       if ('aprobado' in properties) {
+        // La mirada a los márgenes responde lo mismo, sobre los fotogramas.
+        if (!input.prompt.includes('Comprueba el audio')) return { aprobado: true, revision: 'Todo cabe.' };
         listenInputs.push(input);
         return heard.shift() ?? { aprobado: true, revision: 'La música suena bajo el texto y el golpe cae en la transición.' };
       }

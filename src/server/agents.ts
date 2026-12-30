@@ -74,6 +74,7 @@ import {
   templateNeed,
   composesOnPhoto,
   screenZone,
+  type VideoZone,
   type Transcript,
   unrequestedSlideChanges,
   spokenSlides,
@@ -1806,6 +1807,49 @@ async function listenRender(run: Run, item: Item, session: PieceSession, dir: st
   return answer.revision;
 }
 
+/** Lo que tapa la red donde se publica ese video. */
+const videoZone = (ctx: PromptContext, item: Item): VideoZone =>
+  screenZone(owner(ctx, item).values(SISTEMA_DE_VIDEO), item.format === 'story' ? 'story' : 'reel');
+
+/** Los márgenes de la red, con sus números: la composición no los tiene que deducir de la marca. */
+function marginsBrief(ctx: PromptContext, item: Item): string {
+  const { safe: { left, right, top, bottom }, buttons } = videoZone(ctx, item);
+  return [
+    `Márgenes de la red en el lienzo de ${CANVAS.width}×${CANVAS.height}: lo que se lee y lo que importa (textos, tarjetas, personajes, ilustraciones, íconos y logo) queda completo entre x ${left} y ${right} y entre y ${top} y ${bottom} cuando se detiene.`,
+    buttons.top < bottom ? `Desde y ${buttons.top} tampoco pasa de x ${buttons.left}: ahí van los botones.` : '',
+    'Fuera de esos márgenes, los controles de la red lo tapan. Solo llegan al borde el fondo, la grabación y la decoración que puede perderse, o algo mientras entra o sale.',
+    'Estos números valen sobre cualquier otro margen que leas, y también si la versión que corriges no los cumplía.',
+  ].filter(Boolean).join(' ');
+}
+
+/** Cada cuántos segundos del MP4 se miran los márgenes, y cuántos instantes como máximo. */
+const MARGIN_SECONDS = 3;
+const MARGIN_FRAMES = 12;
+
+/** El productor mira el MP4 con lo que tapa la red sombreado. Devuelve lo que quedó fuera; vacío si todo cabe o no se pudo mirar. */
+async function lookAtMargins(run: Run, item: Item, session: PieceSession, dir: string, output: string): Promise<string> {
+  const { ctx } = run;
+  try {
+    const seconds = await ctx.media.seconds(output, run.signal);
+    const count = Math.min(MARGIN_FRAMES, Math.ceil(seconds / MARGIN_SECONDS));
+    const instants = Array.from({ length: count }, (_, index) => ({ element: 'margenes', at: Math.round(((index + 0.5) * seconds * 10) / count) / 10 }));
+    const frames = await ctx.media.frames(output, instants, join(dir, CAPTURES, 'margenes'), videoZone(ctx, item), run.signal);
+    if (!frames.length) return '';
+    const request = [
+      `Mira los márgenes del MP4 renderizado de tu composición en \`${dir}\`. Lo que tapa la red va sombreado en rojo, con una cuadrícula cada 100 px. Abre con \`Read\` cada fotograma:`,
+      frames.map(({ path, at }) => `- ${at} s: \`${path}\``).join('\n'),
+      marginsBrief(ctx, item),
+      'Responde `aprobado` en false si algo que se lee o importa queda en lo sombreado o cortado por el borde, sin estar entrando ni saliendo. En `revision`, el segundo, qué es y hasta dónde moverlo; o qué comprobaste.',
+    ].join('\n\n');
+    const answer = await session<{ aprobado: boolean; revision: string }>({ request }, LISTEN_SCHEMA, { tools: ['Read', 'Glob', 'Grep', 'Skill'], dirs: [dir] });
+    return answer?.aprobado === false ? answer.revision : '';
+  } catch (error) {
+    if (run.signal?.aborted) throw error;
+    log(run, 'step', 'Sin revisión de márgenes', message(error));
+    return '';
+  }
+}
+
 const STAGED_LABEL: Record<StagedResource['kind'], string> = {
   script: 'Script', musica: 'Música', efecto: 'Efecto', recurso: 'Recurso', componente: 'Componente de Biblioteca', voz: 'Voz en off',
   grabacion: 'Grabación de la persona (con su voz)',
@@ -1858,6 +1902,7 @@ function nativeRequest(ctx: Context, item: Item, dir: string, staged: StagedReso
     item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
     item.annotations.length ? `Anotaciones de la persona sobre la versión anterior:\n${annotationList(item.annotations, 'Beat')}` : '',
     channelsBrief(ctx, item),
+    marginsBrief(ctx, item),
     [
       `Compón esta pieza como una composición nativa de HyperFrames en la carpeta \`${dir}\`.`,
       'Es la única carpeta donde puedes escribir; si ya tiene trabajo tuyo, parte de él.',
@@ -1996,6 +2041,7 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
   let delivered: NativeAnswer | null = null;
   let heard = '';
   let looked = false;
+  let outside = '';
   // El copy llega con la composición; recordVersion lo guarda después del render, cuando ya está.
   const copies: ChannelCopy[] = [];
   const spec: Spec = { ...(item.spec as Spec), template: '', sounds: chosen.map((track) => track.id) };
@@ -2041,9 +2087,11 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
           render: async (from) => {
             await ctx.renderFolder({ dir: from, output, signal: run.signal, onProgress: progressLog(run) });
             heard = await listenRender(run, item, session, from, output);
-            const observed = looked ? '' : await freshLook(run, item, agent, (folder) => ctx.media.glance(output, folder));
+            outside = await lookAtMargins(run, item, session, from, output);
+            if (looked) return '';
             looked = true;
-            return observed;
+            const observed = await freshLook(run, item, agent, (folder) => ctx.media.glance(output, folder));
+            return [outside && `En el MP4 algo queda donde la red lo tapa. Corrígelo sin cambiar lo demás:\n${outside}`, observed].filter(Boolean).join('\n\n');
           },
         });
         delivered = turn.answer;
@@ -2068,6 +2116,7 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
   const answer = delivered as NativeAnswer | null;
   const gone = lost();
   if (gone.length) ctx.store.addEvent(item.id, 'aviso', `El guion cambió aunque pediste conservarlo. Ya no se lee: ${gone.map((text) => `«${text}»`).join(', ')}. La versión ${item.iteration} se conserva.`);
+  if (outside) ctx.store.addEvent(item.id, 'aviso', `Algo sigue donde la red lo tapa: ${outside}`);
   if (answer) {
     const video = videoOf(updated);
     const review = heard ? `${answer.revision}
@@ -2243,7 +2292,7 @@ async function stagePhotos(run: Run, item: Item, dir: string): Promise<string[]>
 async function photoGuide(run: Run, item: Item, dir: string): Promise<string[]> {
   const { ctx } = run;
   const profile = owner(ctx, item);
-  const zone = screenZone(profile.values(SISTEMA_DE_VIDEO));
+  const zone = screenZone(profile.values(SISTEMA_DE_VIDEO), 'story');
   const { left, right, top, bottom } = zone.safe;
   const safe = `Una story es una sola imagen: \`${slideFile(1)}\`. Área disponible según el perfil: entre x ${left} y ${right} y entre y ${top} y ${bottom}.`;
   try {

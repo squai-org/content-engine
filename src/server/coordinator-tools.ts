@@ -398,7 +398,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        pieza: { ...string, description: 'El id de la pieza que preparaste con ese video; vacío si miras un adjunto.' },
+        pieza: { ...string, description: 'El id de la pieza, para ver el video que tiene ahora en pantalla; vacío si miras un adjunto.' },
         adjunto: { ...string, description: 'El id del video adjunto; vacío si miras el de una pieza.' },
         segundos: { type: 'array', items: { type: 'number', minimum: 0 }, description: 'Los momentos que quieres ver, hasta 12 por llamada. Vacío con `voz`.' },
         voz: { type: 'boolean', description: 'true para leer lo que se dice, en lugar de ver imágenes. En un video largo tarda.' },

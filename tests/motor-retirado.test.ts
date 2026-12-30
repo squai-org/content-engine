@@ -20,7 +20,7 @@ async function world() {
   const prompts: string[] = [];
   const env = setup(async (input) => {
     const fields = keys(input);
-    const kind = fields.includes('propuesta') ? 'propuesta' : fields.includes('imports') ? 'buscar' : fields.includes('aprobado') ? 'oir' : fields.includes('revision') ? 'componer' : `otro: ${input.agent} ${fields.join(',')}`;
+    const kind = fields.includes('propuesta') ? 'propuesta' : fields.includes('imports') ? 'buscar' : fields.includes('aprobado') ? (input.prompt.includes('Mira los márgenes') ? 'mirar' : 'oir') : fields.includes('revision') ? 'componer' : `otro: ${input.agent} ${fields.join(',')}`;
     asked.push(kind);
     prompts.push(input.prompt);
     if (['propuesta', 'buscar', 'oir', 'componer'].includes(kind)) return null;
@@ -138,7 +138,7 @@ test('una pieza que esperaba su boceto se produce con la composición en carpeta
   await drain();
   const item = await get(id);
   assert.equal(item.status, 'revision', item.error ?? '');
-  assert.deepEqual(asked, ['buscar', 'componer', 'oir']);
+  assert.deepEqual(asked, ['buscar', 'componer', 'oir', 'mirar']);
   assert.equal(folderRenders.length, 1);
   assert.ok(item.events?.some((event) => event.kind === 'aviso' && event.detail.includes('motor de video anterior')));
   assert.equal(item.spec?.guion?.beats[0].text, 'Un agente no es un chat');
@@ -161,7 +161,7 @@ test('un guion por beats en preproducción se aprueba y se compone desde su text
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
   await drain();
   assert.equal((await get(id)).status, 'revision');
-  assert.deepEqual(asked, ['buscar', 'componer', 'oir']);
+  assert.deepEqual(asked, ['buscar', 'componer', 'oir', 'mirar']);
   assert.ok(prompts[1].includes('Un agente no es un chat'));
 });
 

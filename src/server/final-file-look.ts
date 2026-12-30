@@ -61,12 +61,14 @@ type Watched = McpResult | { duracion: number; voz: string };
 /** Cuánto puede tardar en transcribirse un video dentro de una respuesta del chat: pasado ese tiempo, todavía queda para mirarlo. */
 const LISTEN_MS = 3 * 60_000;
 
-/** El video original para quien ayuda a elegir un tramo: los segundos que pida, o lo que se dice en él. */
+/** El video de una pieza, el que se subió o el que compuso la app: los segundos que pida, o lo que se dice en él. */
 export async function watch(ctx: Context, item: Item, moments: unknown, voice: boolean, signal?: AbortSignal): Promise<Watched> {
   const [asset] = item.assets;
-  const seconds = item.final_file?.seconds;
-  if (!asset || !isVideo(asset) || !seconds) throw new InputError(`«${item.title}» no es un video terminado.`);
-  return look(ctx, { path: mediaFolder(ctx.config).path(asset), seconds }, moments, voice, signal);
+  if (!asset || !isVideo(asset)) throw new InputError(`«${item.title}» todavía no tiene un video.`);
+  const path = mediaFolder(ctx.config).path(asset);
+  // El video que compuso la app no guarda su duración, como sí la guarda uno que subió la persona.
+  const seconds = item.final_file?.seconds ?? (await ctx.media.seconds(path, signal));
+  return look(ctx, { path, seconds }, moments, voice, signal);
 }
 
 /** Lo mismo con un video que la persona adjuntó en el chat, aunque no sea de ninguna pieza. */
