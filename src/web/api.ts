@@ -54,6 +54,7 @@ export type { Activity, ActivityStep, AttachmentUse, AttachmentView, Card, CardP
 export { ATTACHMENT_MAX_MB, contextTokens, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
 export {
   accountName,
+  principalOf,
   RESOURCE_KINDS,
   resourceKey,
   canActivate,

@@ -2158,9 +2158,13 @@ export type Conversation = {
 };
 
 /** Un hilo en la lista de su perfil. */
+/** La conversación fija de un perfil, la que se abre en Principal. Su id sale del perfil: existe aunque todavía no tenga mensajes. */
+export const principalOf = (profile: Profile['id']): Conversation['id'] => `principal-${profile}`;
 export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_at'> & { status: Message['status'] };
 /** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
 export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
+  /** Cuántos mensajes hay antes de los que trae. */
+  earlier: number;
   messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs' | 'attachments'> & {
     refs: (Reference & { title: string | null })[];
     attachments: AttachmentView[];

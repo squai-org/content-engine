@@ -4,7 +4,8 @@ import { type AppStatus, api, type FileLink, type ItemView, type Profile, SQUAI,
 import { Cabecera } from './components/Cabecera.tsx';
 import { savedProfile, saveProfile } from './preferences.ts';
 import { Icon } from './ui.tsx';
-import { parsePlace, type Place, placeHref, type View } from './place.ts';
+import { Conversaciones, useConversations } from './components/Conversaciones.tsx';
+import { parsePlace, type Place, placeHref, settled, type View } from './place.ts';
 import { NAV, type Shell, VIEWS } from './views.tsx';
 import { ItemModal } from './views/ItemModal.tsx';
 import { GENERAL, type LibraryTab } from './views/Library.tsx';
@@ -136,6 +137,8 @@ export function App() {
   }, []);
 
   const signedIn = status !== null;
+  // Se vuelven a pedir con las piezas y al cambiar de hilo.
+  const threads = useConversations(signedIn ? profile : null, items, place.thread);
   const loadProfiles = useCallback(async () => {
     try {
       setProfiles(await api<Profile[]>('/profiles'));
@@ -159,7 +162,8 @@ export function App() {
   if (locked) return <Login onDone={boot} />;
   if (!status) return null;
 
-  const go = (next: Place) => {
+  const go = (to: Place) => {
+    const next = settled(to);
     const href = placeHref(next, appBase);
     // Se recuerda de qué vista se viene, para que el chat ofrezca volver a ella.
     // Abrir algo al lado no cambia de dónde se vino.
@@ -215,6 +219,7 @@ export function App() {
     items,
     place,
     go,
+    threads,
     refresh,
     boot,
     openItem: open,
@@ -271,6 +276,15 @@ export function App() {
             })}
           </div>
         ))}
+        <div className="nav-group nav-threads">
+          <div className="nav-title">Conversaciones</div>
+          <Conversaciones
+            threads={threads}
+            current={place.view === 'chat' ? place.thread : undefined}
+            onThread={(thread) => go({ view: 'chat', profile, thread })}
+            onNew={() => go({ view: 'chat', profile })}
+          />
+        </div>
         <button type="button" className="sidebar-foot" onClick={() => choose('perfiles')}>
           <span className={`dot ${status.accounts ? 'ok' : 'off'}`} />
           {status.accounts ? `${status.accounts} ${status.accounts === 1 ? 'cuenta conectada' : 'cuentas conectadas'}` : 'Sin cuentas conectadas'}

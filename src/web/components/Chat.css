@@ -10,8 +10,7 @@
 }
 
 /* Los botones propios de esta superficie: cada clase da su fondo y su texto. El foco con teclado está en `base.css`. */
-.sq-chat button[class^='sq-chat-'],
-.sq-chat button[class^='sq-principal-'] {
+.sq-chat button[class^='sq-chat-'] {
   border: 0;
   background: linear-gradient(var(--sq-capa, transparent), var(--sq-capa, transparent)), var(--sq-fondo, transparent);
   backdrop-filter: var(--sq-desenfoque, none);
@@ -270,6 +269,12 @@
   padding: 0;
   border-radius: var(--radio-capsula);
   --sq-fondo: var(--relleno-1);
+}
+
+.sq-chat-antes {
+  display: flex;
+  justify-content: center;
+  padding-bottom: var(--espacio-16);
 }
 
 .sq-chat-vacio {

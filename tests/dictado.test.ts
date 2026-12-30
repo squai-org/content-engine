@@ -136,7 +136,7 @@ test('Dictar, corregir o cancelar antes de enviar', {
     await button('Terminar dictado').click();
     await page.waitForFunction(() => document.querySelector('textarea')!.value === 'Para Lago: publica el viernes');
     assert.ok(await button('Enviar').isEnabled());
-    assert.equal(ctx.store.conversations.list('squai').length, 0);
+    assert.equal(ctx.store.conversations.get('squai', 'principal-squai'), null);
   });
 
   await step('cancelar al grabar, con teclado', 'el borrador queda como estaba y el foco vuelve a Dictar', async () => {
@@ -201,9 +201,8 @@ test('Dictar, corregir o cancelar antes de enviar', {
     await box().fill('Para Lago: publica el sábado');
     await button('Enviar').click();
     await page.getByRole('log').getByText('Para Lago: publica el sábado').waitFor();
-    const [thread, ...others] = ctx.store.conversations.list('squai');
-    assert.equal(others.length, 0);
-    const sent = ctx.store.conversations.messages(thread!.id).map(({ text, attachments }) => [text, attachments.map(({ name }) => name)]);
+    assert.equal(ctx.store.conversations.list('squai').length, 0, 'no se abre una conversación aparte');
+    const sent = ctx.store.conversations.messages('principal-squai').map(({ text, attachments }) => [text, attachments.map(({ name }) => name)]);
     assert.deepEqual(sent, [['Para Lago: publica el sábado', ['guia.md']]]);
   });
 
