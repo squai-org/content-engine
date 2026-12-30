@@ -53,7 +53,8 @@ export function card(ctx: Context, item: Item): PreproductionCard | null {
     ...shown,
     progress: status === 'escribiendo' || status === 'produciendo' ? work.ofPiece(ctx, item) : null,
     error: status === 'fallo' ? item.error : null,
-    copy: status === 'lista' ? reviewable(ctx, item) : null,
+    // Si falló una corrección, el video de antes se puede seguir viendo.
+    copy: status === 'lista' || status === 'fallo' ? reviewable(ctx, item) : null,
   };
 }
 
