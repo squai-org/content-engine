@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type Activity, api, type ConversationView } from '../api.ts';
 import type { useDraft } from '../drafts.ts';
-import { joinPublications, writingNotes } from '../publicaciones.ts';
+import { joinCards, writingNotes } from '../publicaciones.ts';
 import { Markdown } from '../ui.tsx';
 import { Actividad, Escribiendo } from './Actividad.tsx';
 import { AttachButton, DraftAttachments, SentAttachments, useAttachments } from './Adjuntos.tsx';
@@ -258,7 +258,7 @@ type MessagesProps = {
 /** Los mensajes de un hilo. Solo el último se puede reintentar. */
 export function Messages({ thread: { profile_id: profile, messages }, live, piece, onOpen, onRetry, onChanged }: MessagesProps) {
   const last = messages.at(-1);
-  const cards = joinPublications(messages);
+  const cards = joinCards(messages);
   const notes = writingNotes(messages);
   return (
     <div role="log" aria-label="Mensajes" className="sq-chat-mensajes">

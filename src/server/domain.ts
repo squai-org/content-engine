@@ -2358,6 +2358,8 @@ export type Card =
       copy: CopyRef | null;
       /** Cómo va la pieza que se puso a trabajar al confirmarla, y lo que hay que saber de ella, como algo que no se pudo cumplir. */
       work: { busy: boolean; error: string | null; notices: string[] } | null;
+      /** Si ya puso a trabajar la pieza: el hilo la junta con lo demás que la hizo trabajar. */
+      worked: boolean;
       /** Si lo que propone es publicarla o programarla. */
       publication: CardPublication | null;
     })

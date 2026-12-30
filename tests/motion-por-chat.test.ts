@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { Card, ConversationView, Item, PreproductionCard } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { RESTARTED } from '../src/server/proposals.ts';
+import { joinCards } from '../src/web/publicaciones.ts';
 import { type Proposal, scene as chat } from './chat-support.ts';
 import { MP3, reelProposal } from './support.ts';
 
@@ -203,6 +204,88 @@ test('pedir un cambio antes de aprobar reescribe la propuesta en vez de guardarl
   assert.match(last, /Preproducción actual/);
   assert.equal((await plan(path)).status, 'por-aprobar');
   assert.equal(jobs(id).length, 2);
+});
+
+/** Un motion con su primera versión en revisión, y lo que pasa después en el hilo. */
+async function produced() {
+  const env = await scene();
+  const { ctx, clock, planned, approve, drain, call, cards, decide } = env;
+  const { id, path } = await planned();
+  await approve(path);
+  await drain();
+  // El reloj de la prueba no avanza solo, y pedir un ajuste siempre es posterior a aprobar.
+  const later = () => clock.advance(60_000);
+  /** Pide un ajuste en un hilo nuevo, o en `at`, y lo confirma: queda en la cola. */
+  const adjust = async (at?: string) => {
+    later();
+    const thread = at ?? await env.say('Mejora las transiciones', ['proponer_ajuste', { pieza: id, indicacion: 'Transiciones más cortas.', laminas: [] }]);
+    const [card] = (await cards(thread)).filter(({ type, status }) => type === 'propuesta' && status === 'propuesta');
+    assert.equal((await decide(card.id, 'confirm')).status, 200);
+    assert.equal(ctx.store.latestJob(id)?.action, 'revise');
+    return thread;
+  };
+  /** Las tarjetas de la pieza que se ven en un hilo. */
+  const seen = async (thread: string) =>
+    [...joinCards(((await call('GET', thread)).body as ConversationView).messages).values()].flat()
+      .flatMap((card) => (card.type === 'preproduccion' || card.type === 'propuesta' ? [card] : []));
+  return { ...env, id, path, later, adjust, seen };
+}
+
+test('con un ajuste en curso, el video no se da por listo; si falla, el hilo donde nació dice por qué y lo reintenta', async () => {
+  const { id, path, plan, adjust, drain, failRender, call, ctx } = await produced();
+  let broken = true;
+  failRender(() => (broken ? 'Error: falta el timeline' : null));
+  await adjust();
+  assert.equal((await plan(path)).status, 'produciendo');
+  await drain();
+  const failed = await plan(path);
+  assert.deepEqual([failed.status, /falta el timeline/.test(failed.error ?? '')], ['fallo', true]);
+
+  broken = false;
+  assert.equal((await call('POST', `/profiles/squai/preproductions/${id}/retry`)).body.status, 'produciendo');
+  assert.equal(ctx.store.latestJob(id)?.action, 'revise', 'reintentar continúa el ajuste');
+  await drain();
+  assert.equal((await plan(path)).status, 'lista');
+});
+
+test('un ajuste sale una vez en el hilo, en curso, también si la pieza perdió su aprobación', async () => {
+  const { ctx, id, drain, item, adjust, seen } = await produced();
+  // Falló, la persona la devolvió a idea y se produjo otra vez: ya tiene versiones y no vuelve a aprobarse.
+  ctx.store.setStatus(id, 'error', 'Se cayó el render');
+  lifecycle.edit(ctx, id, { status: 'idea' });
+  await drain();
+  assert.deepEqual([item(id).status, item(id).approved_at], ['revision', null]);
+
+  const thread = await adjust();
+  const state = async () => (await seen(thread)).map((card) => [card.type, card.type === 'propuesta' && card.work?.busy]);
+  assert.deepEqual(await state(), [['propuesta', true]]);
+  await drain();
+  assert.deepEqual(await state(), [['propuesta', false]]);
+});
+
+test('en un hilo, un video que se produce y se ajusta varias veces es una sola tarjeta, donde se habló de él por última vez', async () => {
+  const { id, path, drain, adjust, seen, say, clock, failRender, call } = await produced();
+  assert.deepEqual((await seen(path)).map(({ type }) => type), ['preproduccion']);
+
+  const ask = ['proponer_ajuste', { pieza: id, indicacion: 'Más lento.', laminas: [] }] as const;
+  await say('Más lento', [...ask], [], path);
+  assert.deepEqual((await seen(path)).map((card) => [card.type, card.type === 'propuesta' && card.status]), [['preproduccion', false], ['propuesta', 'propuesta']], 'lo que falta confirmar no tapa cómo va');
+  await adjust(path);
+  assert.deepEqual((await seen(path)).map((card) => card.type === 'propuesta' && card.work?.busy), [true]);
+  await drain();
+
+  await say('Otra vez', [...ask], [], path);
+  await adjust(path);
+  assert.deepEqual((await seen(path)).map((card) => card.type === 'propuesta' && card.work?.busy), [true]);
+  failRender(() => 'Error: falta el timeline');
+  await drain();
+  assert.deepEqual((await seen(path)).map((card) => card.status), ['fallo'], 'si falla, queda la tarjeta que lo reintenta');
+  failRender(() => null);
+  await call('POST', `/profiles/squai/preproductions/${id}/retry`);
+  await drain();
+  clock.advance(60_000);
+  await say('Muéstrame el plan', ['mostrar_preproduccion', { pieza: id }], [], path);
+  assert.deepEqual((await seen(path)).map((card) => card.type === 'preproduccion' && card.status), ['lista']);
 });
 
 /** Adjunta un audio al hilo, como lo hace la persona con el clip del mensaje. */
