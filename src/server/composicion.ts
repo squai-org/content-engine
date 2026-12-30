@@ -379,6 +379,19 @@ export function compositionFolder(config: { dataDir: string }) {
       return changed;
     },
 
+    /** Lo que se lee en la composición de un video: la de la versión `iteration` o, sin ella, la de trabajo. Vacío si no hay. */
+    screenTexts(id: string, iteration?: number): string[] {
+      const path = join(iteration === undefined ? work(id) : snapshot(id, iteration), ENTRY);
+      return existsSync(path) ? screenTexts(readFileSync(path, 'utf8')) : [];
+    },
+
+    /** Los textos de la versión `iteration` que ya no están en la composición de trabajo. */
+    lostTexts(id: string, iteration: number): string[] {
+      const now = letters((this.entry(id) ?? '').replace(TAGS, ''));
+      // Un número o una palabra suelta puede ser parte del dibujo: el reloj, una etiqueta.
+      return this.screenTexts(id, iteration).filter((text) => text.split(' ').length > 1 && !now.includes(letters(text)));
+    },
+
     /** Un archivo de la entrega de la versión, solo si está dentro de su carpeta. */
     deliveredFile(id: string, iteration: number, rel: string): string | null {
       const path = inside(snapshot(id, iteration), rel);
@@ -393,6 +406,25 @@ export function compositionFolder(config: { dataDir: string }) {
 }
 
 export type CompositionFolder = ReturnType<typeof compositionFolder>;
+
+const TAGS = /<!--[\s\S]*?-->|<[^>]*>/g;
+const ENTITIES: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const decoded = (text: string) => text
+  .replace(/&(nbsp|amp|lt|gt|quot|apos);/g, (_, name: string) => ENTITIES[name])
+  .replace(/&#(x?)([\da-f]+);/gi, (whole, hex: string, code: string) => { const point = parseInt(code, hex ? 16 : 10); return point <= 0x10ffff ? String.fromCodePoint(point) : whole; });
+/** Solo letras y números: un texto se reconoce aunque lo partan en palabras o en renglones para animarlo. */
+const letters = (text: string) => decoded(text).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/** Los textos que se leen en el HTML de una composición, uno por bloque y en el orden en que están escritos, que no siempre es el de las escenas. */
+function screenTexts(html: string): string[] {
+  const blocks = html
+    .replace(/<!--[\s\S]*?-->|<(head|script|style|template)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/\s+/g, ' ')
+    .replace(/<br\b[^>]*>/gi, ' ')
+    .replace(/<\/?(?:div|p|h[1-6]|li|ul|ol|section|article|header|footer|main|figure|figcaption|svg|text|body|html)\b[^>]*>/gi, '\n')
+    .replace(TAGS, '');
+  return [...new Set(decoded(blocks).split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean))];
+}
 
 /** Las URL con esquema de red que pide el HTML: la composición se renderiza sin red, así que no pueden estar. */
 const REMOTE = /(?:src|href|url\(|import|fetch\()\s*=?\s*["'(]?\s*((?:https?:)?\/\/[^"')\s>]+)/gi;

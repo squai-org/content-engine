@@ -218,7 +218,7 @@ async function produced() {
   /** Pide un ajuste en un hilo nuevo, o en `at`, y lo confirma: queda en la cola. */
   const adjust = async (at?: string) => {
     later();
-    const thread = at ?? await env.say('Mejora las transiciones', ['proponer_ajuste', { pieza: id, indicacion: 'Transiciones más cortas.', laminas: [] }]);
+    const thread = at ?? await env.say('Mejora las transiciones', ['proponer_ajuste', { pieza: id, indicacion: 'Transiciones más cortas.', laminas: [], guion: 'igual' }]);
     const [card] = (await cards(thread)).filter(({ type, status }) => type === 'propuesta' && status === 'propuesta');
     assert.equal((await decide(card.id, 'confirm')).status, 200);
     assert.equal(ctx.store.latestJob(id)?.action, 'revise');
@@ -267,7 +267,7 @@ test('en un hilo, un video que se produce y se ajusta varias veces es una sola t
   const { id, path, drain, adjust, seen, say, clock, failRender, call } = await produced();
   assert.deepEqual((await seen(path)).map(({ type }) => type), ['preproduccion']);
 
-  const ask = ['proponer_ajuste', { pieza: id, indicacion: 'Más lento.', laminas: [] }] as const;
+  const ask = ['proponer_ajuste', { pieza: id, indicacion: 'Más lento.', laminas: [], guion: 'igual' }] as const;
   await say('Más lento', [...ask], [], path);
   assert.deepEqual((await seen(path)).map((card) => [card.type, card.type === 'propuesta' && card.status]), [['preproduccion', false], ['propuesta', 'propuesta']], 'lo que falta confirmar no tapa cómo va');
   await adjust(path);

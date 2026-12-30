@@ -252,7 +252,7 @@ Un dato opcional de una pieza que orienta a quien la produce: pilar, servicio, e
 _Avoid_: taxonomía, clasificación, etiqueta
 
 **Guion**:
-El texto de un video que escribe el productor en la preproducción: lo que la persona dirá al grabar o lo que cuenta el motion. Es texto libre que la persona edita y aprueba; cómo se escribe lo dice la skill `propuesta-de-composicion`. Los motion anteriores a la **composición nativa** guardaban un guion en beats, que se conserva y se lee como texto.
+El texto de un video que escribe el productor en la preproducción: lo que la persona dirá al grabar o lo que cuenta el motion. Es texto libre que la persona edita y aprueba; cómo se escribe lo dice la skill `propuesta-de-composicion`. Cada versión del video guarda el suyo, como quedó: si un ajuste cambia lo que se lee, cambia el guion de la pieza. Ver [ADR 0029](docs/adr/0029-el-guion-de-cada-version.md). Los motion anteriores a la **composición nativa** guardaban un guion en beats, que se conserva y se lee como texto.
 _Avoid_: script, escenas, storyboard
 
 **Personaje**:
@@ -292,7 +292,7 @@ Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. S
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
-Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. Las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y las láminas o el MP4 se conservan. Si todas son de láminas, solo cambian esas: el servidor deja las demás, y lo que comparten, como estaban. Una anotación general vale para toda la pieza; en un carrusel puede cambiar cuántas láminas son, su orden y todo su diseño. Ver [ADR 0013](docs/adr/0013-el-servidor-cumple-el-alcance-de-una-correccion.md).
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. Las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y las láminas o el MP4 se conservan. Si todas son de láminas, solo cambian esas: el servidor deja las demás, y lo que comparten, como estaban. En un video, si la persona confirmó en la tarjeta que el guion queda igual, el servidor pide que lo que se leía se siga leyendo. Una anotación general vale para toda la pieza; en un carrusel puede cambiar cuántas láminas son, su orden y todo su diseño. Ver [ADR 0013](docs/adr/0013-el-servidor-cumple-el-alcance-de-una-correccion.md).
 _Avoid_: nota, comentario, feedback
 
 **Regeneración**:

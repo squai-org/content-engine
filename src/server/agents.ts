@@ -103,7 +103,7 @@ import { resourceServer } from './resource-tools.ts';
 import { stageTemplates, unusedTemplates } from './plantillas-produccion.ts';
 import { resourceRefs } from './resources.ts';
 import { REVIEW_SERVER, reviewServer } from './revision.ts';
-import { CAPTURES, composeAndRender, compositionFolder, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
+import { CAPTURES, composeAndRender, compositionFolder, ENTRY, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
 import { weeklyReport } from './reports.ts';
 import { licensedPhoto } from './config.ts';
 import { assetText } from './workspace-updates/assets.ts';
@@ -1634,7 +1634,17 @@ const NATIVE_REVISION_SCHEMA = {
   properties: { ...NATIVE_SCHEMA.properties, learning: { type: 'string' }, learning_scope: { type: 'string', enum: ['global', 'formato', 'servicio'] } },
   required: [...NATIVE_SCHEMA.required, 'learning', 'learning_scope'],
 };
-type NativeAnswer = { figures?: Figure[]; copies: ChannelCopy[]; revision: string } & ProposedLearning;
+type NativeAnswer = { figures?: Figure[]; copies: ChannelCopy[]; revision: string; guion?: string } & ProposedLearning;
+/** Quien compone dice con qué guion quedó el video: es lo que se guarda en la versión y de lo que parte la corrección siguiente. */
+const VIDEO_SCRIPT = {
+  guion: {
+    type: 'string',
+    description: 'El guion como quedó en esta versión: lo que se lee o se dice, una escena por párrafo y en su orden, con la palabra resaltada entre [[ ]]. Si no cambió, el mismo que recibiste.',
+  },
+};
+const withScript = <S extends { properties: object; required: string[] }>(schema: S) => ({ ...schema, properties: { ...schema.properties, ...VIDEO_SCRIPT }, required: [...schema.required, 'guion'] });
+const VIDEO_SCHEMA = withScript(NATIVE_SCHEMA);
+const VIDEO_REVISION_SCHEMA = withScript(NATIVE_REVISION_SCHEMA);
 
 /**
  * Lo que el servidor deja preparado en la carpeta: GSAP, la música, los efectos y los recursos de video. Sin búsqueda
@@ -1817,14 +1827,34 @@ function nativeVoiceBrief(voice?: Voice): string {
   ].join('\n');
 }
 
+/** Si la versión en pantalla de un video se compuso en una carpeta: corregirla es partir de ella. */
+const composedVersion = (ctx: Context, item: Item): boolean => item.iteration > 0 && compositionFolder(ctx.config).deliveredFile(item.id, item.iteration, ENTRY) !== null;
+
+/** El video que se corrige: manda lo que hay en la carpeta, y lo que se aprobó antes de producirlo es historia. */
+function currentVideoBrief(ctx: Context, item: Item, guion: string): string[] {
+  const texts = compositionFolder(ctx.config).screenTexts(item.id, item.iteration);
+  const proposal = proposalText(item.spec);
+  return [
+    `La carpeta tiene la composición de la versión ${item.iteration}, la que la persona tiene en pantalla. Corrígela: no la rehagas desde el guion ni desde la propuesta, y deja igual lo que no piden las anotaciones.`,
+    texts.length ? `Lo que se lee en ella, en el orden del HTML:\n${texts.map((text) => `- ${text}`).join('\n')}` : '',
+    guion ? `Guion guardado. Puede haber quedado viejo: en lo que se lee, vale la composición.\n${guion}` : '',
+    proposal ? `Propuesta con que se aprobó la primera versión, solo como antecedente:\n${proposal}` : '',
+    keepsScript(item) ? 'La persona pidió conservar el guion: todo lo que se lee o se dice queda palabra por palabra, aunque una anotación o la referencia traiga otras palabras.' : '',
+  ];
+}
+
+/** Si ninguna de las anotaciones que se corrigen puede cambiar el guion, como lo confirmó la persona. */
+const keepsScript = ({ annotations }: Item): boolean => annotations.length > 0 && annotations.every((annotation) => annotation.keepsScript || isCopyAnnotation(annotation));
+
 /** El encargo de composición de un video. El contexto del perfil lo pone la conversación con el productor. */
 function nativeRequest(ctx: Context, item: Item, dir: string, staged: StagedResource[], cited: string[], voice?: Voice): string {
   const guion = item.spec ? guionText(item.spec).trim() : '';
   return [
     todayBrief(ctx),
     `Pieza:\n${itemBrief(item)}`,
-    guion ? `Guion aprobado en la preproducción:\n${guion}` : '',
-    approvedProposalBrief(item),
+    ...(item.annotations.length && composedVersion(ctx, item)
+      ? currentVideoBrief(ctx, item, guion)
+      : [guion ? `Guion aprobado en la preproducción:\n${guion}` : '', approvedProposalBrief(item)]),
     item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
     item.annotations.length ? `Anotaciones de la persona sobre la versión anterior:\n${annotationList(item.annotations, 'Beat')}` : '',
     channelsBrief(ctx, item),
@@ -1944,7 +1974,7 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
   const correcting = item.status === 'ajustes' && item.annotations.length > 0;
   const current = ownChannels(ctx, item);
   const rewrite: Rewrite = correcting ? askedCopy(stored, 'guion') : item.iteration === 0 ? missingCopy : () => true;
-  const schema = correcting ? NATIVE_REVISION_SCHEMA : NATIVE_SCHEMA;
+  const schema = correcting ? VIDEO_REVISION_SCHEMA : VIDEO_SCHEMA;
   const dir = folder.work(item.id);
   const material: Pick<Staging, 'voice' | 'recording'> = {};
   let voice: Voice | undefined;
@@ -1958,6 +1988,8 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
     voice = await prepareVoice(run, item);
     material.voice = { file: voice.path, transcript: voice.transcript };
   }
+  // Sin la composición a la vista, quien corrige la haría otra vez desde el guion.
+  if (correcting && composedVersion(ctx, item) && folder.entry(item.id) === null) folder.restore(item.id, item.iteration);
   const chosen = await soundsFor(run, item, agent);
   const staged = folder.stage(item.id, stagingOf(ctx, item, chosen, material));
   const session = pieceSession(run, item, agent, contextBrief(ctx, agent, item));
@@ -1966,9 +1998,13 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
   let looked = false;
   // El copy llega con la composición; recordVersion lo guarda después del render, cuando ya está.
   const copies: ChannelCopy[] = [];
+  const spec: Spec = { ...(item.spec as Spec), template: '', sounds: chosen.map((track) => track.id) };
+  /** Lo que se leía y ya no está, si la persona pidió conservar el guion. */
+  const lost = () => (correcting && composedVersion(ctx, item) && keepsScript(item) ? folder.lostTexts(item.id, item.iteration) : []);
+  let reminded = false;
   const updated = await lifecycle.recordVersion(ctx, item, {
     copies,
-    spec: { ...(item.spec as Spec), template: '', sounds: chosen.map((track) => track.id) },
+    spec,
     render: async (files) => {
       const output = files.path(files.video);
       const references = await prepareReferences(ctx, item, message, run.signal);
@@ -1986,12 +2022,20 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
           onRecover: (error) => log(run, 'step', 'Se entrega lo que ya servía', message(error)),
           compose: async (news) => {
             if (news) log(run, 'step', 'Otro turno del productor', news);
-            const answer = await session<NativeAnswer>({ request, news }, schema, {
+            const turn = (news: string | null) => session<NativeAnswer>({ request, news }, schema, {
               tools: FOLDER_TOOLS,
               writable: dir,
               dirs: references.dirs,
               servers: [reviewServer(ctx.config, dir), ...references.servers],
             });
+            let answer = await turn(news);
+            const changed = reminded ? [] : lost();
+            if (changed.length) {
+              reminded = true;
+              const reminder = `La persona pidió conservar el guion y en la composición ya no se leen estos textos. Devuélvelos palabra por palabra, con el diseño nuevo:\n${changed.map((text) => `- ${text}`).join('\n')}`;
+              log(run, 'step', 'Otro turno del productor', reminder);
+              answer = await turn(reminder);
+            }
             return { answer, review: String(answer?.revision ?? '') };
           },
           render: async (from) => {
@@ -2003,6 +2047,11 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
           },
         });
         delivered = turn.answer;
+        const script = String(turn.answer.guion ?? '').trim();
+        if (script && script !== guionText(spec).trim()) {
+          spec.script = script;
+          delete spec.guion;
+        }
         const answered = copiesFor(current, turn.answer.copies);
         const own = correcting ? correctedCopies(item, current, answered) : answered;
         checkVideoCopy(run, item, own, turn.answer);
@@ -2017,6 +2066,8 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
     },
   }, run.signal);
   const answer = delivered as NativeAnswer | null;
+  const gone = lost();
+  if (gone.length) ctx.store.addEvent(item.id, 'aviso', `El guion cambió aunque pediste conservarlo. Ya no se lee: ${gone.map((text) => `«${text}»`).join(', ')}. La versión ${item.iteration} se conserva.`);
   if (answer) {
     const video = videoOf(updated);
     const review = heard ? `${answer.revision}
