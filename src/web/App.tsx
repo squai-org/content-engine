@@ -163,7 +163,7 @@ export function App() {
     const href = placeHref(next, appBase);
     // Se recuerda de qué vista se viene, para que el chat ofrezca volver a ella.
     // Abrir algo al lado no cambia de dónde se vino.
-    const beside = next.view === place.view && !!next.piece;
+    const beside = next.view === place.view && !!(next.piece || next.work);
     const from = beside ? window.history.state?.from : place.view;
     if (href !== window.location.pathname + window.location.search) window.history.pushState({ from, beside }, '', href);
     setLogs(undefined);

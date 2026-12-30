@@ -80,7 +80,7 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
   await made.getByRole('button', { name: 'Producir' }).focus();
   await page.keyboard.press('Enter');
   await step('mientras trabaja, la tarjeta lo dice y no hay nada que revisar', [true, 0], async () => [
-    await made.getByText('En curso', { exact: true }).isVisible(),
+    await made.getByText('Espera turno', { exact: true }).isVisible(),
     await made.getByRole('button', { name: 'Revisar pieza' }).count(),
   ]);
   await work();

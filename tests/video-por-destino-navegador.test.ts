@@ -70,7 +70,7 @@ test('Un video largo para story y LinkedIn: se corta con su tarjeta, se ve el re
   await shot('231-03-cortar');
   await cut.getByRole('button', { name: 'Cortar', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await step('se está preparando', true, () => cut.getByText('En curso').isVisible());
+  await step('se está preparando', true, () => cut.getByText('Espera turno', { exact: true }).isVisible());
   await ctx.queue.work();
 
   await feed.getByRole('region', { name: 'Taller', exact: true }).getByRole('button', { name: 'Revisar' }).click();

@@ -1168,6 +1168,23 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .all() as unknown as Job[];
     },
 
+    /** Lo que espera o corre, en el orden en que la cola lo toma. */
+    activeJobs(): Job[] {
+      return db
+        .prepare(
+          `SELECT jobs.*, items.title AS item_title FROM jobs LEFT JOIN items ON items.id = jobs.item_id
+           WHERE jobs.status IN ('queued', 'running') ORDER BY (jobs.status = 'queued'), (jobs.action = 'montaje'), jobs.created_at, jobs.rowid`,
+        )
+        .all() as unknown as Job[];
+    },
+
+    /** Lo que terminó, falló o se detuvo desde `sinceIso`, de lo más antiguo a lo más reciente. */
+    endedJobs(sinceIso: string): Job[] {
+      return db
+        .prepare(`SELECT * FROM jobs WHERE status IN ('done', 'failed', 'cancelled') AND finished_at >= ? ORDER BY created_at, rowid`)
+        .all(sinceIso) as unknown as Job[];
+    },
+
     latestJob(itemId: string): Job | null {
       const row = db
         .prepare('SELECT * FROM jobs WHERE item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1')

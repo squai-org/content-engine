@@ -1464,6 +1464,9 @@ export function localClock(now: Date, timezone: string): { date: string; weekday
 /** La hora de una pieza a la que solo se le ha elegido el día. */
 export const DEFAULT_TIME = '12:00';
 
+/** El comienzo del día en curso, en el reloj de `timezone`. */
+export const dayStart = (now: Date, timezone: string): Date => zonedToUtc(localClock(now, timezone).date, '00:00', timezone);
+
 /** El lunes a las 00:00 de la semana en curso, en el reloj de `timezone`. */
 export function weekStart(now: Date, timezone: string): Date {
   const { date, weekday } = localClock(now, timezone);
@@ -2309,11 +2312,51 @@ export type PreproductionCard = {
   parts: Propuesta;
   /** Lo que pone la persona, como su voz en off; null si no pone nada. */
   material: { kind: MaterialNeed; ready: boolean } | null;
-  /** Mientras alguien trabaja en ella: si espera su turno (`en-cola`, o `reintento` tras un intento que falló) y cuánto va del render. */
-  progress: { waiting: 'en-cola' | 'reintento' | null; percent: number | null } | null;
+  /** Mientras alguien trabaja en ella. */
+  progress: Work | null;
   error: string | null;
   copy: CopyRef | null;
 };
+/** En qué va un trabajo: `en-espera` aún no empieza; `reintento` falló y se repite solo. */
+export type WorkStatus = 'en-curso' | 'en-espera' | 'reintento' | 'hecho' | 'fallido' | 'detenido';
+/**
+ * Un trabajo del perfil que corre aparte del chat, como está ahora: producir o ajustar una pieza, un encargo, el plan o el
+ * informe de la semana. Es uno solo aunque la cola lo haya corrido varias veces.
+ */
+export type Work = {
+  /** `pieza-<id>`, `encargo-<id>` o `ejecucion-<id>`: sigue igual al repetirlo. */
+  id: string;
+  /** null si todavía no tiene título propio: entonces `kind` dice qué se encargó. */
+  title: string | null;
+  kind: string;
+  status: WorkStatus;
+  /** Qué hace ahora; null si no está en curso. */
+  now: string | null;
+  /** Cuánto va del render; null si nadie lo informa. */
+  percent: number | null;
+  /** Lo que lleva, o lo que tardó la última vez; null si no llegó a empezar. */
+  seconds: number | null;
+  /** Lo que va antes en su turno. `title` es null si es de otro perfil o no es una pieza. */
+  ahead: { title: string | null; count: number } | null;
+  /** Cuándo se repite solo, y qué intento será. */
+  retry: { at: string; attempt: number; of: number } | null;
+  piece: CardPiece | null;
+};
+/** Un trabajo por dentro. */
+export type WorkDetail = Work & {
+  /** Lo que se encargó; null si no salió de un encargo. */
+  brief: string | null;
+  /** Lo que ya hizo, en palabras de la persona. */
+  steps: ActivityStep[];
+  error: string | null;
+  /** Si se puede detener, y si se puede volver a correr. */
+  can: { stop: boolean; retry: boolean };
+  /** Con qué texto se abre la pieza terminada en el visor. */
+  copy: CopyRef | null;
+};
+/** El trabajo de un perfil. `ended`: lo que terminó hoy y no espera a la persona. */
+export type WorkBoard = { pending: Pending[]; running: Work[]; waiting: Work[]; ended: Work[] };
+
 /** La publicación de la que habla una tarjeta: con esto el hilo junta en una sola todo lo que se hizo con ella. */
 export type CardPublication = {
   /** Su pieza, aunque ya no exista. */
@@ -2341,6 +2384,8 @@ export type Card =
       running: boolean;
       /** Qué hace ahora quien lo recibió; null si no está en marcha. */
       now: string | null;
+      /** Mientras está `pendiente`. */
+      progress: Work | null;
       /** null si no hay o si el perfil ya no la tiene. */
       piece: CardPiece | null;
       /** La versión de texto que escribió, para abrirla en el visor. */
@@ -2358,6 +2403,8 @@ export type Card =
       copy: CopyRef | null;
       /** Cómo va la pieza que se puso a trabajar al confirmarla, y lo que hay que saber de ella, como algo que no se pudo cumplir. */
       work: { busy: boolean; error: string | null; notices: string[] } | null;
+      /** Mientras alguien trabaja en ella. */
+      progress: Work | null;
       /** Si ya puso a trabajar la pieza: el hilo la junta con lo demás que la hizo trabajar. */
       worked: boolean;
       /** Si lo que propone es publicarla o programarla. */

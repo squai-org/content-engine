@@ -135,7 +135,7 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   await card(HACER).getByRole('button', { name: 'Hacer la story' }).focus();
   await confirmPhoto(() => page.keyboard.press('Enter'));
   await step('una sola confirmación la pone en marcha, como story de foto', [true, 'story', 'foto'], async () => [
-    await card(HACER).getByText('En curso', { exact: true }).isVisible(), piece()?.format, piece()?.story_material,
+    await card(HACER).getByText('Espera turno', { exact: true }).isVisible(), piece()?.format, piece()?.story_material,
   ]);
   await work();
   await card(HACER).getByRole('button', { name: 'Revisar pieza' }).focus();

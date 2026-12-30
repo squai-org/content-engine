@@ -5,9 +5,11 @@ import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
 import { Icono } from '../components/Icono.tsx';
 import { useNarrow } from '../components/PanelLateral.tsx';
 import { type OpenPiece, working } from '../components/Tarjetas.tsx';
+import { PanelTrabajo } from '../components/Trabajo.tsx';
 import { Visor } from '../components/Visor.tsx';
 import { useDraft } from '../drafts.ts';
 import { openProposal } from '../publicaciones.ts';
+import { useWorkPanel } from '../panel-trabajo.ts';
 
 const POLL_MS = 1000;
 
@@ -70,6 +72,9 @@ function useActivity(path: string | null, message: number | undefined, onEnd: ()
   return seen && seen.message === message ? seen.activity : null;
 }
 
+/** Cambia cuando algo del hilo avanza. */
+const pulseOf = (thread: ConversationView | null) => thread?.messages.flatMap(({ cards }) => cards.map(({ id, status }) => `${id}:${status}`)).join() ?? '';
+
 type Props = {
   profile: string;
   timezone: string;
@@ -80,6 +85,10 @@ type Props = {
   piece?: string;
   onPiece: (item: string) => void;
   onClosePiece: () => void;
+  /** El trabajo abierto al lado: su id, o `lista`. */
+  work?: string;
+  onWork: (work: string) => void;
+  onCloseWork: () => void;
   onThread: (id: string) => void;
   onNew: () => void;
   /** A dónde lleva la flecha, y su nombre. */
@@ -89,7 +98,7 @@ type Props = {
 };
 
 /** Un hilo del perfil, o uno nuevo mientras no se envía el primer mensaje. */
-export function Chat({ profile, timezone, thread: id, message: target, piece, onPiece, onClosePiece, onThread, onNew, back, onBack, onOpen }: Props) {
+export function Chat({ profile, timezone, thread: id, message: target, piece, onPiece, onClosePiece, work, onWork, onCloseWork, onThread, onNew, back, onBack, onOpen }: Props) {
   const path = id ? `/profiles/${profile}/conversations/${id}` : null;
   const { thread, setThread, error, setError, waiting, reload } = useThread(path);
   const draft = useDraft(profile, id);
@@ -97,6 +106,7 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
   const live = useActivity(path, waiting ? last?.id : undefined, reload);
   const activity = live ?? last?.activity;
   const narrow = useNarrow();
+  const panel = useWorkPanel(profile, pulseOf(thread), work, { onWork, onCloseWork });
   const [copy, setCopy] = useState<CopyRef | null>(null);
   const [slide, setSlide] = useState<number>();
   /** Pide el foco para la caja; si el visor tapa el chat, espera a que se cierre. */
@@ -147,6 +157,9 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
               Nuevo chat
             </Boton>
           )}
+          <Boton aria-expanded={panel.open && !piece} onClick={panel.toggle}>
+            {panel.active ? `Trabajo · ${panel.active}` : 'Trabajo'}
+          </Boton>
         </header>
       }
       composer={
@@ -167,7 +180,7 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
           {error}
         </Fallo>
       )}
-      {thread && <Messages thread={thread} live={live} piece={piece} onOpen={open} onRetry={(message) => act('retry', message)} onChanged={reload} />}
+      {thread && <Messages thread={thread} live={live} piece={piece} work={piece ? null : panel.selected} onWork={onWork} onOpen={open} onRetry={(message) => act('retry', message)} onChanged={reload} />}
       {id && !thread && !error && (
         <div className="sq-chat-mensajes" role="status" aria-busy="true" aria-label="Cargando la conversación">
           <span className="sq-chat-hueco" />
@@ -192,13 +205,28 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
         slide={slide}
         proposal={thread && openProposal(thread.messages, piece)}
         onConfirmed={reload}
-        pulse={thread?.messages.flatMap(({ cards }) => cards.map(({ id: card, status }) => `${card}:${status}`)).join() ?? ''}
+        pulse={pulseOf(thread)}
         onClose={onClosePiece}
         onAsk={(title, version, seen) => ask(piece, title, version, seen)}
         onOpen={() => {
           // En pantallas pequeñas el visor taparía la pieza.
           if (narrow) onClosePiece();
           onOpen(piece);
+        }}
+      />
+    )}
+    {!piece && panel.open && (
+      <PanelTrabajo
+        {...panel.shown}
+        profile={profile}
+        onOpenPiece={(item, version) => {
+          // En pantallas pequeñas el panel taparía la pieza.
+          if (narrow && !version) panel.close();
+          open(item, version);
+        }}
+        onChanged={() => {
+          panel.reload();
+          reload();
         }}
       />
     )}
