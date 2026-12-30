@@ -1,5 +1,5 @@
 import { type FormEvent, type KeyboardEvent, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { api, FORMAT_LABEL, type Mention, RESOURCE_LABEL, STATUS_LABEL } from '../api.ts';
+import { api, FORMAT_LABEL, instant, type Mention, RESOURCE_LABEL, STATUS_LABEL } from '../api.ts';
 import type { Draft, DraftReference, useDraft } from '../drafts.ts';
 import { Icono } from './Icono.tsx';
 import { fit } from './Selector.tsx';
@@ -230,7 +230,7 @@ export function useMentions({ profile, draft, change, area, box, locked }: Args)
       ).catch(() => []);
       setInvalid(checked.flat());
     },
-    toSend: () => draft.refs.map(({ kind = 'pieza', id: cited, version, name, link, copy, slide }) => ({ kind, id: cited, version, name, link, copy, slide })),
+    toSend: () => draft.refs.map(({ kind = 'pieza', id: cited, version, name, link, copy, slide, at }) => ({ kind, id: cited, version, name, link, copy, slide, at })),
   };
 }
 export type Mentions = ReturnType<typeof useMentions>;
@@ -307,6 +307,7 @@ export function DraftMentions({ mentions, refs, locked, onRemoved }: { mentions:
                     <>
                       {ref.about && <span className="sq-chat-version">{ref.about}</span>}
                       {ref.slide && <span className="sq-chat-version">Lámina {ref.slide}</span>}
+                      {ref.at !== undefined && <span className="sq-chat-version">En {instant(ref.at)}</span>}
                       {(ref.copy || (ref.version !== undefined && !ref.link)) && <span className="sq-chat-version">{versionOf(ref.copy?.number ?? ref.version ?? 0)}</span>}
                     </>
                   )}

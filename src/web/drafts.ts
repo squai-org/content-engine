@@ -5,7 +5,7 @@ import type { AttachmentUse, AttachmentView, CopyRef, Mention } from './api.ts';
  * Una pieza o un recurso citado en un borrador, con el título que se muestra mientras se escribe. `name`: cómo lo nombra
  * el texto. `about`: qué es y de quién. Sin `version` se cita la que esté vigente al enviar.
  */
-export type DraftReference = { id: string; title: string; kind?: Mention['kind']; version?: number; name?: string; about?: string; link?: string; copy?: CopyRef; slide?: number };
+export type DraftReference = { id: string; title: string; kind?: Mention['kind']; version?: number; name?: string; about?: string; link?: string; copy?: CopyRef; slide?: number; at?: number };
 /** Un adjunto de un borrador. Un archivo se sube al elegirlo; en un enlace, `name` es la dirección. */
 export type DraftAttachment = Pick<AttachmentView, 'id' | 'kind' | 'name' | 'size' | 'use' | 'uses' | 'notice'> & {
   state: 'subiendo' | 'listo' | 'error';

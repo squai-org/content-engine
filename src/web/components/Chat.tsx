@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { type Activity, api, type ConversationView } from '../api.ts';
+import { type Activity, api, type ConversationView, instant } from '../api.ts';
 import type { useDraft } from '../drafts.ts';
 import { joinPublications, writingNotes } from '../publicaciones.ts';
 import { Markdown } from '../ui.tsx';
@@ -284,9 +284,10 @@ export function Messages({ thread: { profile_id: profile, messages }, live, piec
                           <span className="sq-chat-version">Versión {ref.version}</span>
                         </span>
                       ) : (
-                        <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(ref.id, ref.copy, ref.slide)}>
+                        <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(ref.id, ref.copy, ref.slide, false, ref.at === undefined ? undefined : { version: ref.version, at: ref.at })}>
                           <span>{ref.title}</span>
                           {ref.slide && <span className="sq-chat-version">Lámina {ref.slide}</span>}
+                          {ref.at !== undefined && <span className="sq-chat-version">En {instant(ref.at)}</span>}
                           {(ref.copy?.number ?? ref.version) > 0 && <span className="sq-chat-version">Versión {ref.copy?.number ?? ref.version}</span>}
                         </button>
                       )}

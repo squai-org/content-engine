@@ -42,8 +42,10 @@ const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
 export const working = (card: Card) =>
   card.type === 'preproduccion' ? card.progress !== null : card.type === 'encargo' ? card.status === 'pendiente' : card.type === 'propuesta' && (card.status === 'confirmando' || !!card.work?.busy);
 
-/** Abre una pieza; con `copy`, en esa versión del texto de un canal, y con `beside`, siempre en el panel de la derecha. */
-export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, beside?: boolean) => void;
+/** Un instante, en segundos, del video que tenía la pieza en esa versión. */
+export type Momento = { version: number; at: number };
+/** Abre una pieza; con `copy`, en esa versión del texto de un canal; con `moment`, en ese instante del video, y con `beside`, siempre en el panel de la derecha. */
+export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, beside?: boolean, moment?: Momento) => void;
 
 /** Lo que se decide desde una tarjeta: mientras se guarda, sus botones esperan; si falla, dice por qué. */
 export function useAct(onDone: () => void) {

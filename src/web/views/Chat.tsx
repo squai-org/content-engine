@@ -4,7 +4,7 @@ import { Boton } from '../components/Boton.tsx';
 import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
 import { Icono } from '../components/Icono.tsx';
 import { useNarrow } from '../components/PanelLateral.tsx';
-import { type OpenPiece, working } from '../components/Tarjetas.tsx';
+import { type Momento, type OpenPiece, working } from '../components/Tarjetas.tsx';
 import { Visor } from '../components/Visor.tsx';
 import { useDraft } from '../drafts.ts';
 import { openProposal } from '../publicaciones.ts';
@@ -99,6 +99,7 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
   const narrow = useNarrow();
   const [copy, setCopy] = useState<CopyRef | null>(null);
   const [slide, setSlide] = useState<number>();
+  const [moment, setMoment] = useState<Momento>();
   /** Pide el foco para la caja; si el visor tapa el chat, espera a que se cierre. */
   const [focus, setFocus] = useState(0);
   const asked = useRef(false);
@@ -108,16 +109,17 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
     setFocus((value) => value + 1);
   }, [piece]);
 
-  // Una publicación, un texto o una lámina se revisa junto al chat. Lo demás todavía se abre en su ventana.
-  const open: OpenPiece = (item, version, seen, beside) => {
-    if (!version && !seen && !beside) return onOpen(item);
+  // Una publicación, un texto, una lámina o un instante se revisa junto al chat. Lo demás todavía se abre en su ventana.
+  const open: OpenPiece = (item, version, seen, beside, watched) => {
+    if (!version && !seen && !beside && !watched) return onOpen(item);
     setCopy(version ?? null);
     setSlide(seen);
+    setMoment(watched);
     onPiece(item);
   };
 
-  function ask(item: string, title: string, version?: CopyRef, seen?: number) {
-    draft.change(({ refs }) => ({ refs: [...refs.filter((ref) => ref.id !== item), { id: item, title, name: refs.find((ref) => ref.id === item)?.name, ...(version && { copy: version }), ...(seen && { slide: seen }) }] }));
+  function ask(item: string, title: string, version?: CopyRef, seen?: number, watched?: Momento) {
+    draft.change(({ refs }) => ({ refs: [...refs.filter((ref) => ref.id !== item), { id: item, title, name: refs.find((ref) => ref.id === item)?.name, ...(version && { copy: version }), ...(seen && { slide: seen }), ...watched }] }));
     if (!narrow) return setFocus((value) => value + 1);
     asked.current = true;
     onClosePiece();
@@ -184,17 +186,18 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
     </ChatSurface>
     {piece && (
       <Visor
-        key={`${piece}/${copy ? `${copy.profile_id}/${copy.network}/${copy.number}` : ''}/${slide ?? ''}`}
+        key={`${piece}/${copy ? `${copy.profile_id}/${copy.network}/${copy.number}` : ''}/${slide ?? ''}/${moment ? `${moment.version}@${moment.at}` : ''}`}
         item={piece}
         profile={profile}
         timezone={timezone}
         target={copy}
         slide={slide}
+        moment={moment}
         proposal={thread && openProposal(thread.messages, piece)}
         onConfirmed={reload}
         pulse={thread?.messages.flatMap(({ cards }) => cards.map(({ id: card, status }) => `${card}:${status}`)).join() ?? ''}
         onClose={onClosePiece}
-        onAsk={(title, version, seen) => ask(piece, title, version, seen)}
+        onAsk={(title, version, seen, watched) => ask(piece, title, version, seen, watched)}
         onOpen={() => {
           // En pantallas pequeñas el visor taparía la pieza.
           if (narrow) onClosePiece();

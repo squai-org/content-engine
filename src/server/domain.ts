@@ -219,10 +219,11 @@ export type Spec = {
  */
 export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId;
 /**
- * `at`, si lo hay, es el instante del MP4 en segundos al que se refiere la anotación. `scoped`: la persona confirmó en la
+ * `at`, si lo hay, es el instante del MP4 en segundos al que se refiere la anotación, y `version`, la de la pieza en que se
+ * vio: dice de qué MP4 es. `scoped`: la persona confirmó en la
  * tarjeta que solo cambia su lámina, y quien compone no puede ampliarlo. Solo lo pone el servidor.
  */
-export type Annotation = { target: AnnotationTarget; text: string; at?: number; scoped?: true };
+export type Annotation = { target: AnnotationTarget; text: string; at?: number; version?: number; scoped?: true };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
 export type RegenerationTarget = 'copy' | number;
 
@@ -369,8 +370,11 @@ export type ItemVersion = {
   assets: string[];
   created_at: string;
 };
-/** Una versión de las láminas de una pieza que se ve distinta de la anterior. `usable`: se puede volver a ella. */
-export type Look = Pick<ItemVersion, 'iteration' | 'assets'> & { usable: boolean };
+/**
+ * Una versión de las láminas o del video de una pieza que se ve distinta de la anterior. `usable`: se puede volver a ella.
+ * `from`: la primera versión con esos archivos; hasta `iteration` solo cambió el copy.
+ */
+export type Look = Pick<ItemVersion, 'iteration' | 'assets'> & { from: number; usable: boolean };
 
 /**
  * Lo que guarda una versión para reproducirse: la composición final (con los archivos que lee como `insumo:<archivo>`)
@@ -1955,10 +1959,11 @@ export function normalizeAnnotations(input: unknown): Annotation[] | null {
   if (!Array.isArray(input)) return null;
   const annotations: Annotation[] = [];
   for (const entry of input) {
-    const { target, text, at } = (entry ?? {}) as Record<string, unknown>;
+    const { target, text, at, version } = (entry ?? {}) as Record<string, unknown>;
     if (!isAnnotationTarget(target) || typeof text !== 'string') return null;
-    if (at !== undefined && at !== null && !(typeof at === 'number' && Number.isFinite(at) && at >= 0)) return null;
-    if (text.trim()) annotations.push({ target, text: text.trim(), ...(typeof at === 'number' ? { at } : {}) });
+    if (at !== undefined && at !== null && !isInstant(at)) return null;
+    if (version !== undefined && !(isInstant(at) && Number.isInteger(version) && Number(version) >= 1)) return null;
+    if (text.trim()) annotations.push({ target, text: text.trim(), ...(isInstant(at) ? { at } : {}), ...(version !== undefined ? { version: Number(version) } : {}) });
   }
   return annotations;
 }
@@ -1983,6 +1988,9 @@ export function annotationLabel(target: AnnotationTarget, unit: AnnotationUnit =
 export function annotationList(annotations: Annotation[], unit: AnnotationUnit = 'Lámina'): string {
   return annotations.map(({ target, text, at }) => `- ${annotationLabel(target, unit)}${at === undefined ? '' : ` en ${instant(at)}`}: ${text}`).join('\n');
 }
+
+/** Un instante de un video, en segundos desde el principio. */
+export const isInstant = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
 /** Un instante del video en minutos, segundos y décimas: 3.5 → "0:03.5". */
 export function instant(seconds: number): string {
@@ -2106,9 +2114,10 @@ export type AttachmentView = Omit<Attachment, 'profile_id' | 'message_id'> & { u
 /**
  * Lo que un mensaje cita, con la versión que tenía al enviarlo. Con `copy`, cita una versión del texto de un canal.
  * `name`: cómo lo nombra el texto del mensaje (`@Guía`, un enlace), para saber qué se pide de cada cita. `link`: la
- * publicación concreta que se citó, porque cada destino pudo recibir otro archivo.
+ * publicación concreta que se citó, porque cada destino pudo recibir otro archivo. `at`: el instante, en segundos, del
+ * video de esa versión.
  */
-export type Reference = { kind: 'pieza' | 'recurso'; id: string; version: number; copy?: CopyRef; slide?: number; name?: string; link?: string };
+export type Reference = { kind: 'pieza' | 'recurso'; id: string; version: number; copy?: CopyRef; slide?: number; at?: number; name?: string; link?: string };
 /** Algo que se puede citar desde el chat de un perfil. `type`: el formato de la pieza o la clase del recurso. */
 export type Mention = Pick<Reference, 'kind' | 'id' | 'version' | 'link'> & { title: string; type: Format | ResourceKind; owner: string; status: Status | null; at: string };
 /** Un paso del coordinador: algo que hizo con una herramienta de la app, dicho para la persona. `nota`: lo que dijo antes de darlo. */
