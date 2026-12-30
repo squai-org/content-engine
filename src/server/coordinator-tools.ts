@@ -23,6 +23,7 @@ import { createPieces } from './plans.ts';
 import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
 import { RECORDED_FORMATS } from './recordings.ts';
+import { requireSpecialist } from './specialists.ts';
 import { channelOfPiece } from './texts.ts';
 import { footage, scriptPath } from './youtube-material.ts';
 import { VOICES } from './voiceover.ts';
@@ -46,8 +47,8 @@ export const originOf = ({ profile, message }: Turn) => ({ profile_id: profile, 
  * Un turno cortado se repite entero, y el agente vuelve a pedir lo mismo con otras palabras. Lo que ese mensaje ya
  * encargó se devuelve en vez de encargarse otra vez.
  */
-function once(turn: Turn, kind: string, brief: unknown): Assignment | null {
-  const same = turn.earlier.filter((assignment) => assignment.kind === kind);
+function once(turn: Turn, kind: string, brief: unknown, specialist: string | null): Assignment | null {
+  const same = turn.earlier.filter((assignment) => assignment.kind === kind && assignment.specialist === specialist);
   const found = same.find((assignment) => assignment.brief === brief) ?? same[0];
   if (!found) return null;
   turn.earlier.splice(turn.earlier.indexOf(found), 1);
@@ -74,16 +75,16 @@ function checkBrief({ run: { ctx }, message: { conversation_id } }: Turn, brief:
 }
 
 /** Encarga un trabajo una sola vez por mensaje, con las piezas que citó la persona entre las referencias. */
-function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, target?: Assignment['target']) {
+function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, { target, specialist }: { target?: Assignment['target']; specialist?: string } = {}) {
   const { ctx } = turn.run;
-  const before = once(turn, kind, brief);
+  const before = once(turn, kind, brief, specialist ?? null);
   if (before) return { encargo: before.id, estado: before.status, pedido: before.brief, ya_existia: true };
   requireRoom(ctx, originOf(turn));
   checkBrief(turn, brief);
   // Las piezas que citó la persona van siempre: son su versión de trabajo.
   const cited = turn.message.refs.map(({ kind, id }) => `${kind === 'recurso' ? 'recursos' : 'piezas'}:${id}`);
   const refs = kind === 'guion-youtube' ? asked : [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])];
-  const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target });
+  const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target, specialist });
   return { encargo: id, estado: status };
 }
 
@@ -144,7 +145,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   },
   briefed(
     'idea', 'encargar_idea',
-    'Encarga al planner una idea de contenido para este perfil. El resultado aparece solo en el hilo cuando termine: no lo esperes ni lo inventes. Úsala una vez por idea pedida.',
+    'Encarga una idea de contenido para este perfil. El resultado aparece solo en el hilo cuando termine: no lo esperes ni lo inventes. Úsala una vez por idea pedida.',
     'Qué quiere la persona, con sus condiciones y lo ya decidido en el hilo. El planner no ve la conversación.',
   ),
   briefed(
@@ -154,14 +155,48 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   ),
   briefed(
     'investigacion', 'encargar_investigacion',
-    'Encarga al planner investigar en los materiales de este perfil y, si hace falta, en la web. Devuelve hallazgos con sus fuentes en el hilo y no crea ninguna pieza.',
+    'Encarga una investigación en los materiales de este perfil y, si hace falta, en la web. Devuelve hallazgos con sus fuentes en el hilo y no crea ninguna pieza.',
     'Qué quiere saber la persona y para qué, con el alcance que puso y los enlaces que envió. El planner no ve la conversación.',
   ),
   briefed(
     'plan', 'encargar_plan',
-    'Encarga al planner un plan de contenido o una campaña: varias ideas numeradas con su fecha, sus fuentes y los choques con la agenda. No crea piezas: la persona elige.',
+    'Encarga un plan de contenido o una campaña: varias ideas numeradas con su fecha, sus fuentes y los choques con la agenda. No crea piezas: la persona elige.',
     'Qué quiere la persona, con el período en fechas, cuántas piezas si lo dijo y lo que vale solo para este plan. El planner no ve la conversación.',
   ),
+  {
+    name: 'encargar_a_especialista',
+    description: 'Encarga un trabajo a un especialista propio de este perfil, por su nombre. Consulta y devuelve un resumen en el hilo con las versiones que leyó. No crea piezas, no publica y no cambia nada.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        especialista: { ...string, description: 'Su nombre, como aparece en «Especialistas de este perfil».' },
+        encargo: { ...string, description: 'El objetivo y las restricciones del pedido, completos: el especialista no ve la conversación.' },
+        referencias: REFERENCES,
+      },
+      required: ['especialista', 'encargo', 'referencias'],
+      additionalProperties: false,
+    },
+    run: (turn, { especialista, encargo, referencias }) =>
+      delegate(turn, 'especialista', encargo, referencias, { specialist: requireSpecialist(turn.run.ctx, turn.profile, especialista) }),
+  },
+  {
+    name: 'proponer_especialista',
+    description: 'Prepara el alta de un especialista propio de este perfil y se la muestra a la persona para que la confirme. No lo crea. Uno que ya existe se cambia con `proponer_cambio`.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nombre: { ...string, description: 'Un nombre corto por el que la persona lo pedirá.' },
+        objetivo: { ...string, description: 'Para qué sirve, en una frase.' },
+        instrucciones: { ...string, description: 'Cómo trabaja y qué entrega, en Markdown.' },
+        web: { type: 'boolean', description: 'true solo si necesita buscar y leer en la web.' },
+        explorador: { type: 'boolean', description: 'true si va a comparar muchas referencias y le conviene pedir ayuda para leerlas.' },
+        skills: { type: 'array', items: string, description: 'Los nombres de las skills que le sirven, como los devuelve `buscar`. Vacío si no hace falta ninguna.' },
+      },
+      required: ['nombre', 'objetivo', 'instrucciones', 'web', 'explorador', 'skills'],
+      additionalProperties: false,
+    },
+    run: (turn, args) => proposed(turn, 'especialista', args),
+  },
   {
     name: 'crear_piezas',
     description: 'Crea las piezas de las ideas que la persona eligió de un plan de este hilo. Solo las que nombró. Siguen el camino de cualquier idea nueva y nada se aprueba, programa ni publica. Repetirla no las duplica.',
@@ -227,9 +262,9 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       const cited = turn.message.refs.filter((ref) => ref.id === id).flatMap(({ copy }) => copy ?? []);
       const from = cited.length === 1 ? cited[0] : { ...channelOfPiece(ctx, id, canal), number: Number(version) || null };
       const { publication, base } = copyToCorrect(ctx, id, from.profile_id, from.network, from.number);
-      return delegate(turn, 'correccion', pedido, [], {
+      return delegate(turn, 'correccion', pedido, [], { target: {
         item_id: id, profile_id: from.profile_id, network: from.network, number: base.number, working: publication.copy_version,
-      });
+      } });
     },
   },
   {

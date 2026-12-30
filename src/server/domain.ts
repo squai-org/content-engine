@@ -2215,6 +2215,8 @@ export type Assignment = {
   message_id: number;
   /** Qué se encargó: la clave en `ASSIGNMENT_KINDS` (assignments.ts). */
   kind: string;
+  /** El especialista propio del perfil que lo atiende, por su nombre; null si es un agente de la app. */
+  specialist: string | null;
   brief: string;
   /** Los materiales del catálogo. En montaje, ids de adjuntos del hilo o la propuesta confirmada. */
   refs: string[];
@@ -2418,7 +2420,7 @@ export type CardPublication = {
 };
 /** Lo que un hilo muestra junto a un mensaje. La interfaz solo conoce estos tipos: el agente nunca envía interfaz. */
 export type Card =
-  | (Pick<Assignment, 'id' | 'kind' | 'brief' | 'status' | 'question' | 'note' | 'error'> & {
+  | (Pick<Assignment, 'id' | 'kind' | 'specialist' | 'brief' | 'status' | 'question' | 'note' | 'error'> & {
       type: 'encargo';
       /** Si ya empezó o espera su turno; solo mientras está `pendiente`. */
       running: boolean;

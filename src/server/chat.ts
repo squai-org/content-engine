@@ -50,6 +50,7 @@ import { ideas, repeats } from './memory-notes.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
 import { planView } from './plans.ts';
+import { specialistsOf } from './specialists.ts';
 import * as preproduction from './preproduction-card.ts';
 import * as proposals from './proposals.ts';
 import { copiesForAgent, readCopyRef } from './texts.ts';
@@ -380,11 +381,11 @@ function workText(ctx: Context, profile: string, id: string): string {
   const { coordination } = ctx.store;
   const work = [
     ...coordination.assignments(id).map((assignment) => {
-      const { id, kind, brief, status, question, item_id, note, used, error, created_at } = assignment;
+      const { id, kind, specialist, brief, status, question, item_id, note, used, error, created_at } = assignment;
       const piece = assignments.pieceOf(ctx, profile, item_id);
       // Lo que salió de una pieza que el perfil ya no tiene no vuelve al proveedor.
       const known = item_id && !piece ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason, saved, url }) => ({ titulo: title, relacion: reason, version: saved, enlace: url })), ...plannedText(ctx, assignment) };
-      return { created_at, line: { encargo: id, tipo: kind, estado: status, pregunta: question, error, pieza: piece?.id ?? null, ...known } };
+      return { created_at, line: { encargo: id, tipo: kind, especialista: specialist ?? undefined, estado: status, pregunta: question, error, pieza: piece?.id ?? null, ...known } };
     }),
     ...coordination.proposals(id).flatMap((proposal) => {
       const { id, kind, summary, status, error, item_id, created_at } = proposal;
@@ -465,6 +466,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     ...section('Ahora', localTime(ctx, ctx.now())),
     ...section('Piezas que cambiaron desde tu última respuesta', news),
     ...section('Encargos y propuestas del hilo', workText(ctx, profile, id)),
+    ...section('Especialistas de este perfil', specialistsOf(ctx, profile).map(({ name, purpose }) => `- ${name}: ${purpose}`).join('\n')),
     ...section('Videos en el hilo', preproduction.forConversation(ctx, message)),
     ...section('Conexión en el hilo', connection ? JSON.stringify(connection) : ''),
     ...section('Piezas y recursos citados en el mensaje', referencesText(ctx, profile, message)),

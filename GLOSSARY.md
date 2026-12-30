@@ -207,6 +207,10 @@ _Avoid_: tarea, subagente
 Alguien a quien un agente le pide ayuda dentro de su misma ejecución, como el crítico o quien busca una foto. Comparte su presupuesto y termina con ella. En el detalle del **trabajo** tiene su propia fila: qué le pidieron, qué hizo y con qué volvió. Solo se mira. Ver [ADR 0028](docs/adr/0028-subagentes-en-el-trabajo.md).
 _Avoid_: encargo, ayudante
 
+**Especialista propio**:
+Un agente que la persona da de alta en el chat para un trabajo de un solo **perfil**, con su objetivo, sus instrucciones y sus herramientas permitidas. El coordinador le encarga por su nombre y su resumen queda en el hilo. Solo consulta: no crea piezas, no publica y no activa rutinas. Otro perfil no lo ve.
+_Avoid_: agente (ese es de la app y General), subagente, asistente
+
 **Investigación**:
 El **encargo** que busca en los materiales del perfil y en la web, y devuelve hallazgos con sus fuentes. Separa lo que dice una fuente de lo que supone. No crea piezas ni guarda nada: la persona puede pedir que se conserve en el research del perfil.
 _Avoid_: research semanal (ese lo escribe una rutina)

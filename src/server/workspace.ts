@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
+import { ATTENDANTS, attendantOf, attendantsProblem } from './attendants.ts';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
 import { profileCriteria } from './workspace-updates/criterios-del-perfil.ts';
 import { assetText } from './workspace-updates/assets.ts';
@@ -51,7 +52,7 @@ import { citesResource, frozenLibrary, layeredLibrary, resourceLibrary } from '.
 /** Un archivo del catálogo de video: íconos y personajes SVG o fuentes, sin subcarpetas ni rutas relativas. */
 const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)$/i;
 
-export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes', 'memoria'] as const;
+export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes', 'memoria', 'especialistas'] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** Un archivo del workspace, visto desde un perfil. */
@@ -118,6 +119,7 @@ function specsFor(profile: string): Record<Kind, KindSpec> {
     redes: { dir: 'redes', extensions: ['.md'] },
     componentes: { dir: `${dir}/componentes`, general: 'componentes', extensions: ['.html'] },
     memoria: { dir: memoryDir(profile), extensions: ['.md'], derived: MEMORY_INDEX },
+    especialistas: { dir: `${dir}/especialistas`, extensions: ['.md'] },
   };
 }
 
@@ -301,6 +303,16 @@ export function agentSettings(markdown: string): { settings: AgentSettings; prob
   return { settings, problems };
 }
 
+/** Lo único que puede declarar un especialista propio de un perfil: la web y pedir ayuda a quien explora. Lo demás se lo da el servidor. */
+export const SPECIALIST_TOOLS = ['WebSearch', 'WebFetch'];
+export const SPECIALIST_HELPER = 'explorador';
+
+function specialistProblems(markdown: string): string[] {
+  const { settings: { tools, subagents = [] }, problems } = agentSettings(markdown);
+  const extra = [...tools.filter((tool) => !SPECIALIST_TOOLS.includes(tool)), ...subagents.filter((name) => name !== SPECIALIST_HELPER).map((name) => `Agent(${name})`)];
+  return extra.length ? [...problems, `Un especialista solo puede declarar ${SPECIALIST_TOOLS.join(', ')} y Agent(${SPECIALIST_HELPER}): sobra ${extra.join(', ')}.`] : problems;
+}
+
 /** Lo que se puede reescribir del frontmatter sin dar permisos; el nombre y cualquier otro campo los fija el servidor. */
 const FREE_FIELDS = { agents: ['description', 'model', 'effort', 'maxTurns', 'maxMinutes', 'maxBudgetUsd', 'enabled', 'skills'], skills: ['description'] };
 
@@ -375,7 +387,7 @@ export type AgentSkill = { name: string; description: string; markdown: string; 
 
 /** Lo que lee la producción de una pieza: sin research ni informes, que solo lee el planner. */
 /** Los tipos de archivo que tiene cada perfil; los demás son de la Biblioteca General. */
-const PROFILE_KINDS: readonly Kind[] = ['bases', 'servicios', 'research', 'informes', 'templates', 'memoria'];
+const PROFILE_KINDS: readonly Kind[] = ['bases', 'servicios', 'research', 'informes', 'templates', 'memoria', 'especialistas'];
 const PRODUCTION_KINDS: readonly Kind[] = ['bases', 'servicios', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes'];
 /** Los dibujos del catálogo de video que la lista de skills nombra: son de la biblioteca compartida, no del perfil. */
 const DRAWING = /^(icono|personaje)-([a-z0-9][a-z0-9-]*\.svg)$/;
@@ -622,6 +634,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   migrateToProfile(root, versioning);
   ensureInitialFiles(root, versioning);
 
+  /** Si existe ese agente entre los generales. */
+  const hasAgent = (name: string) => NAME.test(name) && existsSync(join(root, '.claude/agents', `${name}.md`));
+
   /**
    * Los archivos vistos desde un perfil: bases, fichas, research y templates en su carpeta; las skills
    * juntan las genéricas de la raíz y las de sus templates; lo demás es compartido.
@@ -696,9 +711,13 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     /** Lanza `InputError` si ese contenido no se puede guardar en el archivo. */
     function check(kind: Kind, name: string, content: string): void {
       editable(kind, name);
-      if (kind === 'agents') {
-        const { problems } = agentSettings(content);
+      if (kind === 'agents' || kind === 'especialistas') {
+        const problems = kind === 'agents' ? agentSettings(content).problems : specialistProblems(content);
         if (problems.length) throw new InputError(problems.join(' '));
+      }
+      if (kind === 'manifiesto' && name === ATTENDANTS) {
+        const problem = attendantsProblem(content, hasAgent);
+        if (problem) throw new InputError(problem);
       }
       const schema = kind === 'bases' ? VALUE_SCHEMAS.find((candidate) => candidate.document === name) : undefined;
       if (schema) {
@@ -956,6 +975,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         const files: Record<string, string> = {};
         for (const kind of PRODUCTION_KINDS) {
           for (const name of list(kind)) {
+            // Quién atiende un encargo no es insumo de ninguna pieza.
+            if (kind === 'manifiesto' && name === ATTENDANTS) continue;
             const text = kind === 'skills' && DRAWING.test(name) ? null : read(kind, name);
             if (text !== null) files[`${kind}/${name}`] = put(text);
           }
@@ -1103,6 +1124,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     writeUpdate(file: string, content: string | Uint8Array | null, number: number, origin: 'actualizacion' | 'restauracion'): boolean {
       return writeVersioned(root, file, content, origin, versioning, undefined, number);
     },
+
+    /** El agente que atiende un encargo del chat, según `contexto/encargos.md`. */
+    attendant: (kind: string): string => attendantOf(kind, files(null).read('manifiesto', ATTENDANTS), hasAgent),
 
     /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, esfuerzo y topes. */
     agentSettings(agent: string): AgentSettings {

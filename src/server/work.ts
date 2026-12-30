@@ -70,7 +70,7 @@ function workOf(ctx: Context, profile: string, subject: Subject, told = tell(ctx
   const running = status === 'en-curso';
   return {
     id,
-    title: item?.title ?? WEEKLY[job.action] ?? null,
+    title: item?.title ?? (assignment?.specialist ? `Encargo a «${assignment.specialist}»` : WEEKLY[job.action] ?? null),
     kind: assignment?.kind ?? job.action,
     status,
     now: running ? (assignment ? assignmentNow(ctx, assignment.target?.profile_id ?? profile, job) : (told.now ?? base(subject))) : null,

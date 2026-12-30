@@ -103,6 +103,7 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   encargar_texto: () => orders('un texto para LinkedIn'),
   encargar_investigacion: () => orders('una investigación'),
   encargar_plan: () => orders('un plan de contenido'),
+  encargar_a_especialista: ({ especialista }) => orders(`un trabajo a ${text(especialista) ? quote(especialista) : 'un especialista'}`),
   corregir_texto: ({ pieza }, title) => orders(`otra versión del texto de ${title(pieza)}`),
   retomar_encargo: () => acts('Retomando', 'Retomó', 'un encargo'),
   crear_piezas: ({ ideas }) => acts('Creando', 'Creó', count(Array.isArray(ideas) ? ideas.length : 0, 'pieza', 'piezas')),
@@ -130,6 +131,7 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_recurso: () => prepares('guardar un recurso en la Biblioteca'),
   proponer_plantilla: () => prepares('guardar una plantilla'),
   proponer_contexto_de_plantilla: () => prepares('el contexto de una plantilla'),
+  proponer_especialista: ({ nombre }) => prepares(text(nombre) ? `el alta del especialista ${quote(nombre)}` : 'el alta de un especialista'),
   proponer_alta_perfil: ({ nombre }) => prepares(`el alta de ${text(nombre) ? quote(nombre) : 'un perfil'}`),
   mostrar_conexion: () => acts('Revisando', 'Mostró', 'la conexión con Instagram'),
   proponer_version: ({ pieza }, title) => prepares(`volver a otra versión del texto de ${title(pieza)}`),
@@ -352,7 +354,7 @@ export function assignmentNow(ctx: Context, profile: string, job: Job): string {
   if (!last) return 'Leyendo el encargo';
   if (last.kind === 'tool_result') return AFTER_LOOKING;
   if (last.name === HELPER_TOOL) return awaiting(last.body);
-  const name = last.name.replace(/^mcp__\w+?__/, '');
+  const name = last.name.replace(/^.* · /, '').replace(/^mcp__\w+?__/, '');
   if (name === 'StructuredOutput') return 'Escribiendo el resultado';
   return storyOf(name, argsOf(last.body), titlesOf(ctx, profile)).doing;
 }

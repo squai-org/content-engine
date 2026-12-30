@@ -24,7 +24,7 @@ const ASSIGNMENT_STATUS: Record<Assignment['status'], [string, Tono]> = {
   fallido: ['Falló', 'error'],
   cancelado: ['Detenida', 'neutra'],
 };
-/** Un plan no es una pieza: su estado va en masculino. */
+/** Un plan y el encargo a un especialista propio no son una pieza: su estado va en masculino. */
 const PLAN_STATUS = { ...ASSIGNMENT_STATUS, hecho: ['Listo', 'exito'], cancelado: ['Detenido', 'neutra'] } satisfies typeof ASSIGNMENT_STATUS;
 const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
   propuesta: ['Por confirmar', 'advertencia'],
@@ -181,7 +181,7 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
   if (card.type === 'conexion') return <Conexion card={card} profile={profile} onDone={onDone} />;
   if (card.type === 'preproduccion') return <Preproduccion card={card} profile={profile} onOpen={onOpen} onDone={onDone} />;
   if (card.type === 'resultados') return <Resultados card={card} onOpen={onOpen} />;
-  const { id, kind, brief, status, running, now, question, note, error, piece, copy, used, plan } = card;
+  const { id, kind, specialist, brief, status, running, now, question, note, error, piece, copy, used, plan } = card;
   const path = `/profiles/${profile}/assignments/${id}`;
   const video = `${appBase}api${path}/video`;
   // Una idea que ya es pieza deja de estar marcada, también si se creó desde el chat.
@@ -195,9 +195,9 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
         : open.length
           ? [{ path: `${path}/pieces`, label: createLabel(chosen.length), tone: 'principal', body: { ideas: chosen }, disabled: !chosen.length }]
           : [];
-  const [word, tone] = (kind === 'plan' ? PLAN_STATUS : ASSIGNMENT_STATUS)[status];
+  const [word, tone] = (kind === 'plan' || specialist ? PLAN_STATUS : ASSIGNMENT_STATUS)[status];
   return (
-    <Frame title={piece?.title ?? ASSIGNMENT_NAME[kind] ?? 'Encargo'} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} openLabel={copy ? `Ver versión ${copy.number}` : undefined} onOpen={onOpen} onDone={onDone}>
+    <Frame title={piece?.title ?? (specialist ? `Encargo a «${specialist}»` : ASSIGNMENT_NAME[kind] ?? 'Encargo')} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} openLabel={copy ? `Ver versión ${copy.number}` : undefined} onOpen={onOpen} onDone={onDone}>
       {status === 'hecho' ? (
         <>
           {plan ? <Plan plan={plan} summary={note} chosen={chosen} onChoose={setMarked} onOpen={onOpen} /> : <p className="cuerpo">{note}</p>}

@@ -335,12 +335,12 @@ function agentOverride(agent: string, markdown: string, tools: string[]) {
  * Los agentes a los que este puede pedir ayuda: cada uno con las herramientas de su archivo que también tenga quien le
  * pide, y sin escribir. Las reglas que niegan lecturas y el presupuesto son los de la ejecución, así que valen para todos.
  */
-function helperOverrides(helpers: Record<string, string>, available: string[]) {
+function helperOverrides(helpers: Record<string, string>, available: string[], servers: string[]) {
   return Object.fromEntries(Object.entries(helpers).map(([name, markdown]) => {
     const { model, maxTurns, effort, tools } = agentSettings(markdown).settings;
     const { description, prompt } = agentDefinition(markdown);
     const shared = available.filter((tool) => !WRITE_TOOLS.includes(tool) && (!tools.length || tools.includes(tool)));
-    return [name, { description: description || name, prompt, tools: shared, ...(model ? { model } : {}), ...(maxTurns ? { maxTurns } : {}), ...(effort ? { effort } : {}) }];
+    return [name, { description: description || name, prompt, tools: [...shared, ...servers], ...(model ? { model } : {}), ...(maxTurns ? { maxTurns } : {}), ...(effort ? { effort } : {}) }];
   }));
 }
 
@@ -361,7 +361,7 @@ export function claudeInput(prompt: string, media: Media[]): string {
 }
 
 export function claudeArgs(
-  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, web, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd, onWriting }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'web' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills' | 'onWriting'> &
+  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, delegates, web, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd, onWriting }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'delegates' | 'web' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills' | 'onWriting'> &
     AgentSettings & { cwd?: string; definition?: string; helpers?: Record<string, string>; denied?: string[]; memory?: string | null },
   maxBudgetUsd: number,
 ): string[] {
@@ -372,7 +372,7 @@ export function claudeArgs(
   const written = [writable, drafts].filter((dir) => dir !== undefined);
   // `noTools` quita las herramientas del CLI, menos las de la web si las pide, y no los servidores que pasa esta ejecución.
   const mcp = servers;
-  const help = noTools ? [] : Object.keys(helpers).map((name) => `Agent(${name})`);
+  const help = noTools && !delegates ? [] : Object.keys(helpers).map((name) => `Agent(${name})`);
   const redefined = instructions ?? (writable || drafts || mcp.length || help.length ? definition : undefined);
   const allowed = [...rules, ...help, ...mcp.map((server) => `mcp__${server.name}`)];
   return [
@@ -383,7 +383,7 @@ export function claudeArgs(
     ...(redefined
       ? ['--agents', JSON.stringify({
           ...agentOverride(agent, redefined, [...available, ...help, ...mcp.map((server) => `mcp__${server.name}`)]),
-          ...(help.length ? helperOverrides(helpers, available) : {}),
+          ...(help.length ? helperOverrides(helpers, available, delegates ? mcp.map((server) => `mcp__${server.name}`) : []) : {}),
         })]
       : []),
     '--output-format',

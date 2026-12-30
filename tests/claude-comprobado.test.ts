@@ -152,6 +152,38 @@ test('Claude Code real: quien ayuda responde a quien le pide, no lee otro perfil
   assert.match(results()[0].body, /fin/);
 });
 
+test('Claude Code real: un especialista propio delega en quien explora, que consulta lo mismo y nada del disco; sin él, lo hace solo', realClaude, async (t) => {
+  const { home, root, write, ask, results } = producer();
+  write(join(root, '.claude/agents/explorador.md'), agent('explorador', 'Read, Glob, WebSearch', 'SOY-SUBAGENTE'));
+  write(join(root, 'bases/perfiles/ana/ficha.md'), 'DE-ANA');
+  const asked: string[] = [];
+  const consulta = { name: 'abrir', description: 'Abre.', inputSchema: { type: 'object', properties: { id: { type: 'string' } } }, run: ({ id }: Record<string, unknown>) => (asked.push(String(id)), { contenido: 'MATERIAL' }) };
+  const { server, close } = await serveTools('contenido', [consulta], String);
+  t.after(close);
+  const open = (id: string) => ({ name: 'mcp__contenido__abrir', input: { id } });
+  const read = { name: 'Read', input: { file_path: join(root, 'bases/perfiles/ana/ficha.md') } };
+  const instructions = agent('lector', 'Agent(explorador)', 'SOY-LECTOR');
+  const own = { agent: 'lector', instructions, tools: [], noTools: true, delegates: true, servers: [server] };
+  // Con `Agent`, Claude Code añade un hueco vacío que no hace nada.
+  const names = (body: string) => (JSON.parse(body) as { tools: { name: string }[] }).tools.map(({ name }) => name).filter((name) => name !== 'DeferredToolPlaceholder').sort();
+
+  const api = await fakeApi([{ name: 'Agent', input: { subagent_type: 'explorador', description: 'Mirar', prompt: 'Mira' } }, read], [open('uno'), read]);
+  useFakeApi(t, home, api);
+  await ask({ ...own, subagents: ['explorador'] });
+  assert.deepEqual(names(api.requests[0]), ['Agent', 'StructuredOutput', 'mcp__contenido__abrir']);
+  assert.deepEqual(names(JSON.stringify(api.helped[0])), ['mcp__contenido__abrir']);
+  assert.match(JSON.stringify(api.helped.at(-1)?.messages), /MATERIAL/);
+  assert.doesNotMatch(JSON.stringify([api.helped.at(-1)?.messages, api.requests.at(-1)]), /DE-ANA/);
+
+  // Sin ayudante, el mismo trabajo con los mismos permisos.
+  const alone = await fakeApi([open('dos'), read]);
+  useFakeApi(t, home, alone);
+  await ask(own);
+  assert.deepEqual(names(alone.requests[0]), ['StructuredOutput', 'mcp__contenido__abrir']);
+  assert.deepEqual(asked, ['uno', 'dos']);
+  assert.equal(results().at(-1)?.name, 'error');
+});
+
 test('Claude Code real: la memoria de un perfil llega a su agente cuando el perfil tiene su carpeta', realClaude, async (t) => {
   const { home, root, write, ask } = producer();
   write(join(root, 'bases/perfiles/ana/memoria/MEMORY.md'), 'NOTA-DE-ANA');
