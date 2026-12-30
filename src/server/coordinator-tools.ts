@@ -24,6 +24,7 @@ import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
 import { RECORDED_FORMATS } from './recordings.ts';
 import { requireSpecialist } from './specialists.ts';
+import { DAY_NAMES } from './routines.ts';
 import { channelOfPiece } from './texts.ts';
 import { footage, scriptPath } from './youtube-material.ts';
 import { VOICES } from './voiceover.ts';
@@ -40,6 +41,19 @@ export type Turn = {
   earlier: Assignment[];
 };
 export type TurnTool = ToolDeclaration & { run(turn: Turn, args: Record<string, unknown>): unknown };
+
+/**
+ * Lo que el coordinador puede hacer cuando nadie le escribió: leer, investigar, planear y dejar algo por confirmar. Una
+ * herramienta que no está aquí actúa sobre un pedido de la persona, y una rutina no lo es.
+ */
+const PROACTIVE = ['consultar_resultados', 'encargar_investigacion', 'encargar_plan', 'proponer_produccion', 'proponer_cambio'];
+
+/** Una rutina trae una sola propuesta, también si su turno se repite. */
+function requireFirst({ run: { ctx }, message }: Turn): void {
+  const { assignments, proposals } = ctx.store.coordination;
+  const made = [...assignments(message.conversation_id), ...proposals(message.conversation_id)].some(({ message_id }) => message_id === message.id);
+  if (made) throw new InputError('Esta rutina ya dejó su propuesta en el hilo. Cuéntala en tu respuesta y no prepares otra.', 409);
+}
 
 export const originOf = ({ profile, message }: Turn) => ({ profile_id: profile, conversation_id: message.conversation_id, message_id: message.id });
 
@@ -469,6 +483,37 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     run: (turn, args) => proposed(turn, 'version-de-video', args),
   },
   {
+    name: 'proponer_rutina',
+    description: 'Prepara una rutina de este perfil, o el cambio de una, y se la muestra a la persona con su próxima ejecución para que la corrija o la confirme. Una rutina solo decide cuándo le traes una propuesta. No cambia cuánto se publica ni mueve publicaciones.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        rutina: { ...string, description: 'El id de la rutina que cambia; vacío para una nueva.' },
+        nombre: { ...string, description: 'Unas palabras para reconocerla. Vacío si no cambia.' },
+        objetivo: { ...string, description: 'Qué debes revisar y traer cada vez, con las palabras de la persona. Vacío si no cambia.' },
+        dias: { type: 'array', items: { ...string, enum: DAY_NAMES }, description: 'Los días en que corre. Vacío si no cambian.' },
+        hora: { ...string, description: 'La hora local, HH:MM. Vacía si no cambia.' },
+      },
+      required: ['rutina', 'nombre', 'objetivo', 'dias', 'hora'],
+      additionalProperties: false,
+    },
+    run: (turn, args) => proposed(turn, 'rutina', args),
+  },
+  {
+    name: 'proponer_estado_de_rutina',
+    description: 'Prepara la pausa de una rutina de este perfil, o su vuelta, y se la muestra a la persona para que la confirme. No la cambia.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        rutina: { ...string, description: 'El id de la rutina.' },
+        estado: { ...string, enum: ['activa', 'en pausa'], description: 'Cómo la quiere la persona.' },
+      },
+      required: ['rutina', 'estado'],
+      additionalProperties: false,
+    },
+    run: (turn, args) => proposed(turn, 'estado-de-rutina', args),
+  },
+  {
     name: 'proponer_publicacion',
     description:
       'Prepara la aprobación de una pieza terminada para que salga ahora o en una fecha, y se la muestra a la persona para que la confirme. No la aprueba, programa ni publica.',
@@ -734,14 +779,16 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
 
 export function coordinatorTools(turn: Turn): Tool[] {
   const { ctx, signal } = turn.run;
+  const proactive = turn.message?.author === 'rutina';
   return [
     ...readTools({ ctx, profile: turn.profile, opened: turn.opened, editor: true }),
     agendaTool(ctx, turn.profile),
-    ...COORDINATOR_TOOLS.filter(tool => tool.name !== 'editar_youtube' || turn.youtube).map((tool) => ({
+    ...COORDINATOR_TOOLS.filter(tool => proactive ? PROACTIVE.includes(tool.name) : tool.name !== 'editar_youtube' || turn.youtube).map((tool) => ({
       ...tool,
       run(args: Record<string, unknown>) {
         // Un turno detenido no deja nada más hecho.
         signal?.throwIfAborted();
+        if (proactive && tool.name !== 'consultar_resultados') requireFirst(turn);
         return tool.run(turn, args);
       },
     })),

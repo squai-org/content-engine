@@ -12,7 +12,7 @@ const windowOf = (c: Request): chat.Window => ({ last: count(c.req.query('ultimo
 export function register(app: Hono, ctx: Context): void {
   app.get('/api/profiles/:id/pending', (c) => c.json(chat.pending(ctx, profileOfRoute(ctx, c).id)));
 
-  app.get('/api/profiles/:id/conversations', (c) => c.json(ctx.store.conversations.list(profileOfRoute(ctx, c).id)));
+  app.get('/api/profiles/:id/conversations', (c) => c.json(chat.summaries(ctx, profileOfRoute(ctx, c).id)));
   app.post('/api/profiles/:id/conversations', async (c) => c.json(chat.start(ctx, profileOfRoute(ctx, c).id, await c.req.json()), 201));
 
   app.get('/api/profiles/:id/conversations/:conversation', (c) =>

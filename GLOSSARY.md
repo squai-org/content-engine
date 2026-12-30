@@ -96,8 +96,12 @@ Lo que costó correr una ejecución: dólares, tokens (entrada, salida, lectura 
 _Avoid_: gasto, consumo, precio
 
 **Automatización**:
-La regla que encola una ejecución sola: cuando una pieza entra a un estado o cada semana a un día y hora. También dice qué agente corre esa acción; apagarla solo evita que se dispare sola, y el agente se sigue usando cuando la persona la pide a mano.
-_Avoid_: hook (en prosa), trigger, disparador, regla automática
+La regla que encola una ejecución sola: cuando una pieza entra a un estado o cada semana a un día y hora. También dice qué agente corre esa acción. Apagada no se dispara ni elige agente: lo que la persona pide a mano lo hace el de otra prendida para esa acción o, si no hay, el de fábrica.
+_Avoid_: hook (en prosa), trigger, disparador, regla automática, rutina (esa despierta al coordinador)
+
+**Rutina**:
+Cuándo trabaja el **coordinador** de un perfil sin que le escriban, y con qué objetivo: unos días y una hora. Se pide en el chat y se activa o cambia al confirmarla; se pausa y se reanuda en el chat o en la Biblioteca. Al llegar su hora, el coordinador deja una sola propuesta en el hilo de la rutina, y Principal la muestra hasta que la persona decide. No aprueba, programa ni publica. No es cuánto se publica, que es de la estrategia, ni cuándo sale una pieza, que es de la agenda ([ADR 0032](docs/adr/0032-rutinas-del-coordinador.md)).
+_Avoid_: automatización (esa encola a un agente concreto), frecuencia (sin decir de qué)
 
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render. El orden de la memoria va por el suyo.
@@ -159,7 +163,7 @@ La tarjeta del chat donde se conecta o reconecta el Instagram de un perfil. Mues
 _Avoid_: propuesta (no la ejecuta el servidor: la autoriza la red), login
 
 **Biblioteca**:
-El menú abre en una consulta de solo lectura con seis vistas (Todo, Marca, Recursos, Skills, Memoria y Rutinas) sobre el ámbito elegido; la marca no se edita ahí, los cambios se piden en el chat. Mientras tanto, **Mantenimiento** da el acceso anterior, que reúne Documentos, Fichas, Research, Templates, Skills, Agentes, Manifiesto, Reglas de las redes, Sonidos, Íconos, Ilustraciones, Formas, Fuentes y Logos e imágenes. Arriba se elige el ámbito: **General** (lo que comparten todos los perfiles: skills genéricas, agentes, manifiesto, reglas de las redes, sonidos y recursos visuales generales) o un perfil (sus documentos, fichas, research, templates, skills propias y recursos). Desde un perfil, lo general se ve marcado como tal y en solo lectura; se gestiona desde General. Lo que se crea o sube queda en el ámbito elegido, que se indica antes de guardar, y no cambia el de otro perfil.
+El menú abre en una consulta de solo lectura con seis vistas (Todo, Marca, Recursos, Skills, Memoria y Rutinas) sobre el ámbito elegido; la marca no se edita ahí, los cambios se piden en el chat. De una rutina solo se pausa o se reanuda. Mientras tanto, **Mantenimiento** da el acceso anterior, que reúne Documentos, Fichas, Research, Templates, Skills, Agentes, Manifiesto, Reglas de las redes, Sonidos, Íconos, Ilustraciones, Formas, Fuentes y Logos e imágenes. Arriba se elige el ámbito: **General** (lo que comparten todos los perfiles: skills genéricas, agentes, manifiesto, reglas de las redes, sonidos y recursos visuales generales) o un perfil (sus documentos, fichas, research, templates, skills propias y recursos). Desde un perfil, lo general se ve marcado como tal y en solo lectura; se gestiona desde General. Lo que se crea o sube queda en el ámbito elegido, que se indica antes de guardar, y no cambia el de otro perfil.
 _Avoid_: archivos, recursos (para el menú)
 
 **Recurso visual**:
@@ -213,11 +217,11 @@ _Avoid_: agente (ese es de la app y General), subagente, asistente
 
 **Investigación**:
 El **encargo** que busca en los materiales del perfil y en la web, y devuelve hallazgos con sus fuentes. Separa lo que dice una fuente de lo que supone. No crea piezas ni guarda nada: la persona puede pedir que se conserve en el research del perfil.
-_Avoid_: research semanal (ese lo escribe una rutina)
+_Avoid_: research semanal (ese lo escribe una automatización)
 
 **Plan**:
 El **encargo** que devuelve ideas numeradas para un período, con su fecha, sus fuentes y los choques con lo que ya tiene fecha. Una idea del plan no es una **pieza** hasta que la persona la elige, en la tarjeta o en el chat; elegirla otra vez no la repite. La pieza sigue el camino de cualquier idea nueva, con sus automatizaciones: puede empezar a producirse sola, y publicarla sigue esperando a la persona. Lo que vale solo para ese plan va en el encargo y no cambia la estrategia.
-_Avoid_: parrilla (esa la escribe la rutina semanal y sí crea piezas), campaña (para la lista de ideas)
+_Avoid_: parrilla (esa la escribe la automatización semanal y sí crea piezas), campaña (para la lista de ideas)
 
 **Propuesta de acción**:
 Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurre si la persona lo confirma. Recuerda la versión que la persona vio: si cambió, no se ejecuta. No es la propuesta del productor, que es el contenido de una pieza.

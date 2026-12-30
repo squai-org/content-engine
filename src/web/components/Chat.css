@@ -164,6 +164,12 @@
   background: var(--acento-tonal);
 }
 
+/* No lo escribió nadie: se lee como una nota del hilo, no como un mensaje. */
+.sq-chat-de-rutina {
+  align-self: flex-start;
+  color: var(--texto-2);
+}
+
 .sq-chat-de-coordinador {
   align-self: flex-start;
   background: var(--material);

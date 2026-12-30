@@ -35,8 +35,8 @@ CREATE INDEX IF NOT EXISTS conversation_messages_conversation ON conversation_me
 CREATE INDEX IF NOT EXISTS conversation_messages_job ON conversation_messages (job_id);
 `;
 
-/** Un mensaje de la persona por guardar. `key` lo identifica: repetir el envío no lo duplica. */
-export type Question = { key: string; text: string; refs: Reference[]; attachments: NewAttachment[] };
+/** Un mensaje por responder, de la persona o de una rutina. `key` lo identifica: repetir el envío no lo duplica. */
+export type Question = { key: string; text: string; refs: Reference[]; attachments: NewAttachment[]; author?: 'persona' | 'rutina' };
 
 type Row = Record<string, unknown>;
 
@@ -74,12 +74,12 @@ export function createConversations(db: DatabaseSync, now: () => string) {
     }
   }
 
-  function insertQuestion(conversationId: string, { key, text, refs, attachments: sent }: Question, job: Job): void {
+  function insertQuestion(conversationId: string, { key, text, refs, attachments: sent, author = 'persona' }: Question, job: Job): void {
     const at = now();
     const { lastInsertRowid } = db.prepare(
       `INSERT INTO conversation_messages (conversation_id, author, text, refs, status, key, job_id, created_at)
-       VALUES (?, 'persona', ?, ?, 'pendiente', ?, ?, ?)`,
-    ).run(conversationId, text, JSON.stringify(refs), key, job.id, at);
+       VALUES (?, ?, ?, ?, 'pendiente', ?, ?, ?)`,
+    ).run(conversationId, author, text, JSON.stringify(refs), key, job.id, at);
     attachments.attach(Number(lastInsertRowid), sent);
     db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(at, conversationId);
   }
@@ -89,14 +89,15 @@ export function createConversations(db: DatabaseSync, now: () => string) {
 
   return {
     /** Los hilos que la persona abrió aparte. La conversación de Principal no va: siempre está a la mano. */
-    list(profile: Profile['id']): ConversationSummary[] {
+    list(profile: Profile['id']): (Omit<ConversationSummary, 'proposal'> & { asked_by: Message['author'] })[] {
       return db
         .prepare(
           `SELECT id, title, updated_at,
-             (SELECT status FROM conversation_messages WHERE conversation_id = conversations.id ORDER BY id DESC LIMIT 1) AS status
+             (SELECT status FROM conversation_messages WHERE conversation_id = conversations.id ORDER BY id DESC LIMIT 1) AS status,
+             (SELECT author FROM conversation_messages WHERE conversation_id = conversations.id AND author <> 'coordinador' ORDER BY id DESC LIMIT 1) AS asked_by
            FROM conversations WHERE profile_id = ? AND id <> ? ORDER BY updated_at DESC, rowid DESC`,
         )
-        .all(profile, principalOf(profile)) as unknown as ConversationSummary[];
+        .all(profile, principalOf(profile)) as unknown as ReturnType<typeof this.list>;
     },
 
     /** El hilo, solo si es de ese perfil. */

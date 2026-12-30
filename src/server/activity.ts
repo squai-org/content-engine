@@ -113,6 +113,8 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_grabacion: ({ pieza, formato }, title) =>
     prepares(pieza ? `tu grabación para ${title(pieza)}` : formato === 'story' ? 'una story grabada' : 'un reel grabado'),
   proponer_story_de_foto: () => prepares('una story con tu foto'),
+  proponer_rutina: ({ rutina }) => prepares(text(rutina) ? 'el cambio de una rutina' : 'una rutina'),
+  proponer_estado_de_rutina: ({ estado }) => prepares(estado === 'activa' ? 'la vuelta de una rutina' : 'la pausa de una rutina'),
   proponer_publicacion: ({ pieza }, title) => prepares(`la publicación de ${title(pieza)}`),
   preparar_archivo: ({ pieza }, title) => prepares(text(pieza) ? title(pieza) : 'tu archivo para publicarlo'),
   mirar_video: ({ pieza, adjunto }, title) => {

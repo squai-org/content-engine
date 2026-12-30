@@ -6,7 +6,7 @@
 import { assignmentNow } from './activity.ts';
 import * as assignments from './assignments.ts';
 import type { Context } from './context.ts';
-import { type Assignment, cardPiece, dayStart, durationKey, InputError, type Item, type Job, type Pending, type Work, type WorkBoard, type WorkDetail } from './domain.ts';
+import { type Assignment, cardPiece, type ConversationSummary, dayStart, durationKey, InputError, type Item, type Job, type Pending, type Work, type WorkBoard, type WorkDetail } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { reviewable } from './proposals.ts';
 import { LANES, laneOf, MAX_ATTEMPTS } from './queue.ts';
@@ -96,7 +96,7 @@ export function ofAssignment(ctx: Context, assignment: Assignment): Work | null 
 }
 
 /** Lo que muestra el panel. `pending`: lo que espera a la persona; una pieza que está ahí no se repite entre lo terminado. */
-export function board(ctx: Context, profile: string, pending: Pending[]): WorkBoard {
+export function board(ctx: Context, profile: string, pending: Pending[], proposals: ConversationSummary[]): WorkBoard {
   const subjects = (jobs: Job[]) => jobs.flatMap((job) => subjectOf(ctx, profile, job) ?? []);
   const active = subjects(ctx.store.activeJobs());
   const shown = new Set([...active.map(({ id }) => id), ...pending.map(({ item }) => `pieza-${item.id}`)]);
@@ -105,6 +105,7 @@ export function board(ctx: Context, profile: string, pending: Pending[]): WorkBo
   const works = active.map((subject) => workOf(ctx, profile, subject));
   return {
     pending,
+    proposals,
     running: works.filter(({ status }) => status === 'en-curso'),
     waiting: works.filter(({ status }) => status !== 'en-curso'),
     ended: [...ended.values()].filter(({ id }) => !shown.has(id)).reverse().map((subject) => workOf(ctx, profile, subject)),

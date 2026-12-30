@@ -101,13 +101,26 @@ function Grupo({ title, works, onOpen }: { title: string; works: Work[]; onOpen:
   );
 }
 
-function Esperan({ pending, timezone, onOpen }: { pending: Pending[]; timezone: string; onOpen: (item: string) => void }) {
+type EsperanProps = Pick<WorkBoard, 'pending' | 'proposals'> & { timezone: string; onOpen: (item: string) => void; onThread: (id: string) => void };
+
+function Esperan({ pending, proposals, timezone, onOpen, onThread }: EsperanProps) {
   const when = (iso: string) => new Intl.DateTimeFormat('es', { timeZone: timezone, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
-  if (!pending.length) return null;
+  if (!pending.length && !proposals.length) return null;
   return (
     <section className="sq-trabajo-grupo" aria-label="Te esperan">
       <h3 className="etiqueta">Te esperan</h3>
       <ul className="sq-trabajo-lista">
+        {proposals.map(({ id, title, updated_at }) => (
+          <li key={id}>
+            <button type="button" className="sq-trabajo-fila" onClick={() => onThread(id)}>
+              <span className="sq-trabajo-texto">
+                <span className="etiqueta">{title}</span>
+                <span className="cuerpo">{`Responder al coordinador · Rutina · ${when(updated_at)}`}</span>
+              </span>
+              <Icono name="derecha" />
+            </button>
+          </li>
+        ))}
         {pending.map(({ item, reason }) => (
           <li key={item.id}>
             <button type="button" className="sq-trabajo-fila" onClick={() => onOpen(item.id)}>
@@ -136,6 +149,8 @@ type PanelProps = {
   quiet: boolean;
   onSelect: (id: string | null) => void;
   onOpenPiece: (item: string, copy?: CopyRef | null) => void;
+  /** Abre el hilo donde una rutina dejó su propuesta. */
+  onThread: (id: string) => void;
   /** Se detuvo o se repitió algo. */
   onChanged: () => void;
   onClose: () => void;
@@ -146,8 +161,8 @@ export function PanelTrabajo({ selected, ...props }: PanelProps) {
   return selected ? <Detalle key="detalle" id={selected} {...props} /> : <Lista key="lista" {...props} />;
 }
 
-function Lista({ board, timezone, failure, quiet, onSelect, onOpenPiece, onClose }: Omit<PanelProps, 'selected'>) {
-  const empty = board && !board.pending.length && !board.running.length && !board.waiting.length && !board.ended.length;
+function Lista({ board, timezone, failure, quiet, onSelect, onOpenPiece, onThread, onClose }: Omit<PanelProps, 'selected'>) {
+  const empty = board && !board.pending.length && !board.proposals.length && !board.running.length && !board.waiting.length && !board.ended.length;
   return (
     <PanelLateral title="Trabajo" quiet={quiet} onClose={onClose}>
       {!board && (
@@ -158,7 +173,7 @@ function Lista({ board, timezone, failure, quiet, onSelect, onOpenPiece, onClose
       {empty && <p className="sq-trabajo-nada cuerpo">No hay nada en curso.</p>}
       {board && (
         <>
-          <Esperan pending={board.pending} timezone={timezone} onOpen={onOpenPiece} />
+          <Esperan pending={board.pending} proposals={board.proposals} timezone={timezone} onOpen={onOpenPiece} onThread={onThread} />
           <Grupo title="En curso" works={board.running} onOpen={onSelect} />
           <Grupo title="En espera" works={board.waiting} onOpen={onSelect} />
           <Grupo title="Terminados hoy" works={board.ended} onOpen={onSelect} />
@@ -231,7 +246,7 @@ function Ayudante({ helper, onBack, onClose }: { helper: WorkHelper; onBack: () 
   );
 }
 
-function Detalle({ id, profile, board, quiet, onSelect, onOpenPiece, onChanged, onClose }: Omit<PanelProps, 'selected' | 'timezone'> & { id: string }) {
+function Detalle({ id, profile, board, quiet, onSelect, onOpenPiece, onChanged, onClose }: Omit<PanelProps, 'selected' | 'timezone' | 'onThread'> & { id: string }) {
   // Al repetirlo desde el chat, la lista se entera antes.
   const listed = [...(board?.running ?? []), ...(board?.waiting ?? [])].some((work) => work.id === id);
   const { value: work, error, set } = useWorkDetail(profile, id, String(listed));

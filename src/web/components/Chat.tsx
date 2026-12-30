@@ -280,8 +280,8 @@ export function Messages({ thread: { profile_id: profile, messages }, live, piec
         return (
           <div key={message.id} className="sq-chat-turno">
             <div className={`sq-chat-mensaje sq-chat-de-${message.author}`} data-message={message.id} tabIndex={-1}>
-              <span className="sq-chat-oculto">{message.author === 'persona' ? 'Tú:' : 'Coordinador:'}</span>
-              {message.author === 'persona' ? <p>{message.text}</p> : <Markdown source={message.text} />}
+              {message.author === 'rutina' ? <span className="etiqueta">Tocó la rutina</span> : <span className="sq-chat-oculto">{message.author === 'persona' ? 'Tú:' : 'Coordinador:'}</span>}
+              {message.author !== 'coordinador' ? <p>{message.text}</p> : <Markdown source={message.text} />}
               <SentAttachments profile={profile} attachments={message.attachments} />
               {message.refs.length > 0 && (
                 <ul className="sq-chat-citas" aria-label="Piezas citadas">

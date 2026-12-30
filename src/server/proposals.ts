@@ -23,6 +23,7 @@ import { ownPiece, requirePiece, versionOfPiece } from './pieces.ts';
 import { describeTemplate, saveTemplate } from './plantillas-acciones.ts';
 import * as profiles from './profiles.ts';
 import { useRecording } from './recordings.ts';
+import { saveRoutine, switchRoutine } from './routines.ts';
 import { saveResource } from './resource-saving.ts';
 import { confirmOutput, publicationOf } from './scheduling.ts';
 import { ofPiece } from './work.ts';
@@ -44,6 +45,8 @@ export type ActionKind<P = unknown> = {
   prepare(ctx: Context, profile: string, input: Record<string, unknown>): Prepared<P>;
   /** La versión de ahora de aquello sobre lo que actúa; null si ya no existe para el perfil. Sin ella, no caduca. */
   version?(ctx: Context, profile: string, payload: P): string | null;
+  /** Lo que la persona corrigió en la tarjeta antes de confirmar, sobre lo propuesto. Lanza `InputError` si no vale. */
+  choose?(payload: P, choice: unknown): P;
   /** Validación sin escrituras. Si tarda, se vuelve a comprobar la versión antes de ejecutar. */
   validate?(ctx: Context, payload: P): Promise<void>;
   /**
@@ -268,7 +271,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, guia: useGuide, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate, especialista: createSpecialist, pendientes: resolvePending };
+export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, guia: useGuide, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate, especialista: createSpecialist, pendientes: resolvePending, rutina: saveRoutine, 'estado-de-rutina': switchRoutine };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -292,7 +295,8 @@ function own(ctx: Context, profile: string, id: string): ActionProposal {
 export async function confirm(ctx: Context, profile: string, id: string, by: string, choice?: unknown): Promise<Card> {
   const { coordination } = ctx.store;
   const proposal = own(ctx, profile, id);
-  const { status, kind, payload, expected_version, summary: { choices } } = proposal;
+  const { status, kind, expected_version, summary: { choices } } = proposal;
+  let { payload } = proposal;
   if (status === 'vencida') throw new InputError(STALE, 409);
   if (status === 'descartada' || status === 'reemplazada') throw new InputError('Esa propuesta ya no está vigente.', 409);
   if (status === 'propuesta') {
@@ -304,6 +308,7 @@ export async function confirm(ctx: Context, profile: string, id: string, by: str
       coordination.settle(id, 'propuesta', 'vencida', { error: STALE });
       throw new InputError(STALE, 409);
     }
+    if (action.choose && choice !== undefined) payload = action.choose(payload, choice);
     if (coordination.claim(id, by)) {
       let started = false;
       try {

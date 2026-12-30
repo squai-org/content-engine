@@ -22,7 +22,7 @@ export function useWorkPanel(profile: string, pulse: string, place: string | und
   const narrow = useNarrow();
   const [closed, setClosed] = useState(workClosed);
   const active = board ? board.running.length + board.waiting.length : 0;
-  const waiting = waits ? (board?.pending.length ?? 0) : 0;
+  const waiting = waits && board ? board.pending.length + board.proposals.length : 0;
   const [seen, setSeen] = useState(false);
   // Una vez abierto no se cierra solo al terminar: ahí queda lo que se hizo.
   if (active + waiting > 0 && !seen) setSeen(true);
@@ -45,7 +45,7 @@ export function useWorkPanel(profile: string, pulse: string, place: string | und
   return {
     /** Cuántos trabajos corren o esperan turno. */
     active,
-    /** Cuántas piezas esperan a la persona, donde se avisa. */
+    /** Cuántas piezas y propuestas esperan a la persona, donde se avisa. */
     waits: waiting,
     open,
     selected,

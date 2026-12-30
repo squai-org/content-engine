@@ -1,5 +1,5 @@
 import type { Hono } from 'hono';
-import { pending } from '../chat.ts';
+import { pending, summaries } from '../chat.ts';
 import type { Context } from '../context.ts';
 import * as work from '../work.ts';
 import { profileOfRoute } from './request.ts';
@@ -8,7 +8,7 @@ import { profileOfRoute } from './request.ts';
 export function register(app: Hono, ctx: Context): void {
   app.get('/api/profiles/:id/work', (c) => {
     const { id } = profileOfRoute(ctx, c);
-    return c.json(work.board(ctx, id, pending(ctx, id)));
+    return c.json(work.board(ctx, id, pending(ctx, id), summaries(ctx, id).filter(({ proposal }) => proposal)));
   });
   app.get('/api/profiles/:id/work/:work', (c) => c.json(work.detail(ctx, profileOfRoute(ctx, c).id, c.req.param('work'))));
   app.post('/api/profiles/:id/work/:work/stop', async (c) => c.json(await work.stop(ctx, profileOfRoute(ctx, c).id, c.req.param('work'))));

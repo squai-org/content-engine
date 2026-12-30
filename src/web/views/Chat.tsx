@@ -265,6 +265,7 @@ export function Chat({ profile, timezone, thread: id, main, threads, message: ta
           if (narrow && !version) panel.close();
           open(item, version);
         }}
+        onThread={onThread}
         onChanged={() => {
           panel.reload();
           reload();
