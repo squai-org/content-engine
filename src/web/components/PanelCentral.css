@@ -1,0 +1,92 @@
+/* Ocupa el centro sin otra superficie encima: la vista de debajo se esconde, no se desmonta ni pierde su sitio. */
+.sq-central {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  padding: 0 0 var(--sq-pestanas, 0px);
+  border: 0;
+  background: none;
+  color: var(--texto-1);
+  container: sq-central / inline-size;
+}
+
+.sq-central:focus {
+  outline: none;
+}
+
+.content:has(> .sq-central) > :not(.sq-central) {
+  visibility: hidden;
+}
+
+.sq-central-cabecera {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--espacio-12);
+  padding: var(--espacio-12) var(--espacio-16) 0 var(--espacio-24);
+}
+
+.sq-central-cabecera > h2 {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  margin: var(--espacio-4) 0 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sq-central-contenido {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--espacio-24);
+  min-height: 0;
+  padding: var(--espacio-24) var(--espacio-24) var(--espacio-32);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--relleno-1) transparent;
+  scrollbar-width: thin;
+}
+
+/* El problema va sobre las dos columnas. */
+.sq-central-contenido > .sq-visor-error {
+  grid-column: 1 / -1;
+}
+
+.sq-central-acciones {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--espacio-8);
+  padding: var(--espacio-8) var(--espacio-24) max(var(--espacio-16), env(safe-area-inset-bottom));
+}
+
+@container sq-central (min-width: 640px) {
+  .sq-central-contenido:has(> .sq-visor-imagen) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .sq-central-cabecera {
+    padding-left: var(--espacio-16);
+  }
+
+  .sq-central-contenido {
+    padding-inline: var(--espacio-16);
+  }
+
+  .sq-central-acciones {
+    padding-inline: var(--espacio-16);
+  }
+}

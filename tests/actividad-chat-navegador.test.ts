@@ -102,7 +102,7 @@ test('El chat muestra en vivo lo que hace el coordinador y lo deja cerrado sobre
   await page.goto(`${origin()}/?vista=principal&perfil=squai`);
   await page.getByPlaceholder('Contraseña').fill('clave');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-  await page.getByRole('heading', { name: 'Principal' }).waitFor();
+  await page.getByRole('heading', { name: 'Estudio' }).waitFor();
   function origin() {
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   }

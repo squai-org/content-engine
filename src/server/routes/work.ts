@@ -12,5 +12,6 @@ export function register(app: Hono, ctx: Context): void {
   });
   app.get('/api/profiles/:id/work/:work', (c) => c.json(work.detail(ctx, profileOfRoute(ctx, c).id, c.req.param('work'))));
   app.post('/api/profiles/:id/work/:work/stop', async (c) => c.json(await work.stop(ctx, profileOfRoute(ctx, c).id, c.req.param('work'))));
+  app.post('/api/profiles/:id/work/:work/messages', async (c) => c.json(work.write(ctx, profileOfRoute(ctx, c).id, c.req.param('work'), await c.req.json())));
   app.post('/api/profiles/:id/work/:work/retry', (c) => c.json(work.retry(ctx, profileOfRoute(ctx, c).id, c.req.param('work'))));
 }

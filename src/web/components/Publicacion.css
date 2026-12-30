@@ -98,12 +98,6 @@
   color: var(--acento-texto);
 }
 
-/* Con su panel abierto se ve elegida, como la fila seleccionada de Lista. Decidido por Sebas el 29 de diciembre. */
-.sq-publicacion-abierta,
-.sq-tarjeta-clicable.sq-publicacion-abierta:hover:not(:disabled) {
-  background: var(--acento-tonal);
-}
-
 /* Con el teclado, el foco del kit invierte la superficie: lo que va adentro toma su color. */
 .sq-tarjeta-clicable:focus-visible,
 .sq-tarjeta-clicable:focus-visible:hover:not(:disabled) {

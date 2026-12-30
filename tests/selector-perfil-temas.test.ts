@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { capture, openApp as open, options, step } from './web-support.ts';
 
-const trigger = (page: Page, label: 'Perfil' | 'Tema') => page.getByRole('button', { name: new RegExp(`^${label}:`) });
-const chosen = (page: Page, label: 'Perfil' | 'Tema') => async () => trigger(page, label).getAttribute('aria-label');
+const trigger = (page: Page, label: 'Perfil') => page.getByRole('button', { name: new RegExp(`^${label}:`) });
+const chosen = (page: Page, label: 'Perfil') => async () => trigger(page, label).getAttribute('aria-label');
 
 /** Cómo se ve la app: los controles nuevos y las vistas de antes tienen que coincidir. */
 const look = (page: Page) => async () =>
@@ -13,7 +13,7 @@ const look = (page: Page) => async () =>
       const [red, green, blue] = getComputedStyle(element).color.match(/[\d.]+/g)!.map(Number);
       return red + green + blue > 382;
     };
-    const texts = [document.querySelector('main')!, document.querySelector('button[aria-label^="Tema:"]')!].map(light);
+    const texts = [document.querySelector('main')!, document.querySelector('button[aria-label^="Perfil:"]')!].map(light);
     return texts.map((text) => (text ? 'oscuro' : 'claro')).join(' y ');
   });
 
@@ -22,28 +22,35 @@ test('el tema se elige entre sistema, claro y oscuro, y se conserva al volver a 
   const requests: string[] = [];
   page.on('request', (request) => request.method() !== 'GET' && requests.push(request.url()));
 
-  await step('abrir por primera vez', 'Tema: Sistema', chosen(page, 'Tema'));
+  const theme = (on: Page) => async () => on.getByRole('radio', { checked: true }).evaluate((node) => node.closest('label')?.textContent);
+  const settings = (on: Page) => on.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  const done = (on: Page) => on.getByRole('button', { name: 'Cerrar Ajustes' }).click();
+
+  await settings(page);
+  await step('abrir por primera vez', 'Sistema', theme(page));
   await step('el sistema está en claro', 'claro y claro', look(page));
   await page.emulateMedia({ colorScheme: 'dark' });
   await step('el sistema pasa a oscuro', 'oscuro y oscuro', look(page));
+  await capture(page, 'ajustes-escritorio-oscuro');
 
-  await trigger(page, 'Tema').click();
-  await page.getByRole('option', { name: 'Claro' }).click();
+  await page.getByRole('radio', { name: 'Claro' }).check({ force: true });
   await step('elegir Claro con el sistema en oscuro', 'claro y claro', look(page));
+  await capture(page, 'ajustes-escritorio-claro');
 
   await page.reload();
-  await step('recargar conserva la elección', 'Tema: Claro', chosen(page, 'Tema'));
   await step('recargar conserva el aspecto', 'claro y claro', look(page));
+  await settings(page);
+  await step('recargar conserva la elección', 'Claro', theme(page));
 
-  await trigger(page, 'Tema').click();
-  await page.getByRole('option', { name: 'Oscuro' }).click();
+  await page.getByRole('radio', { name: 'Oscuro' }).check({ force: true });
+  await done(page);
   await page.emulateMedia({ colorScheme: 'light' });
   const reopened = await session.newPage();
   await reopened.goto(url);
   await step('abrir la app en otra pestaña', 'oscuro y oscuro', look(reopened));
 
-  await trigger(reopened, 'Tema').click();
-  await reopened.getByRole('option', { name: 'Sistema' }).click();
+  await settings(reopened);
+  await reopened.getByRole('radio', { name: 'Sistema' }).check({ force: true });
   await step('volver a seguir al sistema', 'claro y claro', look(reopened));
   assert.deepEqual(requests, [], 'cambiar de aspecto no guarda nada en el servidor');
 });

@@ -7,7 +7,7 @@ import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { publishDue } from '../src/server/lifecycle.ts';
 import { linkedinAccount, proposal, reach, useTool } from './support.ts';
-import { answered, openApp, options, step } from './web-support.ts';
+import { answered, closePiece, openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -133,11 +133,12 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
   await step('al confirmar queda programada a la hora elegida, y el foco sigue en el visor', [['aprobada', '2027-04-01T04:59:00.000Z'], true, true, 0, true], async () => [
     await state(),
     await panel.getByText('Programada', { exact: true }).isVisible(),
-    await panel.getByText('Sale el miércoles, 31 de marzo de 2027, 23:59.').isVisible(),
+    await panel.getByText('miércoles, 31 de marzo de 2027, 23:59', { exact: true }).isVisible(),
     await dialog.count(),
     await panel.evaluate((node) => node.contains(document.activeElement)),
   ]);
 
+  await closePiece(page);
   await step('la tarjeta del hilo cuenta la fecha que se eligió y ya no ofrece la propuesta anterior', [true, true, 0], async () => [
     await card.getByText('Programada', { exact: true }).isVisible(),
     await card.getByText(/mié, 31 mar, 23:59/).isVisible(),

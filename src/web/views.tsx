@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { type AppStatus, type ConversationSummary, type ItemView, principalOf } from './api.ts';
+import { type AppStatus, type CopyRef, type ItemView, principalOf } from './api.ts';
+import type { CabeceraProps } from './components/Cabecera.tsx';
 import { proposeDraft } from './drafts.ts';
 import type { Place, View } from './place.ts';
 import { Analytics } from './views/Analytics.tsx';
@@ -14,19 +15,32 @@ import { Review } from './views/Review.tsx';
 import { Server } from './views/Server.tsx';
 import { Settings } from './views/Settings.tsx';
 
+/** Una pieza que se abre en el centro: con qué versión del texto de un canal y en qué lámina. */
+export type Aim = { item: string; copy?: CopyRef | null; slide?: number };
+
 /** Lo que la app le da a cada vista. */
 export type Shell = {
   status: AppStatus;
-  /** El perfil activo: el elegido en la cabecera, para todo lo que no indique otro. */
+  /** El perfil activo: el elegido arriba del centro, para todo lo que no indique otro. */
   profile: string;
   items: ItemView[];
-  /** Las conversaciones del perfil activo, sin la de Principal. */
-  threads: ConversationSummary[];
   place: Place;
   /** Va a otro lugar y lo deja en la URL. Lo que no se indica (perfil, hilo) queda sin elegir. */
   go: (place: Place) => void;
   /** Cambia el día, el modo o el filtro de la vista abierta. */
   adjust: (change: Partial<Place>) => void;
+  /** La cabecera de una vista que lleva la suya. */
+  header: (own: Pick<CabeceraProps, 'title' | 'before'>) => ReactNode;
+  /** A dónde devuelve la flecha, si se vino del Calendario a buscar un mensaje. */
+  back?: () => void;
+  /** Cambia cuando se hizo algo desde Tareas. */
+  changes: number;
+  /** Algo del hilo avanzó. */
+  onPulse: (pulse: string) => void;
+  /** Qué se vino a ver de la pieza abierta en el centro. */
+  aim: Aim | null;
+  openPiece: (aim: Aim) => void;
+  closePiece: () => void;
   /** Vuelve a pedir las piezas. */
   refresh: () => Promise<void>;
   /** Vuelve a pedir el estado de la app y las piezas. */
@@ -49,19 +63,11 @@ export type Shell = {
 
 type ViewSpec = {
   label: string;
-  icon: string;
-  tone: string;
-  /** El número junto a la entrada del menú; con 0 no se muestra. */
-  badge?: (items: ItemView[]) => number;
   render: (shell: Shell) => ReactNode;
 };
 
-/** Un hilo del perfil. En Principal es siempre el mismo: la conversación fija con el coordinador. */
-function chat({ profile: active, status, threads, place: { profile = active, thread, message, piece, work }, go, adjust, openItem }: Shell, main: boolean) {
-  const here: Place = main ? { view: 'principal', profile, message } : { view: 'chat', profile, thread, message };
-  // Desde el Calendario se llega a un mensaje: la flecha devuelve allí.
-  const fromCalendar = window.history.state?.from === 'calendario' && (!main || message !== undefined);
-  const beside = () => window.history.state?.beside;
+/** Un hilo del perfil. En Estudio es siempre el mismo: la conversación fija con el coordinador. */
+function chat({ profile: active, status, place: { profile = active, thread, message, piece, work }, go, back, header, changes, onPulse, aim, openPiece, closePiece, openItem }: Shell, main: boolean) {
   return (
     <Chat
       key={`${profile}/${main ? 'principal' : (thread ?? '')}`}
@@ -69,43 +75,35 @@ function chat({ profile: active, status, threads, place: { profile = active, thr
       timezone={status.timezone}
       thread={main ? principalOf(profile) : thread}
       main={main}
-      threads={threads}
       message={message}
+      header={(title, before) => header({ title, before })}
+      changes={changes}
+      onPulse={onPulse}
       piece={piece}
-      // Abrir el visor suma un paso al historial: el botón de volver del teléfono lo cierra.
-      onPiece={(id) => (piece ? adjust({ piece: id }) : go({ ...here, piece: id }))}
-      onClosePiece={() => (beside() ? window.history.back() : adjust({ piece: undefined }))}
+      aim={aim}
+      onPiece={openPiece}
+      onClosePiece={closePiece}
       work={work}
-      onWork={(id) => (work && !piece ? adjust({ work: id }) : go({ ...here, work: id }))}
-      onCloseWork={() => (beside() ? window.history.back() : adjust({ work: undefined }))}
+      onWork={(id) => go({ view: main ? 'principal' : 'chat', profile, thread, message, piece, work: id })}
       onThread={(id) => go({ view: 'chat', profile, thread: id })}
-      onNew={() => go({ view: 'chat', profile })}
-      back={fromCalendar ? 'Calendario' : main ? undefined : 'Principal'}
-      onBack={() => (fromCalendar ? window.history.go(beside() ? -2 : -1) : go({ view: 'principal', profile }))}
+      onBack={back}
       onOpen={openItem}
     />
   );
 }
 
-/** El registro de vistas: agregar una es agregar su id en `place.ts`, su entrada aquí y su sitio en `NAV`. */
+/** El registro de vistas: agregar una es agregar su id en `place.ts`, su entrada aquí y desde dónde se abre: el menú (`Menu.tsx`) o Ajustes (`Ajustes.tsx`). */
 export const VIEWS: Record<View, ViewSpec> = {
   principal: {
-    label: 'Principal',
-    icon: 'home',
-    tone: 'indigo',
+    label: 'Estudio',
     render: (shell) => chat(shell, true),
   },
-  // Se llega desde la lista de conversaciones: no tiene entrada en el menú.
   chat: {
     label: 'Chat',
-    icon: 'home',
-    tone: 'indigo',
     render: (shell) => chat(shell, false),
   },
   calendario: {
     label: 'Calendario',
-    icon: 'calendar',
-    tone: 'red',
     render: ({ items, status, profile, place, adjust, openItem, createItem, refresh }) => (
       <Calendar
         items={items}
@@ -121,22 +119,15 @@ export const VIEWS: Record<View, ViewSpec> = {
   },
   revision: {
     label: 'Revisión',
-    icon: 'check',
-    tone: 'blue',
-    badge: (items) => items.filter((item) => item.status === 'revision').length,
     render: ({ items, status, openItem }) => <Review items={items} timezone={status.timezone} onOpen={openItem} />,
   },
   aprendizajes: {
     label: 'Aprendizajes',
-    icon: 'sparkle',
-    tone: 'yellow',
     render: ({ profile, openItem }) => <Learnings key={profile} profile={profile} onOpen={openItem} />,
   },
-  analitica: { label: 'Analítica', icon: 'chart', tone: 'pink', render: ({ profile }) => <Analytics key={profile} profile={profile} /> },
+  analitica: { label: 'Analítica', render: ({ profile }) => <Analytics key={profile} profile={profile} /> },
   perfiles: {
     label: 'Perfiles',
-    icon: 'users',
-    tone: 'teal',
     render: ({ status, place, go, openItem, boot, connection }) => (
       <Profiles
         open={place.profile}
@@ -151,8 +142,6 @@ export const VIEWS: Record<View, ViewSpec> = {
   },
   biblioteca: {
     label: 'Biblioteca',
-    icon: 'layout',
-    tone: 'purple',
     render: ({ go, library }) => (
       <Library
         scope={library.scope}
@@ -170,23 +159,12 @@ export const VIEWS: Record<View, ViewSpec> = {
   },
   automatizacion: {
     label: 'Automatización',
-    icon: 'bolt',
-    tone: 'indigo',
     render: ({ status, boot }) => <Automation status={status} onSaved={boot} />,
   },
-  ajustes: { label: 'Ajustes', icon: 'link', tone: 'blue', render: () => <Settings /> },
+  ajustes: { label: 'Credenciales', render: () => <Settings /> },
   servidor: {
     label: 'Servidor',
-    icon: 'server',
-    tone: 'gray',
     // Pedir los registros de una ejecución desde aquí abre su pestaña.
     render: ({ logs, openRun, refresh, showLogs }) => <Server key={logs ? JSON.stringify(logs) : ''} logs={logs} onOpenRun={openRun} onChanged={refresh} onShowLogs={showLogs} />,
   },
 };
-
-/** El menú lateral. */
-export const NAV: { group: string; views: View[] }[] = [
-  { group: 'Contenido', views: ['principal', 'calendario', 'revision', 'aprendizajes', 'analitica'] },
-  { group: 'Biblioteca', views: ['perfiles', 'biblioteca'] },
-  { group: 'Sistema', views: ['automatizacion', 'ajustes', 'servidor'] },
-];

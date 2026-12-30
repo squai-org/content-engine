@@ -10,31 +10,28 @@ import './Publicacion.css';
 type Props = {
   card: PublicationCard;
   profile: string;
-  /** Si su panel está abierto: la tarjeta lo marca. */
-  opened: boolean;
   onOpen: OpenPiece;
   onDone: () => void;
 };
 
 /**
  * Una publicación en el hilo, de principio a fin: el nombre, dónde y cuándo sale y en qué va. El archivo, los textos y
- * la confirmación están en el panel de la derecha. Tarjeta en línea del kit (`IATarjetas`) o, cuando no pide nada, la
+ * la confirmación están en el detalle de la pieza. Tarjeta en línea del kit (`IATarjetas`) o, cuando no pide nada, la
  * clicable (`Tarjeta`).
  */
-export function Publicacion({ card, profile, opened, onOpen, onDone }: Props) {
+export function Publicacion({ card, profile, onOpen, onDone }: Props) {
   const { act, busy, failure } = useAct(onDone);
   const { step, badge: [word, tone], lines, over } = standing(card);
   const { item, title, image, proposal } = card;
-  const mark = opened ? ' sq-publicacion-abierta' : '';
   const when = shortDate(card);
   const where = spokenNetworks(card);
-  const open = () => onOpen(item, null, undefined, true);
+  const open = () => onOpen(item);
   const each = (action: 'cancel' | 'retry') => over.map(({ id }) => `/profiles/${profile}/assignments/${id}/${action}`);
 
   if (step === 'abrir') {
     return (
       <section className="sq-publicacion" aria-label={title}>
-        <button type="button" className={`sq-tarjeta sq-tarjeta-clicable${mark}`} aria-expanded={opened} onClick={open}>
+        <button type="button" className="sq-tarjeta sq-tarjeta-clicable" onClick={open}>
           <span className="sq-tarjeta-titulo">
             <Avatar name={title} image={image} />
             <span className="titulo-3">{title}</span>
@@ -50,7 +47,7 @@ export function Publicacion({ card, profile, opened, onOpen, onDone }: Props) {
     );
   }
   return (
-    <section className={`sq-tarjeta sq-publicacion${mark}`} aria-label={title}>
+    <section className="sq-tarjeta sq-publicacion" aria-label={title}>
       <div className="sq-tarjeta-titulo">
         <Avatar name={title} image={image} />
         <h3 className="titulo-3">{title}</h3>
@@ -103,7 +100,7 @@ export function Publicacion({ card, profile, opened, onOpen, onDone }: Props) {
       )}
       {step === 'confirmar' && proposal && (
         <div className="sq-tarjeta-acciones">
-          <Boton tone="principal" aria-expanded={opened} onClick={open}>
+          <Boton tone="principal" onClick={open}>
             Revisar
           </Boton>
           <Boton disabled={busy} onClick={() => act([`/profiles/${profile}/proposals/${proposal.id}/discard`])}>

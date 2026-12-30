@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { api, type ConversationSummary } from '../api.ts';
+import { Icono } from './Icono.tsx';
 
 /** Cuántas se ven antes de pedirlas todas. */
 const FIRST = 6;
 
 const STATUS: Record<ConversationSummary['status'], string> = { pendiente: 'En curso', fallido: 'Sin respuesta', respondido: '' };
 
-/** Las conversaciones que la persona abrió aparte de Principal. Se vuelven a pedir cuando cambia algo de `changes`. */
+/** Las conversaciones que la persona abrió aparte de Estudio. Se vuelven a pedir cuando cambia algo de `changes`. */
 export function useConversations(profile: string | null, ...changes: unknown[]): ConversationSummary[] {
   const [known, setKnown] = useState<{ profile: string; threads: ConversationSummary[] } | null>(null);
   useEffect(() => {
@@ -24,32 +25,32 @@ export function useConversations(profile: string | null, ...changes: unknown[]):
 }
 
 type Props = {
-  threads: ConversationSummary[];
+  profile: string;
   /** La que está abierta. */
   current?: string;
+  /** Al cambiar, la lista se vuelve a pedir. */
+  pulse: unknown;
   onThread: (id: string) => void;
-  onNew: () => void;
 };
 
-/** La lista del menú: la misma fila de las vistas, sin ícono. */
-export function Conversaciones({ threads, current, onThread, onNew }: Props) {
+/** Los chats de un perfil, dentro de su carpeta del menú. */
+export function Conversaciones({ profile, current, pulse, onThread }: Props) {
+  const threads = useConversations(profile, pulse, current);
   const [all, setAll] = useState(false);
   return (
     <>
       {threads.slice(0, all ? undefined : FIRST).map(({ id, title, status }) => (
-        <button key={id} type="button" className={`nav-item${id === current ? ' active' : ''}`} aria-current={id === current ? 'page' : undefined} onClick={() => onThread(id)}>
-          <span className="nav-label">{title}</span>
-          {STATUS[status] && <span className="nav-note">{STATUS[status]}</span>}
+        <button key={id} type="button" className="sq-menu-item sq-menu-chat" title={title} aria-current={id === current ? 'page' : undefined} onClick={() => onThread(id)}>
+          <Icono name="chat" />
+          <span className="sq-menu-texto">{title}</span>
+          {STATUS[status] && <span className="sq-menu-nota nota">{STATUS[status]}</span>}
         </button>
       ))}
       {threads.length > FIRST && (
-        <button type="button" className="nav-item nav-quiet" aria-expanded={all} onClick={() => setAll(!all)}>
-          <span className="nav-label">{all ? 'Ver menos' : `Ver las ${threads.length}`}</span>
+        <button type="button" className="sq-menu-item sq-menu-chat" aria-expanded={all} onClick={() => setAll(!all)}>
+          <span className="sq-menu-texto">{all ? 'Ver menos' : `Ver los ${threads.length}`}</span>
         </button>
       )}
-      <button type="button" className="nav-item nav-quiet" onClick={onNew}>
-        <span className="nav-label">Nuevo chat</span>
-      </button>
     </>
   );
 }

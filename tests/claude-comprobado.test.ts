@@ -11,6 +11,7 @@ import { CHECKED_VERSION, installedVersion, versionNotice } from '../src/server/
 import { createStore } from '../src/server/db.ts';
 import { type AgentTrace, contextTokens, LimitReachedError, SessionLostError } from '../src/server/domain.ts';
 import { serveTools } from '../src/server/mcp.ts';
+import type { Mailbox } from '../src/server/work-messages.ts';
 import { saveByPerson } from '../src/server/memory.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
 import { claudeBin, emptyHome, fakeApi, realClaude, useFakeApi } from './claude-instalado.ts';
@@ -246,4 +247,54 @@ test('Claude Code real: con quien mira la respuesta llega lo que va escribiendo,
   assert.deepEqual(await ask({ onWriting: (writing) => written.push(writing) }), { listo: true });
   assert.deepEqual(written.at(-1), { kind: 'respuesta', block: 0, text: '{"listo":true}' });
   assert.equal(JSON.parse(api.requests[0]).thinking.display, 'updates');
+});
+
+/** Un buzón que guarda por dónde se entrega, y qué se leyó. */
+function letters(waiting: string[] = []) {
+  const read: string[] = [];
+  let deliver: Parameters<Mailbox['open']>[0] | null = null;
+  const mailbox: Mailbox = {
+    open(next) {
+      deliver = next;
+      for (const text of waiting) next({ key: text, text });
+      return () => { deliver = null; };
+    },
+    read: (key) => { read.push(key); },
+  };
+  return { mailbox, read, say: (text: string) => deliver?.({ key: text, text }), listening: () => deliver !== null };
+}
+
+test('Claude Code real: lo que la persona escribe mientras trabaja le llega entre un paso y otro, y se sabe cuándo lo leyó', realClaude, async (t) => {
+  const { home, root, write, ask } = producer();
+  write(join(root, 'nota.md'), 'x');
+  const { mailbox, read, say, listening } = letters(['ESTABA-ESPERANDO']);
+  const read2 = { name: 'Read', input: { file_path: join(root, 'nota.md') } };
+  const api = await fakeApi([read2, read2]);
+  useFakeApi(t, home, api);
+  const heard: string[][] = [];
+  const output = await ask({
+    mailbox, session: { resume: null },
+    onEvent: ({ kind }) => {
+      if (kind !== 'tool') return;
+      heard.push([...read]);
+      if (heard.length === 1) say('SUBE-EL-TITULO');
+    },
+  });
+  assert.deepEqual(output, { listo: true });
+  assert.deepEqual(read, ['ESTABA-ESPERANDO', 'SUBE-EL-TITULO']);
+  assert.doesNotMatch(api.requests[0], /SUBE-EL-TITULO/);
+  assert.match(api.requests.at(-1) ?? '', /ESTABA-ESPERANDO[\s\S]*SUBE-EL-TITULO/);
+  assert.equal(listening(), false, 'al responder ya no recibe');
+});
+
+test('Claude Code real: lo que llega cuando ya respondía lo hace responder otra vez, con el costo de las dos', realClaude, async (t) => {
+  const { home, ask } = producer();
+  const { mailbox, read, say } = letters();
+  const api = await fakeApi([]);
+  useFakeApi(t, home, api);
+  const used: { turns: number; output_tokens: number }[] = [];
+  const output = await ask({ mailbox, onUsage: (usage) => used.push(usage), onEvent: ({ kind }) => { if (kind === 'tool' && !read.length) say('LLEGO-TARDE'); } });
+  assert.deepEqual([output, read, api.requests.length], [{ listo: true }, ['LLEGO-TARDE'], 2]);
+  assert.match(api.requests[1], /LLEGO-TARDE/);
+  assert.deepEqual([used.length, used[0].output_tokens], [1, 2]);
 });

@@ -1,6 +1,6 @@
 /**
  * La versión de Claude Code con que se comprobó la app (`deploy/claude-code.version`). El instalador pone esa. Con otra la
- * app sigue funcionando sin subagentes, porque su herencia de permisos se comprobó en esa. Las sesiones, las skills y la
+ * app sigue funcionando sin subagentes y sin poder escribirle a quien trabaja, porque las dos cosas se comprobaron en esa. Las sesiones, las skills y la
  * memoria tienen su propio aviso si fallan: una sesión perdida se rehace y una memoria ajena corta la ejecución.
  */
 import { execFile } from 'node:child_process';
@@ -11,6 +11,11 @@ export const CHECKED_VERSION = readFileSync(new URL('../../deploy/claude-code.ve
 
 const known = new Map<string, Promise<string | null>>();
 
+/** La última que respondió; sin preguntar todavía, undefined. */
+let last: string | null | undefined;
+/** Si ya se sabe que la instalada no es la comprobada. */
+export const unchecked = (): boolean => last !== undefined && last !== CHECKED_VERSION;
+
 /** La versión instalada; null si no se pudo leer. Se pregunta una vez por ejecutable. */
 export function installedVersion(bin: string): Promise<string | null> {
   let version = known.get(bin);
@@ -18,7 +23,10 @@ export function installedVersion(bin: string): Promise<string | null> {
     version = promisify(execFile)(bin, ['--version'], { timeout: 30_000 }).then(({ stdout }) => /\d+\.\d+\.\d+/.exec(stdout)?.[0] ?? null, () => null);
     known.set(bin, version);
     // Un ejecutable que todavía no responde se vuelve a preguntar.
-    void version.then((found) => found ?? known.delete(bin));
+    void version.then((found) => {
+      last = found;
+      if (!found) known.delete(bin);
+    });
   }
   return version;
 }
@@ -27,4 +35,4 @@ export function installedVersion(bin: string): Promise<string | null> {
 export const versionNotice = (version: string | null): string | null =>
   version === CHECKED_VERSION
     ? null
-    : `Claude Code instalado: ${version ?? 'no responde'}. La app se comprobó con ${CHECKED_VERSION}: los agentes trabajan sin subagentes hasta instalar esa o comprobar la nueva con «npm run comprobar-claude».`;
+    : `Claude Code instalado: ${version ?? 'no responde'}. La app se comprobó con ${CHECKED_VERSION}: los agentes trabajan sin subagentes y no se les puede escribir mientras tanto hasta instalar esa o comprobar la nueva con «npm run comprobar-claude».`;

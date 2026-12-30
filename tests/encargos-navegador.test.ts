@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { Executor, ExecutorInput } from '../src/server/agents.ts';
 import { proposal, useTool } from './support.ts';
-import { openApp, options, step } from './web-support.ts';
+import { closePiece, openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -71,9 +71,9 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   };
   await say('Para implementación');
   const working = runs();
-  await step('el encargo está en marcha', 'En curso', async () => (await textOf(page, 'Idea nueva')())[1]);
+  await step('el encargo está en marcha', true, async () => (await textOf(page, 'Idea nueva')())[1].startsWith('En curso'));
   await page.reload();
-  await step('al recargar sigue ahí', 'En curso', async () => (await textOf(page, 'Idea nueva')())[1]);
+  await step('al recargar sigue ahí', true, async () => (await textOf(page, 'Idea nueva')())[1].startsWith('En curso'));
   release();
   await working;
   await step('la idea trae qué usó y por qué', ['Contar una sola vez', 'Lista', 'Muestra el problema que pediste.', true, true], async () => {
@@ -86,10 +86,12 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   await page.emulateMedia({ colorScheme: 'light' });
 
   await card(page, 'Contar una sola vez').getByRole('button', { name: 'Abrir pieza' }).click();
+  await page.getByRole('dialog', { name: 'Contar una sola vez' }).getByRole('button', { name: 'Abrir pieza' }).click();
   await page.getByText('Origen de la idea').click();
   await step('la pieza explica de dónde salió', true, () => page.getByText('Dice de qué habla el perfil').last().isVisible());
   await shot(page, '04-origen');
   await page.keyboard.press('Escape');
+  await closePiece(page);
 
   // Producir espera la confirmación. La pieza quieta: su preproducción automática no compite con la prueba.
   const piece = ctx.store.createItem({ title: 'Pieza por producir', format: 'post', profile_id: 'squai' });
@@ -109,7 +111,7 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   // La idea de antes ya está en la fila: sus textos van primero.
-  await step('se ejecuta una sola vez', ['Espera turno', 'Empieza cuando termine «Contar una sola vez».', 1], async () => [...(await textOf(page, title)()).slice(1, 3), productions()]);
+  await step('se ejecuta una sola vez', ['Espera turno · Empieza cuando termine «Contar una sola vez».', 1], async () => [(await textOf(page, title)())[1], productions()]);
 
   // Si la pieza cambia antes de confirmar, no se ejecuta y se explica.
   const other = ctx.store.createItem({ title: 'Pieza que cambia', format: 'post', profile_id: 'squai' });

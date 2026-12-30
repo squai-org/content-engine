@@ -101,12 +101,12 @@ _Avoid_: hook (en prosa), trigger, disparador, regla automática
 
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render. El orden de la memoria va por el suyo.
-La pestaña Ejecuciones de Servidor muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo. La persona sigue lo suyo en el **trabajo**.
+La pestaña Ejecuciones de Servidor muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo. La persona sigue lo suyo en **Tareas**.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
-**Trabajo**:
-Lo que corre aparte del chat para un perfil, como lo ve la persona en el panel de la derecha: producir o ajustar una pieza, un **encargo**, el plan o el informe de la semana. Es uno solo aunque la cola lo corra varias veces, y dice qué hace ahora, cuánto lleva, qué ya hizo y, si espera turno, detrás de qué va. En el hilo lo muestra una tarjeta corta que abre su detalle. Se detiene y se repite desde ahí. No guarda nada: se arma con sus **ejecuciones**. Ver [ADR 0026](docs/adr/0026-el-trabajo-junto-al-chat.md).
-_Avoid_: tarea, job, proceso, subejecución
+**Tarea**:
+Lo que un perfil tiene pendiente o en marcha, como lo ve la persona en el panel Tareas: una pieza que la espera, producirla o ajustarla, un **encargo**, el plan o el informe de la semana. Es una sola aunque la cola la corra varias veces. Dice qué hace ahora, cuánto lleva, qué ya hizo y, si espera turno, detrás de qué va. En el hilo la muestra una tarjeta corta que la abre. Por dentro es un chat: mientras alguien trabaja en ella se le escribe a él, y si no, al coordinador. Se detiene y se repite desde ahí. No guarda nada: se arma con sus **ejecuciones**. En el código se llama `Work`. Ver [ADR 0026](docs/adr/0026-el-trabajo-junto-al-chat.md) y [ADR 0031](docs/adr/0031-composicion-en-tres-paneles.md).
+_Avoid_: trabajo (salvo lo que hace un agente), job, proceso, subejecución
 
 **Llamada a la acción**:
 Lo que una pieza le pide al lector, o nada. La decide el agente con la skill `llamada-a-la-accion` del perfil, según la estrategia, la red y el formato, y va escrita en el copy y en la composición como cualquier otro texto: la app no la exige, no la corrige y no la guarda aparte. Una pieza publicada lleva además las conversaciones o inscripciones que generó, que se cargan a mano.
@@ -175,9 +175,9 @@ Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas c
 Un hilo del chat de un perfil, con su título, sus mensajes y las piezas y los recursos que cada mensaje cita, con la versión que tenían al enviarlo. Es de un solo perfil y se guarda en la base de datos: la sesión de Claude solo ahorra trabajo, y si falta o quedó vieja el hilo se reconstruye desde lo guardado. Que cambie una pieza no la deja vieja: el coordinador recibe solo esa. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
-**Principal**:
-La conversación fija de un perfil con el coordinador. Está desde el primer día, no termina y no aparece entre las demás. Lo que espera a la persona se ve a su lado, en el panel del **trabajo**. Ver [ADR 0027](docs/adr/0027-principal-es-una-conversacion-fija.md).
-_Avoid_: inicio, chat general
+**Estudio**:
+La conversación fija de un perfil con el coordinador. Está desde el primer día, no termina y no aparece entre las demás. En el menú lleva cuántas **tareas** esperan a la persona. En la URL y en el código su nombre es `principal`. Ver [ADR 0027](docs/adr/0027-principal-es-una-conversacion-fija.md) y [ADR 0031](docs/adr/0031-composicion-en-tres-paneles.md).
+_Avoid_: Principal, inicio, chat general
 
 **Actividad de una respuesta**:
 Lo que el hilo muestra mientras el coordinador responde: qué hace ahora, los **pasos** que ya dio con lo que encontró en cada uno, las **notas** cortas que dice entre uno y otro y la respuesta a medida que la escribe. Un paso existe porque una herramienta de la app corrió; ningún avance se calcula. Al responder queda cerrada en una línea sobre la respuesta, y si se detiene o falla dice en qué quedó. Su razonamiento no se muestra. Ver [ADR 0015](docs/adr/0015-actividad-en-vivo-del-chat.md) y [ADR 0023](docs/adr/0023-trabajo-de-la-ia-y-respuesta.md).
@@ -204,7 +204,7 @@ Un trabajo que el coordinador delega en un especialista desde un mensaje, como p
 _Avoid_: tarea, subagente
 
 **Subagente**:
-Alguien a quien un agente le pide ayuda dentro de su misma ejecución, como el crítico o quien busca una foto. Comparte su presupuesto y termina con ella. En el detalle del **trabajo** tiene su propia fila: qué le pidieron, qué hizo y con qué volvió. Solo se mira. Ver [ADR 0028](docs/adr/0028-subagentes-en-el-trabajo.md).
+Alguien a quien un agente le pide ayuda dentro de su misma ejecución, como el crítico o quien busca una foto. Comparte su presupuesto y termina con ella. Dentro de la **tarea** tiene su propia fila, que se abre como un chat: qué le pidieron, qué hizo y con qué volvió. Lo que se escribe ahí le llega a quien lo dirige. Ver [ADR 0028](docs/adr/0028-subagentes-en-el-trabajo.md) y [ADR 0031](docs/adr/0031-composicion-en-tres-paneles.md).
 _Avoid_: encargo, ayudante
 
 **Investigación**:

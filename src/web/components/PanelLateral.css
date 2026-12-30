@@ -1,18 +1,10 @@
-/* Panel lateral del kit (`PanelLateral`). */
+/* Panel lateral del kit (`PanelLateral`). Su ancho lo da la persona con el borde. */
 .sq-panel {
-  position: static;
   display: flex;
-  box-sizing: border-box;
-  flex: none;
   flex-direction: column;
-  width: 340px;
-  max-width: none;
-  height: auto;
-  max-height: none;
-  margin: 0;
-  padding: 0;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
-  border: 0;
   border-radius: var(--radio-28);
   background: var(--vidrio);
   -webkit-backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
@@ -20,31 +12,12 @@
   color: var(--texto-1);
 }
 
-.sq-panel:focus {
-  outline: none;
-}
-
-/* El contenido se encoge y cada uno queda en su superficie, separados. */
-.content:has(> .sq-panel) {
-  flex-direction: row;
-  gap: var(--espacio-16);
-  border-color: transparent;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-
-.content:has(> .sq-panel) > .sq-chat {
-  overflow: hidden;
-  border-radius: var(--radio-28);
-  background: var(--material);
-}
-
 .sq-panel-cabecera {
   display: flex;
-  align-items: flex-start;
+  flex: none;
+  align-items: center;
   gap: var(--espacio-8);
-  padding: var(--espacio-16) var(--espacio-12) var(--espacio-8) var(--espacio-24);
+  padding: var(--espacio-12) var(--espacio-12) 0 var(--espacio-24);
 }
 
 .sq-panel-con-volver {
@@ -54,84 +27,58 @@
 .sq-panel-cabecera > h2 {
   flex: 1;
   min-width: 0;
-  margin: var(--espacio-4) 0 0;
-  overflow-wrap: anywhere;
-}
-
-.sq-panel-cabecera > .sq-insignia {
-  margin-top: var(--espacio-8);
-}
-
-.sq-panel-cerrar,
-.sq-panel-cerrar:hover {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radio-capsula);
-  background: transparent;
-  box-shadow: none;
-  color: var(--texto-2);
-}
-
-.sq-panel-cerrar:hover {
-  background: var(--relleno-2);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sq-panel-contenido {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--espacio-16);
+  gap: var(--espacio-12);
   min-height: 0;
-  padding: var(--espacio-8) var(--espacio-24) var(--espacio-24);
+  padding: var(--espacio-24) var(--espacio-24) var(--espacio-24);
   overflow: hidden auto;
   overscroll-behavior: contain;
+  scrollbar-color: var(--relleno-1) transparent;
+  scrollbar-width: thin;
 }
 
-.sq-panel-acciones {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--espacio-8);
-  padding: var(--espacio-12) var(--espacio-16) max(var(--espacio-16), env(safe-area-inset-bottom));
+.sq-panel-contenido > * {
+  flex: none;
 }
 
-@media (max-width: 900px) {
+.sq-panel-pie {
+  flex: none;
+  padding: 0 var(--espacio-12) max(var(--espacio-12), env(safe-area-inset-bottom));
+}
+
+@media (max-width: 1023px) {
   .sq-panel {
     position: fixed;
-    inset: 0 0 0 auto;
-    width: min(440px, 100%);
-    height: 100dvh;
+    inset: var(--espacio-12) var(--espacio-12) var(--espacio-12) auto;
+    z-index: 5;
+    width: min(420px, calc(100% - var(--espacio-24)));
     background: var(--material-ventana);
     -webkit-backdrop-filter: blur(var(--desenfoque-material));
     backdrop-filter: blur(var(--desenfoque-material));
   }
-
-  .sq-panel::backdrop {
-    background: var(--velo);
-    -webkit-backdrop-filter: blur(var(--desenfoque-velo));
-    backdrop-filter: blur(var(--desenfoque-velo));
-  }
-
-  /* Detrás del panel el chat no se mueve: al cerrarlo está donde estaba. */
-  .content:has(> .sq-panel) {
-    gap: 0;
-  }
 }
 
-@media (max-width: 679px) {
+/* En el teléfono es una pestaña más: ocupa la pantalla y se sale con las de abajo. */
+@media (max-width: 600px) {
   .sq-panel {
+    inset: 0 0 var(--sq-pestanas) 0;
     width: 100%;
     border-radius: 0;
-    background: var(--fondo-base);
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
-  .sq-panel-cerrar {
-    width: 44px;
-    height: 44px;
+  .sq-panel-cierra {
+    display: none;
   }
 }

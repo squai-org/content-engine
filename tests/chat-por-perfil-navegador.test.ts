@@ -102,8 +102,9 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
 
   await enter(page, '/?vista=principal&perfil=squai');
 
-  await step('pendientes del perfil', 'solo la pieza de Squai', async () => {
-    await page.getByRole('heading', { name: 'Principal' }).waitFor();
+  await step('pendientes del perfil', 'solo la pieza de Squai, y el menú dice cuántas esperan', async () => {
+    await page.getByRole('heading', { name: 'Estudio' }).waitFor();
+    await page.getByRole('navigation').getByRole('button', { name: 'Estudio, 1 te espera' }).waitFor();
     await waiting().getByRole('button', { name: /^Pieza de Squai/ }).waitFor();
     assert.equal(await page.getByText('Pieza de Lago').count(), 0);
   });
@@ -206,11 +207,11 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
   };
 
   await step('escritorio en oscuro', 'el hilo largo cabe en el ancho y su final queda libre', () => longThread('dark', 'hilo'));
-  await step('siempre el mismo hilo', 'todo quedó en Principal, y un tema aparte se abre desde el menú y no se mezcla', async () => {
+  await step('siempre el mismo hilo', 'todo quedó en Estudio, y un tema aparte se abre desde la carpeta del perfil y no se mezcla', async () => {
     assert.equal(new URL(page.url()).searchParams.get('hilo'), null);
     assert.equal(ctx.store.conversations.list('squai').length, 0);
     const menu = page.getByRole('navigation');
-    await menu.getByRole('button', { name: 'Nuevo chat' }).click();
+    await menu.getByRole('button', { name: 'Nuevo chat en Squai' }).click();
     await box().fill('Otro tema');
     await box().press('Enter');
     await page.getByText('En cola para responder').waitFor();
@@ -218,7 +219,7 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
     await page.getByRole('log').getByText('Punto 40 de la respuesta.').waitFor();
     await menu.getByRole('button', { name: /^Otro tema/ }).waitFor();
     await shot('conversaciones-en-el-menu');
-    await menu.getByRole('button', { name: 'Principal' }).click();
+    await menu.getByRole('button', { name: /^Estudio/ }).click();
     await page.getByRole('log').getByText('¿Y mañana?').waitFor();
     assert.equal(await page.getByRole('log').getByText('Otro tema').count(), 0);
   });
@@ -227,10 +228,10 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
     await page.goto(`${origin}/?vista=chat&perfil=lago&hilo=principal-squai`);
     await page.getByRole('alert').getByText('No existe esa conversación.').waitFor();
     assert.equal(await page.getByText('¿Qué falta?').count(), 0);
-    await page.getByRole('button', { name: 'Volver a Principal' }).click();
-    await page.getByRole('heading', { name: 'Principal' }).waitFor();
+    await page.getByRole('navigation').getByRole('button', { name: /^Estudio/ }).click();
+    await page.getByRole('heading', { name: 'Estudio' }).waitFor();
     await page.getByRole('heading', { name: 'Sin mensajes' }).waitFor();
-    assert.equal(await page.getByRole('button', { name: /^Otro tema/ }).count(), 0);
+    assert.equal(await page.getByRole('region', { name: 'Chats de Lago' }).getByRole('button', { name: /^Otro tema/ }).count(), 0);
   });
 
   page = await open({ viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
@@ -238,9 +239,9 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
 
   await step('móvil, oscuro y tacto', 'el hilo se abre con un toque, cabe en el ancho y el final queda libre', async () => {
     await shot('principal-movil-oscuro');
-    await page.getByRole('button', { name: 'Conversaciones' }).tap();
+    await page.getByRole('button', { name: 'Mostrar el menú' }).tap();
     await shot('conversaciones-movil-oscuro');
-    await page.getByRole('dialog', { name: 'Conversaciones' }).getByRole('button', { name: /^Otro tema/ }).tap();
+    await page.getByRole('dialog', { name: 'Perfiles y chats' }).getByRole('button', { name: /^Otro tema/ }).tap();
     await page.getByRole('log').waitFor();
     await endIsClear();
     await narrowEnough();

@@ -121,7 +121,7 @@ for (const [kind, { seed, label }] of Object.entries(KINDS)) {
     await work();
     await step('un solo video, con una sola aprobación', FINISHED, finished(id));
     await press('Revisar video').click();
-    await step('y se abre junto al hilo', true, () => page.getByRole('dialog', { name: TITLE }).isVisible());
+    await step('y se abre en el lugar del hilo', true, () => page.getByRole('dialog', { name: TITLE }).isVisible());
   });
 
   test(`${kind}: el video subido antes de aprobar se reutiliza y aprobar lo produce directo`, options, async (t) => {

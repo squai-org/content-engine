@@ -35,7 +35,7 @@ test('Principal se abre vacía antes del primer mensaje, sin guardar nada', asyn
   const { ctx, api } = await scene();
   const { status, body } = await api('GET', MAIN);
   assert.equal(status, 200);
-  assert.deepEqual(body, { id: 'principal-squai', profile_id: 'squai', title: 'Principal', earlier: 0, messages: [] });
+  assert.deepEqual(body, { id: 'principal-squai', profile_id: 'squai', title: 'Estudio', earlier: 0, messages: [] });
   assert.equal(ctx.store.conversations.get('squai', 'principal-squai'), null);
 });
 

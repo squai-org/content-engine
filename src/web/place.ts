@@ -19,21 +19,21 @@ export type View = (typeof VIEW_IDS)[number];
 /** Dónde está el usuario. Es lo que guarda la URL: recargar, compartir el enlace o volver atrás llevan al mismo sitio. */
 export type Place = {
   view: View;
-  /** El perfil activo en Principal y en el chat, el abierto en Perfiles, el filtro del Calendario o el ámbito de la Biblioteca (`general` o un perfil). */
+  /** El perfil activo en Estudio y en el chat, el abierto en Perfiles, el filtro del Calendario o el ámbito de la Biblioteca (`general` o un perfil). */
   profile?: string;
   thread?: string;
   /** El mensaje del hilo que se busca. */
   message?: number;
-  /** La pieza abierta junto al chat. */
+  /** La pieza abierta en el centro, en el lugar de la vista. */
   piece?: string;
-  /** El trabajo que se mira junto al chat: su id, o `lista`. */
+  /** La tarea que se mira en el panel de la derecha: su id, o `lista`. */
   work?: string;
   /** El día consultado en el Calendario (YYYY-MM-DD), y si se mira por semana en vez de por mes. */
   day?: string;
   week?: boolean;
 };
 
-/** La conversación fija de un perfil se ve en Principal, también con un enlace que la trata como un hilo más. */
+/** La conversación fija de un perfil se ve en Estudio (la vista `principal`), también con un enlace que la trata como un hilo más. */
 export function settled(place: Place): Place {
   if (place.view !== 'chat' || !place.profile || place.thread !== principalOf(place.profile)) return place;
   return { ...place, view: 'principal', thread: undefined };
@@ -57,7 +57,7 @@ export function parsePlace(search: string): Place {
   const work = id(params.get('trabajo'));
   const day = params.get('dia') ?? '';
   return settled({
-    view: VIEW_IDS.find((view) => view === asked) ?? 'calendario',
+    view: VIEW_IDS.find((view) => view === asked) ?? 'principal',
     profile: id(params.get('perfil')),
     thread: id(params.get('hilo')),
     ...(Number.isSafeInteger(message) && message > 0 && { message }),
