@@ -84,7 +84,7 @@ test('lo retirado se encuentra y se abre con su historial para recuperarlo', asy
   await say('¿Qué retiré?', ['buscar', { texto: 'sello' }]);
   assert.match(results.at(-1) ?? '', /componentes\/sello\.html/);
   assert.match(results.at(-1) ?? '', /retirado/);
-  await say('Ábrelo', ['abrir', { id: 'sistema:componentes/sello.html', desde: 0, numero: 1 }]);
+  await say('Ábrelo', ['abrir', { id: 'retirado:componentes/sello.html', desde: 0, numero: 1 }]);
   assert.match(results.at(-1) ?? '', /historial/);
   assert.match(results.at(-1) ?? '', />uno</);
 });
@@ -95,4 +95,55 @@ test('no se propone un componente que cite un recurso ajeno o inexistente', asyn
   const thread = await say('Usa la foto', ['proponer_cambio', change({ instruccion: component('Foto.', `<img src="recurso:${logo.id}-v1">`) })]);
   assert.deepEqual(await cards(thread), [], 'paso: pedir un componente con el recurso de otro perfil; esperado: sin tarjeta');
   assert.match(results.at(-1) ?? '', /Versión del recurso no encontrada en este perfil/);
+});
+
+test('el propio con nombre de uno General se retira y se recupera desde el chat sin tocar el General', async () => {
+  const { ctx, results, call, say, cards, decide } = await scene();
+  const general = () => ctx.workspace.files(null).read('componentes', 'sello.html') ?? '';
+  const read = async () => (await call('GET', path)).body.content as string;
+  const ask = async (text: string, fields: object) => (await cards(await say(text, ['proponer_cambio', change(fields)])))[0];
+  ctx.workspace.profile('squai').write('componentes', 'sello.html', component('Sello de Squai.', 'propio'), 'archivos');
+  ctx.workspace.files(null).write('componentes', 'sello.html', component('Sello común.', 'común'), 'archivos');
+  const retired = 'retirado:componentes/sello.html';
+
+  const out = await ask('Retira el sello', { borrar: true });
+  assert.ok(out, results.at(-1) + ' paso: retirar el propio; esperado: una tarjeta por confirmar');
+  await decide(out.id, 'confirm');
+  assert.match(await read(), />común</, 'paso: retirado el propio; esperado: rige el General');
+
+  await say('¿Qué retiré?', ['buscar', { texto: 'sello' }]);
+  assert.ok((results.at(-1) ?? '').includes(retired), results.at(-1));
+  await say('Ábrelo', ['abrir', { id: retired }]);
+  const opened = JSON.parse(results.at(-1) ?? '');
+  assert.deepEqual(opened.historial.map(({ numero }: { numero: number }) => numero), [1], 'paso: abrir lo retirado; esperado: su historial');
+  await say('Ábrelo', ['abrir', { id: retired, numero: 1 }]);
+  assert.match(results.at(-1) ?? '', />propio</);
+
+  const back = await ask('Recupera mi sello', { archivo: retired, restaurar: 1 });
+  assert.ok(back, results.at(-1) + ' paso: recuperar; esperado: una tarjeta por confirmar');
+  assert.match(back.summary.detail, /Solo afecta a Squai/);
+  assert.match(back.summary.detail, /Origen: componente retirado de Squai/);
+  assert.match(back.summary.components?.[0].content ?? '', />propio</);
+  assert.equal(back.summary.components?.[0].profile, 'squai');
+  await decide(back.id, 'confirm');
+  assert.match(await read(), />propio</);
+  assert.equal(general(), component('Sello común.', 'común'), 'paso: recuperar el propio; esperado: el General intacto');
+  assert.equal(ctx.workspace.files(null).versions('componentes', 'sello.html').length, 1);
+
+  // Desde un perfil, el General sigue sin poder retirarse.
+  await decide((await ask('Retíralo otra vez', { borrar: true })).id, 'confirm');
+  assert.equal(await ask('Retira también el común', { borrar: true }), undefined);
+  assert.match(results.at(-1) ?? '', /es General/);
+});
+
+test('lo retirado desde la Biblioteca se recupera desde el chat', async () => {
+  const { results, call, say, cards, decide, ctx } = await scene();
+  ctx.workspace.profile('squai').write('componentes', 'sello.html', component('Sello.', 'uno'), 'archivos');
+  assert.equal((await call('DELETE', path)).status, 200);
+  await say('¿Qué retiré?', ['buscar', { texto: 'sello' }]);
+  assert.ok((results.at(-1) ?? '').includes('retirado:componentes/sello.html'), 'paso: retirar en la Biblioteca; esperado: queda en el historial como retirado');
+  const back = (await cards(await say('Recupéralo', ['proponer_cambio', change({ restaurar: 1 })])))[0];
+  assert.ok(back, results.at(-1) + ' paso: recuperar lo retirado en la Biblioteca; esperado: una tarjeta por confirmar');
+  await decide(back.id, 'confirm');
+  assert.match((await call('GET', path)).body.content, />uno</);
 });

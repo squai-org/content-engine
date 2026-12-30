@@ -751,7 +751,10 @@ export function createApp(ctx: Context): Hono {
     if (scope.kind === 'manifiesto' && c.req.param('name') === MANIFEST) {
       throw new InputError('El manifiesto de contexto no se borra: edítalo.');
     }
-    scope.files.remove(scope.kind, c.req.param('name'));
+    const name = c.req.param('name');
+    // Un componente retirado se recupera desde el chat: queda en su historial.
+    if (scope.kind !== 'componentes') scope.files.remove(scope.kind, name);
+    else if (scope.files.read(scope.kind, name) !== null) scope.files.retire(scope.kind, name, 'archivos');
     return c.json({ ok: true });
   });
 

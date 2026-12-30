@@ -55,7 +55,8 @@ export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates',
 export type Kind = (typeof KINDS)[number];
 
 /** Un archivo del workspace, visto desde un perfil. */
-export type File = { kind: Kind; name: string };
+/** `own`: el del perfil aunque no exista y rija el General de su nombre, para recuperar lo retirado. */
+export type File = { kind: Kind; name: string; own?: boolean };
 export const fileKey = ({ kind, name }: File) => `${kind}/${name}`;
 
 /** El texto de una versión guardada, con saltos de Unix; falla si no está, si es un borrado o si no es texto. */
@@ -631,7 +632,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
    * templates, y las skills son solo las genéricas. Con `ownNewSkills`, una skill que todavía no existe se crea en el
    * perfil y no entre las genéricas.
    */
-  function files(profile: string | null, ownNewSkills = false) {
+  function files(profile: string | null, ownNewSkills = false, ownOnly = false) {
     const specs = specsFor(profile ?? SQUAI.id);
     const profileSkills = profile ? `${profileDir(profile)}/skills` : null;
 
@@ -658,7 +659,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     /** La carpeta de un archivo: en un tipo con General, la del perfil si lo tiene o si es nuevo; si no, la general. */
     function folderFor(spec: KindSpec, name: string): string {
-      if (!spec.general) return spec.dir;
+      if (!spec.general || ownOnly) return spec.dir;
       return ownFile(spec, name) || (!!profile && !existsSync(join(root, spec.general, name))) ? spec.dir : spec.general;
     }
 
@@ -1110,6 +1111,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   return {
     root,
     files,
+    /** Los archivos del perfil vistos desde donde se lee y se escribe `file`. */
+    filesFor: (profile: string, { own }: File) => files(profile, false, own),
     profile,
     createProfile,
     generalResources,
