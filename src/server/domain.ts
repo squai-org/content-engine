@@ -972,6 +972,8 @@ export type EditorialEntry = {
   value: string;
   state: 'migrado' | 'omitido' | 'pendiente';
   reason: string;
+  /** El archivo de la ficha que la persona eligió para un servicio, si no es el de su nombre. */
+  linked?: string;
   /** La ficha vigente de un servicio: su referencia, quién escribió esa versión y hasta cuándo valen sus datos. */
   sheet?: { ref: string; version: number; origin: VersionOrigin; at: string; valid_until: string[] };
 };
