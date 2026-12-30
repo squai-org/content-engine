@@ -23,6 +23,10 @@ type Props = {
   /** Abajo, con una sola principal. */
   actions?: ReactNode;
   onClose: () => void;
+  /** Vuelve a lo que se miraba antes en el mismo panel. */
+  onBack?: () => void;
+  /** Se abrió sin que la persona lo pidiera: el foco se queda donde estaba. */
+  quiet?: boolean;
   children: ReactNode;
 };
 
@@ -30,14 +34,16 @@ type Props = {
  * Panel lateral del kit: el detalle de algo sin salir de la vista. Junto al contenido, que sigue usable; en pantallas
  * pequeñas, encima de él. Al abrir recibe el foco y al cerrar lo devuelve a lo que lo abrió.
  */
-export function PanelLateral({ title, badge, actions, onClose, children }: Props) {
+export function PanelLateral({ title, badge, actions, onClose, onBack, quiet = false, children }: Props) {
   const panel = useRef<HTMLDialogElement>(null);
   const narrow = useNarrow();
   const opener = useRef<Element>(null);
 
   useLayoutEffect(() => {
     opener.current = document.activeElement;
+    const node = panel.current;
     return () => {
+      if (quiet && !node?.contains(document.activeElement)) return;
       if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus({ preventScroll: true });
     };
   }, []);
@@ -45,8 +51,10 @@ export function PanelLateral({ title, badge, actions, onClose, children }: Props
     const node = panel.current;
     if (!node) return;
     if (narrow) node.showModal();
+    // `show()` siempre mueve el foco; el atributo, no.
+    else if (quiet) node.open = true;
     else node.show();
-    node.focus({ preventScroll: true });
+    if (!quiet) node.focus({ preventScroll: true });
     return () => node.close();
   }, [narrow]);
 
@@ -68,7 +76,12 @@ export function PanelLateral({ title, badge, actions, onClose, children }: Props
         onClose();
       }}
     >
-      <div className="sq-panel-cabecera">
+      <div className={`sq-panel-cabecera${onBack ? ' sq-panel-con-volver' : ''}`}>
+        {onBack && (
+          <button type="button" className="sq-panel-cerrar" aria-label="Volver" onClick={onBack}>
+            <Icono name="volver" size={20} />
+          </button>
+        )}
         <h2 className="titulo-3">{title}</h2>
         {badge}
         <button type="button" className="sq-panel-cerrar" aria-label="Cerrar panel" onClick={onClose}>

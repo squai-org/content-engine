@@ -26,3 +26,10 @@ test('la vuelta de conectar una cuenta abre el perfil que la conectó', () => {
   assert.deepEqual(parsePlace('?conexion=ok&profile=ana-ruiz'), { view: 'perfiles', profile: 'ana-ruiz', thread: undefined });
   assert.equal(parsePlace('?conexion=error&motivo=x').profile, 'squai');
 });
+
+test('el trabajo que se mira junto al chat queda en la URL', () => {
+  const place = { view: 'chat', profile: 'squai', thread: 'h-12', work: 'pieza-7f3a' } as const;
+  assert.equal(placeHref(place, '/'), '/?vista=chat&perfil=squai&hilo=h-12&trabajo=pieza-7f3a');
+  assert.deepEqual(parsePlace('?vista=chat&perfil=squai&hilo=h-12&trabajo=pieza-7f3a'), place);
+  assert.equal(parsePlace('?vista=chat&trabajo=../jobs').work, undefined);
+});

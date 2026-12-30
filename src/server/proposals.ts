@@ -24,6 +24,7 @@ import * as profiles from './profiles.ts';
 import { useRecording } from './recordings.ts';
 import { saveResource } from './resource-saving.ts';
 import { confirmOutput, publicationOf } from './scheduling.ts';
+import { ofPiece } from './work.ts';
 import { channelOfPiece } from './texts.ts';
 import { changeVoice } from './voiceover.ts';
 
@@ -384,5 +385,5 @@ export function card(ctx: Context, proposal: ActionProposal): Card {
   // Una vez decidida vale la fecha de la pieza, que se pudo mover después.
   const offered = !item || status === 'propuesta' || status === 'confirmando';
   const publication = kind === 'publicar' && item_id ? publicationOf(ctx, profile_id, item_id, offered ? (proposal.payload as { at: string }).at : null) : null;
-  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work, worked: status === 'confirmada' && !!ACTION_KINDS[kind]?.tracksPiece, publication };
+  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work, progress: item && work?.busy ? ofPiece(ctx, item) : null, worked: status === 'confirmada' && !!ACTION_KINDS[kind]?.tracksPiece, publication };
 }

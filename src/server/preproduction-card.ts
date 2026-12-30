@@ -9,6 +9,7 @@ import { cardPiece, durationKey, guionText, InputError, type Item, type Message,
 import * as lifecycle from './lifecycle.ts';
 import { requirePiece } from './pieces.ts';
 import { asksPreproduction, reviewable } from './proposals.ts';
+import * as work from './work.ts';
 
 type Origin = { profile_id: string; conversation_id: string; message_id: number };
 
@@ -32,14 +33,6 @@ function stage(ctx: Context, item: Item): PreproductionCard['status'] | null {
   return item.status === 'error' ? 'fallo' : null;
 }
 
-function progress(ctx: Context, item: Item): PreproductionCard['progress'] {
-  const job = ctx.store.latestJob(item.id);
-  if (job?.status !== 'running') return { waiting: job?.attempts ? 'reintento' : 'en-cola', percent: null };
-  // El render deja su avance como paso de la ejecución. Si el productor retoma la composición, deja otro paso encima.
-  const last = ctx.store.listJobEvents(job.id).findLast(({ kind }) => kind === 'step')?.name ?? '';
-  return { waiting: null, percent: Number(/^Render (\d+)%$/.exec(last)?.[1] ?? NaN) || null };
-}
-
 export function card(ctx: Context, item: Item): PreproductionCard | null {
   const status = stage(ctx, item);
   if (!status) return null;
@@ -58,7 +51,7 @@ export function card(ctx: Context, item: Item): PreproductionCard | null {
     version: createHash('sha256').update(JSON.stringify(shown)).digest('hex').slice(0, 16),
     status,
     ...shown,
-    progress: status === 'escribiendo' || status === 'produciendo' ? progress(ctx, item) : null,
+    progress: status === 'escribiendo' || status === 'produciendo' ? work.ofPiece(ctx, item) : null,
     error: status === 'fallo' ? item.error : null,
     copy: status === 'lista' ? reviewable(ctx, item) : null,
   };

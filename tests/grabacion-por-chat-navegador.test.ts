@@ -115,7 +115,7 @@ for (const [kind, { seed, label }] of Object.entries(KINDS)) {
     await shot(page, `224-${kind}-03-corte-oscuro`);
     cut = false;
     await press('Reintentar').click();
-    await step('la grabación pone a producir lo aprobado', ['produciendo', true, 0], async () => [item(id).status, await says('En curso'), await press('Subir grabación').count()]);
+    await step('la grabación pone a producir lo aprobado', ['produciendo', true, 0], async () => [item(id).status, await says('Espera turno'), await press('Subir grabación').count()]);
     assert.deepEqual(sent, ['0', '1', '2'], 'solo se manda lo que faltaba');
     await work();
     await step('un solo video, con una sola aprobación', FINISHED, finished(id));

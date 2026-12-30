@@ -6,10 +6,12 @@ import { Enlace } from './Enlace.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import { Muestra } from './Muestra.tsx';
 import { createLabel, Plan } from './Plan.tsx';
-import { Preproduccion } from './Preproduccion.tsx';
+import { Preproduccion, preproductionLabel } from './Preproduccion.tsx';
 import { Progreso } from './Progreso.tsx';
 import { Resultados } from './Resultados.tsx';
+import { ASSIGNMENT_NAME } from '../trabajo.ts';
 import { Eleccion, Selector } from './Selector.tsx';
+import { TarjetaDeTrabajo } from './Trabajo.tsx';
 import './Tarjetas.css';
 
 type Assignment = Extract<Card, { type: 'encargo' }>;
@@ -22,10 +24,6 @@ const ASSIGNMENT_STATUS: Record<Assignment['status'], [string, Tono]> = {
   fallido: ['Falló', 'error'],
   cancelado: ['Detenida', 'neutra'],
 };
-/** Cómo se llama en el hilo lo que se encargó, mientras no tiene título propio. */
-const ASSIGNMENT_NAME: Record<string, string> = {
-  'guion-youtube': 'Selección de tomas', 'corte-youtube': 'Vista previa del montaje', 'final-youtube': 'Video final de YouTube',
-  idea: 'Idea nueva', texto: 'Texto nuevo', correccion: 'Otra versión del texto', investigacion: 'Investigación', plan: 'Plan de contenido' };
 /** Un plan no es una pieza: su estado va en masculino. */
 const PLAN_STATUS = { ...ASSIGNMENT_STATUS, hecho: ['Listo', 'exito'], cancelado: ['Detenido', 'neutra'] } satisfies typeof ASSIGNMENT_STATUS;
 const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
@@ -40,7 +38,7 @@ const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
 
 /** Si algo del hilo sigue avanzando sin la persona. */
 export const working = (card: Card) =>
-  card.type === 'preproduccion' ? card.progress !== null : card.type === 'encargo' ? card.status === 'pendiente' : card.type === 'propuesta' && (card.status === 'confirmando' || !!card.work?.busy);
+  card.type === 'preproduccion' ? card.status === 'escribiendo' || card.status === 'produciendo' : card.type === 'encargo' ? card.status === 'pendiente' : card.type === 'propuesta' && (card.status === 'confirmando' || !!card.work?.busy);
 
 /** Abre una pieza; con `copy`, en esa versión del texto de un canal, y con `beside`, siempre en el panel de la derecha. */
 export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, beside?: boolean) => void;
@@ -134,12 +132,26 @@ export function Usados({ used }: Pick<Assignment, 'used'>) {
   );
 }
 
-type Props = { card: Card; profile: string; onOpen: OpenPiece; onDone: () => void };
+type Props = {
+  card: Card;
+  profile: string;
+  /** El trabajo que está abierto en el panel. */
+  work: string | null;
+  /** Abre un trabajo en el panel. */
+  onWork: (id: string) => void;
+  onOpen: OpenPiece;
+  onDone: () => void;
+};
 
 /** Una tarjeta del hilo. Solo existen estas y la de una publicación (`Publicacion.tsx`): lo que escribe el agente llega como texto, nunca como interfaz. */
-export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
+export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }: Props) {
   const [marked, setMarked] = useState<number[]>([]);
   const [choice, setChoice] = useState<string | null>(null);
+  const underway = (card.type === 'propuesta' || card.type === 'preproduccion' || card.type === 'encargo') && card.progress;
+  if (underway) {
+    const label = card.type === 'propuesta' ? card.summary.title : card.type === 'preproduccion' ? preproductionLabel(card) : undefined;
+    return <TarjetaDeTrabajo work={underway} label={label} opened={opened === underway.id} onOpen={onWork} />;
+  }
   if (card.type === 'propuesta') {
     const { id, kind, summary, status, error, outcome, piece, copy, work } = card;
     const done = piece && work && !work.busy;

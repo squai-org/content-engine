@@ -7,7 +7,7 @@ import { Progreso } from './Progreso.tsx';
 import './Actividad.css';
 
 /** Los segundos del servidor, contados aquí entre un aviso y otro. */
-function useElapsed(seconds: number, live: boolean): number {
+export function useElapsed(seconds: number, live: boolean): number {
   const [count, setCount] = useState({ since: seconds, more: 0 });
   useEffect(() => {
     if (!live) return;
@@ -22,7 +22,7 @@ function useElapsed(seconds: number, live: boolean): number {
  * Lo que ya hizo, en el orden en que pasó: lo que dijo y los pasos que dio, con lo que encontró. El que está en curso se lee
  * arriba. `notes` llega después, de quien escribió un texto que se encargó aquí.
  */
-function Hecho({ steps, notes = [] }: { steps: ActivityStep[]; notes?: string[] }) {
+export function Hecho({ steps, notes = [] }: { steps: ActivityStep[]; notes?: string[] }) {
   const over = steps.filter(({ status }) => status !== 'en-curso');
   if (!over.length && !notes.length) return null;
   return (

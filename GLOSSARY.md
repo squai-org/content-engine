@@ -104,6 +104,10 @@ El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. La
 La vista Cola muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
+**Trabajo**:
+Lo que corre aparte del chat para un perfil, como lo ve la persona en el panel de la derecha: producir o ajustar una pieza, un **encargo**, el plan o el informe de la semana. Es uno solo aunque la cola lo corra varias veces, y dice qué hace ahora, cuánto lleva, qué ya hizo y, si espera turno, detrás de qué va. En el hilo lo muestra una tarjeta corta que abre su detalle. Se detiene y se repite desde ahí. No guarda nada: se arma con sus **ejecuciones**. Ver [ADR 0026](docs/adr/0026-el-trabajo-junto-al-chat.md).
+_Avoid_: tarea, job, proceso, subejecución
+
 **Llamada a la acción**:
 Lo que una pieza le pide al lector, o nada. La decide el agente con la skill `llamada-a-la-accion` del perfil, según la estrategia, la red y el formato, y va escrita en el copy y en la composición como cualquier otro texto: la app no la exige, no la corrige y no la guarda aparte. Una pieza publicada lleva además las conversaciones o inscripciones que generó, que se cargan a mano.
 _Avoid_: CTA (salvo la nota de la pieza), palabra de CTA, palabra clave
