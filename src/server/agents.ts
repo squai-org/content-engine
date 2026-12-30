@@ -1830,16 +1830,16 @@ function nativeVoiceBrief(voice?: Voice): string {
 /** Si la versión en pantalla de un video se compuso en una carpeta: corregirla es partir de ella. */
 const composedVersion = (ctx: Context, item: Item): boolean => item.iteration > 0 && compositionFolder(ctx.config).deliveredFile(item.id, item.iteration, ENTRY) !== null;
 
-/** El video que se corrige: manda lo que hay en la carpeta, y lo que se aprobó antes de producirlo es historia. */
+/** Los datos del video que se corrige. Qué se hace con ellos lo dice la skill de composición. */
 function currentVideoBrief(ctx: Context, item: Item, guion: string): string[] {
   const texts = compositionFolder(ctx.config).screenTexts(item.id, item.iteration);
   const proposal = proposalText(item.spec);
   return [
-    `La carpeta tiene la composición de la versión ${item.iteration}, la que la persona tiene en pantalla. Corrígela: no la rehagas desde el guion ni desde la propuesta, y deja igual lo que no piden las anotaciones.`,
-    texts.length ? `Lo que se lee en ella, en el orden del HTML:\n${texts.map((text) => `- ${text}`).join('\n')}` : '',
+    `Composición en la carpeta: la de la versión ${item.iteration}, que es la que la persona tiene en pantalla.`,
+    texts.length ? `Textos de esa composición, en el orden del HTML:\n${texts.map((text) => `- ${text}`).join('\n')}` : '',
     guion ? `Guion guardado. Puede haber quedado viejo: en lo que se lee, vale la composición.\n${guion}` : '',
-    proposal ? `Propuesta con que se aprobó la primera versión, solo como antecedente:\n${proposal}` : '',
-    keepsScript(item) ? 'La persona pidió conservar el guion: todo lo que se lee o se dice queda palabra por palabra, aunque una anotación o la referencia traiga otras palabras.' : '',
+    proposal ? `Propuesta con que se aprobó la primera versión:\n${proposal}` : '',
+    keepsScript(item) ? 'La persona pidió conservar el guion.' : '',
   ];
 }
 
@@ -2032,7 +2032,7 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
             const changed = reminded ? [] : lost();
             if (changed.length) {
               reminded = true;
-              const reminder = `La persona pidió conservar el guion y en la composición ya no se leen estos textos. Devuélvelos palabra por palabra, con el diseño nuevo:\n${changed.map((text) => `- ${text}`).join('\n')}`;
+              const reminder = `La persona pidió conservar el guion. Textos de la versión ${item.iteration} que ya no se leen en la composición:\n${changed.map((text) => `- ${text}`).join('\n')}`;
               log(run, 'step', 'Otro turno del productor', reminder);
               answer = await turn(reminder);
             }
