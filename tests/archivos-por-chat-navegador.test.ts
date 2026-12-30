@@ -59,8 +59,7 @@ test('Un archivo General se cambia y se restaura desde el chat, y un adjunto que
   await shot(page, '02-general-oscuro');
   await page.setViewportSize({ width: 390, height: 844 });
   await step('cabe en el teléfono', true, () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-  const box = await card(change).boundingBox();
-  assert.ok(box && box.height <= 844, `Un cambio largo no alarga la tarjeta: ${box?.height}`);
+  await step('un cambio largo no alarga la tarjeta', true, async () => (await card(change).boundingBox())!.height <= 844);
   await shot(page, '03-general-telefono');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: 'light' });

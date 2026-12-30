@@ -9,6 +9,8 @@ const chosen = (page: Page, label: 'Perfil') => async () => trigger(page, label)
 /** Cómo se ve la app: los controles nuevos y las vistas de antes tienen que coincidir. */
 const look = (page: Page) => async () =>
   page.evaluate(() => {
+    // Con el foco del teclado un botón invierte sus colores, y al cerrar un menú el foco vuelve a él un momento después.
+    (document.activeElement as HTMLElement).blur();
     const light = (element: Element) => {
       const [red, green, blue] = getComputedStyle(element).color.match(/[\d.]+/g)!.map(Number);
       return red + green + blue > 382;
@@ -104,8 +106,6 @@ test('referencia visual del selector en claro y oscuro, escritorio y móvil', op
       await capture(page, `selector-${device}-${theme}-abierto`);
       await page.keyboard.press('Escape');
       await step(`${device}, ${theme}: Escape lo cierra`, false, async () => page.getByRole('listbox', { name: 'Perfil' }).isVisible());
-      // Con el foco del teclado el botón invierte sus colores.
-      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
     }
   }
 });

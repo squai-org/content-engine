@@ -293,7 +293,17 @@ test('Claude Code real: lo que llega cuando ya respondía lo hace responder otra
   const api = await fakeApi([]);
   useFakeApi(t, home, api);
   const used: { turns: number; output_tokens: number }[] = [];
-  const output = await ask({ mailbox, onUsage: (usage) => used.push(usage), onEvent: ({ kind }) => { if (kind === 'tool' && !read.length) say('LLEGO-TARDE'); } });
+  // Una sola vez: puede haber otro evento antes de que se lea.
+  let said = false;
+  const output = await ask({
+    mailbox,
+    onUsage: (usage) => used.push(usage),
+    onEvent: ({ kind }) => {
+      if (kind !== 'tool' || said) return;
+      said = true;
+      say('LLEGO-TARDE');
+    },
+  });
   assert.deepEqual([output, read, api.requests.length], [{ listo: true }, ['LLEGO-TARDE'], 2]);
   assert.match(api.requests[1], /LLEGO-TARDE/);
   assert.deepEqual([used.length, used[0].output_tokens], [1, 2]);
