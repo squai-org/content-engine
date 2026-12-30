@@ -108,7 +108,8 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   await confirm.focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
-  await step('se ejecuta una sola vez', ['Espera turno', 'Empieza en un momento.', 1], async () => [...(await textOf(page, title)()).slice(1, 3), productions()]);
+  // La idea de antes ya está en la fila: sus textos van primero.
+  await step('se ejecuta una sola vez', ['Espera turno', 'Empieza cuando termine «Contar una sola vez».', 1], async () => [...(await textOf(page, title)()).slice(1, 3), productions()]);
 
   // Si la pieza cambia antes de confirmar, no se ejecuta y se explica.
   const other = ctx.store.createItem({ title: 'Pieza que cambia', format: 'post', profile_id: 'squai' });
