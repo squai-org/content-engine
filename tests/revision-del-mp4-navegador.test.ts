@@ -65,7 +65,15 @@ for (const [kind, { seed, phone }] of Object.entries(KINDS)) {
     };
     const feed = page.getByRole('log', { name: 'Mensajes' });
     const box = page.getByRole('textbox', { name: 'Mensaje' });
-    const work = async () => { while (await ctx.queue.work()); };
+    /** Trabaja la cola hasta que la pieza deja de estar en marcha: el clic puede encolar después de cambiar el estado. */
+    const work = async () => {
+      for (const end = Date.now() + 30_000; Date.now() < end;) {
+        while (await ctx.queue.work());
+        if (!['preproduccion', 'produciendo', 'ajustes'].includes(item().status) || !ctx.store.latestJob(id)) return;
+        if (item().status === 'preproduccion' && ctx.store.latestJob(id)?.status === 'done') return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    };
     const send = async (text: string) => {
       await box.fill(text);
       await page.getByRole('button', { name: 'Enviar', exact: true }).click();
@@ -125,6 +133,7 @@ for (const [kind, { seed, phone }] of Object.entries(KINDS)) {
     await work();
     assert.equal(item().status, 'error');
     await plan.getByRole('button', { name: 'Revisar video' }).or(change.getByRole('button', { name: /Abrir|Revisar|Ver/ })).first().click();
+    if (process.env.CE_DEBUG) { await page.waitForTimeout(2500); console.log(await page.getByRole('dialog').allInnerTexts(), JSON.stringify(ctx.store.listItemJobs(id).map(({ action, status, error }) => [action, status, error])), await feed.innerText()); }
     await step('el fallo se explica con el video anterior a la vista', [true, true], async () => [
       /No se pudo corregir el video: .*Falta la línea de tiempo/s.test(await panel.getByRole('alert').innerText()), await loaded(film),
     ]);
