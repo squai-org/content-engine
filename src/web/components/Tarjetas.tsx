@@ -8,6 +8,7 @@ import { Muestra } from './Muestra.tsx';
 import { createLabel, Plan } from './Plan.tsx';
 import { Preproduccion } from './Preproduccion.tsx';
 import { Progreso } from './Progreso.tsx';
+import { type Rhythm, Rutina } from './Rutina.tsx';
 import { Resultados } from './Resultados.tsx';
 import { Eleccion, Selector } from './Selector.tsx';
 import './Tarjetas.css';
@@ -140,14 +141,18 @@ type Props = { card: Card; profile: string; onOpen: OpenPiece; onDone: () => voi
 export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
   const [marked, setMarked] = useState<number[]>([]);
   const [choice, setChoice] = useState<string | null>(null);
+  const [rhythm, setRhythm] = useState<Rhythm | null>(null);
   if (card.type === 'propuesta') {
     const { id, kind, summary, status, error, outcome, piece, copy, work } = card;
     const done = piece && work && !work.busy;
     const path = `/profiles/${profile}/proposals/${id}`;
+    // Se confirma lo que se ve: con una rutina, los días y la hora que quedaron en la tarjeta.
+    const when = summary.routine && (rhythm ?? summary.routine);
+    const chosen = when ?? (summary.choices && (choice ?? summary.choices.value));
     const acts: Act[] =
       status === 'propuesta'
         ? [
-            { path: `${path}/confirm`, label: summary.confirm, tone: 'principal', ...(summary.choices && { body: { choice: choice ?? summary.choices.value } }) },
+            { path: `${path}/confirm`, label: summary.confirm, tone: 'principal', ...(chosen && { body: { choice: when ? { days: when.days, time: when.time } : chosen } }), disabled: when && (!when.days.length || !when.time) },
             { path: `${path}/discard`, label: 'Descartar', tone: 'neutro' },
           ]
         : [];
@@ -158,6 +163,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
         {work?.notices.map((notice) => <p key={notice} className="sq-tarjeta-pedido cuerpo">{notice}</p>)}
         {done && <p className="nota">{stage(piece)}</p>}
         {status === 'propuesta' && summary.sample && summary.sample.length > 0 && <Muestra images={summary.sample} />}
+        {status === 'propuesta' && summary.routine && when && <Rutina routine={summary.routine} value={when} onChange={setRhythm} />}
         {status === 'propuesta' && summary.choices && (
           <Eleccion label={summary.choices.label}>
             <Selector label={summary.choices.label} value={choice ?? summary.choices.value} options={summary.choices.options} onChange={setChoice} />

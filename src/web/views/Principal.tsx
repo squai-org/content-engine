@@ -58,6 +58,8 @@ export function Principal({ profile, items, timezone, onThread, onNew, onOpen }:
     new Intl.DateTimeFormat('es', { timeZone: timezone, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
   const { refs } = draft.draft;
   const shown = home?.pending.slice(0, all ? undefined : FIRST) ?? [];
+  const proposals = home?.threads.filter(({ proposal }) => proposal) ?? [];
+  const threads = home?.threads.filter(({ proposal }) => !proposal) ?? [];
 
   return (
     <ChatSurface composer={home && <Composer profile={profile} draft={draft} onSent={({ id }) => onThread(id)} />}>
@@ -82,8 +84,19 @@ export function Principal({ profile, items, timezone, onThread, onNew, onOpen }:
             <h2 id="sq-pendientes" className="titulo-3">
               Pendientes
             </h2>
-            {shown.length === 0 && <p className="cuerpo sq-principal-nada">No hay piezas que esperen por ti.</p>}
+            {shown.length + proposals.length === 0 && <p className="cuerpo sq-principal-nada">No hay piezas que esperen por ti.</p>}
             <ul className="sq-principal-lista">
+              {proposals.map((thread) => (
+                <li key={thread.id} className="sq-principal-fila">
+                  <button type="button" className="sq-principal-abrir" onClick={() => onThread(thread.id)}>
+                    <span className="sq-principal-texto">
+                      <span className="cuerpo-grande">{thread.title}</span>
+                      <span className="cuerpo sq-principal-apoyo">{`Responder al coordinador · ${when(thread.updated_at)}`}</span>
+                    </span>
+                    <span className="sq-principal-insignia">Rutina</span>
+                  </button>
+                </li>
+              ))}
               {shown.map(({ reason, item }) => (
                 <li key={item.id} className="sq-principal-fila">
                   <button type="button" className="sq-principal-abrir" onClick={() => onOpen(item.id)}>
@@ -114,13 +127,13 @@ export function Principal({ profile, items, timezone, onThread, onNew, onOpen }:
             )}
           </section>
         )}
-        {home && home.threads.length > 0 && (
+        {threads.length > 0 && (
           <section aria-labelledby="sq-conversaciones">
             <h2 id="sq-conversaciones" className="titulo-3">
               Conversaciones
             </h2>
             <ul className="sq-principal-lista">
-              {home.threads.map((thread) => (
+              {threads.map((thread) => (
                 <li key={thread.id} className="sq-principal-fila">
                   <button type="button" className="sq-principal-abrir" onClick={() => onThread(thread.id)}>
                     <span className="sq-principal-texto">

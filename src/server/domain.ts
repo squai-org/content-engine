@@ -75,7 +75,9 @@ export type LibraryEntry = {
     | { type: 'resource'; url: string }
     | { type: 'audio'; url: string }
     | { type: 'text'; text: string }
+    /** Un disparador del servidor, igual para todos los perfiles. */
     | { type: 'routine'; hook: Hook }
+    | { type: 'rutina'; routine: RoutineView }
     /** Una de las dos skills de marca del perfil: se arma con sus documentos, no tiene archivo propio. */
     | { type: 'brand'; skill: BrandSkill }
     | null;
@@ -673,6 +675,27 @@ export type Hook = {
   enabled: boolean;
   last_fired: string | null;
 };
+
+/** Cuándo despierta el coordinador de un perfil y con qué objetivo. No fija cuánto se publica ni cuándo sale una pieza. */
+export type Routine = {
+  id: string;
+  profile_id: string;
+  name: string;
+  goal: string;
+  /** Los días en que corre, 0 = domingo, en el reloj de la app. */
+  days: number[];
+  time: string;
+  enabled: boolean;
+  /** Desde cuándo cuenta: lo que tocaba antes ya corrió, estaba en pausa o era de otro horario. */
+  since: string;
+  /** El hilo donde el coordinador trae sus propuestas; null hasta la primera. */
+  conversation_id: string | null;
+  created_at: string;
+};
+/** `next_at`: cuándo vuelve a correr; null si está en pausa. */
+export type RoutineView = Pick<Routine, 'id' | 'name' | 'goal' | 'days' | 'time' | 'enabled' | 'conversation_id'> & { timezone: string; next_at: string | null };
+/** La rutina que propone una tarjeta. `profile`: el nombre del perfil. */
+export type RoutineCard = Pick<Routine, 'name' | 'goal' | 'days' | 'time' | 'enabled'> & { profile: string; timezone: string };
 
 /** Lo que el ciclo de vida permite hacer con una pieza en su estado actual. */
 export type Allowed = {
@@ -1577,6 +1600,27 @@ export function spokenDate(iso: string, timezone: string): string {
   return new Intl.DateTimeFormat('es', { timeZone: timezone, dateStyle: 'full', timeStyle: 'short', hourCycle: 'h23' }).format(new Date(iso));
 }
 
+const DAY_LABELS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+/** «Cada lunes y jueves a las 08:00». */
+export function spokenRhythm(days: number[], time: string): string {
+  // La semana se lee desde el lunes.
+  const names = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((day) => DAY_LABELS[day]);
+  const which = days.length === 7 ? 'Todos los días' : `Cada ${new Intl.ListFormat('es').format(names)}`;
+  return `${which} a las ${time}`;
+}
+
+/** La primera vez que el reloj de `timezone` marca esa hora en uno de esos días después de `after`; null sin días. */
+export function nextRun(days: number[], time: string, after: Date, timezone: string): Date | null {
+  const { date, weekday } = localClock(after, timezone);
+  for (let ahead = 0; ahead <= 7; ahead++) {
+    if (!days.includes((weekday + ahead) % 7)) continue;
+    const day = new Date(Date.parse(`${date}T00:00:00Z`) + ahead * DAY_MS).toISOString().slice(0, 10);
+    const at = zonedToUtc(day, time, timezone);
+    if (at > after) return at;
+  }
+  return null;
+}
+
 /** Lo inverso de toZonedInput: el instante ISO que marca ese reloj en `timezone`, o null si está vacío. */
 export function fromZonedInput(value: string, timezone: string): string | null {
   const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value);
@@ -2125,7 +2169,8 @@ export type Activity = {
 export type Message = {
   id: number;
   conversation_id: string;
-  author: 'persona' | 'coordinador';
+  /** `rutina`: nadie escribió; le tocaba a una rutina y el texto es su objetivo. */
+  author: 'persona' | 'coordinador' | 'rutina';
   text: string;
   refs: Reference[];
   attachments: Attachment[];
@@ -2155,7 +2200,11 @@ export type Conversation = {
 };
 
 /** Un hilo en la lista de su perfil. */
-export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_at'> & { status: Message['status'] };
+export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_at'> & {
+  status: Message['status'];
+  /** Si lo último es una propuesta que trajo una rutina y la persona todavía no la decide ni la responde. */
+  proposal: boolean;
+};
 /** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
 export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
   messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs' | 'attachments'> & {
@@ -2226,7 +2275,7 @@ export type ActionProposal = {
   /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
   expected_version: string | null;
   /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró; `sample`, las imágenes de un diseño, por su dirección en la app. */
-  summary: { title: string; detail: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices };
+  summary: { title: string; detail: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices; routine?: RoutineCard };
   status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
   /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
   error: string | null;

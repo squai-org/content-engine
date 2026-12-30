@@ -10,7 +10,7 @@ import {
   type LibraryEntry,
   type LibrarySection,
 } from '../../server/domain.ts';
-import { ACTION_LABEL, api, appBase, type FileVersion, inProfile, STATUS_LABEL, WEEKDAYS } from '../api.ts';
+import { ACTION_LABEL, api, appBase, type FileVersion, inProfile, type RoutineView, spokenDate, spokenRhythm, STATUS_LABEL } from '../api.ts';
 import { Frame, Icon, Markdown, splitFrontmatter } from '../ui.tsx';
 import { originLabel, when } from '../views/History.tsx';
 import { usePreview } from '../views/Templates.tsx';
@@ -48,7 +48,7 @@ type Props = {
   onAsk: (text: string) => void;
 };
 
-/** La Biblioteca en solo lectura: seis vistas sobre una misma lista. Los cambios se piden en el chat. */
+/** La Biblioteca en solo lectura: seis vistas sobre una misma lista. Los cambios se piden en el chat; una rutina además se pausa y se reanuda aquí. */
 export function Consulta({ scope, name, view, onView, onAsk }: Props) {
   const [entries, setEntries] = useState<LibraryEntry[] | null>(null);
   const [error, setError] = useState('');
@@ -57,8 +57,9 @@ export function Consulta({ scope, name, view, onView, onAsk }: Props) {
   const returned = useRef<string | null>(null);
   const general = scope === 'general';
 
+  const load = () => api<LibraryEntry[]>(`/library?scope=${scope}`).then(setEntries, (failure: Error) => setError(failure.message));
   useEffect(() => {
-    api<LibraryEntry[]>(`/library?scope=${scope}`).then(setEntries, (failure: Error) => setError(failure.message));
+    load();
   }, [scope]);
 
   // Al volver de una ficha, el foco vuelve a la fila de la que se salió.
@@ -94,6 +95,9 @@ export function Consulta({ scope, name, view, onView, onAsk }: Props) {
           </button>
         ))}
       </div>
+      {view === 'rutinas' && !general && !current && (
+        <div><Boton onClick={() => onAsk(`Quiero una rutina para ${name}: `)}>Nueva rutina</Boton></div>
+      )}
       {error && <p className="sq-consulta-error" role="alert">No se pudo cargar la Biblioteca: {error}</p>}
       {current ? (
         <Ficha
@@ -105,6 +109,7 @@ export function Consulta({ scope, name, view, onView, onAsk }: Props) {
           entries={entries ?? []}
           onOpen={setOpen}
           onAsk={onAsk}
+          onChanged={load}
           onBack={() => {
             returned.current = current.id;
             setOpen(null);
@@ -138,7 +143,7 @@ export function Consulta({ scope, name, view, onView, onAsk }: Props) {
   );
 }
 
-function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack }: {
+function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack, onChanged }: {
   entry: LibraryEntry;
   owner: string;
   scope: string;
@@ -149,6 +154,8 @@ function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack }
   onOpen: (id: string) => void;
   onAsk: (text: string) => void;
   onBack: () => void;
+  /** Algo cambió desde la ficha: la lista se vuelve a pedir. */
+  onChanged: () => void;
 }) {
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => back.current?.focus(), []);
@@ -161,7 +168,7 @@ function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack }
         <button type="button" className="sq-consulta-boton" ref={back} onClick={onBack}>Volver</button>
         <h2 className="titulo-3">{entry.title}</h2>
         <span className="sq-consulta-insignia etiqueta">{owner}</span>
-        <span className="sq-consulta-nota nota">Solo lectura · los cambios se piden en el chat</span>
+        <span className="sq-consulta-nota nota">{open?.type === 'rutina' ? 'Los demás cambios se piden en el chat' : 'Solo lectura · los cambios se piden en el chat'}</span>
       </header>
       {open === null ? (
         <div className="sq-consulta-vacio">
@@ -189,12 +196,14 @@ function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack }
         <p className="sq-consulta-hoja cuerpo">{open.text}</p>
       ) : open.type === 'brand' ? (
         profile && <Marca skill={open.skill} profile={profile} owner={owner} entries={entries} onOpen={onOpen} onAsk={onAsk} />
+      ) : open.type === 'rutina' ? (
+        profile && <FichaRutina saved={open.routine} profile={profile} owner={owner} onAsk={onAsk} onChanged={onChanged} />
       ) : (
         <dl className="sq-consulta-hoja cuerpo">
           <dt>Cuándo</dt>
           <dd>
             {open.hook.trigger === 'weekly'
-              ? `Cada ${WEEKDAYS[open.hook.weekday ?? 0].toLowerCase()} a las ${open.hook.time}`
+              ? spokenRhythm([open.hook.weekday ?? 0], open.hook.time ?? '')
               : `Cuando una pieza pasa a «${STATUS_LABEL[open.hook.status ?? 'idea']}»`}
           </dd>
           <dt>Qué hace</dt>
@@ -213,6 +222,44 @@ function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack }
         </section>
       )}
     </article>
+  );
+}
+
+/** Una rutina del perfil. Aquí se pausa y se reanuda; el objetivo, los días y la hora se cambian en el chat. */
+function FichaRutina({ saved, profile, owner, onAsk, onChanged }: { saved: RoutineView; profile: string; owner: string; onAsk: (text: string) => void; onChanged: () => void }) {
+  const [routine, setRoutine] = useState(saved);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const { id, name, goal, days, time, enabled, next_at, timezone } = routine;
+
+  async function toggle() {
+    setSaving(true);
+    setError('');
+    try {
+      setRoutine(await api<RoutineView>(`/profiles/${profile}/routines/${id}/${enabled ? 'pause' : 'resume'}`, 'POST'));
+      onChanged();
+    } catch (failure) {
+      setError((failure as Error).message);
+    }
+    setSaving(false);
+  }
+
+  return (
+    <>
+      <dl className="sq-consulta-hoja cuerpo">
+        <dt>Objetivo</dt>
+        <dd>{goal}</dd>
+        <dt>Cuándo</dt>
+        <dd>{spokenRhythm(days, time)} ({timezone})</dd>
+        <dt>Estado</dt>
+        <dd role="status">{next_at ? `Activa. Próxima ejecución: ${spokenDate(next_at, timezone)}` : 'En pausa'}</dd>
+      </dl>
+      {error && <p className="sq-consulta-error" role="alert">{error}</p>}
+      <div className="sq-consulta-filtros">
+        <Boton disabled={saving} onClick={toggle}>{enabled ? 'Pausar' : 'Reanudar'}</Boton>
+        <Boton tone="texto" onClick={() => onAsk(`Quiero cambiar la rutina «${name}» de ${owner}: `)}>Pedir un cambio en el chat</Boton>
+      </div>
+    </>
   );
 }
 

@@ -219,7 +219,7 @@ async function openRun({ app, version, data, root, cases, ports = {} }: RunOptio
     const items = ctx.store.listItems().filter((item) => item.iteration > 0 && !repeated.has(item.id)).sort((a, b) => b.created_at.localeCompare(a.created_at));
     writeJson(join(runDir(root, version), RECENT), [...new Set(cases.map((entry) => entry.profile_id))]
       .flatMap((profile) => items.filter((item) => item.profile_id === profile).slice(0, RECENT_PIECES)).map((item) => pieceOf(ctx, item, [])));
-    const agent = ctx.store.listHooks().find((hook) => hook.action === 'produce')?.agent ?? 'productor';
+    const agent = ctx.store.listHooks().find((hook) => hook.enabled && hook.action === 'produce')?.agent ?? 'productor';
     const { model } = ctx.workspace.agentSettings(agent);
     writeJson(file, { version, commit: app.commit, models: model ? [model] : [], started_at: new Date().toISOString() } satisfies RunInfo);
   });

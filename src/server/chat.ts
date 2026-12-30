@@ -24,6 +24,7 @@ import {
   type Conversation,
   channelId,
   contextTokens,
+  type ConversationSummary,
   type ConversationView,
   FinalError,
   InputError,
@@ -39,6 +40,7 @@ import {
   PlainAnswerError,
   ProviderAuthError,
   type Reference,
+  type Routine,
   type ThreadSession,
 } from './domain.ts';
 import * as editorial from './editorial.ts';
@@ -46,6 +48,7 @@ import * as finalFiles from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { ideas, repeats } from './memory-notes.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
+import * as routines from './routines.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
 import { planView } from './plans.ts';
 import * as preproduction from './preproduction-card.ts';
@@ -229,6 +232,39 @@ export async function stop(ctx: Context, profile: string, id: string, messageId:
   return view(ctx, profile, id);
 }
 
+/**
+ * Una rutina le pide al coordinador su intervención, siempre en el mismo hilo: así ve lo que ya propuso y la persona tiene
+ * una sola conversación por rutina. `at`, la hora prevista, la identifica: repetirla devuelve el hilo sin pedir otra. null
+ * si el hilo todavía espera una respuesta.
+ */
+export function intervene(ctx: Context, { id, profile_id, name, goal, conversation_id }: Routine, at: string): string | null {
+  const { conversations } = ctx.store;
+  const key = `rutina-${id}-${at}`;
+  const sent = conversations.withKey(key);
+  if (sent) return sent.id;
+  const asked: Question = { key, text: goal, refs: [], attachments: [], author: 'rutina' };
+  if (!conversation_id) return conversations.open(profile_id, titleOf(name), asked, enqueue(ctx));
+  if (conversations.messages(conversation_id).at(-1)?.status === 'pendiente') return null;
+  conversations.add(conversation_id, asked, enqueue(ctx));
+  return conversation_id;
+}
+
+/** Los hilos del perfil, y en cuáles hay una propuesta de una rutina que la persona todavía no atiende. */
+export function summaries(ctx: Context, profile: string): ConversationSummary[] {
+  return ctx.store.conversations.list(profile).map(({ asked_by, ...thread }) => ({
+    ...thread, proposal: asked_by === 'rutina' && thread.status === 'respondido' && awaitsPerson(ctx, thread.id),
+  }));
+}
+
+/** Si lo que preparó la última intervención de una rutina sigue sin decidir. Una respuesta sin tarjeta no pide nada. */
+function awaitsPerson(ctx: Context, id: string): boolean {
+  const { conversations, coordination } = ctx.store;
+  const asked = conversations.messages(id).findLast(({ author }) => author === 'rutina');
+  return coordination.proposals(id).some(({ message_id, status }) => message_id === asked?.id && status === 'propuesta')
+    || coordination.assignments(id).some(({ message_id, status, plan }) =>
+      message_id === asked?.id && status !== 'pendiente' && status !== 'cancelado' && !plan?.ideas.some(({ item_id }) => item_id));
+}
+
 const localTime = (ctx: Context, date: Date) => {
   const clock = localClock(date, ctx.config.timezone);
   return `${clock.date} ${clock.time}`;
@@ -308,7 +344,7 @@ function referencesText(ctx: Context, profile: string, { text, refs }: Message):
 function withdrawn(ctx: Context, profile: string, history: Message[]): (message: Message) => boolean {
   const gone = (message?: Message) => message?.refs.some(({ kind, id }) => kind === 'pieza' && !ownPiece(ctx, profile, id)) ?? false;
   return (message) =>
-    gone(message) || gone(message.author === 'persona' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to));
+    gone(message) || gone(message.author !== 'coordinador' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to));
 }
 
 /**
@@ -379,6 +415,12 @@ function workText(ctx: Context, profile: string, id: string): string {
   return [...work.slice(-MAX_WORK).map(({ line }) => JSON.stringify(line)), ...suggested.slice(-1)].join('\n');
 }
 
+/** Cuándo trabaja el coordinador por su cuenta en este perfil. */
+const routinesText = (ctx: Context, profile: string) =>
+  routines.list(ctx, profile).map(({ id, name, goal, days, time, enabled, next_at }) => JSON.stringify({
+    rutina: id, nombre: name, objetivo: goal, dias: days.map((day) => routines.DAY_NAMES[day]), hora: time, estado: enabled ? 'activa' : 'en pausa', proxima: next_at && localTime(ctx, new Date(next_at)),
+  })).join('\n');
+
 const section = (title: string, text: string) => (text ? [`## ${title}\n\n${text}`] : []);
 
 /** Un documento del perfil hasta el tope, con aviso si no entra completo. */
@@ -429,12 +471,13 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
   const pieces = piecesOf(ctx, profile);
   // Cambiar de tarea cambia también el contexto de la sesión y las herramientas disponibles.
   const task = work.youtube ? assetText('268-coordinador-youtube.md') : '';
+  const routine = message.author === 'rutina';
   const rules = {
     instrucciones: ctx.workspace.files(null).read('agents', `${COORDINATOR}.md`) ?? '',
     // La sesión recibió la memoria de cuando empezó: si algo salió de ella, no se retoma.
     memoria: String(ctx.store.memory.epoch(profile)),
     documentos: documents.join('\n'),
-    tarea: task,
+    tarea: routine ? 'rutina' : task,
   };
   const context = contextOf(rules);
   const base = [...documents, ...section('Piezas del perfil', piecesText(pieces)), ...(task ? [task] : [])];
@@ -447,11 +490,12 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     ...section('Ahora', localTime(ctx, ctx.now())),
     ...section('Piezas que cambiaron desde tu última respuesta', news),
     ...section('Encargos y propuestas del hilo', workText(ctx, profile, id)),
+    ...section('Rutinas del perfil', routinesText(ctx, profile)),
     ...section('Videos en el hilo', preproduction.forConversation(ctx, message)),
     ...section('Conexión en el hilo', connection ? JSON.stringify(connection) : ''),
     ...section('Piezas y recursos citados en el mensaje', referencesText(ctx, profile, message)),
     ...section('Adjuntos del mensaje', lines.join('\n')),
-    ...section('Mensaje de la persona', message.text),
+    ...section(routine ? 'Rutina que toca ahora: nadie te escribió' : 'Mensaje de la persona', message.text),
   ];
   const request = async (parts: string[], media: Media[], resume: ThreadSession | null, rebuilt?: string) => {
     // Cada intento empieza sabiendo qué encargaron los anteriores, también uno de este mismo turno que no pudo retomar la sesión.
@@ -519,7 +563,7 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   const { conversation: thread, message } = turn;
   const limit = AbortSignal.timeout((ctx.workspace.agentSettings(COORDINATOR).maxMinutes ?? TURN_MINUTES) * 60_000);
   const run: Run = { ctx, job, profile: thread.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
-  const work: Turn = { run, profile: thread.profile_id, message, youtube: youtubeTurn(ctx, message), opened: new Map(), pages: new Map(), earlier: [] };
+  const work: Turn = { run, profile: thread.profile_id, message, youtube: message.author === 'persona' && youtubeTurn(ctx, message), opened: new Map(), pages: new Map(), earlier: [] };
   const tracker = activity.track(ctx, thread.profile_id, message.id, (json) => partialText(json, 'respuesta'));
   const { server, close } = await serveTools(assignments.TOOLS_SERVER, tracker.watch(coordinatorTools(work)), assignments.toolError(ctx));
   try {

@@ -12,11 +12,13 @@ import {
   type LibrarySection,
   type ProfileIdentity,
   resourceKey,
+  spokenRhythm,
   type VisualResource,
 } from '../domain.ts';
 import { provenance, reach, stillPromoted } from '../learnings.ts';
 import { noteDetail, readNote } from '../memory-notes.ts';
 import { sheetOf } from '../plantillas.ts';
+import * as routines from '../routines.ts';
 import * as sounds from '../sounds.ts';
 import type { Kind } from '../workspace.ts';
 import { existingProfile, profileOfRoute } from './request.ts';
@@ -128,6 +130,9 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     const [kind, ...name] = learning.promoted_to.split('/');
     const where = promoted ? `Promovido a ${fileTitle(kind as Kind, name.join('/'))}` : `Aprendizaje aprobado para ${reach(ctx, learning)}`;
     add('memoria', `learning/${learning.id}`, learning.text, 'perfil', { type: 'text', text: [learning.text, ...provenance(ctx, learning), ...(promoted ? [where] : [])].join('\n') }, where);
+  }
+  for (const routine of profile ? routines.list(ctx, profile.id) : []) {
+    add('rutinas', `routine/${routine.id}`, routine.name, 'perfil', { type: 'rutina', routine }, `${spokenRhythm(routine.days, routine.time)}${routine.enabled ? '' : ' · En pausa'}`);
   }
   for (const hook of store.listHooks()) {
     add('rutinas', `hook/${hook.id}`, hook.name, 'general', { type: 'routine', hook });
