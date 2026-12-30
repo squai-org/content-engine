@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { mediaTools } from '../src/server/engines.ts';
 import { linkedinAccount, useTool } from './support.ts';
-import { openApp, options, step } from './web-support.ts';
+import { answered, openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -50,6 +50,7 @@ test('Un video largo para story y LinkedIn: se corta con su tarjeta, se ve el re
     await page.getByRole('textbox', { name: 'Mensaje' }).press('Enter');
     await feed.getByText(message).waitFor();
     await ctx.queue.work('chat');
+    await answered(page);
   };
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await page.locator('input[type="file"]').first().setInputFiles(video);
