@@ -64,7 +64,7 @@ type Props = {
   work?: string;
   onWork: (work: string) => void;
   onThread: (id: string) => void;
-  /** Vuelve al Calendario, si se vino de allí a buscar un mensaje. */
+  /** Vuelve al Calendario, si se vino de allí. */
   onBack?: () => void;
   onOpen: (item: string) => void;
 };

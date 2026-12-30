@@ -104,6 +104,8 @@ test('referencia visual del selector en claro y oscuro, escritorio y móvil', op
       await capture(page, `selector-${device}-${theme}-abierto`);
       await page.keyboard.press('Escape');
       await step(`${device}, ${theme}: Escape lo cierra`, false, async () => page.getByRole('listbox', { name: 'Perfil' }).isVisible());
+      // Con el foco del teclado el botón invierte sus colores.
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
     }
   }
 });

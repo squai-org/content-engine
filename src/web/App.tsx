@@ -141,6 +141,8 @@ export function App() {
     const back = () => {
       setLogs(undefined);
       setFile(undefined);
+      // A dónde apuntaba lo último que se abrió ya no vale para lo que trae el historial.
+      setAim(null);
       setPlace(parsePlace(window.location.search));
     };
     window.addEventListener('popstate', back);
@@ -289,9 +291,9 @@ export function App() {
     onThread: (owner, thread) => go({ view: 'chat', profile: owner, thread }),
     onSettings: () => setSettings(true),
   };
-  /** Si se vino del Calendario a buscar un mensaje, la flecha devuelve allí. */
+  /** Si se vino del Calendario a un hilo, la flecha devuelve allí. */
   const { from, depth = 0 } = step();
-  const back = from === 'calendario' && place.message !== undefined ? () => window.history.go(-1 - depth) : undefined;
+  const back = from === 'calendario' && (place.thread !== undefined || place.message !== undefined) ? () => window.history.go(-1 - depth) : undefined;
 
   const shell: Shell = {
     status,

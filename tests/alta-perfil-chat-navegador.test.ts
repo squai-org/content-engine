@@ -84,7 +84,7 @@ test('Dar de alta un perfil desde el chat, corregir, cancelar, confirmar y cambi
 
   await choose('Taller Sur');
   await step('el perfil nuevo queda seleccionado', 'Perfil: Taller Sur', () => chooser.getAttribute('aria-label'));
-  await step('no ve los hilos de otra marca', 0, () => page.getByText('Quiero crear un perfil').count());
+  await step('no ve los hilos de otra marca', 0, () => page.getByRole('main').getByText('Quiero crear un perfil').count());
   await page.reload();
   await step('al recargar sigue seleccionado', 'Perfil: Taller Sur', () => chooser.getAttribute('aria-label'));
   await shot(page, '04-perfil-nuevo');

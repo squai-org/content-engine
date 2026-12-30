@@ -65,7 +65,7 @@ test('en escritorio las tareas van a la derecha: la lista, una por dentro, escri
   const composer = page.getByRole('textbox', { name: 'Mensaje' });
 
   await step('el panel está a la vista, sin quitarle el foco a la caja del chat', [true, false], async () => [
-    await group('En curso').getByRole('button', { name: /Año nuevo/ }).isVisible(),
+    await group('En curso').getByRole('button', { name: /^Año nuevo/ }).isVisible(),
     await list.evaluate((panel) => panel.contains(document.activeElement)),
   ]);
   await step('dice detrás de cuál espera la otra', true, () => group('En curso').getByText('Empieza cuando termine «Año nuevo».').isVisible());
@@ -118,7 +118,7 @@ test('en escritorio las tareas van a la derecha: la lista, una por dentro, escri
 
   await detail.getByRole('button', { name: 'Volver', exact: true }).click();
   await list.waitFor();
-  await group('En curso').getByRole('button', { name: /Año nuevo/ }).click();
+  await group('En curso').getByRole('button', { name: /^Año nuevo/ }).click();
   await detail.getByRole('button', { name: 'Detener' }).click();
   await settled;
   await step('al detenerla lo dice y deja volver a correrla', [true, 1], async () => [
@@ -185,17 +185,21 @@ test('en el teléfono Tareas es una pestaña, y volver atrás cierra lo que se a
   await tab(/^Tareas/).tap();
   await list.waitFor();
   await tab(/^Estudio/).tap();
-  await step('la otra pestaña devuelve a su vista', 0, () => page.getByRole('complementary').count());
+  await step('la otra pestaña lleva a su vista', 0, () => page.getByRole('complementary').count());
+  await page.goBack();
+  await list.waitFor();
+  await page.goBack();
+  await step('y volver atrás devuelve al chat', [0, true], async () => [await page.getByRole('complementary').count(), await card.isVisible()]);
 
   await finish(structuredClone(reelProposal));
   await step('al terminar, la tarjeta pide la aprobación sin recargar', 1, () => card.getByRole('button', { name: 'Aprobar y producir' }).count());
-  await tab(/^Tareas, 1 te espera$/).tap();
+  await tab(/^Tareas 1 te espera$/).tap();
   const waiting = list.getByRole('region', { name: 'Te esperan' });
   await step('y Tareas la pone entre lo que espera a la persona', true, () => waiting.getByText(/Aprobar la preproducción/).isVisible());
   await shot(page, 'trabajo-06-telefono-te-esperan');
 
   // La pieza se revisa en el centro y se cierra donde se estaba.
-  await waiting.getByRole('button', { name: /Año nuevo/ }).tap();
+  await waiting.getByRole('button', { name: /^Año nuevo/ }).tap();
   await detail.getByRole('button', { name: 'Revisar' }).tap();
   const piece = page.getByRole('dialog', { name: 'Año nuevo' });
   await step('muestra el guion y deja aprobarlo', [true, 1], async () => [await piece.getByText(reelProposal.script).isVisible(), await piece.getByRole('button', { name: 'Aprobar preproducción' }).count()]);

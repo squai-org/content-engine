@@ -104,7 +104,7 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
 
   await step('pendientes del perfil', 'solo la pieza de Squai, y el menú dice cuántas esperan', async () => {
     await page.getByRole('heading', { name: 'Estudio' }).waitFor();
-    await page.getByRole('navigation').getByRole('button', { name: 'Estudio, 1 te espera' }).waitFor();
+    await page.getByRole('navigation').getByRole('button', { name: 'Estudio 1 te espera' }).waitFor();
     await waiting().getByRole('button', { name: /^Pieza de Squai/ }).waitFor();
     assert.equal(await page.getByText('Pieza de Lago').count(), 0);
   });

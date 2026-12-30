@@ -43,7 +43,7 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await say('Dame una idea sobre inventario');
   await ctx.queue.work('chat');
-  await step('el encargo aparece en el hilo', ['Idea nueva', 'Espera turno', 'Empieza en un momento.'], async () => (await textOf(page, 'Idea nueva')()).slice(0, 3));
+  await step('el encargo aparece en el hilo', ['Idea nueva', 'Espera turno · Empieza en un momento.'], async () => (await textOf(page, 'Idea nueva')()).slice(0, 2));
   await ctx.queue.work('encargo');
   await step(
     'la pregunta llega sin recargar',

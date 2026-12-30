@@ -6,7 +6,7 @@ export function Numero({ count }: { count: number }) {
   return (
     <span className="sq-numero">
       <span aria-hidden="true">{count}</span>
-      <span className="sq-chat-oculto">{count === 1 ? ', 1 te espera' : `, ${count} te esperan`}</span>
+      <span className="sq-chat-oculto">{count === 1 ? '1 te espera' : `${count} te esperan`}</span>
     </span>
   );
 }

@@ -11,7 +11,7 @@ import { Progreso } from './Progreso.tsx';
 import { Resultados } from './Resultados.tsx';
 import { ASSIGNMENT_NAME } from '../trabajo.ts';
 import { Eleccion, Selector } from './Selector.tsx';
-import { Recorte } from './Recorte.tsx';
+import { Recorte, statements } from './Recorte.tsx';
 import { Miniatura, TarjetaDeTrabajo } from './Trabajo.tsx';
 import './Tarjetas.css';
 
@@ -161,6 +161,9 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
     const { id, kind, summary, status, error, outcome, piece, copy, work } = card;
     const done = piece && work && !work.busy;
     const path = `/profiles/${profile}/proposals/${id}`;
+    const said = kind === 'montaje' ? summary.detail : outcome ?? summary.detail;
+    // De un ajuste se lee su primera línea, que resume el cambio; de lo demás, cada cosa que se confirma.
+    const start = kind === 'ajustar' ? undefined : said === summary.detail && summary.short ? summary.short : statements(said);
     const acts: Act[] =
       status === 'propuesta'
         ? [
@@ -170,7 +173,7 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
         : [];
     return (
       <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
-        {!done && <Recorte text={kind === 'montaje' ? summary.detail : outcome ?? summary.detail} />}
+        {!done && <Recorte text={said} start={start} />}
         {kind === 'montaje' && outcome && <p className="nota">{outcome}</p>}
         {work?.notices.map((notice) => <Recorte key={notice} text={notice} />)}
         {done && <p className="nota">{stage(piece)}</p>}

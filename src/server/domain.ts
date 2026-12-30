@@ -2251,8 +2251,8 @@ export type ActionProposal = {
   target: string | null;
   /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
   expected_version: string | null;
-  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró; `sample`, las imágenes de un diseño, por su dirección en la app. */
-  summary: { title: string; detail: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices };
+  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró; `sample`, las imágenes de un diseño, por su dirección en la app. `short` es el detalle con sus fragmentos recortados: la tarjeta lo muestra y abre el entero. */
+  summary: { title: string; detail: string; short?: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices };
   status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
   /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
   error: string | null;

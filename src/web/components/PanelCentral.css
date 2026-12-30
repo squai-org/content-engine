@@ -20,7 +20,8 @@
   outline: none;
 }
 
-.content:has(> .sq-central) > :not(.sq-central) {
+/* Un diálogo que abre va encima, no debajo. */
+.content:has(> .sq-central) > :not(dialog) {
   visibility: hidden;
 }
 
