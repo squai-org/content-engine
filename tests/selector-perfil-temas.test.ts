@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
-import { openApp as open, options, step } from './web-support.ts';
+import { capture, openApp as open, options, step } from './web-support.ts';
 
 const trigger = (page: Page, label: 'Perfil' | 'Tema') => page.getByRole('button', { name: new RegExp(`^${label}:`) });
 const chosen = (page: Page, label: 'Perfil' | 'Tema') => async () => trigger(page, label).getAttribute('aria-label');
@@ -81,6 +81,24 @@ test('el perfil se alterna y queda activo al volver a abrir', options, async (t)
   await step('la Biblioteca abierta pasa a Squai', '?vista=biblioteca&perfil=squai', async () => new URL(page.url()).search);
   assert.deepEqual(ctx.store.listProfiles(), before, 'alternar no cambia los perfiles');
   assert.deepEqual(ctx.store.listItems(), [], 'alternar no crea piezas');
+});
+
+test('referencia visual del selector en claro y oscuro, escritorio y móvil', options, async (t) => {
+  const { page } = await open(t, ['Ana Ruiz']);
+  for (const [device, size] of [['escritorio', { width: 1440, height: 900 }], ['movil', { width: 375, height: 760 }]] as const) {
+    await page.setViewportSize(size);
+    for (const [theme, scheme, both] of [['claro', 'light', 'claro y claro'], ['oscuro', 'dark', 'oscuro y oscuro']] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await step(`${device}: la app se ve en ${theme}`, both, look(page));
+      await capture(page, `selector-${device}-${theme}-cerrado`);
+      await trigger(page, 'Perfil').click();
+      await step(`${device}, ${theme}: el menú muestra el perfil elegido`, 'Squai', async () =>
+        page.getByRole('option', { selected: true }).textContent());
+      await capture(page, `selector-${device}-${theme}-abierto`);
+      await page.keyboard.press('Escape');
+      await step(`${device}, ${theme}: Escape lo cierra`, false, async () => page.getByRole('listbox', { name: 'Perfil' }).isVisible());
+    }
+  }
 });
 
 test('un perfil guardado que ya no existe vuelve a Squai', options, async (t) => {
