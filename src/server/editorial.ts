@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
 import {
   EDITORIAL_LABEL,
@@ -11,6 +12,7 @@ import {
   type Taxonomy,
   withoutAccents,
 } from './domain.ts';
+import type { ActionKind } from './proposals.ts';
 import { serviceSheetName } from './workspace.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING, SQUAI_TAXONOMY } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
@@ -216,13 +218,26 @@ export function revert(parts: Parts, profile: ProfileIdentity): EditorialBalance
   return balance(parts, profile.id);
 }
 
-/** La persona decide no usar un dato pendiente. Para usarlo se añade a la estrategia o se crea su ficha. */
-export function discard(parts: Parts, profile: string, { field, value }: { field?: unknown; value?: unknown }): EditorialBalance {
+/** Lo que la persona decide de un dato pendiente: la ficha con que se enlaza un servicio, o null para no usarlo. */
+type Decision = Pick<EditorialEntry, 'field' | 'value'> & { sheet: string | null };
+
+/** Resuelve datos pendientes, todos o ninguno. No escribe en la estrategia ni en las fichas. */
+function resolve(parts: Pick<Parts, 'workspace' | 'store'>, profile: string, decisions: Decision[]): void {
   const saved = savedOf(parts, profile);
-  const found = balance(parts, profile).entries.find((one) => one.field === field && one.value === value && one.state === 'pendiente');
-  if (!saved || !found) throw new InputError('Ese dato no está pendiente en el perfil.', 404);
-  const entries = saved.entries.map((one) => (same(one, found) ? entry(one.field, one.value, 'omitido', 'Descartado por la persona.') : one));
+  const open = pending(balance(parts, profile));
+  if (!saved || !decisions.every((decision) => open.some((one) => same(one, decision)))) throw new InputError('Ese dato no está pendiente en el perfil.', 404);
+  const entries = saved.entries.map((one) => {
+    const decision = decisions.find((other) => same(one, other));
+    if (!decision) return one;
+    if (decision.sheet === null) return entry(one.field, one.value, 'omitido', 'Descartado por la persona.');
+    return { ...entry(one.field, one.value, 'migrado', 'Se reutiliza su ficha.'), linked: decision.sheet };
+  });
   parts.store.setSetting(settingKey(profile), { ...saved, entries });
+}
+
+/** La persona decide no usar un dato pendiente. */
+export function discard(parts: Parts, profile: string, { field, value }: { field?: unknown; value?: unknown }): EditorialBalance {
+  resolve(parts, profile, [{ field: field as EditorialField, value: value as string, sheet: null }]);
   return balance(parts, profile);
 }
 
@@ -239,7 +254,7 @@ export function balance({ workspace, store }: Pick<Parts, 'workspace' | 'store'>
     if (one.field !== 'services') {
       return one.state === 'pendiente' && names(strategy, one.value) ? { ...one, state: 'omitido', reason: 'Ya está en la estrategia.' } : one;
     }
-    const name = serviceSheetName(one.value);
+    const name = one.linked ?? serviceSheetName(one.value);
     const text = name && files.read('servicios', name);
     const shared = sheetNames.filter((other) => other === name).length > 1;
     if (one.state === 'omitido' || (one.state === 'pendiente' && (!text || shared))) return one;
@@ -261,6 +276,53 @@ export function balance({ workspace, store }: Pick<Parts, 'workspace' | 'store'>
   return { ...rest, entries };
 }
 
-/** Lo que el perfil tiene por resolver, un dato por línea; nada si la migración se revirtió. */
-export const pendingText = ({ state: migration, entries }: EditorialBalance) =>
-  (migration === 'revertido' ? [] : entries).filter(({ state }) => state === 'pendiente').map(({ field, value, reason }) => `- ${EDITORIAL_LABEL[field]}: ${value}. ${reason}`).join('\n');
+/** Lo que el perfil tiene por resolver; nada si la migración se revirtió. */
+const pending = ({ state: migration, entries }: EditorialBalance) => (migration === 'revertido' ? [] : entries.filter(({ state }) => state === 'pendiente'));
+
+/** Lo que el perfil tiene por resolver, un dato por línea. */
+export const pendingText = (balance: EditorialBalance) =>
+  pending(balance).map(({ field, value, reason }) => `- ${EDITORIAL_LABEL[field]}: ${value}. ${reason}`).join('\n');
+
+export const PENDING_ACTIONS = ['enlazar', 'descartar'] as const;
+
+function decisionOf(ctx: Context, profile: string, open: EditorialEntry[], given: unknown): Decision {
+  const { campo, valor, accion, ficha } = (given ?? {}) as Record<string, unknown>;
+  const found = open.find(({ field, value }) => EDITORIAL_LABEL[field] === campo && value === valor);
+  if (!found) throw new InputError(`«${String(campo)}: ${String(valor)}» no está pendiente. Copia el campo y el valor de «Referencias por confirmar».`, 404);
+  const { field, value } = found;
+  if (accion === 'descartar') return { field, value, sheet: null };
+  if (accion !== 'enlazar') throw new InputError('Di si el dato se enlaza con una ficha o se descarta.');
+  if (field !== 'services') throw new InputError('Solo un servicio se enlaza con una ficha. Para usar este dato, propón añadirlo a la estrategia con `proponer_cambio`.');
+  const sheet = /(?:^|:)servicios\/([^/]+)$/.exec(String(ficha))?.[1];
+  if (!sheet || !ctx.workspace.files(profile).list('servicios').includes(sheet)) throw new InputError('El perfil no tiene la ficha que indicas. Usa el id que devuelve `buscar`, o crea la ficha con `proponer_cambio`.', 404);
+  return { field, value, sheet };
+}
+
+/** Enlazar un servicio con su ficha o descartar lo pendiente. La estrategia y las fichas no cambian. */
+export const resolvePending: ActionKind<{ profile: string; decisions: Decision[] }> = {
+  prepare(ctx, profile, { datos }) {
+    if (!Array.isArray(datos) || !datos.length) throw new InputError('Falta decir qué dato se resuelve.');
+    const open = pending(balance(ctx, profile));
+    const decisions = datos.map((given) => decisionOf(ctx, profile, open, given));
+    if (decisions.some((one, index) => decisions.findIndex((other) => same(one, other)) !== index)) throw new InputError('Cada dato se resuelve una sola vez.');
+    const lines = decisions.map(({ field, value, sheet }) => `${EDITORIAL_LABEL[field]}: ${value}. ${sheet ? `Usa la ficha servicios/${sheet}.` : 'Se descarta.'}`);
+    return {
+      payload: { profile, decisions },
+      summary: {
+        title: decisions.length === 1 ? `Resolver «${decisions[0].value}»` : `Resolver ${decisions.length} referencias por confirmar`,
+        detail: [...lines, 'La estrategia y las fichas quedan como están.'].join('\n'),
+        confirm: 'Aplicar',
+      },
+    };
+  },
+  version(ctx, profile, { decisions }) {
+    const open = pending(balance(ctx, profile));
+    const files = ctx.workspace.files(profile);
+    const now = decisions.map((decision) => [open.find((one) => same(one, decision)), decision.sheet && files.read('servicios', decision.sheet)]);
+    return now.every(([found]) => found) ? createHash('sha256').update(JSON.stringify(now)).digest('hex').slice(0, 12) : null;
+  },
+  run(ctx, { profile, decisions }) {
+    resolve(ctx, profile, decisions);
+    return decisions.length === 1 ? 'La referencia quedó resuelta.' : 'Las referencias quedaron resueltas.';
+  },
+};
