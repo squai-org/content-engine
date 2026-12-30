@@ -4,6 +4,7 @@
  * hilo y el mensaje salen del turno, nunca de los argumentos.
  */
 import type { Run } from './agents.ts';
+import { PENDING_ACTIONS } from './editorial.ts';
 import { assign, requireRoom, resume } from './assignments.ts';
 import { agendaTool } from './agenda.ts';
 import { OPEN_CHARS, type Opened, readTools } from './catalog.ts';
@@ -502,6 +503,35 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
     run(turn, args) {
       return proposed(turn, 'archivo', args);
+    },
+  },
+  {
+    name: 'proponer_resolver_pendientes',
+    description:
+      'Prepara resolver datos de «Referencias por confirmar» con lo que decidió la persona, y se lo muestra para que lo confirme. No lo aplica. Enlaza un servicio con una ficha que ya existe, o descarta un dato. Para usar otro dato, añádelo a la estrategia con `proponer_cambio`: deja de estar pendiente al confirmarse.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        datos: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              campo: { ...string, description: 'Lo que va antes de los dos puntos en «Referencias por confirmar»: «Servicios», «Pilares».' },
+              valor: { ...string, description: 'El nombre exacto del dato.' },
+              accion: { ...string, enum: [...PENDING_ACTIONS] },
+              ficha: { ...string, description: 'Con `enlazar`, el id de la ficha como lo devuelve `buscar`; vacío con `descartar`.' },
+            },
+            required: ['campo', 'valor', 'accion', 'ficha'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['datos'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'pendientes', args);
     },
   },
   {

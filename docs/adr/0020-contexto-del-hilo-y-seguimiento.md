@@ -12,7 +12,7 @@ De una respuesta se guardaban sus pasos y su costo total, pero no con qué model
 
 ## Decisión
 
-- **Al empezar, el coordinador recibe lo mismo que antes, completo.** Con la estrategia y las fichas a la vista escribe buenos encargos sin tener que pedirlas.
+- **Al empezar, el coordinador recibe las piezas y dónde están la estrategia, las fichas y la marca.** Abre el documento que necesita con sus herramientas, y el pedido inicial no crece con el catálogo ([#201](https://github.com/squai-org/content-engine/issues/201)). Al principio recibía la estrategia y las fichas completas.
 - **Si cambian piezas, el hilo sigue en su sesión y recibe solo esas líneas**, con la indicación de que reemplazan lo anterior. Anthropic recomienda avisar los cambios en la conversación y no rehacer su comienzo ([caché de Claude Code](https://code.claude.com/docs/en/prompt-caching)).
 - **La sesión se rehace cuando seguir en ella no sería fiel:** si cambian las instrucciones, la estrategia, las fichas, la marca o la tarea, si algo sale de la memoria o si una pieza deja de estar en el perfil. Lo retirado no puede quedarse en una sesión.
 - **También se rehace si seguir costaría más:** con piezas cambiadas y la sesión fuera de la caché del proveedor, o de más de 60.000 tokens.

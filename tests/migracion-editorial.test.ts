@@ -338,7 +338,7 @@ test('por API se consulta, repite, descarta y revierte, y la Biblioteca muestra 
   assert.equal((await post('/api/profiles/otra/editorial/revert')).status, 409);
 });
 
-test('el chat recibe la estrategia, las fichas y lo pendiente solo del perfil del hilo', async () => {
+test('el chat recibe lo pendiente y dónde están la estrategia y las fichas del perfil del hilo, sin su texto', async () => {
   const prompts: string[] = [];
   const { ctx } = setup(async (input) => {
     if (input.agent !== 'coordinador') return proposal;
@@ -356,8 +356,9 @@ test('el chat recibe la estrategia, las fichas y lo pendiente solo del perfil de
   assert.ok(sent.ok, await sent.clone().text());
   await ctx.queue.work('chat');
   assert.equal(prompts.length, 1);
-  assert.match(prompts[0], /Obra limpia/);
-  assert.match(prompts[0], /Asesoría de Acme/);
+  assert.match(prompts[0], /Estrategia: recursos:bases\/estrategia\.md\./);
+  assert.match(prompts[0], /Fichas de servicio: asesoria\./i);
+  assert.doesNotMatch(prompts[0], /Obra limpia|Asesoría de Acme/);
   assert.match(prompts[0], /Servicios: Planos/);
   assert.doesNotMatch(prompts[0], /de Otra/);
 });
