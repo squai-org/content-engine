@@ -10,6 +10,7 @@ import { Preproduccion } from './Preproduccion.tsx';
 import { Progreso } from './Progreso.tsx';
 import { Resultados } from './Resultados.tsx';
 import { Eleccion, Selector } from './Selector.tsx';
+import { VistaComponente } from './VistaComponente.tsx';
 import './Tarjetas.css';
 
 type Assignment = Extract<Card, { type: 'encargo' }>;
@@ -158,6 +159,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
         {work?.notices.map((notice) => <p key={notice} className="sq-tarjeta-pedido cuerpo">{notice}</p>)}
         {done && <p className="nota">{stage(piece)}</p>}
         {status === 'propuesta' && summary.sample && summary.sample.length > 0 && <Muestra images={summary.sample} />}
+        {status === 'propuesta' && summary.components?.map((component) => <VistaComponente key={component.name} {...component} />)}
         {status === 'propuesta' && summary.choices && (
           <Eleccion label={summary.choices.label}>
             <Selector label={summary.choices.label} value={choice ?? summary.choices.value} options={summary.choices.options} onChange={setChoice} />

@@ -762,8 +762,21 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
       /** De quién es un archivo: del perfil (documentos, fichas, research, templates y sus skills) o General. */
       scope(kind: Kind, name: string): LibraryScope {
-        const own = kind === 'skills' ? profileSkill(name) : !!specs[kind].general && ownFile(specs[kind], name);
+        const { general, dir } = specs[kind];
+        // Lo que todavía no existe se crea en el perfil, salvo una skill.
+        const own = kind === 'skills' ? profileSkill(name) : !!general && !!profile && folderFor(specs[kind], name) === dir;
         return PROFILE_KINDS.includes(kind) || own ? 'perfil' : 'general';
+      },
+
+      /** Los archivos propios del perfil que se quitaron y siguen en el historial. */
+      retired(kind: Kind): string[] {
+        const { dir } = scoped(kind);
+        const history = join(root, VERSIONS_DIR, dir);
+        if (!existsSync(history)) return [];
+        return readdirSync(history)
+          .filter((file) => file.endsWith('.json'))
+          .map((file) => file.slice(0, -'.json'.length))
+          .filter((name) => !existsSync(join(root, dir, name)) && readHistory(root, `${dir}/${name}`).at(-1)?.deleted);
       },
 
       /** Las versiones del archivo, de la más nueva a la más vieja, sin su contenido. */
@@ -810,6 +823,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     return {
       profileSkill: (name) => insumos.profile_skills.includes(name),
       official: () => null,
+      retired: () => [],
       scope: (kind, name) => PROFILE_KINDS.includes(kind) || (kind === 'skills' && insumos.profile_skills.includes(name)) ? 'perfil' : 'general',
       list: (kind) =>
         Object.keys(insumos.files)

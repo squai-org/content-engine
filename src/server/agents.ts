@@ -94,13 +94,13 @@ import { jpegSize } from './pdf.ts';
 import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
 import { type McpServer, serveTools } from './mcp.ts';
 import {
-  BRANDED, brandPrint, drawFolder, type Measure, missingTexts, photoTool, PORTRAIT, type Size, SLIDES_SERVER, isSlide, slideFile, slideFiles, slidesBrief, slideSize, type SlidesReport, slideTools, stageCited, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
+  BRANDED, brandPrint, drawFolder, EXTENSION, type Measure, missingTexts, photoTool, PORTRAIT, type Size, SLIDES_SERVER, isSlide, slideFile, slideFiles, slidesBrief, slideSize, type SlidesReport, slideTools, stageCited, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
   writePages, writtenSlides,
 } from './laminas.ts';
 import { queueReading, readableImage, READING_BATCH, unreadResources } from './resource-reading.ts';
 import { resourceServer } from './resource-tools.ts';
 import { stageTemplates, unusedTemplates } from './plantillas-produccion.ts';
-import { resourceRefs } from './resources.ts';
+import { linkResources, resourceRefs } from './resources.ts';
 import { REVIEW_SERVER, reviewServer } from './revision.ts';
 import { CAPTURES, composeAndRender, compositionFolder, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
 import { weeklyReport } from './reports.ts';
@@ -1623,12 +1623,23 @@ function stagingOf(ctx: Context, item: Item, chosen: MusicTrack[], material: Pic
   const local = (tracks: MusicTrack[]) => tracks.map((track) => ({ title: track.title, file: media.path(track.file) })).filter((track) => existsSync(track.file));
   const workspaceEffects = [...sounds.effectFiles(ctx).values()].map((file) => ({ file: join(ctx.workspace.root, EFFECTS_DIR, file) }));
   const profile = owner(ctx, item);
+  const componentResources = new Map<string, Uint8Array>();
+  const components = profile.list('componentes').map((name) => ({
+    name,
+    content: linkResources(profile.read('componentes', name) ?? '', profile.resources, (key, mime, bytes) => {
+      // La versión va en el nombre: un componente cambiado no pisa lo que usó la versión anterior de la pieza.
+      const path = `recursos/biblioteca/${key}${EXTENSION[mime] ?? ''}`;
+      componentResources.set(path, bytes);
+      return path;
+    }),
+  }));
   return {
     gsap: gsapPath(),
     music: local(chosen.filter((track) => track.kind !== 'efecto')),
     effects: [...workspaceEffects, ...local(chosen.filter((track) => track.kind === 'efecto'))],
     resources: { root: join(ctx.workspace.root, VIDEO_ASSETS), files: profile.commonResources() },
-    components: profile.list('componentes').map((name) => ({ name, content: profile.read('componentes', name) ?? '' })),
+    components,
+    componentResources,
     ...material,
   };
 }

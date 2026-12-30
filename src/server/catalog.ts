@@ -76,7 +76,11 @@ function libraryEntry(ctx: Context, profile: string, { id, section, title, detai
 function systemEntries(ctx: Context, profile: string, shown: Entry[]): Entry[] {
   const files = ctx.workspace.files(profile);
   const known = new Set(shown.flatMap(({ file }) => (file ? [fileKey(file)] : [])));
-  return KINDS.flatMap((kind) =>
+  const retired = files.retired('componentes').map((name) => ({
+    id: `${SYSTEM}:componentes/${name}`, section: SYSTEM, title: fileTitle('componentes', name), detail: 'retirado', owner: 'perfil',
+    content: '', file: { kind: 'componentes' as const, name },
+  }));
+  return [...retired, ...KINDS.flatMap((kind) =>
     files.list(kind)
       // Los dibujos del catálogo de video acompañan a la lista de skills, pero no son archivos de texto.
       .filter((name) => !known.has(fileKey({ kind, name })) && !name.endsWith('.svg'))
@@ -84,7 +88,7 @@ function systemEntries(ctx: Context, profile: string, shown: Entry[]): Entry[] {
         id: `${SYSTEM}:${kind}/${name}`, section: SYSTEM, title: fileTitle(kind, name), detail: '', owner: files.scope(kind, name),
         content: files.read(kind, name) ?? '', file: { kind, name },
       })),
-  );
+  )];
 }
 
 const shelfOf = (ctx: Context, profile: string): Shelf => ({

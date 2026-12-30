@@ -198,6 +198,25 @@ export function resourceRefs(text: string): string[] {
   return [...new Set([...text.matchAll(/recurso:([\da-f-]+-v\d+)/g)].map((match) => match[1]))];
 }
 
+/**
+ * Cambia cada `recurso:` de un texto por la ruta que dé `place`, que recibe el recurso citado. Para componer en una
+ * carpeta: el archivo viaja junto a ella en vez de ir dentro del texto.
+ */
+export function linkResources(text: string, { read }: Pick<ResourceLibrary, 'read'>, place: (key: string, mime: string, bytes: Buffer<ArrayBuffer>) => string): string {
+  return resourceRefs(text).reduce((all, key) => {
+    let found: ReturnType<typeof read>;
+    try {
+      found = read(key);
+    } catch (error) {
+      if (error instanceof InputError) return all; // No existe: un componente mal citado no detiene las demás piezas.
+      throw error;
+    }
+    const { resource, bytes } = found;
+    // Con su tope: `…-v1` no debe tocar `…-v12`.
+    return all.replace(new RegExp(`recurso:${key}(?!\\d)`, 'g'), place(key, resource.mime, bytes));
+  }, text);
+}
+
 /** Si un texto cita alguna versión del recurso `id` con `recurso:<id>-v<n>`. */
 export function citesResource(text: string, id: string): boolean {
   return resourceRefs(text).some((ref) => ref.slice(0, ref.lastIndexOf('-v')) === id);
