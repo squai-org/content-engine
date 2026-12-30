@@ -10,6 +10,7 @@ import { attachmentLabel, attachmentView, deliver, requested } from './attachmen
 import * as brand from './brand.ts';
 import { partialText } from './claude-writing.ts';
 import * as connections from './connections.ts';
+import { editorialReferences } from './catalog.ts';
 import { checkReference, citeOf, resourceForAgent, titleOfReference, unknownCites, writtenReferences } from './citas.ts';
 import type { Context } from './context.ts';
 import { resultsCards } from './coordinator-results.ts';
@@ -63,8 +64,6 @@ const MAX_TITLE = 60;
 const HISTORY_CHARS = 40_000;
 const MAX_PUBLISHED = 20;
 const MAX_PIECES = 100;
-/** Tope de la estrategia, y de las fichas juntas, en cada pedido. */
-const DOCUMENT_CHARS = 20_000;
 /** Hasta cuánto puede ocupar una sesión para seguir en ella cuando cambian las piezas: más grande, releerla cuesta más que rehacerla. */
 const SESSION_TOKENS = 60_000;
 /** Cuánto se da por conservada una sesión en caché si el proveedor no lo dice. */
@@ -381,18 +380,16 @@ function workText(ctx: Context, profile: string, id: string): string {
 
 const section = (title: string, text: string) => (text ? [`## ${title}\n\n${text}`] : []);
 
-/** Un documento del perfil hasta el tope, con aviso si no entra completo. */
-const excerpt = (text: string) => (text.length > DOCUMENT_CHARS ? `${text.slice(0, DOCUMENT_CHARS)}\n\nFalta el resto del documento.` : text);
+/** Dónde están la estrategia y las fichas, que el coordinador abre cuando las necesita, y lo que quedó por confirmar de la configuración anterior. */
+const editorialSections = (ctx: Context, profile: string): string[] => [
+  ...section('Estrategia y fichas del perfil', editorialReferences(ctx, profile)),
+  ...section('Referencias por confirmar', editorial.pendingText(editorial.balance(ctx, profile))),
+];
 
-/** La estrategia, las fichas de servicio y lo que quedó por confirmar al recuperar la configuración anterior del perfil. */
-function editorialSections(ctx: Context, profile: string): string[] {
+/** El texto de la estrategia y de las fichas: una sesión pudo abrirlas, y no se retoma si cambiaron. */
+function editorialTexts(ctx: Context, profile: string): string {
   const files = ctx.workspace.files(profile);
-  const sheets = files.list('servicios').map((name) => `### servicios/${name}\n\n${(files.read('servicios', name) ?? '').trim()}`);
-  return [
-    ...section('Estrategia del perfil', excerpt((files.read('bases', 'estrategia.md') ?? '').trim())),
-    ...section('Fichas de servicio', excerpt(sheets.join('\n\n'))),
-    ...section('Referencias por confirmar', editorial.pendingText(editorial.balance(ctx, profile))),
-  ];
+  return JSON.stringify([files.read('bases', 'estrategia.md'), ...files.list('servicios').map((name) => [name, files.read('servicios', name)])]);
 }
 
 /** Lo que rige una sesión, por partes: si una cambia, la sesión se rehace y queda dicho por cuál. */
@@ -433,7 +430,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     instrucciones: ctx.workspace.files(null).read('agents', `${COORDINATOR}.md`) ?? '',
     // La sesión recibió la memoria de cuando empezó: si algo salió de ella, no se retoma.
     memoria: String(ctx.store.memory.epoch(profile)),
-    documentos: documents.join('\n'),
+    documentos: [...documents, editorialTexts(ctx, profile)].join('\n'),
     tarea: task,
   };
   const context = contextOf(rules);
