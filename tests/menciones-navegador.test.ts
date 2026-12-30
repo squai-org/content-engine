@@ -100,10 +100,10 @@ test('con el teclado se citan dos piezas que se llaman igual, y una que dejó de
 
   // La segunda desaparece antes de enviar.
   const sent: { refs: { id: string; name: string }[] }[] = [];
-  page.on('request', (each) => void (each.method() === 'POST' && each.url().endsWith('/conversations') && sent.push(each.postDataJSON())));
+  page.on('request', (each) => void (each.method() === 'POST' && each.url().includes('/conversations/principal-squai/messages') && sent.push(each.postDataJSON())));
   let release = () => {};
   const held = new Promise<void>((done) => { release = done; });
-  await page.route('**/profiles/squai/conversations', async (route) => { await held; await route.continue(); }, { times: 1 });
+  await page.route('**/conversations/principal-squai/messages*', async (route) => { await held; await route.continue(); }, { times: 1 });
   await box.press('Enter');
   await step('mientras se envía no se puede quitar una cita', true, () => chips.first().getByRole('button').isDisabled());
   lifecycle.remove(ctx, sent[0].refs[1].id);

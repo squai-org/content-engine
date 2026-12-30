@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, type CopyRef, type Pending, STATUS_LABEL, type Work, type WorkBoard, type WorkDetail } from '../api.ts';
+import { api, type CopyRef, FORMAT_LABEL, type Pending, type Work, type WorkBoard, type WorkDetail } from '../api.ts';
 import { isActive, useWorkDetail, WORK_STATUS, workLine, workTitle } from '../trabajo.ts';
 import { spent } from '../writing.ts';
 import { Hecho, useElapsed } from './Actividad.tsx';
@@ -100,7 +100,8 @@ function Grupo({ title, works, onOpen }: { title: string; works: Work[]; onOpen:
   );
 }
 
-function Esperan({ pending, onOpen }: { pending: Pending[]; onOpen: (item: string) => void }) {
+function Esperan({ pending, timezone, onOpen }: { pending: Pending[]; timezone: string; onOpen: (item: string) => void }) {
+  const when = (iso: string) => new Intl.DateTimeFormat('es', { timeZone: timezone, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
   if (!pending.length) return null;
   return (
     <section className="sq-trabajo-grupo" aria-label="Te esperan">
@@ -111,7 +112,7 @@ function Esperan({ pending, onOpen }: { pending: Pending[]; onOpen: (item: strin
             <button type="button" className="sq-trabajo-fila" onClick={() => onOpen(item.id)}>
               <span className="sq-trabajo-texto">
                 <span className="etiqueta">{item.title}</span>
-                <span className="cuerpo">{`${reason} · ${STATUS_LABEL[item.status]}`}</span>
+                <span className="cuerpo">{[reason, FORMAT_LABEL[item.format], item.scheduled_at && when(item.scheduled_at)].filter(Boolean).join(' · ')}</span>
               </span>
               <Icono name="derecha" />
             </button>
@@ -124,6 +125,7 @@ function Esperan({ pending, onOpen }: { pending: Pending[]; onOpen: (item: strin
 
 type PanelProps = {
   profile: string;
+  timezone: string;
   board: WorkBoard | null;
   /** Si el trabajo no se pudo leer. */
   failure: string;
@@ -143,7 +145,7 @@ export function PanelTrabajo({ selected, ...props }: PanelProps) {
   return selected ? <Detalle key="detalle" id={selected} {...props} /> : <Lista key="lista" {...props} />;
 }
 
-function Lista({ board, failure, quiet, onSelect, onOpenPiece, onClose }: Omit<PanelProps, 'selected'>) {
+function Lista({ board, timezone, failure, quiet, onSelect, onOpenPiece, onClose }: Omit<PanelProps, 'selected'>) {
   const empty = board && !board.pending.length && !board.running.length && !board.waiting.length && !board.ended.length;
   return (
     <PanelLateral title="Trabajo" quiet={quiet} onClose={onClose}>
@@ -155,7 +157,7 @@ function Lista({ board, failure, quiet, onSelect, onOpenPiece, onClose }: Omit<P
       {empty && <p className="sq-trabajo-nada cuerpo">No hay nada en curso.</p>}
       {board && (
         <>
-          <Esperan pending={board.pending} onOpen={onOpenPiece} />
+          <Esperan pending={board.pending} timezone={timezone} onOpen={onOpenPiece} />
           <Grupo title="En curso" works={board.running} onOpen={onSelect} />
           <Grupo title="En espera" works={board.waiting} onOpen={onSelect} />
           <Grupo title="Terminados hoy" works={board.ended} onOpen={onSelect} />
@@ -165,7 +167,7 @@ function Lista({ board, failure, quiet, onSelect, onOpenPiece, onClose }: Omit<P
   );
 }
 
-function Detalle({ id, profile, board, quiet, onSelect, onOpenPiece, onChanged, onClose }: Omit<PanelProps, 'selected'> & { id: string }) {
+function Detalle({ id, profile, board, quiet, onSelect, onOpenPiece, onChanged, onClose }: Omit<PanelProps, 'selected' | 'timezone'> & { id: string }) {
   // Al repetirlo desde el chat, la lista se entera antes.
   const listed = [...(board?.running ?? []), ...(board?.waiting ?? [])].some((work) => work.id === id);
   const { value: work, error, set } = useWorkDetail(profile, id, String(listed));

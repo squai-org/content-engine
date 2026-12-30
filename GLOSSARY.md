@@ -171,6 +171,10 @@ Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas c
 Un hilo del chat de un perfil, con su título, sus mensajes y las piezas y los recursos que cada mensaje cita, con la versión que tenían al enviarlo. Es de un solo perfil y se guarda en la base de datos: la sesión de Claude solo ahorra trabajo, y si falta o quedó vieja el hilo se reconstruye desde lo guardado. Que cambie una pieza no la deja vieja: el coordinador recibe solo esa. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
+**Principal**:
+La conversación fija de un perfil con el coordinador. Está desde el primer día, no termina y no aparece entre las demás. Lo que espera a la persona se ve a su lado, en el panel del **trabajo**. Ver [ADR 0027](docs/adr/0027-principal-es-una-conversacion-fija.md).
+_Avoid_: inicio, chat general
+
 **Actividad de una respuesta**:
 Lo que el hilo muestra mientras el coordinador responde: qué hace ahora, los **pasos** que ya dio con lo que encontró en cada uno, las **notas** cortas que dice entre uno y otro y la respuesta a medida que la escribe. Un paso existe porque una herramienta de la app corrió; ningún avance se calcula. Al responder queda cerrada en una línea sobre la respuesta, y si se detiene o falla dice en qué quedó. Su razonamiento no se muestra. Ver [ADR 0015](docs/adr/0015-actividad-en-vivo-del-chat.md) y [ADR 0023](docs/adr/0023-trabajo-de-la-ia-y-respuesta.md).
 _Avoid_: thinking, cargando, procesando

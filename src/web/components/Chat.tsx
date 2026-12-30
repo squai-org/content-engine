@@ -36,10 +36,12 @@ type SurfaceProps = {
   follow?: string;
   /** El mensaje donde abre, en vez del final. */
   target?: number;
+  /** El primer mensaje cargado: al traer anteriores, lo que se leía no se mueve. */
+  start?: number;
 };
 
 /** El contenido se desplaza por detrás de la caja flotante, y al final deja libre justo el alto que ella ocupa. */
-export function ChatSurface({ header, children, composer, follow, target }: SurfaceProps) {
+export function ChatSurface({ header, children, composer, follow, target, start }: SurfaceProps) {
   const feed = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const following = follow !== undefined;
@@ -74,15 +76,20 @@ export function ChatSurface({ header, children, composer, follow, target }: Surf
     // Según dónde quedó: si el hilo cabe entero sigue al final y no ofrece bajar.
     onScroll();
   }, [follow, target]);
+  /** Devuelve lo que se leía a la altura donde estaba. */
+  const hold = () => {
+    const node = feed.current;
+    if (!node || stick.current || !anchor.current?.node.isConnected) return;
+    node.scrollTop += anchor.current.node.getBoundingClientRect().top - node.getBoundingClientRect().top - anchor.current.top;
+  };
+  useLayoutEffect(hold, [start]);
   useLayoutEffect(() => {
     const [node, floating] = [feed.current, box.current];
     if (!node || !floating) return;
     const observer = new ResizeObserver(() => {
       node.style.setProperty('--sq-chat-caja', `${floating.offsetHeight}px`);
       // Al abrir o cerrar un panel al lado, el texto se reparte en otras líneas y lo leído se correría.
-      if (width.current && node.clientWidth !== width.current && !stick.current && anchor.current?.node.isConnected) {
-        node.scrollTop += anchor.current.node.getBoundingClientRect().top - node.getBoundingClientRect().top - anchor.current.top;
-      }
+      if (width.current && node.clientWidth !== width.current) hold();
       width.current = node.clientWidth;
       settle();
     });
@@ -123,6 +130,8 @@ type ComposerProps = {
   profile: string;
   /** El hilo donde escribe; sin él, el mensaje abre uno. */
   thread?: string;
+  /** Qué parte del hilo se está viendo: enviar devuelve la misma. */
+  query?: string;
   draft: ReturnType<typeof useDraft>;
   /** Con una respuesta en curso: la corta. Mientras tanto se puede escribir, pero no enviar. */
   onStop?: () => void;
@@ -132,7 +141,7 @@ type ComposerProps = {
 };
 
 /** Una sola superficie para lo citado, el texto y los botones. */
-export function Composer({ profile, thread, draft: { draft, change, clear }, onStop, onSent, focus }: ComposerProps) {
+export function Composer({ profile, thread, query = '', draft: { draft, change, clear }, onStop, onSent, focus }: ComposerProps) {
   const box = useRef<HTMLFormElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const live = useRef(true);
@@ -164,7 +173,7 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
     try {
       const base = `/profiles/${profile}/conversations`;
       const body = { text: draft.text, key: draft.key, refs: mentions.toSend(), attachments: files.toSend() };
-      const sent = await api<ConversationView>(thread ? `${base}/${thread}/messages` : base, 'POST', body);
+      const sent = await api<ConversationView>(thread ? `${base}/${thread}/messages${query}` : base, 'POST', body);
       clear();
       // Si la persona ya se fue a otro perfil o vista, el envío no la trae de vuelta.
       if (live.current) onSent(sent);

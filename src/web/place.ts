@@ -1,4 +1,4 @@
-import { SQUAI } from './api.ts';
+import { principalOf, SQUAI } from './api.ts';
 
 /** Las vistas de la app. Cada una tiene su entrada en `views.tsx`. */
 const VIEW_IDS = [
@@ -34,6 +34,12 @@ export type Place = {
   week?: boolean;
 };
 
+/** La conversación fija de un perfil se ve en Principal, también con un enlace que la trata como un hilo más. */
+export function settled(place: Place): Place {
+  if (place.view !== 'chat' || !place.profile || place.thread !== principalOf(place.profile)) return place;
+  return { ...place, view: 'principal', thread: undefined };
+}
+
 /** El perfil y el hilo acaban en rutas de la API: lo que no es un id se descarta. */
 const id = (value: string | null) => (value && /^[a-z0-9-]+$/i.test(value) ? value : undefined);
 
@@ -50,7 +56,7 @@ export function parsePlace(search: string): Place {
   const piece = id(params.get('pieza'));
   const work = id(params.get('trabajo'));
   const day = params.get('dia') ?? '';
-  return {
+  return settled({
     view: VIEW_IDS.find((view) => view === params.get('vista')) ?? 'calendario',
     profile: id(params.get('perfil')),
     thread: id(params.get('hilo')),
@@ -59,7 +65,7 @@ export function parsePlace(search: string): Place {
     ...(work && { work }),
     ...(isDay(day) && { day }),
     ...(params.get('modo') === 'semana' && { week: true }),
-  };
+  });
 }
 
 /** La URL de un lugar. `base` es la ruta pública de la app (`appBase`). */
