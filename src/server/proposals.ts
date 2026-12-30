@@ -141,9 +141,9 @@ function adjustScope(item: Item, way: 'version' | 'mensaje', slides: number[]): 
 }
 
 /** Lo que se pide solo para una pieza, o para algunas de sus láminas: queda en su versión de trabajo y no toca la marca. */
-const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
+const adjust: ActionKind<{ item: string; text: string; slides?: number[]; keepsScript?: boolean }> = {
   tracksPiece: true,
-  prepare(ctx, profile, { pieza, indicacion, laminas }) {
+  prepare(ctx, profile, { pieza, indicacion, laminas, guion }) {
     const item = requirePiece(ctx, profile, pieza);
     const text = typeof indicacion === 'string' ? indicacion.trim() : '';
     if (!text) throw new InputError('Falta la indicación para la pieza.');
@@ -155,26 +155,28 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
       throw new InputError('Hay anotaciones pendientes fuera de esas láminas. Aplícalas o retíralas antes de pedir este cambio.', 409);
     }
     const { title, keeps } = adjustScope(item, way, slides);
+    const video = way === 'version' && durationKey(item) !== null;
+    if (video && guion !== 'igual' && guion !== 'cambia') throw new InputError('Di en `guion` si lo que se lee o se dice en el video queda `igual` o `cambia`. Solo cambia si la persona pidió otras palabras.');
     return {
-      payload: { item: item.id, text, slides },
+      payload: { item: item.id, text, slides, ...(video && guion === 'igual' && { keepsScript: true }) },
       target: item.id,
       item_id: item.id,
       summary: {
         title,
-        detail: `${withCitedNames(ctx, profile, text)}\n${keeps}`,
+        detail: `${withCitedNames(ctx, profile, text)}\n${video ? `${guion === 'igual' ? 'El guion queda igual.' : 'Cambia el guion.'} ` : ''}${keeps}`,
         confirm: 'Ajustar la pieza',
       },
     };
   },
   version: versionOfPiece,
-  run(ctx, { item: id, text, slides = [] }) {
+  run(ctx, { item: id, text, slides = [], keepsScript }) {
     const item = ctx.store.getItem(id);
     const way = item && adjustable(ctx, item);
     if (!way) throw new InputError('La pieza ya no se puede ajustar.', 409);
     // Entre proponerlo y confirmarlo una referencia pudo dejar de estar.
     requireCited(ctx, item.profile_id, text, id);
     if (way === 'version') {
-      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : [{ target: 'general' as const, text }])] });
+      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : [{ target: 'general' as const, text, ...(keepsScript && { keepsScript: true as const }) }])] });
     } else {
       // La persona ya decidió qué hacer sin la plantilla que falta: su cita deja de pedirse.
       const files = ctx.workspace.profile(item.profile_id);
