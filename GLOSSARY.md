@@ -101,7 +101,7 @@ _Avoid_: hook (en prosa), trigger, disparador, regla automática
 
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render. El orden de la memoria va por el suyo.
-La vista Cola muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo.
+La pestaña Ejecuciones de Servidor muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo. La persona sigue lo suyo en el **trabajo**.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
 **Trabajo**:
@@ -198,6 +198,10 @@ _Avoid_: asistente, bot
 **Encargo**:
 Un trabajo que el coordinador delega en un especialista desde un mensaje, como pensar una idea, investigar o planear. Es una ejecución de la cola: tiene estado, puede quedar esperando un dato, se detiene y se retoma sin crear otro. Su resultado queda ligado al perfil, al hilo y a la pieza, con los materiales que usó y su versión.
 _Avoid_: tarea, subagente
+
+**Subagente**:
+Alguien a quien un agente le pide ayuda dentro de su misma ejecución, como el crítico o quien busca una foto. Comparte su presupuesto y termina con ella. En el detalle del **trabajo** tiene su propia fila: qué le pidieron, qué hizo y con qué volvió. Solo se mira. Ver [ADR 0028](docs/adr/0028-subagentes-en-el-trabajo.md).
+_Avoid_: encargo, ayudante
 
 **Investigación**:
 El **encargo** que busca en los materiales del perfil y en la web, y devuelve hallazgos con sus fuentes. Separa lo que dice una fuente de lo que supone. No crea piezas ni guarda nada: la persona puede pedir que se conserve en el research del perfil.

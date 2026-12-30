@@ -659,7 +659,18 @@ export type Job = Usage & {
   item_title?: string | null;
 };
 
-export type JobEvent = { id: number; job_id: string; at: string; kind: string; name: string; body: string };
+export type JobEvent = {
+  id: number;
+  job_id: string;
+  at: string;
+  kind: string;
+  name: string;
+  body: string;
+  /** La llamada a una herramienta, igual en su resultado. */
+  call: string | null;
+  /** De quién es, si lo hizo alguien a quien el agente pidió ayuda: la llamada con que se la pidió. */
+  helper: string | null;
+};
 
 export type Hook = {
   id: string;
@@ -2346,12 +2357,29 @@ export type Work = {
   retry: { at: string; attempt: number; of: number } | null;
   piece: CardPiece | null;
 };
+/** La herramienta con que un agente pide ayuda a otro en su misma ejecución. */
+export const HELPER_TOOL = 'Agent';
+/** Alguien a quien se le pidió ayuda dentro de un trabajo. Solo se mira: a quien se le habla es al coordinador. */
+export type WorkHelper = {
+  id: string;
+  title: string;
+  status: 'en-curso' | 'hecho' | 'fallido' | 'detenido';
+  now: string | null;
+  seconds: number;
+  /** Lo que le pidieron. */
+  brief: string;
+  steps: ActivityStep[];
+  /** Con qué volvió. */
+  found: string | null;
+};
 /** Un trabajo por dentro. */
 export type WorkDetail = Work & {
   /** Lo que se encargó; null si no salió de un encargo. */
   brief: string | null;
   /** Lo que ya hizo, en palabras de la persona. */
   steps: ActivityStep[];
+  /** Quienes ayudaron, en el orden en que se les pidió. */
+  helpers: WorkHelper[];
   error: string | null;
   /** Si se puede detener, y si se puede volver a correr. */
   can: { stop: boolean; retry: boolean };

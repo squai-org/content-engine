@@ -10,7 +10,7 @@ import { type Assignment, cardPiece, dayStart, durationKey, InputError, type Ite
 import * as lifecycle from './lifecycle.ts';
 import { reviewable } from './proposals.ts';
 import { LANES, laneOf, MAX_ATTEMPTS } from './queue.ts';
-import { tell } from './work-steps.ts';
+import { helpers, tell } from './work-steps.ts';
 
 /** Lo que hace el servidor para sí mismo, y las respuestas del chat, que se ven en su hilo. */
 const INTERNAL: Job['action'][] = ['chat', 'describe', 'memoria'];
@@ -134,12 +134,14 @@ function canRetry(ctx: Context, { job, item, assignment }: Subject): boolean {
 export function detail(ctx: Context, profile: string, id: string): WorkDetail {
   const subject = find(ctx, profile, id);
   const { job, item, assignment } = subject;
-  const told = tell(ctx, assignment?.target?.profile_id ?? profile, job);
+  const owner = assignment?.target?.profile_id ?? profile;
+  const told = tell(ctx, owner, job);
   const failed = job.status === 'failed';
   return {
     ...workOf(ctx, profile, subject, told),
     brief: assignment?.brief ?? null,
     steps: told.steps,
+    helpers: helpers(ctx, owner, job),
     // El del encargo está dicho para la persona; el de una pieza es el que ya muestra su ventana.
     error: failed ? (assignment?.error ?? item?.error ?? job.error) : null,
     can: { stop: job.status === 'queued' || job.status === 'running', retry: canRetry(ctx, subject) },

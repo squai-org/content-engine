@@ -5,7 +5,7 @@ import type { Job } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { login, proposal, setup } from './support.ts';
 
-test('la Cola lista las ejecuciones en espera o corriendo y todas las del planner, no las terminadas de una pieza', async () => {
+test('la lista de ejecuciones trae las ejecuciones en espera o corriendo y todas las del planner, no las terminadas de una pieza', async () => {
   const { ctx } = setup(async () => structuredClone(proposal));
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
@@ -29,7 +29,7 @@ test('la Cola lista las ejecuciones en espera o corriendo y todas las del planne
   assert.equal(queue[0].item_title, 'En espera');
 });
 
-test('un planner terminado sigue en la Cola con su detalle completo', async () => {
+test('un planner terminado sigue en la lista con su detalle completo', async () => {
   const { ctx } = setup(async () => structuredClone(proposal));
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };

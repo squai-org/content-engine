@@ -67,7 +67,7 @@ const NO_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [],
 
 type Props = {
   itemId: string | null;
-  /** La ejecución que se abre al entrar, si viene de la Cola. */
+  /** La ejecución que se abre al entrar, si viene de la lista de ejecuciones. */
   runId: string | null;
   draft: Draft | null;
   /** El perfil activo: el dueño que se propone para una pieza nueva. */

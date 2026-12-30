@@ -40,8 +40,8 @@ async function scene() {
   };
   /** Suelta al agente con esa respuesta, o con un error. */
   const finish = async ({ settled }: { settled: Promise<unknown> }, answer: unknown) => { release(answer); await settled; };
-  const emit = (...events: [AgentEvent['kind'], string, unknown?][]) => {
-    for (const [kind, name, body = {}] of events) input.onEvent?.({ kind, name, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  const emit = (...events: [AgentEvent['kind'], string, unknown?, Pick<AgentEvent, 'call' | 'helper'>?][]) => {
+    for (const [kind, name, body = {}, of = {}] of events) input.onEvent?.({ kind, name, body: typeof body === 'string' ? body : JSON.stringify(body), ...of });
   };
   const piece = (title: string, profile_id = 'squai') => lifecycle.create(ctx, { title, format: 'motion', profile_id }).id;
   return { ctx, clock, call, board, detail, start, finish, emit, piece };
@@ -179,4 +179,44 @@ test('un encargo del chat es un trabajo más: sigue siendo el mismo al detenerlo
   const act = async (action: string) => (await call('POST', `/profiles/squai/work/${waiting.id}/${action}`)).body as WorkDetail;
   assert.deepEqual([(await act('stop')).status, (await board()).ended.map(({ id }) => id)], ['detenido', [waiting.id]]);
   assert.deepEqual([(await act('retry')).status, (await board()).waiting.map(({ id }) => id), (await board()).ended], ['en-espera', [waiting.id], []]);
+});
+
+test('dos subagentes a la vez no se mezclan: cada uno con lo que le pidieron, lo que hace y con qué volvió', async () => {
+  const { detail, emit, start, finish, piece, clock } = await scene();
+  const id = `pieza-${piece('Año nuevo')}`;
+  const run = await start();
+  emit(['tool', 'Read', {}, { call: 'r' }], ['tool_result', '', 'texto', { call: 'r' }]);
+  assert.deepEqual((await detail(id)).helpers, []);
+  emit(
+    ['tool', 'Agent', { subagent_type: 'explorador', prompt: 'Mira las piezas de enero' }, { call: 'a' }],
+    ['tool', 'Agent', { subagent_type: 'lector-de-marca', prompt: 'Resume la voz' }, { call: 'b' }],
+    ['tool', 'explorador · Grep', {}, { call: 'a1', helper: 'a' }],
+    ['tool', 'lector-de-marca · Skill', {}, { call: 'b1', helper: 'b' }],
+    ['tool_result', '', 'dos', { call: 'a1', helper: 'a' }],
+  );
+  const during = await detail(id);
+  assert.deepEqual(during.steps.map(({ text }) => text), ['Leyó los materiales'], 'lo de ellos no pasa por lo del productor');
+  assert.equal(during.now, 'Esperando a que termine «Lector de marca»');
+  assert.deepEqual(during.helpers.map(({ title, status, now, brief, steps, found }) => [title, status, now, brief, steps.map(({ text }) => text), found]), [
+    ['Explorador', 'en-curso', 'Revisando lo que encontró', 'Mira las piezas de enero', ['Buscó en los materiales'], null],
+    ['Lector de marca', 'en-curso', 'Consultando una guía', 'Resume la voz', [], null],
+  ]);
+  clock.advance(20_000);
+  // Contestan en otro orden, y Claude Code añade indicaciones para el agente.
+  emit(['tool_result', '', 'Tono cercano.\nagentId: x1 (use SendMessage)\n<usage>total_tokens: 9</usage>', { call: 'b' }], ['tool_result', 'error', 'exit 1 /tmp/x', { call: 'a' }]);
+  const after = await detail(id);
+  assert.deepEqual(after.helpers.map(({ status, found, seconds }) => [status, found, seconds]), [['fallido', null, 20], ['hecho', 'Tono cercano.', 20]]);
+  assert.doesNotMatch(JSON.stringify(after), /exit 1|agentId/);
+  await finish(run, new Error('se cortó'));
+});
+
+test('al detener una pieza, quien la ayudaba también queda detenido', async () => {
+  const { call, detail, emit, start, piece } = await scene();
+  const id = `pieza-${piece('Año nuevo')}`;
+  const { settled } = await start();
+  emit(['tool', 'Agent', { subagent_type: 'critico', prompt: 'Mira la pieza' }, { call: 'a' }]);
+  assert.equal((await detail(id)).helpers[0].title, 'Crítico');
+  await call(`/${id}/stop`, 'POST');
+  await settled;
+  assert.deepEqual((await detail(id)).helpers.map(({ status, now }) => [status, now]), [['detenido', null]]);
 });

@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Writing } from './agents.ts';
 import type { Context } from './context.ts';
 import type { Store } from './db.ts';
-import type { Activity, ActivityStep, Job } from './domain.ts';
+import { type Activity, type ActivityStep, HELPER_TOOL, type Job } from './domain.ts';
 import type { Tool } from './mcp.ts';
 import { ownPiece } from './pieces.ts';
 
@@ -320,8 +320,23 @@ function argsOf(body: string): Args {
   }
 }
 
+/** Cómo se llama en la app a quien se le pide ayuda. */
+const HELPERS: Record<string, string> = { critico: 'Crítico', foto: 'Búsqueda de foto' };
+
+/** A quién se le pidió ayuda y qué se le pidió. */
+export function helpOf(body: string): { title: string; brief: string } {
+  const { subagent_type, prompt } = argsOf(body);
+  const name = text(subagent_type) || 'ayudante';
+  const plain = name.replace(/[-_]+/g, ' ');
+  return { title: Object.hasOwn(HELPERS, name) ? HELPERS[name] : plain.charAt(0).toUpperCase() + plain.slice(1), brief: text(prompt) };
+}
+
+/** Lo que hizo quien ayuda va en su propia fila: aquí solo se dice que se le espera. */
+const awaiting = (body: string) => `Esperando a que termine «${helpOf(body).title}»`;
+
 /** Cómo se cuenta una herramienta que registró una ejecución; null si no tiene frase. `done` recibe lo que contestó. */
 export function toolStory(ctx: Context, profile: string, name: string, body: string): { doing: string; done(result: unknown): string; looks: boolean } | null {
+  if (name === HELPER_TOOL) return { doing: awaiting(body), done: () => '', looks: true };
   const called = name.replace(/^mcp__/, '');
   const production = Object.hasOwn(PRODUCTION_STORIES, called) ? PRODUCTION_STORIES[called]() : null;
   const tool = called.replace(/^\w+?__/, '');
@@ -334,6 +349,7 @@ export function assignmentNow(ctx: Context, profile: string, job: Job): string {
   const last = ctx.store.lastToolEvent(job.id);
   if (!last) return 'Leyendo el encargo';
   if (last.kind === 'tool_result') return AFTER_LOOKING;
+  if (last.name === HELPER_TOOL) return awaiting(last.body);
   const name = last.name.replace(/^mcp__\w+?__/, '');
   if (name === 'StructuredOutput') return 'Escribiendo el resultado';
   return storyOf(name, argsOf(last.body), titlesOf(ctx, profile)).doing;

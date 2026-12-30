@@ -1,6 +1,6 @@
 /** Cómo se lee un trabajo que corre aparte del chat, y cómo se sigue desde la interfaz. */
 import { useEffect, useState } from 'react';
-import { ACTION_LABEL, api, type Work, type WorkBoard, type WorkDetail } from './api.ts';
+import { ACTION_LABEL, api, type Work, type WorkBoard, type WorkDetail, type WorkHelper } from './api.ts';
 import type { Tono } from './components/Insignia.tsx';
 import { spent } from './writing.ts';
 
@@ -31,6 +31,12 @@ export function workLine({ status, now, ahead, retry, seconds }: Work): string {
   if (status === 'en-espera') return ahead ? `Empieza cuando termine ${ahead.title ? `«${ahead.title}»` : 'otro trabajo'}.` : 'Empieza en un momento.';
   if (status === 'detenido') return seconds === null ? 'Se detuvo antes de empezar.' : `Se detuvo a los ${spent(seconds)}.`;
   return status === 'hecho' && seconds !== null ? `Trabajó ${spent(Math.max(seconds, 1))}.` : WORK_STATUS[status][0];
+}
+
+/** Qué pasa con un subagente, en una frase. */
+export function helperLine({ status, now }: WorkHelper): string {
+  if (status === 'en-curso') return now ?? 'Trabajando';
+  return status === 'hecho' ? 'Terminó' : status === 'fallido' ? 'No pudo terminar' : 'Se detuvo con el trabajo';
 }
 
 const BOARD_MS = 4000;

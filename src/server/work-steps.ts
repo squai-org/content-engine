@@ -2,9 +2,9 @@
  * Lo que hizo una ejecución, contado para la persona. Sale de lo que la ejecución ya registra: las herramientas que usó su
  * agente y los pasos que anota el servidor. Lo que no tiene una frase aquí o en `activity.ts` no se cuenta.
  */
-import { AFTER_LOOKING, toolStory } from './activity.ts';
+import { AFTER_LOOKING, helpOf, toolStory } from './activity.ts';
 import type { Context } from './context.ts';
-import type { ActivityStep, Job, JobEvent } from './domain.ts';
+import { type ActivityStep, HELPER_TOOL, type Job, type JobEvent, type WorkHelper } from './domain.ts';
 
 type Phrase = { doing?: string; done: string; percent?: number };
 
@@ -40,8 +40,8 @@ function serverStep(name: string): Phrase | null {
   return null;
 }
 
-/** Los eventos de quien ayuda a un agente llevan su nombre delante. */
-const isHelper = ({ name }: JobEvent) => name.includes(' · ');
+/** Antes de anotar de quién era cada paso, los de quien ayudaba solo llevaban su nombre delante. */
+const isMain = ({ helper, name }: JobEvent) => helper === null && !name.includes(' · ');
 
 /** Los eventos del último intento: un reintento empieza de cero. */
 const lastAttempt = (ctx: Context, job: Job): JobEvent[] => (job.started_at ? ctx.store.listJobEvents(job.id).filter(({ at }) => at >= (job.started_at as string)) : []);
@@ -53,17 +53,16 @@ type Told = {
   steps: ActivityStep[];
 };
 
-/** Recorre el último intento de una ejecución. Lo que se repite se cuenta una sola vez. */
-export function tell(ctx: Context, profile: string, job: Job): Told {
+/** Cuenta unos eventos en orden. Lo que se repite se cuenta una sola vez. `state`: si quien los hizo sigue, terminó bien o se quedó a medias. */
+function narrate(ctx: Context, profile: string, events: JobEvent[], state: 'sigue' | 'termino' | 'a-medias'): Told {
   /** Las herramientas que aún no contestan, en el orden en que se pidieron. */
-  const open: { doing: string; done(result: unknown): string }[] = [];
+  const open: { call: string | null; doing: string; done(result: unknown): string }[] = [];
   const steps: string[] = [];
   let started: Phrase | null = null;
   let looked = false;
-  const finish = (text: string) => { if (!steps.includes(text)) steps.push(text); };
+  const finish = (text: string) => { if (text && !steps.includes(text)) steps.push(text); };
   const settle = () => { if (started) finish(started.done); started = null; };
-  for (const event of lastAttempt(ctx, job)) {
-    if (isHelper(event)) continue;
+  for (const event of events) {
     if (event.kind === 'step') {
       const phrase = serverStep(event.name);
       if (!phrase) continue;
@@ -73,22 +72,53 @@ export function tell(ctx: Context, profile: string, job: Job): Told {
       else finish(phrase.done);
     } else if (event.kind === 'tool') {
       settle();
-      const story = toolStory(ctx, profile, event.name, event.body);
+      const story = toolStory(ctx, profile, event.name.replace(/^.* · /, ''), event.body);
       looked = story?.looks ?? false;
-      open.push(story ?? { doing: '', done: () => '' });
+      open.push({ call: event.call, ...(story ?? { doing: '', done: () => '' }) });
     } else if (event.kind === 'tool_result') {
-      const story = open.shift();
-      if (story?.doing && event.name !== 'error') finish(story.done(event.body));
+      const at = event.call === null ? 0 : open.findIndex(({ call }) => call === event.call);
+      const [story] = at < 0 ? [] : open.splice(at, 1);
+      if (story?.doing && !event.name.endsWith('error')) finish(story.done(event.body));
     }
   }
   const phrase = started as Phrase | null;
-  const running = job.status === 'running';
+  const running = state === 'sigue';
   // Al terminar, lo último que anunció también quedó hecho.
-  if (!running && job.status === 'done') settle();
+  if (state === 'termino') settle();
   const waitingFor = open.findLast(({ doing }) => doing)?.doing;
   return {
     now: running ? (phrase?.doing ?? waitingFor ?? (looked && !open.length ? AFTER_LOOKING : null)) : null,
     percent: running ? (phrase?.percent ?? null) : null,
     steps: steps.map((text, index) => ({ id: index + 1, text, status: 'hecho' })),
   };
+}
+
+/** Recorre el último intento de una ejecución, sin lo que hizo quien la ayudó. */
+export const tell = (ctx: Context, profile: string, job: Job): Told =>
+  narrate(ctx, profile, lastAttempt(ctx, job).filter(isMain), job.status === 'running' ? 'sigue' : job.status === 'done' ? 'termino' : 'a-medias');
+
+/** Con qué volvió un subagente, sin las indicaciones que Claude Code añade al final para el agente. */
+const answered = (body: string) => body.replace(/\n*^agentId: [\s\S]*$/m, '').trim();
+
+/** Quienes ayudaron en el último intento, cada uno con lo suyo aunque trabajaran a la vez. */
+export function helpers(ctx: Context, profile: string, job: Job): WorkHelper[] {
+  const events = lastAttempt(ctx, job);
+  const results = new Map(events.flatMap((event) => (event.kind === 'tool_result' && event.call ? [[event.call, event]] : [])));
+  return events.flatMap(({ kind, name, call, body, at }) => {
+    if (kind !== 'tool' || !call || name.replace(/^.* · /, '') !== HELPER_TOOL) return [];
+    const result = results.get(call);
+    const failed = result?.name.endsWith('error') ?? false;
+    const status = result ? (failed ? (job.status === 'cancelled' ? 'detenido' : 'fallido') : 'hecho') : job.status === 'running' ? 'en-curso' : 'detenido';
+    const own = narrate(ctx, profile, events.filter(({ helper }) => helper === call), status === 'en-curso' ? 'sigue' : status === 'hecho' ? 'termino' : 'a-medias');
+    const end = result?.at ?? job.finished_at ?? ctx.now().toISOString();
+    return [{
+      id: call,
+      ...helpOf(body),
+      status,
+      now: status === 'en-curso' ? (own.now ?? 'Leyendo lo que le pidieron') : null,
+      seconds: Math.max(0, Math.round((Date.parse(end) - Date.parse(at)) / 1000)),
+      steps: own.steps,
+      found: status === 'hecho' ? answered(result?.body ?? '') || null : null,
+    } satisfies WorkHelper];
+  });
 }

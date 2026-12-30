@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { api, type CopyRef, FORMAT_LABEL, type Pending, type Work, type WorkBoard, type WorkDetail } from '../api.ts';
-import { isActive, useWorkDetail, WORK_STATUS, workLine, workTitle } from '../trabajo.ts';
+import { api, type CopyRef, FORMAT_LABEL, type Pending, type Work, type WorkBoard, type WorkDetail, type WorkHelper } from '../api.ts';
+import { helperLine, isActive, useWorkDetail, WORK_STATUS, workLine, workTitle } from '../trabajo.ts';
+import { Markdown } from '../ui.tsx';
 import { spent } from '../writing.ts';
 import { Hecho, useElapsed } from './Actividad.tsx';
 import { Boton } from './Boton.tsx';
@@ -12,7 +13,7 @@ import { Progreso } from './Progreso.tsx';
 import './Trabajo.css';
 
 /** Lo que lleva, contado aquí entre un aviso del servidor y otro. */
-function Tiempo({ work: { seconds, status } }: { work: Work }) {
+function Tiempo({ work: { seconds, status } }: { work: Pick<Work, 'seconds' | 'status'> }) {
   const elapsed = useElapsed(seconds ?? 0, status === 'en-curso');
   return seconds === null ? null : <span className="sq-actividad-tiempo cuerpo" aria-hidden={status === 'en-curso'}>{spent(elapsed)}</span>;
 }
@@ -167,12 +168,77 @@ function Lista({ board, timezone, failure, quiet, onSelect, onOpenPiece, onClose
   );
 }
 
+/** Quienes ayudaron en un trabajo. La fila es la de la lista del panel. */
+function Ayudantes({ helpers, onOpen }: { helpers: WorkHelper[]; onOpen: (id: string) => void }) {
+  if (!helpers.length) return null;
+  return (
+    <section className="sq-trabajo-grupo" aria-label="Subagentes">
+      <h3 className="etiqueta">Subagentes</h3>
+      <ul className="sq-trabajo-lista">
+        {helpers.map((helper) => (
+          <li key={helper.id}>
+            <button type="button" className="sq-trabajo-fila" onClick={() => onOpen(helper.id)}>
+              <Marca status={helper.status} />
+              <span className="sq-trabajo-texto">
+                <span className="etiqueta">{helper.title}</span>
+                <span className="cuerpo">{helperLine(helper)}</span>
+              </span>
+              <Tiempo work={helper} />
+              <Icono name="derecha" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Un subagente por dentro. Solo se lee: para cambiar algo se le habla al coordinador. */
+function Ayudante({ helper, onBack, onClose }: { helper: WorkHelper; onBack: () => void; onClose: () => void }) {
+  const { title, status, brief, steps, found } = helper;
+  const [word, tone] = WORK_STATUS[status];
+  const running = status === 'en-curso';
+  return (
+    <PanelLateral title={title} badge={<Insignia tone={tone}>{word}</Insignia>} onBack={onBack} onClose={onClose}>
+      <div className="sq-avance" role={running ? 'status' : undefined}>
+        <span className="sq-actividad-ahora cuerpo">
+          <span>{helperLine(helper)}</span>
+          <Tiempo work={helper} />
+        </span>
+        {running && <Progreso />}
+      </div>
+      {brief && (
+        <section className="sq-trabajo-grupo" aria-label="Lo que le pidieron">
+          <h3 className="etiqueta">Lo que le pidieron</h3>
+          <p className="sq-trabajo-encargo cuerpo">{brief}</p>
+        </section>
+      )}
+      {steps.length > 0 && (
+        <section className="sq-trabajo-grupo">
+          <h3 className="etiqueta">Lo que hizo</h3>
+          <Hecho steps={steps} />
+        </section>
+      )}
+      {found && (
+        <section className="sq-trabajo-grupo" aria-label="Lo que encontró">
+          <h3 className="etiqueta">Lo que encontró</h3>
+          <div className="cuerpo">
+            <Markdown source={found} />
+          </div>
+        </section>
+      )}
+    </PanelLateral>
+  );
+}
+
 function Detalle({ id, profile, board, quiet, onSelect, onOpenPiece, onChanged, onClose }: Omit<PanelProps, 'selected' | 'timezone'> & { id: string }) {
   // Al repetirlo desde el chat, la lista se entera antes.
   const listed = [...(board?.running ?? []), ...(board?.waiting ?? [])].some((work) => work.id === id);
   const { value: work, error, set } = useWorkDetail(profile, id, String(listed));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  /** El subagente que se mira por dentro. */
+  const [inside, setInside] = useState<string | null>(null);
   async function act(action: 'stop' | 'retry') {
     setBusy(true);
     setFailure('');
@@ -197,6 +263,8 @@ function Detalle({ id, profile, board, quiet, onSelect, onOpenPiece, onChanged, 
       </PanelLateral>
     );
   }
+  const helper = work.helpers.find((each) => each.id === inside);
+  if (helper) return <Ayudante key={helper.id} helper={helper} onBack={() => setInside(null)} onClose={onClose} />;
   const { status, brief, steps, can, piece, copy } = work;
   const [word, tone] = WORK_STATUS[status];
   const problem = failure || work.error || error;
@@ -242,6 +310,7 @@ function Detalle({ id, profile, board, quiet, onSelect, onOpenPiece, onChanged, 
           <p className="sq-trabajo-encargo cuerpo">{brief}</p>
         </section>
       )}
+      <Ayudantes helpers={work.helpers} onOpen={setInside} />
       <Hecho steps={steps} />
     </PanelLateral>
   );
