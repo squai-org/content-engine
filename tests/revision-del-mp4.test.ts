@@ -56,14 +56,14 @@ async function scene() {
 test('se cita un instante del MP4 que se mira: el hilo guarda la versión y el coordinador recibe el instante y el archivo', async () => {
   const { id, item, propose, adjust, inputs, call } = await scene();
   const [video] = item().assets;
-  const { path } = await propose(adjust([{ segundo: 3.5, cambio: 'Texto más grande' }]), [{ kind: 'pieza', id, version: 1, at: 3.5 }]);
+  const { path } = await propose(adjust([{ segundo: 3.5, cambio: 'Texto más grande' }]), [{ kind: 'pieza', id, version: 1, second: 3.5 }]);
   const asked = inputs.findLast(({ agent }) => agent === 'coordinador')?.prompt ?? '';
   assert.ok(asked.includes(`"instante_citado":{"segundo":3.5,"marca":"0:03.5","video":"${video}"}`), asked.slice(-1500));
   const [ref] = ((await call('GET', path)).body as ConversationView).messages[0].refs;
-  assert.deepEqual([ref.version, ref.at], [1, 3.5]);
-  for (const at of [-1, 'uno', null]) {
-    const { status } = await call('POST', '/profiles/squai/conversations', { text: 'x', key: crypto.randomUUID(), refs: [{ kind: 'pieza', id, version: 1, at }] });
-    assert.equal(status, 400, String(at));
+  assert.deepEqual([ref.version, ref.second], [1, 3.5]);
+  for (const second of [-1, 'uno', null]) {
+    const { status } = await call('POST', '/profiles/squai/conversations', { text: 'x', key: crypto.randomUUID(), refs: [{ kind: 'pieza', id, version: 1, second }] });
+    assert.equal(status, 400, String(second));
   }
 });
 

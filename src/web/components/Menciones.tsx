@@ -230,7 +230,7 @@ export function useMentions({ profile, draft, change, area, box, locked }: Args)
       ).catch(() => []);
       setInvalid(checked.flat());
     },
-    toSend: () => draft.refs.map(({ kind = 'pieza', id: cited, version, name, link, copy, slide, at }) => ({ kind, id: cited, version, name, link, copy, slide, at })),
+    toSend: () => draft.refs.map(({ kind = 'pieza', id: cited, version, name, link, copy, slide, second }) => ({ kind, id: cited, version, name, link, copy, slide, second })),
   };
 }
 export type Mentions = ReturnType<typeof useMentions>;
@@ -307,7 +307,7 @@ export function DraftMentions({ mentions, refs, locked, onRemoved }: { mentions:
                     <>
                       {ref.about && <span className="sq-chat-version">{ref.about}</span>}
                       {ref.slide && <span className="sq-chat-version">Lámina {ref.slide}</span>}
-                      {ref.at !== undefined && <span className="sq-chat-version">En {instant(ref.at)}</span>}
+                      {ref.second !== undefined && <span className="sq-chat-version">En {instant(ref.second)}</span>}
                       {(ref.copy || (ref.version !== undefined && !ref.link)) && <span className="sq-chat-version">{versionOf(ref.copy?.number ?? ref.version ?? 0)}</span>}
                     </>
                   )}

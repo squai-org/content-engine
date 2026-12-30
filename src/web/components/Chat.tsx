@@ -284,10 +284,10 @@ export function Messages({ thread: { profile_id: profile, messages }, live, piec
                           <span className="sq-chat-version">Versión {ref.version}</span>
                         </span>
                       ) : (
-                        <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(ref.id, ref.copy, ref.slide, false, ref.at === undefined ? undefined : { version: ref.version, at: ref.at })}>
+                        <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(ref.id, ref.copy, ref.slide, false, ref.second === undefined ? undefined : { version: ref.version, at: ref.second })}>
                           <span>{ref.title}</span>
                           {ref.slide && <span className="sq-chat-version">Lámina {ref.slide}</span>}
-                          {ref.at !== undefined && <span className="sq-chat-version">En {instant(ref.at)}</span>}
+                          {ref.second !== undefined && <span className="sq-chat-version">En {instant(ref.second)}</span>}
                           {(ref.copy?.number ?? ref.version) > 0 && <span className="sq-chat-version">Versión {ref.copy?.number ?? ref.version}</span>}
                         </button>
                       )}

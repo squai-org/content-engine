@@ -119,7 +119,7 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
   };
 
   function ask(item: string, title: string, version?: CopyRef, seen?: number, watched?: Momento) {
-    draft.change(({ refs }) => ({ refs: [...refs.filter((ref) => ref.id !== item), { id: item, title, name: refs.find((ref) => ref.id === item)?.name, ...(version && { copy: version }), ...(seen && { slide: seen }), ...watched }] }));
+    draft.change(({ refs }) => ({ refs: [...refs.filter((ref) => ref.id !== item), { id: item, title, name: refs.find((ref) => ref.id === item)?.name, ...(version && { copy: version }), ...(seen && { slide: seen }), ...(watched && { version: watched.version, second: watched.at }) }] }));
     if (!narrow) return setFocus((value) => value + 1);
     asked.current = true;
     onClosePiece();

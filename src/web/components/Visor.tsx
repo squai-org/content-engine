@@ -292,7 +292,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, prop
             </Boton>
           )}
           {schedulable && (
-            <Boton tone={confirmed ? 'neutro' : 'principal'} disabled={busy} onClick={() => setScheduling(true)}>
+            <Boton tone={confirmed || failed ? 'neutro' : 'principal'} disabled={busy} onClick={() => setScheduling(true)}>
               {confirmed ? 'Cambiar horario' : 'Programar…'}
             </Boton>
           )}

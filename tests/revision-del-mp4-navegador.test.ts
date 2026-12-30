@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Locator } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
@@ -58,6 +58,7 @@ for (const [kind, { seed, phone }] of Object.entries(KINDS)) {
       };
       ctx.renderFolder = async (job) => {
         if (broken) throw new RenderFailure('Falta la línea de tiempo.');
+        mkdirSync(dirname(job.output), { recursive: true });
         copyFileSync(films[renders++], job.output);
       };
       activate(ctx);
@@ -96,7 +97,7 @@ for (const [kind, { seed, phone }] of Object.entries(KINDS)) {
     await plan.getByRole('button', { name: 'Aprobar y producir' }).click();
     await step('se aprueba', 'produciendo', async () => item().status);
     await work();
-    assert.deepEqual([item().status, item().iteration], ['revision', 1], item().error ?? '');
+    assert.deepEqual([item().status, item().iteration], ['revision', 1], item().error ?? JSON.stringify(ctx.store.latestJob(id)));
 
     // Se mira, se lleva el video a un instante y se pide el cambio ahí.
     await plan.getByRole('button', { name: 'Revisar video' }).click();
@@ -149,8 +150,7 @@ for (const [kind, { seed, phone }] of Object.entries(KINDS)) {
 
     // Las dos versiones, una al lado de la otra, y vuelta a la primera.
     await page.reload();
-    await feed.waitFor();
-    await plan.getByRole('button', { name: 'Revisar video' }).click();
+    await panel.waitFor();
     await panel.getByRole('combobox', { name: 'Comparar video con' }).or(panel.getByRole('button', { name: /Comparar video con/ })).first().click();
     await page.getByRole('option', { name: 'Versión 1' }).click();
     await step('se ven las dos y ambas cargan', [2, true, true], async () => [await film.count(), await loaded(film.nth(0)), await loaded(film.nth(1))]);
