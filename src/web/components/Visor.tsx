@@ -147,7 +147,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, prop
   const look = lookOf(pickedLook) ?? lookInUse;
   const comparedLook = looks.find(({ iteration }) => iteration === againstLook && iteration !== look?.iteration);
   const film = item.assets.some(isVideo);
-  const filmOf = (entry: Look): Toma => ({ label: nameOfLook(entry.iteration), src: `${appBase}api/items/${id}/composicion/video?version=${entry.iteration}` });
+  const filmOf = (entry: Look): Toma => ({ label: nameOfLook(entry.iteration), src: entry === lookInUse ? `${appBase}media/${item.assets.find(isVideo)}` : `${appBase}api/items/${id}/composicion/video?version=${entry.iteration}` });
   /** Se miran láminas o un video que no son las que saldrían: no se pide un cambio ni se programa sobre ellas. */
   const oldLook = look !== lookInUse;
   const nameOfLook = (iteration: number) => `Versión ${iteration}${iteration === lookInUse?.iteration ? ' · en uso' : ''}`;

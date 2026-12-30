@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import type { Locator } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { RenderFailure } from '../src/server/composicion.ts';
@@ -30,16 +30,19 @@ const KINDS = {
 const seconds = (video: Locator) => video.evaluate((node) => (node as HTMLVideoElement).currentTime);
 const loaded = (video: Locator) => video.evaluate((node) => (node as HTMLVideoElement).readyState >= 2);
 
+const folder = mkdtempSync(join(tmpdir(), 'ce-mp4-'));
+after(() => rmSync(folder, { recursive: true, force: true }));
+let made: string[] | undefined;
+/** Dos MP4 distintos, los mismos para todos los recorridos. */
+const filmed = () => made ??= ['navy', 'darkgreen'].map((color, index) => {
+  const file = join(folder, `${index + 1}.mp4`);
+  execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=270x480:r=10:d=5`, '-f', 'lavfi', '-i', 'sine=duration=5', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '5', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file]);
+  return file;
+});
+
 for (const [kind, { seed, phone }] of Object.entries(KINDS)) {
   test(`${kind}: se señala un instante, se corrige, se compara y se vuelve al video anterior`, ready, async (t) => {
-    const folder = mkdtempSync(join(tmpdir(), 'ce-mp4-'));
-    t.after(() => rmSync(folder, { recursive: true, force: true }));
-    const films = ['navy', 'darkgreen'].map((color, index) => {
-      const file = join(folder, `${index + 1}.mp4`);
-      execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=270x480:r=24:d=8`, '-f', 'lavfi', '-i', 'sine=duration=8', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '6', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file]);
-      return file;
-    });
-
+    const films = filmed();
     let turn: (prompt: string) => [name: string, args: Record<string, unknown>] = () => ['', {}];
     let broken = false;
     let renders = 0;
@@ -132,8 +135,7 @@ for (const [kind, { seed, phone }] of Object.entries(KINDS)) {
     await step('se pone a corregir', 'ajustes', async () => item().status);
     await work();
     assert.equal(item().status, 'error');
-    await plan.getByRole('button', { name: 'Revisar video' }).or(change.getByRole('button', { name: /Abrir|Revisar|Ver/ })).first().click();
-    if (process.env.CE_DEBUG) { await page.waitForTimeout(2500); console.log(await page.getByRole('dialog').allInnerTexts(), JSON.stringify(ctx.store.listItemJobs(id).map(({ action, status, error }) => [action, status, error])), await feed.innerText()); }
+    await plan.getByRole('button', { name: 'Revisar video' }).click();
     await step('el fallo se explica con el video anterior a la vista', [true, true], async () => [
       /No se pudo corregir el video: .*Falta la línea de tiempo/s.test(await panel.getByRole('alert').innerText()), await loaded(film),
     ]);
