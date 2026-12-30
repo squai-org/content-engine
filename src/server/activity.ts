@@ -123,6 +123,7 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_version_de_video: ({ pieza }, title) => prepares(`otra versión del video de ${title(pieza)}`),
   proponer_ajuste: ({ pieza }, title) => prepares(`un ajuste en ${title(pieza)}`),
   proponer_cambio: ({ cambios }) => prepares(`un cambio en ${count(new Set(Array.isArray(cambios) ? cambios.map((change: Args) => change?.archivo) : []).size, 'archivo', 'archivos')}`),
+  proponer_resolver_pendientes: () => prepares('las referencias por confirmar'),
   proponer_deshacer_memoria: () => prepares('deshacer un orden de la memoria'),
   proponer_aprendizaje: () => prepares('un aprendizaje'),
   proponer_cambio_aprendizaje: () => prepares('un cambio en un aprendizaje'),

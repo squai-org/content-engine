@@ -255,9 +255,11 @@ test('tres publicaciones por semana cambian la estrategia, no las rutinas, la ag
   assert.deepEqual(state(), before[0]);
 
   await app.at(MONDAY);
-  await app.at('2027-01-05T14:00:00Z', [planCall]);
+  const turn = app.results.length;
+  await app.at('2027-01-05T14:00:00Z', [['abrir', { id: 'recursos:bases/estrategia.md' }], planCall]);
   const request = app.asked.findLast(({ agent }) => agent === 'coordinador')!.prompt;
-  assert.match(request, /Tres publicaciones por semana/);
+  assert.match(request, /recursos:bases\/estrategia\.md/);
+  assert.match(app.results[turn], /Tres publicaciones por semana/);
   assert.match(request, /Propón un plan con las ideas de la semana/);
   assert.deepEqual(state(), before[0]);
   assert.equal(app.published.length, 0);
