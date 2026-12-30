@@ -1,3 +1,12 @@
+## La app es un puente
+
+La app conecta a la IA con la publicación y la orquestación de piezas. Todo lo que la IA usa para producir está en documentos que la persona puede editar desde la app: skills, marca, sistema de video y contexto.
+
+- En código: datos, permisos, estados, versiones, herramientas, formato de respuesta, límites técnicos de cada red y cómo la IA gestiona los datos hacia la app, por ejemplo qué se guarda y qué se actualiza en una pieza con ajustes.
+- Nunca en código: instrucciones de cómo producir una pieza, criterios creativos o de revisión, márgenes, tono ni valores de respaldo de ellos. La descripción de una herramienta, un error o un reintento dice qué dato se entrega o falta, no cómo producir la pieza ni con qué criterio.
+- Si la IA produce algo mal, se corrige primero el documento. Se toca el código solo si faltó un dato o una herramienta.
+- Antes de abrir un PR, revisar en el diff cada texto que recibe la IA.
+
 ## Agent skills
 
 ### Desarrollo de #194
