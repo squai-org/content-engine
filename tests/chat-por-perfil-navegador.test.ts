@@ -183,6 +183,25 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
     await shot('detenida');
   });
 
+  /** El hilo largo en un tema: se lee el final, se sube, se vuelve y nada se desborda. */
+  const longThread = async (scheme: 'light' | 'dark', name: string) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const expected = scheme === 'dark' ? 'oscuro' : 'claro';
+    await page.waitForFunction((dark) => {
+      const [red, green, blue] = getComputedStyle(document.querySelector('main')!).color.match(/[\d.]+/g)!.map(Number);
+      return red + green + blue > 382 === dark;
+    }, scheme === 'dark');
+    await page.getByRole('log').getByText('Punto 40 de la respuesta.').first().waitFor();
+    await page.locator('.sq-chat-hilo').evaluate((feed) => feed.scrollTo(0, 0));
+    await shot(`${name}-inicio-${expected}`);
+    await page.getByRole('button', { name: 'Ir al final' }).click();
+    await endIsClear();
+    await narrowEnough();
+    await shot(`${name}-${expected}`);
+  };
+
+  await step('escritorio en oscuro', 'el hilo largo cabe en el ancho y su final queda libre', () => longThread('dark', 'hilo'));
+
   const thread = new URL(page.url()).searchParams.get('hilo');
 
   await step('hilo de otro perfil', 'con el perfil Lago, el hilo de Squai no existe', async () => {
@@ -218,4 +237,6 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
     assert.ok(send.width >= 44 && send.height >= 44, 'el botón mide menos de 44 px');
     await shot('hilo-movil-oscuro');
   });
+
+  await step('móvil en claro', 'el hilo largo cabe en el ancho y su final queda libre', () => longThread('light', 'hilo-movil'));
 });
