@@ -6,8 +6,9 @@ test('la URL dice la vista, el perfil y el hilo, bajo la ruta pública', () => {
   const place = { view: 'perfiles', profile: 'squai', thread: 'h-12' } as const;
   assert.equal(placeHref(place, '/v2/'), '/v2/?vista=perfiles&perfil=squai&hilo=h-12');
   assert.deepEqual(parsePlace('?vista=perfiles&perfil=squai&hilo=h-12'), place);
-  assert.equal(placeHref({ view: 'cola' }, '/'), '/?vista=cola');
-  assert.deepEqual(parsePlace('?vista=cola'), { view: 'cola', profile: undefined, thread: undefined });
+  assert.equal(placeHref({ view: 'servidor' }, '/'), '/?vista=servidor');
+  // Un enlace a la vista Cola, que ya no existe, lleva a donde están sus ejecuciones.
+  assert.deepEqual(parsePlace('?vista=cola'), { view: 'servidor', profile: undefined, thread: undefined });
 });
 
 test('sin vista o con una que no existe se abre el Calendario', () => {

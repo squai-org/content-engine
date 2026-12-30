@@ -29,7 +29,7 @@ function turns(events: JobEvent[]): Turn[] {
   for (const event of events) {
     if (event.kind === 'tool') list.push({ kind: 'tool', event, result: null });
     else if (event.kind === 'tool_result') {
-      const open = list.findLast((turn) => turn.kind === 'tool' && turn.result === null);
+      const open = list.findLast((turn) => turn.kind === 'tool' && turn.result === null && (event.call === null || turn.event.call === event.call));
       if (open?.kind === 'tool') open.result = event;
     } else list.push({ kind: event.kind as 'text', event });
   }

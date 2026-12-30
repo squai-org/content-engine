@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, isBusy, type Job, JOB_LABEL, jobLabel, type Usage, usd } from '../api.ts';
+import { api, isBusy, type Job, JOB_LABEL, jobLabel, usd } from '../api.ts';
 import { Icon, useAutoScroll } from '../ui.tsx';
 import { Conversation, clock, useConversation } from './Conversation.tsx';
 import type { LogsScope } from './Logs.tsx';
@@ -11,16 +11,13 @@ type Props = {
   onShowLogs: (scope: LogsScope) => void;
 };
 
-/** La Cola: lo que espera o corre y las ejecuciones del planner; las de una pieza se abren en su hilo. */
-export function Queue({ onOpenRun, onChanged, onShowLogs }: Props) {
+/** Lo que espera o corre en la cola y las ejecuciones del planner, para mantenimiento; las de una pieza se abren en su hilo. */
+export function Ejecuciones({ onOpenRun, onChanged, onShowLogs }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [error, setError] = useState('');
-  const [week, setWeek] = useState<Usage | null>(null);
   const loadJobs = useCallback(async () => {
-    const [list, costs] = await Promise.all([api<Job[]>('/queue'), api<{ week: Usage }>('/costs')]);
-    setJobs(list);
-    setWeek(costs.week);
+    setJobs(await api<Job[]>('/queue'));
   }, []);
 
   useEffect(() => {
@@ -47,31 +44,31 @@ export function Queue({ onOpenRun, onChanged, onShowLogs }: Props) {
   const busy = job ? isBusy(job.status) : false;
 
   return (
-    <section className="view">
-      <header className="toolbar">
-        <h1 className="title">Cola</h1>
-        <div className="spacer" />
-        {week && <span className="muted">Esta semana {usd(week.cost_usd)}</span>}
-        {(error || loadError) && <span className="error-text">{error || loadError}</span>}
-        {job && (
-          <button type="button" onClick={() => onShowLogs({ job: job.id })}>
-            <Icon name="doc" size={14} />
-            Ver registros
-          </button>
-        )}
-        {job && busy && (
-          <button type="button" className="destructive" onClick={() => act('cancel')}>
-            <Icon name="stop" size={12} />
-            Cancelar
-          </button>
-        )}
-        {job && !busy && (
-          <button type="button" className="primary" onClick={() => act('rerun')}>
-            <Icon name="refresh" size={14} />
-            Reejecutar
-          </button>
-        )}
-      </header>
+    <>
+      {(job || error || loadError) && (
+        <div className="toolbar">
+          <div className="spacer" />
+          {(error || loadError) && <span className="error-text">{error || loadError}</span>}
+          {job && (
+            <button type="button" onClick={() => onShowLogs({ job: job.id })}>
+              <Icon name="doc" size={14} />
+              Ver registros
+            </button>
+          )}
+          {job && busy && (
+            <button type="button" className="destructive" onClick={() => act('cancel')}>
+              <Icon name="stop" size={12} />
+              Cancelar
+            </button>
+          )}
+          {job && !busy && (
+            <button type="button" className="primary" onClick={() => act('rerun')}>
+              <Icon name="refresh" size={14} />
+              Reejecutar
+            </button>
+          )}
+        </div>
+      )}
       <div className="split wide-list">
         <div className="file-list">
           {jobs.map((entry) => (
@@ -93,13 +90,13 @@ export function Queue({ onOpenRun, onChanged, onShowLogs }: Props) {
               <span className={`pill j-${entry.status}`}>{JOB_LABEL[entry.status]}</span>
             </button>
           ))}
-          {!jobs.length && <p className="empty">La Cola está vacía.</p>}
+          {!jobs.length && <p className="empty">No hay ejecuciones.</p>}
         </div>
         <div className="chat" ref={scroll.ref} onScroll={scroll.onScroll}>
           {job && <Conversation job={job} events={events} runs={runs} />}
           {!job && <p className="empty">Elige una ejecución del planner.</p>}
         </div>
       </div>
-    </section>
+    </>
   );
 }

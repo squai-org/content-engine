@@ -34,4 +34,4 @@ T3 Code abre los subagentes en el panel derecho y muestra el tiempo junto a lo q
 
 - Una herramienta nueva del productor necesita su frase en `activity.ts`, y un paso nuevo del servidor, en `work-steps.ts`. Sin ella no se ve.
 - La lista se pide cada 4 segundos y el detalle, cada segundo mientras corre.
-- La Cola sigue en el menú hasta que el panel cubra también a los subagentes.
+- La Cola siguió en el menú hasta que el panel cubrió también a los subagentes ([ADR 0028](0028-subagentes-en-el-trabajo.md)).

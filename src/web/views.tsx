@@ -10,7 +10,6 @@ import { Learnings } from './views/Learnings.tsx';
 import { Library, type LibraryTab } from './views/Library.tsx';
 import type { LogsScope } from './views/Logs.tsx';
 import { Profiles } from './views/Profiles.tsx';
-import { Queue } from './views/Queue.tsx';
 import { Review } from './views/Review.tsx';
 import { Server } from './views/Server.tsx';
 import { Settings } from './views/Settings.tsx';
@@ -169,12 +168,6 @@ export const VIEWS: Record<View, ViewSpec> = {
       />
     ),
   },
-  cola: {
-    label: 'Cola',
-    icon: 'activity',
-    tone: 'green',
-    render: ({ openRun, refresh, showLogs }) => <Queue onOpenRun={openRun} onChanged={refresh} onShowLogs={showLogs} />,
-  },
   automatizacion: {
     label: 'Automatización',
     icon: 'bolt',
@@ -182,12 +175,18 @@ export const VIEWS: Record<View, ViewSpec> = {
     render: ({ status, boot }) => <Automation status={status} onSaved={boot} />,
   },
   ajustes: { label: 'Ajustes', icon: 'link', tone: 'blue', render: () => <Settings /> },
-  servidor: { label: 'Servidor', icon: 'server', tone: 'gray', render: ({ logs }) => <Server logs={logs} /> },
+  servidor: {
+    label: 'Servidor',
+    icon: 'server',
+    tone: 'gray',
+    // Pedir los registros de una ejecución desde aquí abre su pestaña.
+    render: ({ logs, openRun, refresh, showLogs }) => <Server key={logs ? JSON.stringify(logs) : ''} logs={logs} onOpenRun={openRun} onChanged={refresh} onShowLogs={showLogs} />,
+  },
 };
 
 /** El menú lateral. */
 export const NAV: { group: string; views: View[] }[] = [
   { group: 'Contenido', views: ['principal', 'calendario', 'revision', 'aprendizajes', 'analitica'] },
   { group: 'Biblioteca', views: ['perfiles', 'biblioteca'] },
-  { group: 'Sistema', views: ['cola', 'automatizacion', 'ajustes', 'servidor'] },
+  { group: 'Sistema', views: ['automatizacion', 'ajustes', 'servidor'] },
 ];

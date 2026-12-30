@@ -244,7 +244,7 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
     }
     if (line.parent_tool_use_id) {
       const who = helpers.get(line.parent_tool_use_id) ?? 'subagente';
-      return events.map((event) => ({ ...event, name: event.name ? `${who} · ${event.name}` : who }));
+      return events.map((event) => ({ ...event, name: event.name ? `${who} · ${event.name}` : who, helper: line.parent_tool_use_id as string }));
     }
     for (const event of events) if (event.kind === 'text') lastText = event.body;
     return events;

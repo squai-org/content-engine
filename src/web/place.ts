@@ -10,7 +10,6 @@ const VIEW_IDS = [
   'analitica',
   'perfiles',
   'biblioteca',
-  'cola',
   'automatizacion',
   'ajustes',
   'servidor',
@@ -50,6 +49,7 @@ const isDay = (value: string) => {
 
 export function parsePlace(search: string): Place {
   const params = new URLSearchParams(search);
+  const asked = params.get('vista') === 'cola' ? 'servidor' : params.get('vista'); // La Cola tuvo su vista: sus ejecuciones están en Servidor.
   // De vuelta de conectar una cuenta, el servidor manda `?conexion=...&profile=...`.
   if (params.has('conexion')) return { view: 'perfiles', profile: id(params.get('profile')) ?? SQUAI.id, thread: undefined };
   const message = Number(params.get('mensaje'));
@@ -57,7 +57,7 @@ export function parsePlace(search: string): Place {
   const work = id(params.get('trabajo'));
   const day = params.get('dia') ?? '';
   return settled({
-    view: VIEW_IDS.find((view) => view === params.get('vista')) ?? 'calendario',
+    view: VIEW_IDS.find((view) => view === asked) ?? 'calendario',
     profile: id(params.get('perfil')),
     thread: id(params.get('hilo')),
     ...(Number.isSafeInteger(message) && message > 0 && { message }),

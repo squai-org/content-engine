@@ -51,8 +51,8 @@ async function scene(t: TestContext, context: BrowserContextOptions = {}) {
   const behind = lifecycle.create(ctx, { title: 'Tres errores', format: 'motion', profile_id: 'squai' }).id;
   const settled = ctx.queue.work();
   await step('el productor empieza', true, async () => !!input);
-  const emit = (...events: [AgentEvent['kind'], string, object | string][]) => {
-    for (const [kind, name, body] of events) input.onEvent?.({ kind, name, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  const emit = (...events: [AgentEvent['kind'], string, object | string, Pick<AgentEvent, 'call' | 'helper'>?][]) => {
+    for (const [kind, name, body, of = {}] of events) input.onEvent?.({ kind, name, body: typeof body === 'string' ? body : JSON.stringify(body), ...of });
   };
   return { page, ctx, item, behind, feed, card, emit, finish: async (answer: unknown) => { release(answer); await settled; }, settled };
 }
@@ -79,7 +79,24 @@ test('en escritorio el trabajo se ve a la derecha: la lista, su detalle, detener
   await step('la tarjeta abre su detalle: qué hace, lo terminado y cómo detenerlo', [true, true, 1], async () => [
     await detail.getByText('Consultando una guía').isVisible(), await detail.getByText('Leyó los materiales').isVisible(), await detail.getByRole('button', { name: 'Detener' }).count(),
   ]);
+  emit(
+    ['tool', 'Agent', { subagent_type: 'critico', prompt: 'Mira la pieza terminada' }, { call: 'a' }],
+    ['tool', 'critico · Read', {}, { call: 'a1', helper: 'a' }],
+    ['tool_result', '', 'texto', { call: 'a1', helper: 'a' }],
+  );
+  const helpers = detail.getByRole('region', { name: 'Subagentes' });
+  await step('quien ayuda tiene su fila', true, () => helpers.getByRole('button', { name: /Crítico.*Revisando lo que encontró/s }).isVisible());
   await shot(page, 'trabajo-02-detalle-claro');
+  await helpers.getByRole('button', { name: /Crítico/ }).click();
+  const helper = page.getByRole('dialog', { name: 'Crítico', exact: true });
+  emit(['tool_result', '', '- El título no se lee', { call: 'a' }]);
+  await step('por dentro dice qué le pidieron, qué hizo y con qué volvió, y no se le puede escribir', [true, true, true, 0], async () => [
+    await helper.getByText('Mira la pieza terminada').isVisible(), await helper.getByText('Leyó los materiales').isVisible(),
+    await helper.getByRole('region', { name: 'Lo que encontró' }).getByText('El título no se lee').isVisible(), await helper.getByRole('textbox').count(),
+  ]);
+  await shot(page, 'trabajo-02b-subagente-claro');
+  await helper.getByRole('button', { name: 'Volver', exact: true }).click();
+  await detail.waitFor();
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await shot(page, 'trabajo-03-detalle-oscuro');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
