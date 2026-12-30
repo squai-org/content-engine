@@ -457,7 +457,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       type: 'object',
       properties: {
         pieza: { ...string, description: 'El id de la pieza.' },
-        indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación, pero parte de lo que hay en pantalla. No le repitas lo que queda igual ni le copies el guion. Un recurso se cita con la `ref` que devuelve `abrir`. Lo que citó la persona lleva su `cita` y qué se toma de ella.' },
+        indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación. Un recurso se cita con la `ref` que devuelve `abrir`. Lo que citó la persona lleva su `cita` y qué se toma de ella.' },
         laminas: {
           type: 'array',
           items: { type: 'integer', minimum: 1 },
