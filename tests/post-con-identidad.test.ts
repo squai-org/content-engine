@@ -361,7 +361,7 @@ test('la actualización 219 deja planificar stories sin plantilla en la estrateg
     const { ctx } = setup(async () => null);
     const at = (path: string) => join(ctx.workspace.root, path);
     const read = () => [strategy, plan].map((path) => readFileSync(at(path), 'utf8'));
-    for (const path of [strategy, plan]) writeFileSync(at(path), edit(readFileSync(at(path), 'utf8')));
+    for (const path of [strategy, plan]) writeFileSync(at(path), edit(readFileSync(at(path), 'utf8').replaceAll('\r\n', '\n'))); // un checkout en Windows llega con CRLF
     const before = read();
     applyWorkspaceUpdates(ctx, update);
     const after = read();
