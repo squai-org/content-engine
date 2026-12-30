@@ -586,7 +586,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
               seccion: { ...string, description: 'Al añadir, el título de la sección a la que pertenece; vacío para el final del documento.' },
               instruccion: { ...string, description: 'El texto nuevo; vacío para quitar `anterior`.' },
               restaurar: { type: 'integer', description: 'El número de la versión de `historial` a la que vuelve el archivo entero, con los demás campos vacíos; 0 para cambiar el texto.' },
-              borrar: { type: 'boolean', description: 'true quita entera una nota de la memoria, con los demás campos vacíos. Solo sirve para notas.' },
+              borrar: { type: 'boolean', description: 'true quita entera una nota de la memoria o retira un componente del perfil, con los demás campos vacíos. Solo sirve para notas y componentes.' },
             },
             required: ['archivo', 'anterior', 'seccion', 'instruccion', 'restaurar', 'borrar'],
             additionalProperties: false,

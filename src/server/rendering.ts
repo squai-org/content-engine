@@ -109,8 +109,8 @@ const COMPONENT_PREVIEW_SECONDS = 4;
  * La vista previa aislada de un componente de Biblioteca: su subcomposición sola sobre el lienzo de 1080×1920, con
  * los tokens del perfil, GSAP y los recursos de `recursos/` en línea, sin red. Su timeline corre con el reproductor.
  */
-export function previewComponent(code: string, workspace: { tokens(): string; videoAsset: AssetReader }) {
-  const inner = /<template>([\s\S]*)<\/template>/i.exec(code)?.[1] ?? code;
+export function previewComponent(code: string, workspace: { tokens(): string; videoAsset: AssetReader; resources: { embed(html: string): string } }) {
+  const inner = workspace.resources.embed(/<template>([\s\S]*)<\/template>/i.exec(code)?.[1] ?? code);
   const body = inner.replace(/recursos\/((?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2))/gi, (whole, path: string) => {
     const bytes = workspace.videoAsset(path);
     const mime = path.endsWith('.svg') ? 'image/svg+xml' : 'font/woff2';

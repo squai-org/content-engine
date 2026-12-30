@@ -13,6 +13,7 @@ import { Resultados } from './Resultados.tsx';
 import { ASSIGNMENT_NAME } from '../trabajo.ts';
 import { Eleccion, Selector } from './Selector.tsx';
 import { TarjetaDeTrabajo } from './Trabajo.tsx';
+import { VistaComponente } from './VistaComponente.tsx';
 import './Tarjetas.css';
 
 type Assignment = Extract<Card, { type: 'encargo' }>;
@@ -178,6 +179,7 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
         {done && <p className="nota">{stage(piece)}</p>}
         {status === 'propuesta' && summary.sample && summary.sample.length > 0 && <Muestra images={summary.sample} />}
         {status === 'propuesta' && summary.routine && when && <Rutina routine={summary.routine} value={when} onChange={setRhythm} />}
+        {status === 'propuesta' && summary.components?.map((component) => <VistaComponente key={component.name} {...component} />)}
         {status === 'propuesta' && summary.choices && (
           <Eleccion label={summary.choices.label}>
             <Selector label={summary.choices.label} value={choice ?? summary.choices.value} options={summary.choices.options} onChange={setChoice} />

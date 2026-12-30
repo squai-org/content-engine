@@ -23,27 +23,30 @@ type Payload = { profile: string; scope: string; edits: Edit[] };
 const unix = (content: string) => content.replaceAll('\r\n', '\n');
 const text = (value: unknown) => (typeof value === 'string' ? unix(value).trim() : '');
 const titleOf = ({ kind, name }: File) => fileTitle(kind, name);
-const filesOf = (ctx: Pick<Context, 'workspace'>, profile: string) => ctx.workspace.profile(profile);
+/** Lo que ve el perfil; con `file`, desde donde ese archivo se lee y se escribe: lo retirado, en su carpeta. */
+const filesOf = (ctx: Pick<Context, 'workspace'>, profile: string, file?: File) =>
+  ({ ...ctx.workspace.profile(profile), ...(file && ctx.workspace.filesFor(profile, file)) });
 const distinct = (files: File[]) => [...new Map(files.map((file) => [fileKey(file), file])).values()];
 const nameOf = (ctx: Context, profile: string) => ctx.store.getProfile(profile)?.name ?? profile;
 
 /** El archivo que nombra un id de `buscar` («recursos:redes/instagram.md») o su ruta sin la vista («redes/instagram.md»). */
 function fileOf(id: unknown): File {
-  const [, kind, name] = /^(?:[a-z]+:)?([a-z]+)\/(.+)$/.exec(text(id)) ?? [];
+  const [, view, kind, name] = /^(?:([a-z]+):)?([a-z]+)\/(.+)$/.exec(text(id)) ?? [];
   // Los dibujos del catálogo de video acompañan a la lista de skills, pero no son texto.
   if (!kind || !isKind(kind) || name.endsWith('.svg')) throw new InputError('Ese id no es de un archivo. Usa el que devuelven `buscar` y `abrir`.', 404);
-  return { kind, name };
+  return { kind, name, ...(view === 'retirado' && { own: true }) };
 }
 
 function readEdit(value: unknown): Edit {
   const { archivo, seccion, anterior, instruccion, restaurar, borrar } = (value ?? {}) as Record<string, unknown>;
   const edit = { ...fileOf(archivo), seccion: text(seccion), anterior: text(anterior), instruccion: text(instruccion), restaurar: Number(restaurar) || null, ...(borrar === true && { borrar }) };
+  if (edit.own && !edit.restaurar) throw new InputError('Lo retirado solo se restaura: manda `restaurar` con un número de su historial.');
   const readOnly = READ_ONLY[edit.kind];
   if (readOnly) throw new InputError(readOnly, 403);
   if (edit.kind === 'memoria' && !isNoteName(edit.name)) throw new InputError('Ese id no es de una nota: una nota es `memoria/<tema>.md`, en minúsculas y con guiones.');
   if (edit.borrar) {
-    if (edit.kind !== 'memoria') throw new InputError('Solo se borran las notas de la memoria. Lo demás se cambia o se restaura.');
-    if (edit.anterior || edit.instruccion || edit.restaurar) throw new InputError('Borra la nota o cambia su texto: son dos cambios distintos.');
+    if (edit.kind !== 'memoria' && edit.kind !== 'componentes') throw new InputError('Solo se borran las notas de la memoria y se retiran componentes. Lo demás se cambia o se restaura.');
+    if (edit.anterior || edit.instruccion || edit.restaurar) throw new InputError('Borra el archivo o cambia su texto: son dos cambios distintos.');
     return edit;
   }
   if (edit.restaurar) {
@@ -95,10 +98,14 @@ function draft(ctx: Context, profile: string, edits: Edit[]): Change[] {
     const own = edits.filter((edit) => fileKey(edit) === fileKey(file));
     if (own.length > 1 && own.some(({ restaurar }) => restaurar)) throw new InputError(`Restaura «${titleOf(file)}» y cambia su texto por separado: son dos propuestas.`);
     if (own.length > 1 && own.some(({ borrar }) => borrar)) throw new InputError(`Borra «${titleOf(file)}» o cambia su texto: son dos cambios distintos.`);
-    const before = files.read(file.kind, file.name);
+    const at = filesOf(ctx, profile, file);
+    const before = at.read(file.kind, file.name);
     if (before === null) creatable(ctx, profile, own[0]);
+    if (file.kind === 'componentes' && own[0].borrar && at.scope(file.kind, file.name) === 'general') {
+      throw new InputError(`«${titleOf(file)}» es General: desde un perfil solo se retiran sus propios componentes.`);
+    }
     const after = own.reduce((content, edit) => {
-      if (edit.restaurar) return savedText(files, edit, edit.restaurar);
+      if (edit.restaurar) return savedText(at, edit, edit.restaurar);
       if (edit.borrar) return '';
       return edit.anterior ? replace(content, edit) : append(content, edit);
     }, unix(before ?? ''));
@@ -106,11 +113,12 @@ function draft(ctx: Context, profile: string, edits: Edit[]): Change[] {
   });
   /** Lo que diría un archivo del perfil con todos los cambios hechos. */
   const next = (kind: File['kind'], name: string) => changes.find((change) => change.kind === kind && change.name === name)?.after ?? files.read(kind, name);
-  for (const { kind, name, before, after, edits: own } of changes) {
+  for (const change of changes) {
+    const { kind, name, before, after, edits: own } = change;
     if (own[0].borrar) continue;
     if (isBrandFile(kind, name)) checkRepeated(name, own, (source) => next(BRAND_SOURCES[source].kind, source) ?? '');
     // Lo General no cita lo que solo tiene un perfil.
-    const library = files.scope(kind, name) === 'general' ? ctx.workspace.generalResources : files.resources;
+    const library = filesOf(ctx, profile, change).scope(kind, name) === 'general' ? ctx.workspace.generalResources : files.resources;
     const cited = resourceRefs(before ?? '');
     for (const ref of resourceRefs(after)) if (!cited.includes(ref)) library.read(ref);
     files.check(kind, name, after);
@@ -123,7 +131,7 @@ function draft(ctx: Context, profile: string, edits: Edit[]): Change[] {
 /** Un archivo que no existe solo se crea entre los documentos del perfil: un agente o una skill no se dan de alta así. */
 function creatable(ctx: Context, profile: string, edit: Edit): void {
   if (edit.kind === 'especialistas') throw new InputError('Ese especialista no existe en este perfil. Uno nuevo se da de alta con `proponer_especialista`.', 404);
-  if (edit.anterior || edit.borrar || filesOf(ctx, profile).scope(edit.kind, edit.name) === 'general') throw new InputError(`No existe «${titleOf(edit)}» en este perfil.`, 404);
+  if (edit.anterior || edit.borrar || filesOf(ctx, profile, edit).scope(edit.kind, edit.name) === 'general') throw new InputError(`No existe «${titleOf(edit)}» en este perfil.`, 404);
   if (edit.kind === 'memoria' && filesOf(ctx, profile).list('memoria').length >= MAX_NOTES) throw new InputError(`La memoria ya tiene ${MAX_NOTES} notas: suma esto a una de ellas o borra otra.`);
   if (edit.kind === 'servicios' && ctx.store.getProfile(profile)?.type === 'persona') throw new InputError('Un perfil de persona no ofrece servicios.');
 }
@@ -172,6 +180,26 @@ function fragments(before: string, after: string): [before: string, after: strin
 
 const isTemplate = ({ kind, name, after }: Change) => kind === 'templates' && name.endsWith('.html') && formatsOf(after).length > 0;
 
+const isComponent = ({ kind }: File) => kind === 'componentes';
+/** La descripción de un componente: el comentario de su cabecera. */
+const aboutComponent = (content: string) => /<!--([\s\S]*?)-->/.exec(content)?.[1].trim() ?? '';
+
+/** De un componente, de dónde viene y qué número de versión quedará. Su código no se muestra: se ve en la vista previa. */
+function componentText(ctx: Context, profile: string, change: Change): string[] {
+  const { kind, name, before, after, edits: [{ restaurar, borrar }] } = change;
+  const files = filesOf(ctx, profile, change);
+  const current = files.versions(kind, name)[0]?.id ?? (before === null ? 0 : 1);
+  const origin = before === null
+    ? current ? `componente retirado de ${nameOf(ctx, profile)}` : 'nuevo, escrito en este chat'
+    : files.scope(kind, name) === 'general' ? 'componente General' : `componente de ${nameOf(ctx, profile)}`;
+  const version = borrar
+    ? `se retira la ${current}; se conserva en el historial`
+    : restaurar ? `la ${current + 1}, igual a la ${restaurar}` : current ? `${current} → ${current + 1}` : `${current + 1}`;
+  const about = aboutComponent(borrar ? before ?? '' : after);
+  const general = borrar && ctx.workspace.files(null).read(kind, name) !== null ? ['Volverá a regir el General del mismo nombre.'] : [];
+  return [`Origen: ${origin}.`, `Versión: ${version}.`, ...general, ...(about ? [`Descripción: ${about}`] : [])];
+}
+
 /** El cambio como lo lee la persona: los recursos citados, por su nombre. */
 function changesText(ctx: Context, { profile, scope }: Payload, changes: Change[]): string {
   const { resources, versions } = filesOf(ctx, profile);
@@ -182,6 +210,10 @@ function changesText(ctx: Context, { profile, scope }: Payload, changes: Change[
     const { kind, name, before, after, edits } = change;
     const title = `${titleOf(change)}${before === null ? ' (nuevo)' : ''}:`;
     const { restaurar, borrar } = edits[0];
+    if (isComponent(change)) {
+      const back = restaurar ? [`Vuelve a la versión ${restaurar}.`] : [];
+      return [title, ...back, ...componentText(ctx, profile, change)];
+    }
     if (borrar) return [title, ...pair(before ?? '', '')];
     if (!restaurar) return [title, ...edits.flatMap(({ anterior, instruccion, seccion }) => pair(anterior, instruccion, seccion))];
     const at = versions(kind, name).find(({ id }) => id === restaurar)?.at;
@@ -203,7 +235,7 @@ function keptText(changes: Change[]): string {
   return live ? `${kept}, salvo el agente: su modelo, su esfuerzo y sus topes rigen también para ellas.` : `${kept}.`;
 }
 
-const generalOf = (ctx: Context, profile: string, files: File[]) => files.filter(({ kind, name }) => filesOf(ctx, profile).scope(kind, name) === 'general');
+const generalOf = (ctx: Context, profile: string, files: File[]) => files.filter((file) => filesOf(ctx, profile, file).scope(file.kind, file.name) === 'general');
 
 const listed = (files: File[]) => new Intl.ListFormat('es').format(files.map(titleOf));
 
@@ -232,23 +264,33 @@ export const changeFiles: ActionKind<Payload> = {
     const template = changes.length === 1 && isTemplate(first) ? templateId(first.name) : null;
     const what = template ? `la plantilla «${sheetOf(template, first.before ?? first.after).name}»` : files.length > 2 ? `${files.length} archivos` : listed(files);
     const erased = payload.edits.every(({ borrar }) => borrar);
+    const retired = erased && changes.every(isComponent);
+    const components = changes.filter(isComponent).map((change) => {
+      const { kind, name, before, after, edits: [{ borrar }] } = change;
+      return {
+        name: name.replace(/\.html$/, ''),
+        profile: filesOf(ctx, profile, change).scope(kind, name) === 'general' ? 'general' : profile,
+        content: borrar ? before ?? '' : after,
+      };
+    });
     return {
       payload,
       target: files.map(fileKey).sort().join(','),
       summary: {
-        title: `${erased ? 'Borrar' : only ? 'Restaurar' : 'Cambiar'} ${what} ${general.length ? 'para todos los perfiles' : `de ${name}`}`,
+        title: `${retired ? 'Retirar' : erased ? 'Borrar' : only ? 'Restaurar' : 'Cambiar'} ${what} ${general.length ? 'para todos los perfiles' : `de ${name}`}`,
         detail: [
           ...reach(name, changes, general),
           ...(conflict ? [`Choca con la guía: ${conflict}`] : []),
           changesText(ctx, payload, changes),
         ].join('\n'),
-        confirm: erased ? 'Borrar' : only ? 'Restaurar' : general.length ? 'Cambiar para todos' : 'Cambiar',
+        confirm: retired ? 'Retirar' : erased ? 'Borrar' : only ? 'Restaurar' : general.length ? 'Cambiar para todos' : 'Cambiar',
+        ...(components.length && { components }),
         ...(template && only && { sample: sampleLinks(filesOf(ctx, profile), profile, { id: template, version: payload.edits[0].restaurar as number }, first.after) }),
       },
     };
   },
   version: (ctx, profile, { edits }) =>
-    createHash('sha256').update(JSON.stringify(distinct(edits).map(({ kind, name }) => filesOf(ctx, profile).read(kind, name)))).digest('hex').slice(0, 12),
+    createHash('sha256').update(JSON.stringify(distinct(edits).map((file) => filesOf(ctx, profile, file).read(file.kind, file.name)))).digest('hex').slice(0, 12),
   run(ctx, payload) {
     const { profile, edits } = payload;
     const changes = draft(ctx, profile, edits);
@@ -260,8 +302,12 @@ export const changeFiles: ActionKind<Payload> = {
     }
     const general = generalOf(ctx, profile, changes).length > 0;
     lifecycle.keepInputs(ctx, general ? null : profile);
-    const files = filesOf(ctx, profile);
-    for (const { kind, name, after, edits: [{ restaurar }] } of changes) files.write(kind, name, after, restaurar ? 'restauracion' : 'chat');
+    for (const change of changes) {
+      const { kind, name, after, edits: [{ restaurar, borrar }] } = change;
+      const files = filesOf(ctx, profile, change);
+      if (borrar) files.retire(kind, name, 'chat');
+      else files.write(kind, name, after, restaurar ? 'restauracion' : 'chat');
+    }
     return `${done}\nYa rige para ${general ? 'todos los perfiles' : nameOf(ctx, profile)} desde el siguiente encargo.`;
   },
 };

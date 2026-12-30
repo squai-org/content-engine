@@ -231,6 +231,9 @@ _Avoid_: sugerencia, permiso
 La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución, y las notas de la **memoria del perfil**, que orientan y no son insumos. Las notas también se borran. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
 _Avoid_: edición, cambio de marca (para uno que no es de la marca)
 
+**Componente de marca**:
+Subcomposición de HyperFrames (`componentes/<nombre>.html`) que un perfil o General guarda para que el productor la reutilice. Se crea, cambia, retira y recupera por chat; cita los recursos de Biblioteca por su versión.
+
 **Salida**:
 Lo que recibirían las cuentas donde falta publicar una pieza: el archivo, su versión y el texto de cada una. La persona la ve completa antes de confirmar, desde el visor o en una propuesta del hilo, y la confirma para ahora o para una fecha y hora. Si algo cambió desde que la vio, no se confirma y se muestra la de ahora. Una fecha vencida nunca se vuelve un envío inmediato: hay que elegir otra o pedir que salga ahora. Repetir una confirmación no publica dos veces.
 _Avoid_: envío, entrega
