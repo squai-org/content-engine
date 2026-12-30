@@ -1,7 +1,8 @@
 /**
  * El hilo junta en una sola tarjeta lo que se hizo con una publicación: escribir sus textos, proponer cuándo sale y
- * confirmarla. Cada pieza sale una vez, donde se habló de ella por última vez, con su estado de ahora. Aquí no hay
- * interfaz: se decide qué muestra la tarjeta y la pinta `components/Publicacion.tsx`.
+ * confirmarla. Lo que puso a trabajar una pieza, como producirla y ajustarla, también sale una vez. Cada una va donde se
+ * habló de ella por última vez, con su estado de ahora. Aquí no hay interfaz: se decide qué muestra la tarjeta, y la de una
+ * publicación la pinta `components/Publicacion.tsx`.
  */
 import { type Card, type CardPublication, type ConversationView, NETWORK_LABEL, type Status, STATUS_LABEL } from './api.ts';
 import type { Tono } from './components/Insignia.tsx';
@@ -27,7 +28,28 @@ const about = (card: Card): CardPublication | null => (card.type === 'encargo' |
 /** Corregir un texto no hace una publicación: se suma a la que ya está en el hilo. */
 const opens = (card: Card): boolean => card.type === 'propuesta' || (card.type === 'encargo' && card.kind === 'copy');
 
-/** Las tarjetas de cada mensaje, en su orden, con las de una misma publicación en una sola. */
+/** La pieza que puso a trabajar una tarjeta. Lo que falta confirmar o falló al confirmarse se cuenta aparte. */
+const workedOn = (card: ThreadCard): string | null =>
+  card.type === 'preproduccion' || (card.type === 'propuesta' && card.worked) ? (card.piece?.id ?? null) : null;
+/** Un video que espera algo de la persona, o que se está escribiendo: solo su tarjeta lo muestra. */
+const irreplaceable = (card: ThreadCard) => card.type === 'preproduccion' && card.status !== 'lista' && card.status !== 'produciendo';
+
+/** Las tarjetas de cada mensaje, en su orden: una sola por publicación y una sola por pieza puesta a trabajar. */
+export function joinCards(messages: ConversationView['messages']): Map<number, ThreadCard[]> {
+  const joined = joinPublications(messages);
+  const shown = new Map<string, ThreadCard>();
+  for (const card of [...joined.values()].flat()) {
+    const piece = workedOn(card);
+    const before = piece && shown.get(piece);
+    if (piece && !(before && irreplaceable(before))) shown.set(piece, card);
+  }
+  return new Map([...joined].map(([id, cards]) => [id, cards.filter((card) => {
+    const piece = workedOn(card);
+    return !piece || shown.get(piece) === card;
+  })]));
+}
+
+/** Las tarjetas de cada mensaje con las de una misma publicación en una sola. */
 export function joinPublications(messages: ConversationView['messages']): Map<number, ThreadCard[]> {
   const said = messages.flatMap(({ cards }, place) => cards.map((card) => ({ card, place })));
   const known = new Set(said.flatMap(({ card }) => (opens(card) ? (about(card)?.item ?? []) : [])));

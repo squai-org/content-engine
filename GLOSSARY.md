@@ -21,7 +21,7 @@ La descripción breve, en texto editable, de cómo será un video antes de compo
 _Avoid_: boceto, plan de gráficos, concepto
 
 **Tarjeta de preproducción**:
-Lo que un hilo muestra de un video desde que se escribe su preproducción hasta que tiene su primera versión: guion y propuesta con el botón para aprobarlos, el material que falta si falta alguno, el avance y el fallo con su reintento. Se arma con la pieza como está ahora, así que cuenta lo mismo en todos los hilos. Solo aprueba la versión que la persona tenía delante. Aparece sola donde se pidió el video; en otro hilo, si la persona pide verla.
+Lo que un hilo muestra de un video desde que se escribe su preproducción: guion y propuesta con el botón para aprobarlos, el material que falta si falta alguno, el avance y el fallo con su reintento, también mientras se ajusta. Se arma con la pieza como está ahora, así que cuenta lo mismo en todos los hilos. Solo aprueba la versión que la persona tenía delante. Aparece sola donde se pidió el video; en otro hilo, si la persona pide verla.
 _Avoid_: propuesta de acción (esa la prepara el coordinador)
 
 **Composición nativa**:

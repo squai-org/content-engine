@@ -336,9 +336,12 @@ export function discard(ctx: Context, profile: string, id: string): Card {
 /** Las acciones con que un video llega a su preproducción o la cambia. */
 const PREPRODUCING = ['producir', 'ajustar', 'voz', 'grabacion'];
 
-/** Si la propuesta puso a escribir la preproducción de un video, y no a producir lo aprobado. */
+/**
+ * Si la propuesta puso a escribir la preproducción de un video, y no a producir lo aprobado. Una pieza con versiones puede
+ * no tener aprobación, porque volvió a idea o es de antes de anotarla: ya no se preproduce.
+ */
 export const asksPreproduction = ({ kind, status, confirmed_at }: ActionProposal, item: Item): boolean =>
-  PREPRODUCING.includes(kind) && status === 'confirmada' && durationKey(item) !== null && (!item.approved_at || (confirmed_at ?? '') <= item.approved_at);
+  PREPRODUCING.includes(kind) && status === 'confirmada' && durationKey(item) !== null && (item.approved_at ? (confirmed_at ?? '') <= item.approved_at : item.iteration === 0);
 
 /** Cómo va la pieza que puso a trabajar la propuesta, o null si no pone a trabajar ninguna. */
 export function workOf(ctx: Context, proposal: ActionProposal, item: Item): Extract<Card, { type: 'propuesta' }>['work'] {
@@ -381,5 +384,5 @@ export function card(ctx: Context, proposal: ActionProposal): Card {
   // Una vez decidida vale la fecha de la pieza, que se pudo mover después.
   const offered = !item || status === 'propuesta' || status === 'confirmando';
   const publication = kind === 'publicar' && item_id ? publicationOf(ctx, profile_id, item_id, offered ? (proposal.payload as { at: string }).at : null) : null;
-  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work, publication };
+  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work, worked: status === 'confirmada' && !!ACTION_KINDS[kind]?.tracksPiece, publication };
 }

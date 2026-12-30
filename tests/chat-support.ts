@@ -18,7 +18,7 @@ export async function scene() {
   const results: string[] = [];
   /** Lo que recibió cada ejecución. */
   const inputs: ExecutorInput[] = [];
-  const { ctx, rendered, folderRenders, failRender, published, linkedin } = setup(async (input: ExecutorInput) => {
+  const { ctx, clock, rendered, folderRenders, failRender, published, linkedin } = setup(async (input: ExecutorInput) => {
     inputs.push(input);
     if (input.agent !== 'coordinador') {
       const channel = /Canales activos: ([\w-]+\/\w+)/.exec(input.prompt)?.[1];
@@ -46,11 +46,11 @@ export async function scene() {
   };
   const cards = async (path: string) =>
     ((await call('GET', path)).body as ConversationView).messages.flatMap(({ cards }) => cards) as Proposal[];
-  /** Un hilo nuevo en el que el coordinador hace esa llamada. */
-  const say = async (text: string, next: Call, attachments: { id: string; use: string }[] = []) => {
+  /** Un hilo en el que el coordinador hace esa llamada: uno nuevo, o el de `path` si se le escribe otra vez. */
+  const say = async (text: string, next: Call, attachments: { id: string; use: string }[] = [], path?: string) => {
     calls.push(next);
-    const sent = await call('POST', '/profiles/squai/conversations', { key: crypto.randomUUID(), text, refs: [], attachments });
-    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    const sent = await call('POST', path ? `${path}/messages` : '/profiles/squai/conversations', { key: crypto.randomUUID(), text, refs: [], attachments });
+    assert.equal(sent.status, path ? 200 : 201, JSON.stringify(sent.body));
     await ctx.queue.work('chat');
     return `/profiles/squai/conversations/${(sent.body as ConversationView).id}`;
   };
@@ -73,5 +73,5 @@ export async function scene() {
     assert.equal(item.status, 'preproduccion', item.error ?? '');
     return item;
   };
-  return { ctx, rendered, folderRenders, failRender, published, linkedin, results, inputs, call, say, cards, decide, agree, read, piece };
+  return { ctx, clock, rendered, folderRenders, failRender, published, linkedin, results, inputs, call, say, cards, decide, agree, read, piece };
 }
