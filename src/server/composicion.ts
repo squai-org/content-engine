@@ -44,6 +44,8 @@ const PENDING = 'encargo.json';
 const HELD = 'servia';
 /** La transcripción de la voz en off, con el segundo en que empieza y termina cada palabra. */
 const TRANSCRIPT = 'audio/voz/transcripcion.json';
+/** Una música o un efecto de la carpeta, como lo nombra la composición. */
+const SOUND_FILE = /audio\/(?:musica|efectos)\/[^"'`\s)?#]+/g;
 /** Los textos por canal de la versión. */
 const TEXTS = '.textos.json';
 /** El MP4 de la versión. */
@@ -383,6 +385,12 @@ export function compositionFolder(config: { dataDir: string }) {
     screenTexts(id: string, iteration?: number): string[] {
       const path = join(iteration === undefined ? work(id) : snapshot(id, iteration), ENTRY);
       return existsSync(path) ? screenTexts(readFileSync(path, 'utf8')) : [];
+    },
+
+    /** Los archivos de música y efectos que nombra la composición de la versión `iteration`. Vacío si no se compuso en una carpeta. */
+    usedSounds(id: string, iteration: number): string[] {
+      const path = join(snapshot(id, iteration), ENTRY);
+      return existsSync(path) ? [...new Set(readFileSync(path, 'utf8').match(SOUND_FILE) ?? [])] : [];
     },
 
     /** Los textos de la versión `iteration` que ya no están en la composición de trabajo. */

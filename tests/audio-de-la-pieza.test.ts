@@ -9,6 +9,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import * as sounds from '../src/server/sounds.ts';
 import { compositionFolder } from '../src/server/composicion.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
+import { assetText } from '../src/server/workspace-updates/assets.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { copies, MP3, reelProposal, setup } from './support.ts';
 
@@ -22,8 +23,8 @@ const candidate = (url: string, extra: Partial<Candidate> = {}): Candidate => ({
   url, kind: 'musica', title: 'Tema encontrado', author: 'Autora', license: 'CC0 1.0', attribution: '', page: 'https://freesound.org/s/1/', ...extra,
 });
 
-const html = (music: string) => '<!doctype html><html><head></head><body><div data-composition-id="root"></div>' +
-  `<audio src="${music}"></audio></body></html>`;
+const html = (sounds: string[]) => '<!doctype html><html><head></head><body><div data-composition-id="root"></div>' +
+  `${sounds.map((path) => `<audio src="${path}"></audio>`).join('')}</body></html>`;
 
 /**
  * Un perfil con composición nativa (144) y audio autónomo (145). El productor falso responde según el turno: la
@@ -52,10 +53,14 @@ function audioSetup(options: {
       }
       if (!input.writable) return reelProposal;
       composeInputs.push(input);
-      const music = join(input.writable, 'audio', 'musica');
-      const staged = existsSync(music) ? readdirSync(music) : [];
-      writeFileSync(join(input.writable, 'index.html'), html(`audio/musica/${staged[0]}`));
-      return { copies: copies('Copy del motion'), revision: 'Revisé texto y audio.' };
+      const { writable } = input;
+      // La composición usa la primera música y el primer efecto de su carpeta.
+      const staged = ['musica', 'efectos'].flatMap((kind) => {
+        const dir = join(writable, 'audio', kind);
+        return existsSync(dir) ? readdirSync(dir).slice(0, 1).map((file) => `audio/${kind}/${file}`) : [];
+      });
+      writeFileSync(join(writable, 'index.html'), html(staged));
+      return { copies: copies('Copy del motion'), revision: 'Revisé texto y audio.', learning: '', learning_scope: 'formato' };
     },
     {},
     {
@@ -231,4 +236,76 @@ test('si la marca o la propuesta piden un video sin música, el productor lo dic
   assert.match(env.searchInputs[0].prompt, /`sin_musica`/);
   assert.ok(!existsSync(join(env.composeInputs[0].writable as string, 'audio', 'musica', 'tema.mp3')), 'no se le ofrece la música que la marca no quiere');
   assert.deepEqual(item.spec?.sounds, [golpe]);
+});
+
+/** Un sonido distinto de los demás: el mismo contenido no se importa dos veces. */
+const other = (text: string) => new Response(Buffer.concat([MP3, Buffer.from(text)])).body as ReadableStream;
+/** Los datos que el encargo da de los últimos videos, uno por línea. */
+const recentLines = (prompt: string) => (prompt.split('Sonidos de los últimos videos del perfil')[1] ?? '').split('\n\n')[0].split('\n').slice(1).map((line) => JSON.parse(line));
+
+test('quien elige los sonidos y quien compone saben qué sonó en los últimos videos del perfil', async () => {
+  const chosen: string[][] = [];
+  const env = audioSetup({ searches: () => search(chosen.shift() ?? []) });
+  const calmo = (await sounds.importSound(env.ctx, { name: 'calmo.mp3', title: 'Tema calmo' }, body())).id;
+  const golpe = (await sounds.importSound(env.ctx, { name: 'golpe.mp3', title: 'Aaa golpe', kind: 'efecto' }, other('golpe'))).id;
+  const vivo = (await sounds.importSound(env.ctx, { name: 'vivo.mp3', title: 'Tema vivo' }, other('vivo'))).id;
+  chosen.push([calmo, golpe], [vivo]);
+
+  await approvedMotion(env.ctx);
+  await approvedMotion(env.ctx);
+
+  assert.deepEqual(recentLines(env.searchInputs[0].prompt), [], 'el primer video no tiene con qué compararse');
+  for (const { prompt } of [env.searchInputs[1], env.composeInputs[1]]) {
+    const [first, ...rest] = recentLines(prompt);
+    assert.deepEqual(rest, [], 'la pieza no se compara consigo misma');
+    assert.deepEqual([...first.elegidos].sort(), [`${calmo} · Tema calmo`, `${golpe} · Aaa golpe`].sort());
+    assert.deepEqual(first.suenan, ['audio/musica/tema-calmo.mp3', 'audio/efectos/aaa-golpe.mp3']);
+  }
+});
+
+test('un ajuste dice con qué sonaba el video y avisa si uno de esos sonidos ya no está en Sonidos', async () => {
+  const chosen: string[][] = [];
+  const env = audioSetup({ searches: () => search(chosen.shift() ?? []) });
+  const calmo = (await sounds.importSound(env.ctx, { name: 'calmo.mp3', title: 'Tema calmo' }, body())).id;
+  const vivo = (await sounds.importSound(env.ctx, { name: 'vivo.mp3', title: 'Tema vivo' }, other('vivo'))).id;
+  chosen.push([calmo], [vivo]);
+  const item = await approvedMotion(env.ctx);
+  env.ctx.store.removeMusic(calmo);
+
+  lifecycle.edit(env.ctx, item.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Mejora las transiciones' }] });
+  await env.ctx.queue.work();
+
+  const adjusted = env.ctx.store.getItem(item.id) as Item;
+  assert.equal(adjusted.status, 'revision', adjusted.error ?? '');
+  const previous = JSON.parse(env.searchInputs[1].prompt.split('Sonidos de la versión anterior:\n')[1].split('\n')[0]);
+  assert.deepEqual(previous, { elegidos: [], ya_no_estan_en_sonidos: [calmo], suenan: ['audio/musica/tema-calmo.mp3'] });
+  const events = env.ctx.store.listJobEvents(env.ctx.store.latestJob(item.id)?.id ?? '');
+  assert.ok(events.some(({ name, body }) => name === 'Sonidos de la versión anterior que ya no están en Sonidos' && body === calmo));
+});
+
+test('la actualización 288 escribe en las skills cuándo variar y cuándo conservar los sonidos, una vez', () => {
+  const { ctx } = setup(async () => null, {}, { updates: [144, 145, 249] });
+  const general = ctx.workspace.files(null);
+  const update = WORKSPACE_UPDATES.filter(({ number }) => number === 288);
+  general.write('skills', 'audio-de-la-pieza', assetText('249-audio-de-la-pieza.md'), 'archivos');
+  general.write('skills', 'composicion-hyperframes', assetText('249-composicion-hyperframes.md'), 'archivos');
+  applyWorkspaceUpdates(ctx, update);
+  applyWorkspaceUpdates(ctx, update);
+
+  const audio = general.read('skills', 'audio-de-la-pieza') as string;
+  assert.equal(audio.split('## Variar').length, 2);
+  assert.match(audio, /No repitas la música/);
+  assert.match(audio, /conserva la música y los efectos de la versión anterior/);
+  assert.match(audio, /si lo que sirve ya sonó en los últimos videos/);
+  assert.match(audio, /sin repetir lo que sonó en los últimos videos, no hace falta salir/);
+  assert.match(general.read('skills', 'composicion-hyperframes') as string, /usa el que no se oyó/);
+});
+
+test('la actualización 288 no toca la skill de audio que ya dice cómo variar', () => {
+  const { ctx } = setup(async () => null, {}, { updates: [144, 145, 249] });
+  const general = ctx.workspace.files(null);
+  const mine = '# Audio\n\nSolo si Sonidos no tiene algo que sirva.\n\n## Variar\n\nSiempre la misma canción.\n';
+  general.write('skills', 'audio-de-la-pieza', mine, 'archivos');
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number === 288));
+  assert.equal(general.read('skills', 'audio-de-la-pieza'), mine);
 });

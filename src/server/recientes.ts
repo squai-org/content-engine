@@ -3,6 +3,7 @@
  * hechos: qué cuenta como repetirse lo decide el agente.
  */
 import { dirname, extname } from 'node:path';
+import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
 import { guionText, type Item } from './domain.ts';
 import { BACKDROP_TYPES, mediaFolder } from './media.ts';
@@ -67,4 +68,30 @@ export function recentPieces(ctx: RecentContext, profile: string, { except, open
     text: `Lo último que hizo el perfil. ${how}\n${lines.join('\n')}`,
     dirs: open === 'ruta' ? [...new Set(pieces.flatMap(({ image }) => (image ? [dirname(image)] : [])))] : [],
   };
+}
+
+type SoundsContext = { config: { dataDir: string }; store: Pick<Context['store'], 'listItems' | 'listSounds'> };
+
+/** Los sonidos de una versión: los que se eligieron en Sonidos, por id, y los archivos que nombra su composición. */
+export function soundsOf(ctx: SoundsContext, item: Pick<Item, 'id' | 'iteration' | 'spec'>) {
+  const titles = new Map(ctx.store.listSounds().map(({ id, title }) => [id, title]));
+  const ids = item.spec?.sounds ?? [];
+  return {
+    elegidos: ids.filter((id) => titles.has(id)).map((id) => `${id} · ${titles.get(id)}`),
+    ya_no_estan_en_sonidos: ids.filter((id) => !titles.has(id)),
+    suenan: compositionFolder(ctx.config).usedSounds(item.id, item.iteration),
+  };
+}
+
+/** Lo que sonó en los últimos videos del perfil de una pieza, sin ella. Vacío si no hay ninguno. */
+export function recentSounds(ctx: SoundsContext, piece: Pick<Item, 'id' | 'profile_id'>): string {
+  const lines = ctx.store.listItems()
+    .filter((item) => item.profile_id === piece.profile_id && item.id !== piece.id && item.iteration > 0 && item.spec?.sounds)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, RECENT_PIECES)
+    .map((item) => {
+      const { elegidos, suenan } = soundsOf(ctx, item);
+      return JSON.stringify({ titulo: item.title, elegidos, suenan });
+    });
+  return lines.length ? `Sonidos de los últimos videos del perfil, del más nuevo al más viejo:\n${lines.join('\n')}` : '';
 }

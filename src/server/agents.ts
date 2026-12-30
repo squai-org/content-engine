@@ -110,7 +110,7 @@ import { assetText } from './workspace-updates/assets.ts';
 import { storyPhotoHtml } from './render.ts';
 import { type Content, render, type Rendered, type RenderOptions, type Template, templatePages } from './rendering.ts';
 import type { AgentSkill, Step, TemplateInfo } from './workspace.ts';
-import { recentPieces } from './recientes.ts';
+import { recentPieces, recentSounds, soundsOf } from './recientes.ts';
 import { offerSkills, type SkillFolder } from './skills-ofrecidas.ts';
 import { ausentes, leerReproduccion, perfilDePieza, type ProfileFiles } from './insumos.ts';
 
@@ -1725,7 +1725,6 @@ function following(ctx: Context, item: Item, step: Step): string {
 
 function searchPrompt(ctx: Context, agent: string, item: Item, notes: string[]): string {
   const guion = item.spec ? guionText(item.spec).trim() : '';
-  const previous = item.spec?.sounds ?? [];
   return [
     contextBrief(ctx, agent, item),
     `Pieza:\n${itemBrief(item)}`,
@@ -1733,7 +1732,8 @@ function searchPrompt(ctx: Context, agent: string, item: Item, notes: string[]):
     approvedProposalBrief(item),
     item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
     item.annotations.length ? `Anotaciones de la persona sobre la versión anterior:\n${annotationList(item.annotations, 'Beat')}` : '',
-    previous.length ? `Sonidos de la versión anterior: ${previous.join(', ')}.` : '',
+    item.spec?.sounds?.length ? `Sonidos de la versión anterior:\n${JSON.stringify(soundsOf(ctx, item))}` : '',
+    recentSounds(ctx, item),
     `Consigue la música de fondo y los efectos de esta pieza${following(ctx, item, 'sonido')}.`,
     catalogBrief(ctx),
     `Fuentes externas autorizadas para descargar: ${Object.keys(ctx.config.soundSources).join(', ') || 'ninguna'}.`,
@@ -1752,6 +1752,8 @@ async function soundsFor(run: Run, item: Item, agent: string): Promise<MusicTrac
   const { ctx } = run;
   const folder = compositionFolder(ctx.config);
   const notes = folder.searchNotes(item.id);
+  const missing = soundsOf(ctx, item).ya_no_estan_en_sonidos;
+  if (missing.length) log(run, 'step', 'Sonidos de la versión anterior que ya no están en Sonidos', missing.join(', '));
   for (let turn = 1; turn <= SEARCH_TURNS; turn++) {
     const answer = await ask<SearchAnswer>(run, searchPrompt(ctx, agent, item, notes), SEARCH_SCHEMA, { agent, tools: SEARCH_TOOLS });
     const found: string[] = [];
@@ -1866,6 +1868,7 @@ function nativeRequest(ctx: Context, item: Item, dir: string, staged: StagedReso
       `Antes de entregar revisa tu composición con las herramientas \`${REVIEW_SERVER}\` (lint, check, snapshot, audio), como indica tu skill de composición.`,
     ].join(' '),
     stagedBrief(staged),
+    recentSounds(ctx, item),
     nativeVoiceBrief(voice),
     ...cited,
     'Responde el copy de cada canal y, en `revision`, lo que revisaste de tu composición antes de entregarla.',
