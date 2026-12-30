@@ -11,7 +11,7 @@ Una persona pidió reemplazar el guion de un motion. El video cambió, y el camp
 ## Decisión
 
 - **Quien compone devuelve el guion como quedó**, y se guarda en la pieza y en la versión.
-- **Un ajuste parte de la composición de la versión en pantalla.** Si la carpeta de trabajo no la tiene, el servidor la repone. El guion y la propuesta aprobados van como antecedente: si no coinciden con la composición, vale la composición.
+- **Un ajuste parte de la composición de la versión en pantalla.** Si la carpeta de trabajo no la tiene, el servidor la repone. El encargo lleva los datos: la versión, sus textos, el guion guardado, la propuesta y si la persona pidió conservar el guion. Si el guion guardado no coincide con la composición, vale la composición. Cómo se corrige el video lo dice la skill.
 - **Al ajustar un video se dice si el guion cambia.** El coordinador lo declara y la tarjeta lo muestra antes de confirmar. Si queda igual, el servidor busca en la composición nueva los textos que se leían y, si falta alguno, el productor tiene otro turno para devolverlo.
 - **Si aun así cambió, el video se entrega y el hilo lo avisa.** La versión anterior se conserva.
 - **El coordinador lee cualquier versión de una pieza**, con los textos de su composición. Son también lo que corrige a un guion guardado antes de esta decisión.

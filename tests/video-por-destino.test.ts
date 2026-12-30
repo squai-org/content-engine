@@ -14,7 +14,8 @@ import { watch } from '../src/server/final-file-look.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { type Args, MP4, scene, sentTo, to, TOMORROW } from './archivo-terminado-escena.ts';
-import { setup } from './support.ts';
+import * as lifecycle from '../src/server/lifecycle.ts';
+import { produceNew, setup } from './support.ts';
 
 const FACTS = { seconds: 150, width: 1080, height: 1920, codec: 'h264', audio: 'aac', fps: 30, bitrate: 8_000_000 };
 const story = to('instagram', null, { formato: 'story', copy_estado: 'ninguno', comentario_estado: 'ninguno' });
@@ -253,6 +254,17 @@ test('el agente mira el video en los segundos que elige y lee lo que se dice con
   assert.match((await look({ segundos: [500], voz: false })).error ?? '', /no tiene 500/);
   const shown = await watch(ctx, ctx.store.getItem(pieza) as Item, [5, 60], false);
   assert.deepEqual([seen, 'content' in shown && shown.content.map(({ type }) => type)], [[5, 60], ['text', 'image', 'text', 'image']]);
+});
+
+test('el agente mira también el video que compuso la app, que no guarda su duración', async () => {
+  const { ctx } = setup(async () => ({}), {}, { composes: true });
+  const item = await produceNew(ctx, lifecycle.create(ctx, { title: 'Un motion', format: 'motion' }).id);
+  assert.equal(item.status, 'revision', item.error ?? '');
+  assert.equal(item.final_file, null);
+  const seen: number[] = [];
+  ctx.media.still = async (_video, at, target) => { seen.push(at); writeFileSync(target, 'jpg'); };
+  const shown = await watch(ctx, item, [3, 14], false);
+  assert.deepEqual([seen, 'content' in shown && shown.content.map(({ type }) => type)], [[3, 14], ['text', 'image', 'text', 'image']]);
 });
 
 test('la actualización 272 enseña al coordinador a ofrecer cortes, una vez y sin tocar lo demás', () => {

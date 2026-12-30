@@ -127,6 +127,9 @@ test('pedir otras transiciones deja el guion igual: la tarjeta lo dice y, si el 
   await confirm(card.id);
   assert.equal(turns.length, 3);
   assert.match(turns[2].input.prompt, /Esta noche vas a tener las uvas en la mano/);
+  // El encargo lleva el dato; qué se hace con él lo dice la skill.
+  assert.match(turns[2].input.prompt, /La persona pidió conservar el guion/);
+  assert.doesNotMatch(turns.map(({ input }) => input.prompt).join(), /no la rehagas|palabra por palabra/);
   assert.equal(item().spec?.script, UVAS);
   assert.equal(item().iteration, 2);
   assert.ok(!ctx.store.listEvents(id).some(({ kind }) => kind === 'aviso'));
