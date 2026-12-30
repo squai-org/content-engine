@@ -50,6 +50,8 @@ test('Un video largo para story y LinkedIn: se corta con su tarjeta, se ve el re
     await page.getByRole('textbox', { name: 'Mensaje' }).press('Enter');
     await feed.getByText(message).waitFor();
     await ctx.queue.work('chat');
+    // Al llegar la respuesta, la tarjeta pasa de la pregunta a ella: antes de eso todavía se mueve.
+    await page.getByRole('button', { name: 'Enviar', exact: true }).waitFor();
   };
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await page.locator('input[type="file"]').first().setInputFiles(video);
