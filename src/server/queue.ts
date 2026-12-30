@@ -1,14 +1,14 @@
 import type { Store } from './db.ts';
 import { type Action, ACTIONS, FinalError, type Job } from './domain.ts';
 
-const MAX_ATTEMPTS = 3;
+export const MAX_ATTEMPTS = 3;
 const RETRY_MINUTES = 10;
 const CANCEL_WAIT_MS = 30_000;
 
 /** Cuántas ejecuciones corren a la vez en cada carril: un render largo no hace esperar al chat. */
-const LANES = { produccion: 1, chat: 3, encargo: 2, memoria: 1 };
+export const LANES = { produccion: 1, chat: 3, encargo: 2, memoria: 1 };
 export type Lane = keyof typeof LANES;
-const laneOf = (action: Action): Lane => (action === 'chat' || action === 'encargo' || action === 'memoria' ? action : 'produccion');
+export const laneOf = (action: Action): Lane => (action === 'chat' || action === 'encargo' || action === 'memoria' ? action : 'produccion');
 export const laneActions = (lane: Lane): Action[] => ACTIONS.filter((action) => laneOf(action) === lane);
 
 /** Lo que la cola necesita de afuera: dónde guardar, qué hora es, cómo correr y a quién avisar. */

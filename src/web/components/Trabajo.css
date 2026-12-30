@@ -1,0 +1,151 @@
+/* El panel del trabajo. Lista del kit dentro del Panel lateral; el Progreso de la IA es el de `Actividad.css`. */
+.sq-avance {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-8);
+}
+
+.sq-trabajo-grupo {
+  display: grid;
+  gap: var(--espacio-8);
+}
+
+.sq-trabajo-grupo > h3 {
+  margin: 0;
+}
+
+.sq-trabajo-lista {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-trabajo-fila,
+.sq-trabajo-fila:hover:not(:disabled) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--espacio-12);
+  width: 100%;
+  height: auto;
+  min-height: 56px;
+  padding: var(--espacio-8) var(--espacio-12);
+  border: 0;
+  border-radius: var(--radio-4);
+  background: var(--relleno-3);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-1);
+  text-align: left;
+  white-space: normal;
+  isolation: isolate;
+}
+
+.sq-trabajo-lista > :first-child > .sq-trabajo-fila {
+  border-top-left-radius: var(--radio-16);
+  border-top-right-radius: var(--radio-16);
+}
+
+.sq-trabajo-lista > :last-child > .sq-trabajo-fila {
+  border-bottom-right-radius: var(--radio-16);
+  border-bottom-left-radius: var(--radio-16);
+}
+
+.sq-trabajo-fila::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  content: '';
+}
+
+.sq-trabajo-fila:hover::after {
+  opacity: var(--capa-hover);
+}
+
+.sq-trabajo-fila:active::after {
+  opacity: var(--capa-presionado);
+}
+
+.sq-trabajo-fila > svg {
+  flex: none;
+}
+
+.sq-trabajo-texto {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sq-trabajo-texto > .cuerpo {
+  color: var(--texto-2);
+}
+
+.sq-trabajo-fila:focus-visible :is(.sq-trabajo-texto > .cuerpo, .sq-trabajo-marca, .sq-actividad-tiempo) {
+  color: inherit;
+}
+
+/* El estado de cada fila. Lo dice también su frase: la marca solo lo acompaña. */
+.sq-trabajo-marca {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--texto-2);
+}
+
+.sq-trabajo-hecho {
+  color: var(--exito);
+}
+
+.sq-trabajo-fallido {
+  color: var(--error);
+}
+
+.sq-trabajo-vivo::before,
+.sq-trabajo-espera::before {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radio-capsula);
+  content: '';
+}
+
+.sq-trabajo-vivo::before {
+  background: var(--acento);
+}
+
+.sq-trabajo-espera::before {
+  box-shadow: inset 0 0 0 1.5px var(--control-contorno);
+}
+
+.sq-trabajo-encargo {
+  margin: 0;
+  color: var(--texto-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sq-panel-contenido > .sq-trabajo-nada,
+.sq-panel-contenido > .sq-trabajo-error {
+  margin: 0;
+  color: var(--texto-2);
+}
+
+.sq-panel-contenido > .sq-trabajo-error {
+  color: var(--error);
+}
+
+/* El botón que abre el panel, en la cabecera del chat. */
+.sq-chat-cabecera > .sq-boton[aria-expanded='true'] {
+  background: var(--acento-tonal);
+  color: var(--acento-texto);
+}

@@ -445,3 +445,17 @@ export function headlessShell(): string | undefined {
     .map((build) => join(local, build, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe'))
     .find((path) => existsSync(path));
 }
+
+/** Un PDF de una página, con lo que se le quiera poner al final de su índice (`/Encrypt …` para uno con contraseña). */
+export function pdf(trailer = ''): Buffer {
+  const parts = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>'];
+  let text = '%PDF-1.4\n';
+  const offsets = parts.map((part, index) => {
+    const at = text.length;
+    text += `${index + 1} 0 obj${part}endobj\n`;
+    return `${String(at).padStart(10, '0')} 00000 n \n`;
+  });
+  const start = text.length;
+  text += `xref\n0 4\n0000000000 65535 f \n${offsets.join('')}trailer<</Size 4/Root 1 0 R${trailer}>>\nstartxref\n${start}\n%%EOF\n`;
+  return Buffer.from(text, 'latin1');
+}

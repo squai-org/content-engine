@@ -5,7 +5,6 @@ import { Boton } from './Boton.tsx';
 import './CargaVideo.css';
 import { useGrabacion } from './Grabacion.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
-import { Progreso } from './Progreso.tsx';
 import './Preproduccion.css';
 import type { OpenPiece } from './Tarjetas.tsx';
 
@@ -39,12 +38,8 @@ function materialNote({ status, material }: Preproduction): string | null {
   return kind === 'voz' ? 'Va con la voz en off que ya subiste.' : 'Se compone sobre lo que ya grabaste.';
 }
 
-function workNote({ status, progress }: Preproduction): string {
-  if (progress?.waiting === 'reintento') return 'Un intento falló. Se repite solo en unos minutos.';
-  if (status === 'escribiendo') return progress?.waiting ? 'El guion y la propuesta empiezan cuando termine lo que está en curso.' : 'Escribiendo el guion y la propuesta.';
-  if (progress?.waiting) return 'El video empieza cuando termine lo que está en curso.';
-  return progress?.percent ? `Renderizando el video: ${progress.percent} %` : 'Componiendo el video con lo que aprobaste.';
-}
+/** Cómo se nombra su tarjeta para quien no la ve. */
+export const preproductionLabel = ({ piece }: Pick<Preproduction, 'piece'>) => `Guion y propuesta de «${piece.title}»`;
 
 const Part = ({ title, children }: { title: string; children: string }) => (
   <div className="sq-preproduccion-parte">
@@ -55,9 +50,9 @@ const Part = ({ title, children }: { title: string; children: string }) => (
 
 type Props = { card: Preproduction; profile: string; onOpen: OpenPiece; onDone: () => void };
 
-/** El guion y la propuesta de un video, con su única aprobación, y después cómo va hasta quedar listo. */
+/** El guion y la propuesta de un video, con su única aprobación, y lo que quedó. Mientras alguien trabaja en él, el hilo muestra su `TarjetaDeTrabajo`. */
 export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
-  const { piece, kind, status, version, guion, tomas, parts, material, progress, error, copy } = card;
+  const { piece, kind, status, version, guion, tomas, parts, material, error, copy } = card;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   /** La voz que se está subiendo o la que no se pudo subir, para reintentarla sin elegirla otra vez. */
@@ -94,7 +89,6 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
 
   const deciding = status === 'por-aprobar';
   const reading = deciding || status === 'esperando';
-  const working = status === 'escribiendo' || status === 'produciendo';
   const missing = reading && material && !material.ready ? material.kind : null;
   const wantsVoice = missing === 'voz';
   const wantsVideo = missing === 'video';
@@ -112,20 +106,12 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
   );
 
   return (
-    <section className="sq-tarjeta" aria-label={`Guion y propuesta de «${piece.title}»`}>
+    <section className="sq-tarjeta" aria-label={preproductionLabel(card)}>
       <div className="sq-tarjeta-titulo">
         <h3 className="titulo-3">{piece.title}</h3>
         <Insignia tone={tone}>{word}</Insignia>
       </div>
       {KIND[kind] && <p className="nota">{KIND[kind]}</p>}
-      {working && (
-        <>
-          <p className="cuerpo" role="status">
-            {workNote(card)}
-          </p>
-          {progress?.percent ? <progress className="sq-carga-barra" max={100} value={progress.percent} aria-label="Avance del render" /> : <Progreso />}
-        </>
-      )}
       {status === 'lista' && <p className="cuerpo">El video está hecho con el guion y la propuesta que aprobaste.</p>}
       {reading && (
         <div className="sq-preproduccion">
@@ -190,7 +176,7 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
             {consulting ? 'Ocultar propuesta' : 'Ver propuesta'}
           </Boton>
         )}
-        {!(deciding && (wantsVoice || wantsVideo)) && open(status === 'lista' ? 'Revisar video' : 'Abrir pieza', working || status === 'lista')}
+        {!(deciding && (wantsVoice || wantsVideo)) && open(status === 'lista' ? 'Revisar video' : 'Abrir pieza', status === 'lista')}
       </div>
     </section>
   );

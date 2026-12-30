@@ -66,6 +66,7 @@ import { register as registerCopies } from './routes/copies.ts';
 import { register as registerDictation } from './routes/dictation.ts';
 import { register as registerOutput } from './routes/output.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
+import { register as registerWork } from './routes/work.ts';
 import { register as registerUploads } from './routes/uploads.ts';
 import { register as registerResources } from './routes/resources.ts';
 import { register as registerEditorial } from './routes/editorial.ts';
@@ -641,6 +642,7 @@ export function createApp(ctx: Context): Hono {
   registerCoordination(app, ctx);
   registerCopies(app, ctx);
   registerPreproduction(app, ctx);
+  registerWork(app, ctx);
   registerOutput(app, ctx);
   registerLibrary(app, ctx);
   registerTemplates(app, ctx);
@@ -834,12 +836,7 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/jobs/:id/rerun', (c) => {
     const job = store.getJob(c.req.param('id'));
     if (!job) return c.json({ error: 'No existe.' }, 404);
-    if (job.status === 'queued' || job.status === 'running') {
-      return c.json({ error: 'La ejecución sigue en curso.' }, 409);
-    }
-    if (job.action === 'produce' && typeof job.target === 'number' && job.item_id) return c.json(lifecycle.reproduceVersion(ctx, job.item_id, job.target));
-    if (job.target !== null && job.item_id) return c.json(lifecycle.regenerate(ctx, job.item_id, job.target));
-    return c.json(lifecycle.requestRun(ctx, job.action, job.item_id));
+    return c.json(lifecycle.rerun(ctx, job));
   });
 
   // Los archivos de las piezas se ven con sesión; una red social descarga lo que publica con su dirección firmada.

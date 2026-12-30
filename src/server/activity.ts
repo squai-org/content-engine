@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Writing } from './agents.ts';
 import type { Context } from './context.ts';
 import type { Store } from './db.ts';
-import type { Activity, ActivityStep, Job } from './domain.ts';
+import { type Activity, type ActivityStep, HELPER_TOOL, type Job } from './domain.ts';
 import type { Tool } from './mcp.ts';
 import { ownPiece } from './pieces.ts';
 
@@ -74,7 +74,7 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
     const what = text(texto) ? `${quote(texto)} en ${where}` : '';
     return {
       doing: what ? `Buscando ${what}` : `Revisando ${where}`,
-      done: ({ total }) => `${what ? `Buscó ${what}` : `Revisó ${where}`}: ${count(total, 'resultado', 'resultados')}`,
+      done: ({ total }) => `${what ? `Buscó ${what}` : `Revisó ${where}`}${total === undefined ? '' : `: ${count(total, 'resultado', 'resultados')}`}`,
       looks: true,
     };
   },
@@ -85,7 +85,7 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   }),
   ver_agenda: ({ desde, hasta }) => ({
     doing: `Revisando la agenda${days(desde, hasta)}`,
-    done: ({ piezas }) => `Revisó la agenda${days(desde, hasta)}: ${count(Array.isArray(piezas) ? piezas.length : 0, 'pieza con fecha', 'piezas con fecha')}`,
+    done: ({ piezas }) => `Revisó la agenda${days(desde, hasta)}${Array.isArray(piezas) ? `: ${count(piezas.length, 'pieza con fecha', 'piezas con fecha')}` : ''}`,
     looks: true,
   }),
   consultar_resultados: () => ({
@@ -125,6 +125,7 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_deshacer_memoria: () => prepares('deshacer un orden de la memoria'),
   proponer_aprendizaje: () => prepares('un aprendizaje'),
   proponer_cambio_aprendizaje: () => prepares('un cambio en un aprendizaje'),
+  proponer_guia: () => prepares('la guía de marca'),
   proponer_logo: () => prepares('el cambio de logo'),
   proponer_recurso: () => prepares('guardar un recurso en la Biblioteca'),
   proponer_plantilla: () => prepares('guardar una plantilla'),
@@ -136,6 +137,26 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   // Las del CLI que tiene quien recibe un encargo.
   WebSearch: ({ query }) => ({ doing: `Buscando ${quote(query)} en la web`, done: () => `Buscó ${quote(query)} en la web`, looks: true }),
   WebFetch: ({ url }) => ({ doing: `Leyendo ${site(url)}`, done: () => `Leyó ${site(url)}`, looks: true }),
+};
+/** Las de quien produce una pieza, con el servidor que las da si no son del CLI. */
+const always = (doing: string, done: string, looks = false): (() => Story) => () => ({ doing, done: () => done, looks });
+const PRODUCTION_STORIES: Record<string, () => Story> = {
+  Read: always('Leyendo los materiales', 'Leyó los materiales', true),
+  Glob: always('Buscando en los materiales', 'Buscó en los materiales', true),
+  Grep: always('Buscando en los materiales', 'Buscó en los materiales', true),
+  Skill: always('Consultando una guía', 'Consultó sus guías', true),
+  Write: always('Componiendo la pieza', 'Compuso la pieza'),
+  Edit: always('Corrigiendo la composición', 'Corrigió la composición'),
+  StructuredOutput: always('Escribiendo el resultado', 'Escribió el resultado'),
+  'hyperframes__lint': always('Comprobando la composición', 'Comprobó la composición', true),
+  'hyperframes__check': always('Comprobando la composición', 'Comprobó la composición', true),
+  'hyperframes__snapshot': always('Mirando cómo quedó', 'Miró cómo quedó', true),
+  'hyperframes__audio': always('Revisando el sonido', 'Revisó el sonido', true),
+  'laminas__ver': always('Mirando cómo quedó', 'Miró cómo quedó', true),
+  'laminas__buscar_foto': always('Buscando una foto', 'Buscó una foto', true),
+  'recursos__buscar': always('Buscando en la Biblioteca', 'Buscó en la Biblioteca', true),
+  'recursos__consultar': always('Buscando en la Biblioteca', 'Buscó en la Biblioteca', true),
+  'recursos__ver': always('Mirando un recurso', 'Miró recursos de la Biblioteca', true),
 };
 const UNTOLD: Story = { doing: 'Usando una herramienta de la app', done: () => 'Usó una herramienta de la app' };
 
@@ -159,7 +180,7 @@ function fieldsOf(result: unknown): Args {
   }
 }
 
-const AFTER_LOOKING = 'Revisando lo que encontró';
+export const AFTER_LOOKING = 'Revisando lo que encontró';
 
 export type Tracker = {
   /** Las mismas herramientas; cada llamada queda como un paso. */
@@ -293,16 +314,45 @@ export async function* follow(ctx: Context, message: number, signal: AbortSignal
   }
 }
 
+function argsOf(body: string): Args {
+  try {
+    return JSON.parse(body) as Args;
+  } catch {
+    return {};
+  }
+}
+
+/** Cómo se llama en la app a quien se le pide ayuda. */
+const HELPERS: Record<string, string> = { critico: 'Crítico', foto: 'Búsqueda de foto' };
+
+/** A quién se le pidió ayuda y qué se le pidió. */
+export function helpOf(body: string): { title: string; brief: string } {
+  const { subagent_type, prompt } = argsOf(body);
+  const name = text(subagent_type) || 'ayudante';
+  const plain = name.replace(/[-_]+/g, ' ');
+  return { title: Object.hasOwn(HELPERS, name) ? HELPERS[name] : plain.charAt(0).toUpperCase() + plain.slice(1), brief: text(prompt) };
+}
+
+/** Lo que hizo quien ayuda va en su propia fila: aquí solo se dice que se le espera. */
+const awaiting = (body: string) => `Esperando a que termine «${helpOf(body).title}»`;
+
+/** Cómo se cuenta una herramienta que registró una ejecución; null si no tiene frase. `done` recibe lo que contestó. */
+export function toolStory(ctx: Context, profile: string, name: string, body: string): { doing: string; done(result: unknown): string; looks: boolean } | null {
+  if (name === HELPER_TOOL) return { doing: awaiting(body), done: () => '', looks: true };
+  const called = name.replace(/^mcp__/, '');
+  const production = Object.hasOwn(PRODUCTION_STORIES, called) ? PRODUCTION_STORIES[called]() : null;
+  const tool = called.replace(/^\w+?__/, '');
+  const story = production ?? (isTold(tool) ? storyOf(tool, argsOf(body), titlesOf(ctx, profile)) : null);
+  return story && { doing: story.doing, looks: story.looks ?? false, done: (result) => story.done(typeof result === 'string' ? argsOf(result) : fieldsOf(result)) };
+}
+
 /** Qué hace ahora quien recibió un encargo, según lo último que registró su ejecución. */
 export function assignmentNow(ctx: Context, profile: string, job: Job): string {
   const last = ctx.store.lastToolEvent(job.id);
   if (!last) return 'Leyendo el encargo';
   if (last.kind === 'tool_result') return AFTER_LOOKING;
+  if (last.name === HELPER_TOOL) return awaiting(last.body);
   const name = last.name.replace(/^mcp__\w+?__/, '');
   if (name === 'StructuredOutput') return 'Escribiendo el resultado';
-  let args: Args = {};
-  try {
-    args = JSON.parse(last.body) as Args;
-  } catch {}
-  return storyOf(name, args, titlesOf(ctx, profile)).doing;
+  return storyOf(name, argsOf(last.body), titlesOf(ctx, profile)).doing;
 }

@@ -97,19 +97,24 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
   const narrowEnough = async () =>
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'hay desplazamiento horizontal');
 
+  /** Lo que espera a la persona, en el panel de la derecha. */
+  const waiting = () => page.getByRole('region', { name: 'Te esperan' });
+
   await enter(page, '/?vista=principal&perfil=squai');
 
   await step('pendientes del perfil', 'solo la pieza de Squai', async () => {
-    await page.getByRole('heading', { name: 'Hoy en Squai' }).waitFor();
-    await page.getByRole('button', { name: /^Pieza de Squai/ }).waitFor();
+    await page.getByRole('heading', { name: 'Principal' }).waitFor();
+    await waiting().getByRole('button', { name: /^Pieza de Squai/ }).waitFor();
     assert.equal(await page.getByText('Pieza de Lago').count(), 0);
   });
 
   await step('borradores separados', 'el texto y la pieza citada se quedan en su perfil', async () => {
-    await page.getByRole('button', { name: 'Citar Pieza de Squai' }).click();
-    await box().fill('¿Qué falta?');
+    await box().pressSequentially('¿Qué falta? @Pieza');
+    await page.getByRole('listbox', { name: 'Citar una pieza o un recurso' }).getByRole('option').waitFor();
+    await box().press('Enter');
+    await page.getByRole('button', { name: 'Quitar Pieza de Squai' }).waitFor();
     await choose('Lago');
-    await page.getByRole('heading', { name: 'Hoy en Lago' }).waitFor();
+    await waiting().getByRole('button', { name: /^Pieza de Lago/ }).waitFor();
     assert.equal(await box().inputValue(), '');
     assert.equal(await page.getByText('Pieza de Squai').count(), 0);
     // Volver atrás también devuelve el perfil activo.
@@ -117,7 +122,7 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
     await page.goBack();
     await active('Squai').waitFor();
     await page.getByRole('button', { name: 'Quitar Pieza de Squai' }).waitFor();
-    assert.equal(await box().inputValue(), '¿Qué falta?');
+    assert.equal(await box().inputValue(), '¿Qué falta? @Pieza de Squai ');
   });
 
   await step('enviar con teclado y recargar', 'el hilo espera, sobrevive a la recarga y recibe la respuesta', async () => {
@@ -183,15 +188,49 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
     await shot('detenida');
   });
 
-  const thread = new URL(page.url()).searchParams.get('hilo');
+  /** El hilo largo: se lee el final, se sube, se vuelve y nada se desborda. */
+  const longThread = async (scheme: 'light' | 'dark', name: string) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const expected = scheme === 'dark' ? 'oscuro' : 'claro';
+    await page.waitForFunction((dark) => {
+      const [red, green, blue] = getComputedStyle(document.querySelector('main')!).color.match(/[\d.]+/g)!.map(Number);
+      return red + green + blue > 382 === dark;
+    }, scheme === 'dark');
+    await page.getByRole('log').getByText('Punto 40 de la respuesta.').first().waitFor();
+    await page.locator('.sq-chat-hilo').evaluate((feed) => feed.scrollTo(0, 0));
+    await shot(`${name}-inicio-${expected}`);
+    await page.getByRole('button', { name: 'Ir al final' }).click();
+    await endIsClear();
+    await narrowEnough();
+    await shot(`${name}-${expected}`);
+  };
+
+  await step('escritorio en oscuro', 'el hilo largo cabe en el ancho y su final queda libre', () => longThread('dark', 'hilo'));
+  await step('siempre el mismo hilo', 'todo quedó en Principal, y un tema aparte se abre desde el menú y no se mezcla', async () => {
+    assert.equal(new URL(page.url()).searchParams.get('hilo'), null);
+    assert.equal(ctx.store.conversations.list('squai').length, 0);
+    const menu = page.getByRole('navigation');
+    await menu.getByRole('button', { name: 'Nuevo chat' }).click();
+    await box().fill('Otro tema');
+    await box().press('Enter');
+    await page.getByText('En cola para responder').waitFor();
+    await ctx.queue.work('chat');
+    await page.getByRole('log').getByText('Punto 40 de la respuesta.').waitFor();
+    await menu.getByRole('button', { name: /^Otro tema/ }).waitFor();
+    await shot('conversaciones-en-el-menu');
+    await menu.getByRole('button', { name: 'Principal' }).click();
+    await page.getByRole('log').getByText('¿Y mañana?').waitFor();
+    assert.equal(await page.getByRole('log').getByText('Otro tema').count(), 0);
+  });
 
   await step('hilo de otro perfil', 'con el perfil Lago, el hilo de Squai no existe', async () => {
-    await page.goto(`${origin}/?vista=chat&perfil=lago&hilo=${thread}`);
+    await page.goto(`${origin}/?vista=chat&perfil=lago&hilo=principal-squai`);
     await page.getByRole('alert').getByText('No existe esa conversación.').waitFor();
     assert.equal(await page.getByText('¿Qué falta?').count(), 0);
     await page.getByRole('button', { name: 'Volver a Principal' }).click();
-    await page.getByRole('heading', { name: 'Hoy en Lago' }).waitFor();
-    assert.equal(await page.getByRole('heading', { name: 'Conversaciones' }).count(), 0);
+    await page.getByRole('heading', { name: 'Principal' }).waitFor();
+    await page.getByRole('heading', { name: 'Sin mensajes' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /^Otro tema/ }).count(), 0);
   });
 
   page = await open({ viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
@@ -199,7 +238,9 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
 
   await step('móvil, oscuro y tacto', 'el hilo se abre con un toque, cabe en el ancho y el final queda libre', async () => {
     await shot('principal-movil-oscuro');
-    await page.getByRole('button', { name: /^¿Qué falta\?/ }).tap();
+    await page.getByRole('button', { name: 'Conversaciones' }).tap();
+    await shot('conversaciones-movil-oscuro');
+    await page.getByRole('dialog', { name: 'Conversaciones' }).getByRole('button', { name: /^Otro tema/ }).tap();
     await page.getByRole('log').waitFor();
     await endIsClear();
     await narrowEnough();
@@ -218,4 +259,6 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
     assert.ok(send.width >= 44 && send.height >= 44, 'el botón mide menos de 44 px');
     await shot('hilo-movil-oscuro');
   });
+
+  await step('móvil en claro', 'el hilo largo cabe en el ancho y su final queda libre', () => longThread('light', 'hilo-movil'));
 });
