@@ -204,6 +204,9 @@ test('Dictar, corregir o cancelar antes de enviar', {
     assert.equal(ctx.store.conversations.list('squai').length, 0, 'no se abre una conversación aparte');
     const sent = ctx.store.conversations.messages('principal-squai').map(({ text, attachments }) => [text, attachments.map(({ name }) => name)]);
     assert.deepEqual(sent, [['Para Lago: publica el sábado', ['guia.md']]]);
+    // Principal es siempre el mismo hilo: sin responder, el siguiente mensaje tendría que esperar.
+    await ctx.queue.work('chat');
+    await page.getByRole('log').getByText('Anotado.').waitFor();
   });
 
   await open({ viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true, colorScheme: 'dark' }, () => {
