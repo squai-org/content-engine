@@ -124,6 +124,7 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_deshacer_memoria: () => prepares('deshacer un orden de la memoria'),
   proponer_aprendizaje: () => prepares('un aprendizaje'),
   proponer_cambio_aprendizaje: () => prepares('un cambio en un aprendizaje'),
+  proponer_guia: () => prepares('la guía de marca'),
   proponer_logo: () => prepares('el cambio de logo'),
   proponer_recurso: () => prepares('guardar un recurso en la Biblioteca'),
   proponer_plantilla: () => prepares('guardar una plantilla'),

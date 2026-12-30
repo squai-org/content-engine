@@ -6,9 +6,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
+import { readableFile } from './attachments.ts';
+import { guideFiles } from './brand.ts';
 import type { Context } from './context.ts';
-import { InputError, type Item, LIBRARY_SECTIONS, type LibraryEntry, localClock, writtenNotes } from './domain.ts';
-import type { McpResult, Tool } from './mcp.ts';
+import { GUIDE, InputError, type Item, LIBRARY_SECTIONS, type LibraryEntry, localClock, writtenNotes } from './domain.ts';
+import type { McpContent, McpResult, Tool } from './mcp.ts';
 import { BACKDROP_TYPES } from './media.ts';
 import { currentTemplate, drawSample, formatsOf, savedTemplate, sheetOf, templateCite, templateId } from './plantillas.ts';
 import { descriptionsOf, provenanceOf, resourceDetail, type Shelf } from './resource-search.ts';
@@ -223,6 +225,23 @@ async function openTemplate(ctx: Context, profile: string, { name }: File, numbe
   };
 }
 
+/** Con el índice de la guía llegan sus originales: el texto y las imágenes. Un PDF no cabe en la respuesta de una herramienta. */
+function openGuide(ctx: Context, profile: string, page: object): McpResult {
+  const originals = guideFiles(ctx, profile).flatMap(({ id, name }): McpContent[] => {
+    const say = (text: string): McpContent => ({ type: 'text', text: JSON.stringify({ original: name, ...(text && { texto: text }) }) });
+    try {
+      const { attachment, bytes, text } = readableFile(ctx, profile, id);
+      if (text) return [say(bytes.toString('utf8').slice(0, OPEN_CHARS))];
+      const image = attachment.mime.startsWith('image/') ? imageContent(bytes, attachment.mime) : null;
+      return image ? [say(''), image] : [];
+    } catch (error) {
+      if (error instanceof InputError) return [say(error.message)];
+      throw error;
+    }
+  });
+  return { content: [{ type: 'text', text: JSON.stringify(page) }, ...originals], isError: false };
+}
+
 function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: Record<string, unknown>): object | Promise<object> {
   const entry = catalog(ctx, profile, editor).find((candidate) => candidate.id === id);
   if (!entry) throw new InputError('No existe ese material en este perfil.', 404);
@@ -245,6 +264,7 @@ function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: R
     ...(editor && entry.file ? { historial: historyOf(ctx, profile, entry.file) } : {}),
   };
   if (entry.file?.kind === 'templates' && entry.file.name.endsWith('.html') && !from) return openTemplate(ctx, profile, entry.file, saved === null ? 0 : Number(numero), page);
+  if (entry.file?.kind === 'bases' && entry.file.name === GUIDE && !from && saved === null) return openGuide(ctx, profile, page);
   const image = entry.image && !from ? imageContent(readFileSync(entry.image), BACKDROP_TYPES[extname(entry.image).toLowerCase()].mime) : null;
   return image ? { content: [{ type: 'text', text: JSON.stringify(page) }, image], isError: false } : page;
 }

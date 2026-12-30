@@ -4,12 +4,15 @@
  * cambian como cualquier otro archivo (`file-changes.ts`).
  */
 import { createHash } from 'node:crypto';
-import { attachmentFile, attachmentForm } from './attachments.ts';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { attachmentFile, attachmentForm, readableFile } from './attachments.ts';
 import type { Context } from './context.ts';
-import { BRAND_SOURCES, type BrandSource, type BrandValues, InputError, resourceKey } from './domain.ts';
+import { BRAND_SOURCES, type BrandSource, type BrandValues, GUIDE, InputError, profileDir, resourceKey } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import type { ActionKind } from './proposals.ts';
 import { resourceRefs, validateResources } from './resources.ts';
+import { assetText } from './workspace-updates/assets.ts';
 
 const COLOR = /^(?:#[\da-f]{3,8}|(?:rgb|hsl|oklch)a?\([^()]*\))$/i;
 const FRONTMATTER = /^---\n([\s\S]*?)\n---/;
@@ -35,8 +38,19 @@ function property(line: string): { name: string; value: string } | null {
   return found && { name: found[1].replaceAll('-', ' '), value: found[2].replace(/^(["'])(.*)\1$/, '$2') };
 }
 
+const guideFolder = (profile: string) => `${profileDir(profile)}/guia`;
+
+/** Los archivos de la guía vigente, en su orden. Un adjunto enviado no se borra: es el original. */
+export function guideFiles(ctx: Pick<Context, 'workspace' | 'store'>, profile: string) {
+  const ids = (read(ctx, profile, GUIDE) ?? '').matchAll(/\/guia\/([\da-f-]{36})\.\w+/g);
+  return [...new Set([...ids].map(([, id]) => id))].flatMap((id) => {
+    const found = ctx.store.attachments.get(id);
+    return found?.profile_id === profile ? [found] : [];
+  });
+}
+
 /** Los valores vigentes de la identidad visual, leídos de lo que usan las imágenes y el video. */
-export function values(ctx: Pick<Context, 'workspace'>, profile: string): BrandValues {
+export function values(ctx: Pick<Context, 'workspace' | 'store'>, profile: string): BrandValues {
   const tokens = (read(ctx, profile, 'tokens.css') ?? '').split(/\r?\n/).flatMap((line) => (/^\s*--/.test(line) && property(line)) || []);
   const front = FRONTMATTER.exec((read(ctx, profile, 'DESIGN.md') ?? '').replaceAll('\r\n', '\n'))?.[1] ?? '';
   const design = (name: string) => block(front, name).flatMap((line) => property(line) ?? []);
@@ -51,6 +65,7 @@ export function values(ctx: Pick<Context, 'workspace'>, profile: string): BrandV
   });
   const logos = cited.length ? cited : resources.list().filter(({ kind, scope }) => kind === 'logo' && scope === 'perfil');
   return {
+    guide: guideFiles(ctx, profile).map(({ id, name, mime }) => ({ name, mime, url: `/profiles/${profile}/attachments/${id}` })),
     logos: logos.map((resource) => ({ name: resource.name, url: `/profiles/${profile}/resources/${resourceKey(resource)}` })),
     colors: [
       ...tokens.filter(({ value }) => COLOR.test(value)).map((color) => ({ ...color, use: 'imagen' as const })),
@@ -120,5 +135,47 @@ export const changeLogo: ActionKind<{ profile: string; attachment: string }> = {
       }
     }
     return `El logo cambió. Ya rige para las nuevas piezas de ${nameOf(ctx, profile)}.`;
+  },
+};
+
+const guideVersion = (ctx: Context, profile: string) => hash(read(ctx, profile, GUIDE) ?? '');
+
+/** Usar unos adjuntos del chat como la guía de marca del perfil. Los originales se copian sin tocarlos a donde leen los agentes. */
+export const useGuide: ActionKind<{ profile: string; attachments: string[]; contents: string }> = {
+  prepare(ctx, profile, { adjuntos, contenido }) {
+    const ids = [...new Set((Array.isArray(adjuntos) ? adjuntos : []).map(text))].filter(Boolean);
+    if (!ids.length) throw new InputError('Falta el adjunto con la guía.');
+    const contents = text(contenido);
+    if (!contents) throw new InputError('Falta qué dice la guía.');
+    const names = ids.map((id) => `«${readableFile(ctx, profile, id).attachment.name}»`).join(', ');
+    const before = guideFiles(ctx, profile).map(({ name }) => `«${name}»`).join(', ');
+    const name = nameOf(ctx, profile);
+    return {
+      payload: { profile, attachments: ids, contents },
+      target: 'guia',
+      summary: {
+        title: `Usar ${names} como guía de marca de ${name}`,
+        detail: [
+          contents,
+          before ? `Sustituye a ${before}, que queda en el historial.` : 'El original se conserva sin cambios.',
+          `Se aplicará a las nuevas piezas de ${name}. Las que ya están en marcha siguen como empezaron.`,
+        ].join('\n'),
+        confirm: 'Usar esta guía',
+      },
+    };
+  },
+  version: guideVersion,
+  run(ctx, { profile, attachments, contents }) {
+    const files = attachments.map((id) => readableFile(ctx, profile, id));
+    lifecycle.keepInputs(ctx, profile);
+    mkdirSync(join(ctx.workspace.root, guideFolder(profile)), { recursive: true });
+    const lines = files.map(({ attachment: { id, name }, bytes }) => {
+      const path = `${guideFolder(profile)}/${id}${extname(name).toLowerCase()}`;
+      writeFileSync(join(ctx.workspace.root, path), bytes);
+      return `- ${name}: \`${path}\``;
+    });
+    const index = assetText('210-guia.md').replace('{{archivos}}', () => lines.join('\n')).replace('{{contenido}}', () => contents);
+    filesOf(ctx, profile).write('bases', GUIDE, index, 'marca');
+    return `La guía ya rige para las nuevas piezas de ${nameOf(ctx, profile)}. El original está en Marca.`;
   },
 };

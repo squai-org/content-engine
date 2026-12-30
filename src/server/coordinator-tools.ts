@@ -520,6 +520,24 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   },
   ...LEARNING_TOOLS,
   {
+    name: 'proponer_guia',
+    description:
+      'Prepara el uso de uno o varios adjuntos de este hilo como la guía de marca del perfil, para que la persona lo confirme. El original se conserva y sus agentes lo leen. Sustituye a la guía anterior entera: incluye todos los archivos que la forman.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        adjuntos: { type: 'array', items: string, description: 'Los id de los adjuntos que forman la guía.' },
+        contenido: { ...string, description: 'Qué dice la guía, por temas, con sus valores y palabras exactos y la página si la hay. Solo lo que dice.' },
+      },
+      required: ['adjuntos', 'contenido'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      for (const id of Array.isArray(args.adjuntos) ? args.adjuntos : []) requireSentHere(turn, id, 'Ese archivo');
+      return proposed(turn, 'guia', args);
+    },
+  },
+  {
     name: 'proponer_logo',
     description: 'Prepara el cambio del logo del perfil con una imagen adjunta en este chat, para que la persona lo confirme.',
     inputSchema: {
