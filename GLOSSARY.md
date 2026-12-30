@@ -304,7 +304,7 @@ Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. S
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
-Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. Las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y las láminas o el MP4 se conservan. Si todas son de láminas, solo cambian esas: el servidor deja las demás, y lo que comparten, como estaban. En un video, si la persona confirmó en la tarjeta que el guion queda igual, el servidor pide que lo que se leía se siga leyendo. Una anotación general vale para toda la pieza; en un carrusel puede cambiar cuántas láminas son, su orden y todo su diseño. Ver [ADR 0013](docs/adr/0013-el-servidor-cumple-el-alcance-de-una-correccion.md).
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. Las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y las láminas o el MP4 se conservan. La de un instante guarda la versión del video en que se vio: si la pieza ya tiene otro MP4, no se corrige y hay que señalarla en el de ahora. Si todas son de láminas, solo cambian esas: el servidor deja las demás, y lo que comparten, como estaban. En un video, si la persona confirmó en la tarjeta que el guion queda igual, el servidor pide que lo que se leía se siga leyendo. Una anotación general vale para toda la pieza; en un carrusel puede cambiar cuántas láminas son, su orden y todo su diseño. Ver [ADR 0013](docs/adr/0013-el-servidor-cumple-el-alcance-de-una-correccion.md).
 _Avoid_: nota, comentario, feedback
 
 **Regeneración**:
@@ -323,8 +323,8 @@ _Avoid_: modal, vista previa
 Lo único que el hilo muestra de una pieza que se va a publicar: el nombre, dónde y cuándo sale y en qué va. Junta el **encargo** que escribe sus textos y la propuesta de publicarla, y cambia de estado en el mismo lugar; si se vuelve a hablar de ella, pasa a ese mensaje. El archivo, los textos completos y la confirmación están en el **visor**. Si la pieza se borra, la tarjeta lo dice.
 _Avoid_: tarjeta de encargo, tarjeta de texto
 
-**Versión de las láminas**:
-Las imágenes de una pieza en un momento, con el número de la versión de la pieza que las trajo. Un cambio que solo toca el copy no suma otra. En el **visor** se mira cualquiera y se compara una lámina entre dos versiones. Volver a una la dibuja otra vez con sus textos y su copy, y queda como versión nueva; de una pieza ya limpia no queda ninguna.
+**Versión de las láminas o del video**:
+Las imágenes de una pieza en un momento, con el número de la versión de la pieza que las trajo. Un cambio que solo toca el copy no suma otra. En el **visor** se mira cualquiera y se compara una lámina, o el video, entre dos versiones. Volver a una de láminas la dibuja otra vez con sus textos y su copy; a una de video, trae el MP4 que se guardó, sin render. Las dos quedan como versión nueva; de una pieza ya limpia no queda ninguna.
 _Avoid_: variante, iteración
 
 **Versión de un archivo**:

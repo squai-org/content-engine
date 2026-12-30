@@ -1581,9 +1581,8 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
     }, { copies: delivered.copies, ...(backdrop && { replay: { backdrop } }) });
     folder.deliver(item.id, updated.iteration, { review: delivered.review, copies: delivered.copies, video: null, from: iteration });
   } else if (durationKey(source) !== null) {
-    const media = mediaFolder(ctx.config);
-    const video = folder.deliveredVideo(item.id, iteration) ?? media.path(media.version(item.id, iteration).video);
-    if (!existsSync(video)) throw new FinalError(`Ya no se conserva el MP4 de la versión ${iteration}, que se hizo con el motor de video anterior. Pide ajustes para componer una versión nueva desde su guion.`);
+    const video = lifecycle.versionVideo(ctx, item.id, iteration);
+    if (!video) throw new FinalError(`Ya no se conserva el MP4 de la versión ${iteration}, que se hizo con el motor de video anterior. Pide ajustes para componer una versión nueva desde su guion.`);
     if (delivered) folder.restore(item.id, iteration);
     updated = await record(async (files) => {
       copyFileSync(video, files.path(files.video));

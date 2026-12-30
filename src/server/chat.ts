@@ -29,6 +29,9 @@ import {
   type ConversationView,
   FinalError,
   InputError,
+  instant,
+  isInstant,
+  isVideo,
   type Item,
   type ItemView,
   type Job,
@@ -109,6 +112,10 @@ export function pending(ctx: Context, profile: string): Pending[] {
   });
 }
 
+/** El MP4 que tenía la pieza en esa versión. */
+const videoSeen = (ctx: Context, id: string, version: number): string | undefined =>
+  ctx.store.listItemVersions(id).find(({ iteration }) => iteration === version)?.assets.find(isVideo);
+
 const reference = (item: Item): Reference => ({ kind: 'pieza', id: item.id, version: item.iteration });
 
 /** Lo que la persona eligió y lo que nombró en el texto, sin repetir. De una misma pieza manda lo que eligió, con el nombre que lleva en el texto. */
@@ -135,7 +142,7 @@ function question(ctx: Context, profile: string, body: unknown): Question {
   return {
     key,
     text: text.trim(),
-    refs: joinReferences(refs.map(({ copy: cited, slide, ...ref }: { kind: unknown; id: string; version?: unknown; name?: unknown; link?: unknown; copy?: unknown; slide?: unknown }) => {
+    refs: joinReferences(refs.map(({ copy: cited, slide, second, ...ref }: { kind: unknown; id: string; version?: unknown; name?: unknown; link?: unknown; copy?: unknown; slide?: unknown; second?: unknown }) => {
       const reference = checkReference(ctx, profile, ref);
       if (reference.kind === 'recurso') return reference;
       const { id } = reference;
@@ -143,7 +150,8 @@ function question(ctx: Context, profile: string, body: unknown): Question {
       const copy = readCopyRef(cited);
       if (copy && !ctx.store.copies.find({ item_id: id, ...copy }, copy.number)) throw new InputError('Esa versión del texto ya no está.', 404);
       if (slide !== undefined && !item.spec?.slides[Number(slide) - 1]) throw new InputError('La pieza no tiene esa lámina.');
-      return { ...reference, ...(copy && { copy }), ...(slide !== undefined && { slide: Number(slide) }) };
+      if (second !== undefined && !(isInstant(second) && videoSeen(ctx, id, reference.version))) throw new InputError('Ese instante no es de un video de la pieza.');
+      return { ...reference, ...(copy && { copy }), ...(slide !== undefined && { slide: Number(slide) }), ...(isInstant(second) && { second }) };
     }), writtenReferences(ctx, profile, [text, ...links].join('\n'))),
     attachments: requested(ctx, profile, attachments),
   };
@@ -343,7 +351,7 @@ function referencesText(ctx: Context, profile: string, { text, refs }: Message):
   const missing = (mencion?: string) => JSON.stringify({ mencion, disponible: false });
   return refs
     .map((ref) => {
-      const { id, version, copy, slide, name: mencion } = ref;
+      const { id, version, copy, slide, second, name: mencion } = ref;
       if (ref.kind === 'recurso') {
         const resource = resourceForAgent(ctx, profile, ref);
         return resource ? JSON.stringify({ mencion, cita: citeOf(ref), ...resource }) : missing(mencion);
@@ -355,7 +363,7 @@ function referencesText(ctx: Context, profile: string, { text, refs }: Message):
       const texto_citado = cited ? { canal: `${cited.profile_id}/${cited.network}`, version: cited.number, copy: cited.copy } : undefined;
       const copies = copiesForAgent(ctx, id);
       const enlaces = ctx.store.listPublications(id).flatMap(({ status: sent, permalink }) => (sent === 'publicada' && permalink ? [permalink] : []));
-      return JSON.stringify({ mencion, cita: citeOf(ref), id, version, enlaces: enlaces.length ? enlaces : undefined, lamina_citada: slide, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies });
+      return JSON.stringify({ mencion, cita: citeOf(ref), id, version, enlaces: enlaces.length ? enlaces : undefined, lamina_citada: slide, instante_citado: second === undefined ? undefined : { segundo: second, marca: instant(second), video: videoSeen(ctx, id, version) }, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies });
     })
     .concat(unknownCites(ctx, profile, text).map(missing))
     .join('\n');

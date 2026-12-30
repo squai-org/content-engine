@@ -436,12 +436,12 @@ export function createApp(ctx: Context): Hono {
     return c.json({ ...delivery, video: video && prefix + video });
   });
 
-  /** El MP4 guardado de una versión compuesta en carpeta, para compararla con otras. */
+  /** El MP4 guardado de una versión, para compararla con otras. */
   app.get('/api/items/:id/composicion/video', (c) => {
     const item = store.getItem(c.req.param('id'));
     if (!item) return c.json({ error: 'No existe.' }, 404);
     const iteration = Number(c.req.query('version'));
-    const path = Number.isInteger(iteration) ? compositions.deliveredVideo(item.id, iteration) : null;
+    const path = Number.isInteger(iteration) ? lifecycle.versionVideo(ctx, item.id, iteration) : null;
     const sent = path ? sendFile(c, dirname(path), basename(path)) : null;
     if (!sent) return c.json({ error: 'No existe.' }, 404);
     sent.headers.set('Content-Type', 'video/mp4');

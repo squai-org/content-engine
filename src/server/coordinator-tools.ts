@@ -532,7 +532,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   },
   {
     name: 'proponer_ajuste',
-    description: 'Prepara un cambio solo para una pieza, o para algunas de sus láminas, y se lo muestra a la persona para que lo confirme. No cambia la marca ni otras piezas.',
+    description: 'Prepara un cambio solo para una pieza, para algunas de sus láminas o para unos instantes de su video, y se lo muestra a la persona para que lo confirme. No cambia la marca ni otras piezas.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -543,9 +543,23 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
           items: { type: 'integer', minimum: 1 },
           description: 'Los números de las láminas que cambian, si la persona habla de algunas: las demás no se tocan. Vacío si habla de toda la pieza, o si quiere quitar, sumar o mover láminas.',
         },
+        instantes: {
+          type: 'array',
+          description: 'En un video ya hecho, lo que cambia en momentos concretos, uno por momento. Lo que vale para todo el video va en `indicacion`, que puede quedar vacía si todo es de unos instantes. Vacío si no habla de ninguno.',
+          items: {
+            type: 'object',
+            properties: {
+              segundo: { type: 'number', minimum: 0, description: 'Los segundos desde el principio del video, con decimales: el de `instante_citado` o el que diga la persona.' },
+              cambio: { ...string, description: 'Qué cambia ahí, completo: quien lo produce no ve la conversación.' },
+            },
+            required: ['segundo', 'cambio'],
+            additionalProperties: false,
+          },
+        },
+        version: { type: 'integer', minimum: 0, description: 'La versión de la pieza en que se vieron los `instantes`: la `version` de lo que citó. 0 sin instantes, o si habla del video de ahora.' },
         guion: { ...string, enum: ['', 'igual', 'cambia'], description: 'En un video que ya tiene versión, si cambia lo que se lee o se dice: `cambia` solo si la persona pidió otras palabras; `igual` si habla de transiciones, efectos, sonido, ritmo o diseño. Vacío en lo demás.' },
       },
-      required: ['pieza', 'indicacion', 'laminas', 'guion'],
+      required: ['pieza', 'indicacion', 'laminas', 'instantes', 'version', 'guion'],
       additionalProperties: false,
     },
     run(turn, args) {

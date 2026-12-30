@@ -47,9 +47,9 @@ export async function scene() {
   const cards = async (path: string) =>
     ((await call('GET', path)).body as ConversationView).messages.flatMap(({ cards }) => cards) as Proposal[];
   /** Un hilo en el que el coordinador hace esa llamada: uno nuevo, o el de `path` si se le escribe otra vez. */
-  const say = async (text: string, next: Call, attachments: { id: string; use: string }[] = [], path?: string) => {
+  const say = async (text: string, next: Call, attachments: { id: string; use: string }[] = [], path?: string, refs: object[] = []) => {
     calls.push(next);
-    const sent = await call('POST', path ? `${path}/messages` : '/profiles/squai/conversations', { key: crypto.randomUUID(), text, refs: [], attachments });
+    const sent = await call('POST', path ? `${path}/messages` : '/profiles/squai/conversations', { key: crypto.randomUUID(), text, refs, attachments });
     assert.equal(sent.status, path ? 200 : 201, JSON.stringify(sent.body));
     await ctx.queue.work('chat');
     return `/profiles/squai/conversations/${(sent.body as ConversationView).id}`;
@@ -73,5 +73,6 @@ export async function scene() {
     assert.equal(item.status, 'preproduccion', item.error ?? '');
     return item;
   };
-  return { ctx, clock, rendered, folderRenders, failRender, published, linkedin, results, inputs, call, say, cards, decide, agree, read, piece };
+  const request = async (path: string) => app.request(`/api${path}`, { headers: { cookie } });
+  return { ctx, clock, request, rendered, folderRenders, failRender, published, linkedin, results, inputs, call, say, cards, decide, agree, read, piece };
 }

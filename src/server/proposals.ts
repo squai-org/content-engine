@@ -10,7 +10,7 @@ import { replaceTemplateCites, savedTemplate } from './plantillas.ts';
 import { citedPieces, missingNotice, missingTemplates, requireCited, retiredResources, withCitedNames } from './citas.ts';
 import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, isVisual, type Item, NETWORK_LABEL, spokenSlides } from './domain.ts';
+import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, instant, isInstant, isVideo, isVisual, type Item, NETWORK_LABEL, spokenSlides } from './domain.ts';
 import { resolvePending } from './editorial.ts';
 import { changeFiles } from './file-changes.ts';
 import { changeLearning, saveLearning } from './learning-cards.ts';
@@ -134,27 +134,50 @@ function slidesAsked({ title, spec }: Item, asked: unknown = []): number[] {
   return count === 1 ? [] : [...new Set(asked as number[])].sort((a, b) => a - b);
 }
 
+type Moment = { at: number; text: string };
+
+/** Los instantes del video que nombró la persona, con lo que cambia en cada uno. */
+function momentsAsked(asked: unknown = []): Moment[] {
+  if (!Array.isArray(asked)) throw new InputError('Los instantes van en una lista.');
+  return asked.map((entry) => {
+    const { segundo, cambio } = (entry ?? {}) as Record<string, unknown>;
+    if (!isInstant(segundo) || typeof cambio !== 'string' || !cambio.trim()) throw new InputError('Cada instante lleva su segundo, contado desde el principio del video, y qué cambia ahí.');
+    return { at: segundo, text: cambio.trim() };
+  });
+}
+
+/** Lo que cambia en una pieza: lo general primero y después cada instante. */
+const spokenChange = (text: string, moments: Moment[]) => [text, ...moments.map((moment) => `En ${instant(moment.at)}: ${moment.text}`)].filter(Boolean).join('\n');
+
 /** Qué se ajusta y qué queda igual, para que la persona confirme el alcance además del cambio. */
 function adjustScope(item: Item, way: 'version' | 'mensaje', slides: number[]): { title: string; keeps: string } {
   // Sin versión producida no hay archivos que devolver: es una indicación, y la tarjeta no promete más.
   const keeps = way === 'version'
     ? 'Las demás láminas y el copy siguen igual. La marca y las demás piezas, también.'
     : `Queda como indicación para ${spokenSlides(slides)} al producirla. La marca y las demás piezas siguen igual.`;
+  if (way === 'version' && item.assets.some(isVideo)) return { title: `Ajustar el video «${item.title}»`, keeps: `Se hace un video nuevo. El copy de cada canal sigue igual y el video de la versión ${item.iteration} se conserva. La marca y las demás piezas siguen igual.` };
   if (slides.length) return { title: `Ajustar ${spokenSlides(slides)} de «${item.title}»`, keeps };
   if (way === 'version' && item.format === 'carrusel') return { title: `Ajustar todo el carrusel «${item.title}»`, keeps: 'Pueden cambiar todas sus láminas, cuántas láminas son y su orden. La marca y las demás piezas siguen igual.' };
   return { title: `Ajustar «${item.title}»`, keeps: 'Solo cambia esta pieza. La marca y las demás piezas siguen igual.' };
 }
 
-/** Lo que se pide solo para una pieza, o para algunas de sus láminas: queda en su versión de trabajo y no toca la marca. */
-const adjust: ActionKind<{ item: string; text: string; slides?: number[]; keepsScript?: boolean }> = {
+/** Lo que se pide solo para una pieza, para algunas de sus láminas o para unos instantes de su video: queda en su versión de trabajo y no toca la marca. */
+const adjust: ActionKind<{ item: string; text: string; slides?: number[]; moments?: Moment[]; seen?: number; keepsScript?: boolean }> = {
   tracksPiece: true,
-  prepare(ctx, profile, { pieza, indicacion, laminas, guion }) {
+  prepare(ctx, profile, { pieza, indicacion, laminas, instantes, version, guion }) {
     const item = requirePiece(ctx, profile, pieza);
     const text = typeof indicacion === 'string' ? indicacion.trim() : '';
-    if (!text) throw new InputError('Falta la indicación para la pieza.');
+    const moments = momentsAsked(instantes);
+    if (!text && !moments.length) throw new InputError('Falta la indicación para la pieza.');
+    if (moments.length && !item.assets.some(isVideo)) throw new InputError(`«${item.title}» no tiene un video: pídelo sin instantes.`, 409);
     const way = adjustable(ctx, item);
     if (!way) throw new InputError(`«${item.title}» no se puede ajustar ahora: está en ${item.status}.`, 409);
-    requireCited(ctx, profile, text, item.id);
+    const seen = Number(version) || item.iteration;
+    if (moments.length && !lifecycle.showsSameVideo(ctx, item, seen)) {
+      throw new InputError(`Esos instantes son del video de la versión ${seen} y «${item.title}» ya tiene otro, el de la versión ${item.iteration}. Pide a la persona que los señale en el de ahora.`, 409);
+    }
+    const change = spokenChange(text, moments);
+    requireCited(ctx, profile, change, item.id);
     const slides = slidesAsked(item, laminas);
     if (way === 'version' && slides.length && item.annotations.some(({ target }) => typeof target !== 'number' || !slides.includes(target))) {
       throw new InputError('Hay anotaciones pendientes fuera de esas láminas. Aplícalas o retíralas antes de pedir este cambio.', 409);
@@ -163,25 +186,27 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[]; keepsS
     const video = way === 'version' && durationKey(item) !== null;
     if (video && guion !== 'igual' && guion !== 'cambia') throw new InputError('Di en `guion` si lo que se lee o se dice en el video queda `igual` o `cambia`. Solo cambia si la persona pidió otras palabras.');
     return {
-      payload: { item: item.id, text, slides, ...(video && guion === 'igual' && { keepsScript: true }) },
+      payload: { item: item.id, text, slides, ...(moments.length && { moments, seen }), ...(video && guion === 'igual' && { keepsScript: true }) },
       target: item.id,
       item_id: item.id,
       summary: {
         title,
-        detail: `${withCitedNames(ctx, profile, text)}\n${video ? `${guion === 'igual' ? 'El guion queda igual.' : 'Cambia el guion.'} ` : ''}${keeps}`,
+        detail: `${withCitedNames(ctx, profile, change)}\n${video ? `${guion === 'igual' ? 'El guion queda igual.' : 'Cambia el guion.'} ` : ''}${keeps}`,
         confirm: 'Ajustar la pieza',
       },
     };
   },
   version: versionOfPiece,
-  run(ctx, { item: id, text, slides = [], keepsScript }) {
+  run(ctx, { item: id, text, slides = [], moments = [], seen, keepsScript }) {
     const item = ctx.store.getItem(id);
     const way = item && adjustable(ctx, item);
     if (!way) throw new InputError('La pieza ya no se puede ajustar.', 409);
     // Entre proponerlo y confirmarlo una referencia pudo dejar de estar.
-    requireCited(ctx, item.profile_id, text, id);
+    requireCited(ctx, item.profile_id, spokenChange(text, moments), id);
     if (way === 'version') {
-      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : [{ target: 'general' as const, text, ...(keepsScript && { keepsScript: true as const }) }])] });
+      const kept = keepsScript && { keepsScript: true as const };
+      const asked = slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : text ? [{ target: 'general' as const, text, ...kept }] : [];
+      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...asked, ...moments.map((moment) => ({ target: 'general' as const, ...moment, version: seen, ...kept }))] });
     } else {
       // La persona ya decidió qué hacer sin la plantilla que falta: su cita deja de pedirse.
       const files = ctx.workspace.profile(item.profile_id);
