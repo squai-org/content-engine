@@ -10,7 +10,7 @@ import { replaceTemplateCites, savedTemplate } from './plantillas.ts';
 import { citedPieces, missingNotice, missingTemplates, requireCited, retiredResources, withCitedNames } from './citas.ts';
 import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, instant, isInstant, isVideo, isVisual, type Item, NETWORK_LABEL, spokenSlides } from './domain.ts';
+import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, instant, isInstant, isVideo, isVisual, type Item, NETWORK_LABEL, type SkillPackage, spokenSlides } from './domain.ts';
 import { resolvePending } from './editorial.ts';
 import { changeFiles } from './file-changes.ts';
 import { changeLearning, saveLearning } from './learning-cards.ts';
@@ -27,6 +27,7 @@ import { saveRoutine, switchRoutine } from './routines.ts';
 import { saveResource } from './resource-saving.ts';
 import { confirmOutput, publicationOf } from './scheduling.ts';
 import { ofPiece } from './work.ts';
+import { installSkill } from './skill-install.ts';
 import { createSpecialist } from './specialists.ts';
 import { channelOfPiece } from './texts.ts';
 import { changeVoice } from './voiceover.ts';
@@ -301,7 +302,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, guia: useGuide, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate, especialista: createSpecialist, pendientes: resolvePending, rutina: saveRoutine, 'estado-de-rutina': switchRoutine };
+export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, guia: useGuide, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate, especialista: createSpecialist, skill: installSkill, pendientes: resolvePending, rutina: saveRoutine, 'estado-de-rutina': switchRoutine };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -363,6 +364,14 @@ export async function confirm(ctx: Context, profile: string, id: string, by: str
     }
   }
   return card(ctx, own(ctx, profile, id));
+}
+
+/** Los archivos de la skill que propone instalar una tarjeta, para leerlos antes de confirmar y después. */
+export function skillContents(ctx: Context, profile: string, id: string): SkillPackage {
+  const { kind, payload } = own(ctx, profile, id);
+  if (kind !== 'skill') throw new InputError('Esa propuesta no instala una skill.', 404);
+  const { name, description, files } = payload as SkillPackage;
+  return { name, description, files };
 }
 
 export function discard(ctx: Context, profile: string, id: string): Card {

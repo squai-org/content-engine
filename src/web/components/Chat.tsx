@@ -10,7 +10,7 @@ import { Dictado } from './Dictado.tsx';
 import { Icono } from './Icono.tsx';
 import { DraftMentions, MentionMenu, useMentions } from './Menciones.tsx';
 import { Publicacion } from './Publicacion.tsx';
-import { type OpenPiece, Tarjeta } from './Tarjetas.tsx';
+import { type OpenPiece, type OpenSkill, Tarjeta } from './Tarjetas.tsx';
 import './Chat.css';
 
 /** Un problema que se queda a la vista hasta resolverse, con su salida. */
@@ -260,13 +260,14 @@ type MessagesProps = {
   work: string | null;
   onWork: (id: string) => void;
   onOpen: OpenPiece;
+  onSkill: OpenSkill;
   onRetry: (message: number) => void;
   /** Algo cambió desde una tarjeta: el hilo se vuelve a pedir. */
   onChanged: () => void;
 };
 
 /** Los mensajes de un hilo. Solo el último se puede reintentar. */
-export function Messages({ thread: { profile_id: profile, messages }, live, work, onWork, onOpen, onRetry, onChanged }: MessagesProps) {
+export function Messages({ thread: { profile_id: profile, messages }, live, work, onWork, onOpen, onSkill, onRetry, onChanged }: MessagesProps) {
   const last = messages.at(-1);
   const cards = joinCards(messages);
   const notes = writingNotes(messages);
@@ -312,7 +313,7 @@ export function Messages({ thread: { profile_id: profile, messages }, live, work
               card.type === 'publicacion' ? (
                 <Publicacion key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
               ) : (
-                <Tarjeta key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onDone={onChanged} />
+                <Tarjeta key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onSkill={onSkill} onDone={onChanged} />
               ),
             )}
             {message.status === 'fallido' && (

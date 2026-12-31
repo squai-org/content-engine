@@ -5,6 +5,7 @@ import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
 import { BotonIcono } from '../components/BotonIcono.tsx';
 import { Registro } from '../components/Registro.tsx';
 import type { Momento, OpenPiece } from '../components/Tarjetas.tsx';
+import { ContenidoDeSkill } from '../components/ContenidoDeSkill.tsx';
 import { Visor } from '../components/Visor.tsx';
 import { useDraft } from '../drafts.ts';
 import { useThread } from '../hilo.ts';
@@ -96,6 +97,9 @@ export function Chat({ profile, timezone, thread: id, main, message: linked, hea
     setFocus((value) => value + 1);
   }, [piece]);
 
+  /** La skill propuesta cuyo contenido se está leyendo. Una pieza abierta va en su lugar. */
+  const [skill, setSkill] = useState<{ proposal: string; name: string } | null>(null);
+
   const open: OpenPiece = (item, copy, slide, moment) => onPiece({ item, copy, slide, moment });
 
   function ask(item: string, title: string, version?: CopyRef, seen?: number, watched?: Momento) {
@@ -157,7 +161,7 @@ export function Chat({ profile, timezone, thread: id, main, message: linked, hea
           </Boton>
         </div>
       )}
-      {thread && <Messages thread={thread} live={live} work={work ?? null} onWork={onWork} onOpen={open} onRetry={(message) => act('retry', message)} onChanged={reload} />}
+      {thread && <Messages thread={thread} live={live} work={work ?? null} onWork={onWork} onOpen={open} onSkill={(proposal, name) => setSkill({ proposal, name })} onRetry={(message) => act('retry', message)} onChanged={reload} />}
       {thread && !thread.messages.length && (
         <div className="sq-chat-vacio cuerpo">
           <h2 className="titulo-3">Sin mensajes</h2>
@@ -178,6 +182,7 @@ export function Chat({ profile, timezone, thread: id, main, message: linked, hea
         </div>
       )}
     </ChatSurface>
+    {skill && !piece && <ContenidoDeSkill profile={profile} {...skill} onClose={() => setSkill(null)} />}
     {piece && (
       <Visor
         key={`${piece}/${seen?.copy ? `${seen.copy.profile_id}/${seen.copy.network}/${seen.copy.number}` : ''}/${seen?.slide ?? ''}/${seen?.moment ? `${seen.moment.version}@${seen.moment.at}` : ''}`}

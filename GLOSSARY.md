@@ -67,6 +67,10 @@ _Avoid_: sistema de video (para lo creativo), guía de estilo, catálogo de skil
 `hyperframes`, `hyperframes-cli` e `hyperframes-registry`, copiadas en `.claude/skills/` por una actualización del workspace desde la revisión de la dependencia exacta, con su `LICENSE` (Apache-2.0) y su `PROCEDENCIA.json` (origen, versión, revisión, licencia). Biblioteca las muestra en solo lectura con su versión; cambian solo con otra actualización, que se puede revertir. Los subtítulos usan la referencia incluida en `hyperframes`; no hay skill aparte de subtítulos.
 _Avoid_: skill del perfil, skill editable
 
+**Skill instalada**:
+Una skill que la persona agregó desde el chat con un SKILL.md, un .zip o un enlace, después de ver de dónde viene y qué trae. Queda en su perfil o en lo General, con su procedencia en `INSTALADA.json`, y se ofrece por su nombre y descripción a los agentes que reciben contexto, sin escribirla en el **manifiesto de contexto**. Solo trae documentos de texto: ni código ni permisos. Ver [ADR 0035](docs/adr/0035-instalar-skills-desde-el-chat.md).
+_Avoid_: plugin, extensión, skill oficial
+
 **Duración objetivo**:
 Los segundos que debería durar una pieza de video, dentro del rango de su formato en el bloque de valores del sistema de video del perfil (`duracion.motion`, `duracion.reel-grabado`, `duracion.story-video`). La propone el planner y la persona la cambia; al escribir el guion reemplaza al rango del formato (el del motion, o el del reel grabado o la story de video si el guion es para grabar). Sin duración objetivo manda el rango.
 _Avoid_: largo, duración (a secas, para la meta)
