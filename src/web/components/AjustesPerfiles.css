@@ -1,0 +1,16 @@
+.sq-ajuste-red {
+  display: grid;
+  flex: none;
+  color: var(--texto-2);
+}
+
+.sq-ajustes-alta {
+  display: grid;
+  gap: var(--espacio-32);
+}
+
+.sq-ajustes-fin {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--espacio-8);
+}

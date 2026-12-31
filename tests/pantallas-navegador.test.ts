@@ -10,7 +10,7 @@ import { appTheme, capture, openApp, options } from './web-support.ts';
 
 const NOW = new Date('2027-03-22T13:00:00Z');
 const SIZES = [['escritorio', 1440, 900], ['mediana', 900, 800], ['telefono', 390, 844]] as const;
-const VIEWS = ['principal', 'chat', 'calendario', 'aprendizajes', 'analitica', 'perfiles', 'biblioteca', 'automatizacion', 'ajustes', 'servidor'];
+const VIEWS = ['principal', 'chat', 'calendario', 'aprendizajes', 'analitica', 'biblioteca'];
 const NATIVE = 'select, input[type=date], input[type=time], input[type=datetime-local], input[type=month], input[type=week], input[type=color]';
 
 test('cada pantalla cabe y usa los controles de la app en todos los anchos y temas', options, async (t) => {
@@ -46,7 +46,8 @@ test('cada pantalla cabe y usa los controles de la app en todos los anchos y tem
     ...VIEWS.map((view) => [view, `vista=${view}&perfil=squai${view === 'chat' ? `&hilo=${thread}` : ''}`]),
     ['calendario por semana', 'vista=calendario&perfil=squai&modo=semana&dia=2027-03-24'],
     ['biblioteca general', 'vista=biblioteca&perfil=general'],
-    ['lista de perfiles', 'vista=perfiles'],
+    ...['general', 'perfiles', 'automatizacion', 'credenciales', 'servidor'].map((section) => [`ajustes ${section}`, `vista=calendario&ajustes=${section}`]),
+    ['ajustes de un perfil', 'vista=calendario&ajustes=perfiles&ajustes-perfil=squai'],
     ['idea nueva', 'vista=principal&perfil=squai&pieza=nueva'],
     ['pieza', `vista=principal&perfil=squai&pieza=${ids.pieza}`],
     ['Producción', 'vista=principal&perfil=squai&trabajo=lista'],

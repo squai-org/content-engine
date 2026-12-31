@@ -32,7 +32,7 @@ test('el tema se elige entre sistema, claro y oscuro, y se conserva al volver a 
   const requests: string[] = [];
   page.on('request', (request) => request.method() !== 'GET' && requests.push(request.url()));
 
-  const theme = (on: Page) => async () => on.getByRole('radio', { checked: true }).evaluate((node) => node.closest('label')?.textContent);
+  const theme = (on: Page) => async () => on.getByRole('group', { name: 'Tema' }).getByRole('button', { pressed: true }).getAttribute('aria-label');
   const settings = (on: Page) => on.getByRole('button', { name: 'Ajustes', exact: true }).click();
   const done = (on: Page) => on.getByRole('button', { name: 'Cerrar Ajustes' }).click();
 
@@ -43,16 +43,15 @@ test('el tema se elige entre sistema, claro y oscuro, y se conserva al volver a 
   await step('el sistema pasa a oscuro', 'oscuro y oscuro', look(page));
   await capture(page, 'ajustes-escritorio-oscuro');
 
-  await page.getByRole('radio', { name: 'Claro' }).check({ force: true });
+  await page.getByRole('button', { name: 'Claro', exact: true }).click();
   await step('elegir Claro con el sistema en oscuro', 'claro y claro', look(page));
   await capture(page, 'ajustes-escritorio-claro');
 
   await page.reload();
   await step('recargar conserva el aspecto', 'claro y claro', look(page));
-  await settings(page);
   await step('recargar conserva la elección', 'Claro', theme(page));
 
-  await page.getByRole('radio', { name: 'Oscuro' }).check({ force: true });
+  await page.getByRole('button', { name: 'Oscuro', exact: true }).click();
   await done(page);
   await page.emulateMedia({ colorScheme: 'light' });
   const reopened = await session.newPage();
@@ -60,7 +59,7 @@ test('el tema se elige entre sistema, claro y oscuro, y se conserva al volver a 
   await step('abrir la app en otra pestaña', 'oscuro y oscuro', look(reopened));
 
   await settings(reopened);
-  await reopened.getByRole('radio', { name: 'Sistema' }).check({ force: true });
+  await reopened.getByRole('button', { name: 'Sistema', exact: true }).click();
   await step('volver a seguir al sistema', 'claro y claro', look(reopened));
   assert.deepEqual(requests, [], 'cambiar de aspecto no guarda nada en el servidor');
 });

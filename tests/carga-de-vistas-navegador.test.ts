@@ -6,10 +6,10 @@ import { openApp, options, step } from './web-support.ts';
 const VIEWS: [view: string, request: RegExp, loading: string, arrived: string][] = [
   ['calendario', /\/api\/items$/, 'Cargando el calendario', ''],
   ['aprendizajes', /\/api\/aprendizajes\?/, 'Cargando los aprendizajes', 'No hay aprendizajes pendientes.'],
-  ['perfiles', /\/api\/profiles$/, 'Cargando los perfiles', 'Inactivo: sin canales conectados'],
-  ['automatizacion', /\/api\/hooks$/, 'Cargando la automatización', 'Agentes automáticos'],
-  ['ajustes', /\/api\/setup\/apps$/, 'Cargando las credenciales', 'Guardar'],
-  ['servidor', /\/api\/server$/, 'Cargando el estado de la máquina', 'Capa gratuita de Oracle'],
+  ['perfiles', /\/api\/profiles$/, 'Cargando los perfiles', 'Empresa · sin cuentas'],
+  ['automatizacion', /\/api\/hooks$/, 'Cargando la automatización', 'Al cambiar una pieza'],
+  ['ajustes', /\/api\/setup\/apps$/, 'Cargando las credenciales', 'LinkedIn de páginas de empresa'],
+  ['servidor', /\/api\/server$/, 'Cargando el estado del servidor', 'Espacio en disco'],
 ];
 
 test('Las vistas muestran el esqueleto y no dicen que están vacías antes de tiempo', options, async (t) => {
@@ -23,10 +23,10 @@ test('Las vistas muestran el esqueleto y no dicen que están vacías antes de ti
       await held;
       await route.continue();
     });
-    // En Perfiles, `perfil` abriría uno: se mira la lista.
+    // Las cuatro últimas abren su sección de Ajustes. Con `perfil`, la de Perfiles abriría uno: se mira la lista.
     await page.goto(`${url}/?vista=${view}${view === 'perfiles' ? '' : '&perfil=squai'}`);
     const skeleton = page.getByRole('status', { name: loading }).first();
-    const content = page.locator('main').getByText(arrived, { exact: true });
+    const content = page.getByText(arrived, { exact: true });
     // El calendario no tiene un texto de llegada: se mira solo que su esqueleto aparezca y se vaya.
     const waits = view !== 'calendario';
     await step(`${view}: espera con esqueleto`, [true, 0], async () => [await skeleton.isVisible(), waits ? await content.count() : 0]);

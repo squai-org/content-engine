@@ -1,7 +1,6 @@
 import {
   type ReactNode,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -63,36 +62,6 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
   );
 }
 
-export function Modal({
-  onClose,
-  children,
-  wide,
-}: {
-  onClose: () => void;
-  children: ReactNode;
-  wide?: boolean;
-}) {
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  return (
-    <div
-      className="backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className={`sheet${wide ? ' wide' : ''}`} role="dialog" aria-modal="true">
-        {children}
-      </div>
-    </div>
-  );
-}
-
 export function Segmented<T extends string>({
   value,
   options,
@@ -144,80 +113,6 @@ export function Frame({
       />
     </div>
   );
-}
-
-export function Ring({
-  value,
-  tone,
-  label,
-  detail,
-}: {
-  value: number;
-  tone: string;
-  label: string;
-  detail: string;
-}) {
-  const ratio = Math.min(1, Math.max(0, value));
-  const length = 2 * Math.PI * 42;
-  return (
-    <div className="ring-card" style={{ '--tone': `var(--${tone})` } as React.CSSProperties}>
-      <svg viewBox="0 0 100 100" role="img" aria-label={`${label}: ${Math.round(ratio * 100)} %`}>
-        <circle className="ring-track" cx="50" cy="50" r="42" />
-        <circle
-          className="ring-value"
-          cx="50"
-          cy="50"
-          r="42"
-          strokeDasharray={`${length * ratio} ${length}`}
-          transform="rotate(-90 50 50)"
-        />
-        <text x="50" y="56" textAnchor="middle">
-          {ratio < 0.01 && ratio > 0 ? '<1' : Math.round(ratio * 100)}%
-        </text>
-      </svg>
-      <b>{label}</b>
-      <span className="muted">{detail}</span>
-    </div>
-  );
-}
-
-export function Sparkline({ values, tone }: { values: number[]; tone: string }) {
-  if (values.length < 2) return <div className="spark empty muted">Reuniendo datos…</div>;
-  const width = 600;
-  const height = 120;
-  const top = Math.max(0.05, ...values);
-  const points = values.map(
-    (value, index) =>
-      `${((index / (values.length - 1)) * width).toFixed(1)},${(height - (value / top) * (height - 8) - 2).toFixed(1)}`,
-  );
-  return (
-    <svg
-      className="spark"
-      viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio="none"
-      style={{ '--tone': `var(--${tone})` } as React.CSSProperties}
-      aria-hidden="true"
-    >
-      <polygon points={`0,${height} ${points.join(' ')} ${width},${height}`} />
-      <polyline points={points.join(' ')} />
-    </svg>
-  );
-}
-
-export function useAutoScroll(dependency: unknown) {
-  const ref = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  useLayoutEffect(() => {
-    const node = ref.current;
-    if (node && stick.current) node.scrollTop = node.scrollHeight;
-  }, [dependency]);
-  return {
-    ref,
-    onScroll: () => {
-      const node = ref.current;
-      if (node) stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
-    },
-  };
 }
 
 function inline(text: string, key: string): ReactNode[] {

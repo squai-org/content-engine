@@ -146,6 +146,23 @@
   padding: 0 var(--espacio-4);
 }
 
+/* Al pie, íconos solos. */
+.sq-menu-pie {
+  display: flex;
+  flex: none;
+  gap: var(--espacio-4);
+  padding-top: var(--espacio-4);
+}
+
+.sq-menu-pie > .sq-icono-boton[aria-current] {
+  background: var(--relleno-2);
+  color: var(--texto-1);
+}
+
+.sq-menu-rail > .sq-menu-pie {
+  flex-direction: column;
+}
+
 .sq-cajon {
   position: fixed;
   inset: var(--espacio-12) auto var(--espacio-12) var(--espacio-12);

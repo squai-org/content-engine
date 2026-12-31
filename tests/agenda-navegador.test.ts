@@ -166,7 +166,7 @@ test('el mes: lo que no cabe en un día se abre, el filtro de red, la cuenta por
 
   await step('la cuenta por reconectar se avisa una vez', true, async () => /1 publicación espera a que reconectes LinkedIn de Squai/.test((await page.getByRole('status').allInnerTexts()).join()));
   await button(page, 'Reconectar').click();
-  await step('y lleva a su perfil', '?vista=perfiles&perfil=squai', search(page));
+  await step('y abre sus cuentas en Ajustes, sin salir del Calendario', [true, true], async () => [(await search(page)()).includes('ajustes=perfiles&ajustes-perfil=squai'), await page.getByRole('dialog', { name: 'Ajustes' }).isVisible()]);
 });
 
 test('en el teléfono el mes elige un día y sus piezas salen debajo', options, async (t) => {

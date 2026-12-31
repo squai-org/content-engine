@@ -61,7 +61,7 @@
   opacity: var(--deshabilitado);
 }
 
-.sq-campo-error > .sq-numerico {
+.sq-numerico.sq-numerico-error {
   background: var(--error-tinte);
 }
 
