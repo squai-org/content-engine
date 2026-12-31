@@ -1225,11 +1225,11 @@ export function logLine(entry: LogEntry): string {
     .join(' | ');
 }
 
-export type ServerSample = { at: number; cpu: number; memory: number };
+/** El uso promedio del procesador en los 15 minutos que empiezan en `at`. */
+export type ServerSample = { at: number; cpu: number };
 
-/** Lo que devuelve GET /api/server: el uso de la máquina frente a la capa gratuita. */
+/** Lo que devuelve GET /api/server: lo que se mide en la máquina. El procesador, de 0 a 1; lo demás, en bytes. */
 export type ServerSnapshot = {
-  limits: { ocpu: number; memoryGb: number; storageGb: number; egressTb: number };
   cpu: { used: number; cores: number; load: number };
   memory: { used: number; total: number };
   disk: { total: number; used: number; media: number; workspace: number; database: number };
@@ -1237,6 +1237,7 @@ export type ServerSnapshot = {
   uptime: number;
   jobsToday: number;
   warnings: string[];
+  /** Las últimas 24 horas. Faltan los tramos en que la app estuvo apagada. */
   history: ServerSample[];
 };
 

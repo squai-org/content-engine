@@ -182,6 +182,84 @@ test('en el teléfono el mes elige un día y sus piezas salen debajo', options, 
   await capture(page, 'agenda-vacia-movil');
 });
 
+/** Lo que se lee sobre una imagen: dónde está y de qué color es. */
+type Spot = { name: string; x: number; y: number; width: number; height: number; color: string };
+
+/** El peor contraste de cada texto o ícono con lo que tiene detrás, medido en los píxeles de la captura. */
+const contrasts = (reader: Page, shot: Buffer, spots: Spot[]) =>
+  reader.evaluate(
+    async ({ source, spots }) => {
+      const image = new Image();
+      image.src = source;
+      await image.decode();
+      const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height + 1 });
+      const paint = canvas.getContext('2d', { willReadFrequently: true })!;
+      paint.drawImage(image, 0, 0);
+      const light = (pixels: Uint8ClampedArray, at: number) => {
+        const [red, green, blue] = [0, 1, 2].map((channel) => {
+          const value = pixels[at + channel] / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      };
+      return spots.map(({ name, x, y, width, height, color }) => {
+        paint.fillStyle = color;
+        paint.fillRect(0, image.height, 1, 1);
+        const ink = light(paint.getImageData(0, image.height, 1, 1).data, 0);
+        const { data } = paint.getImageData(Math.floor(x), Math.floor(y), Math.ceil(width), Math.ceil(height));
+        let worst = 21;
+        for (let at = 0; at < data.length; at += 4) {
+          const behind = light(data, at);
+          worst = Math.min(worst, (Math.max(ink, behind) + 0.05) / (Math.min(ink, behind) + 0.05));
+        }
+        return { name, worst };
+      });
+    },
+    { source: `data:image/png;base64,${shot.toString('base64')}`, spots },
+  );
+
+test('la hora y el estado van dentro de la miniatura y se leen sobre una imagen clara o una oscura, en los dos temas', options, async (t) => {
+  const { page, ctx, session } = await openAgenda(t);
+  await page.route('**/media/*.svg', (route) => {
+    const fill = route.request().url().includes('clara') ? '#fff' : '#000';
+    return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350"><rect width="100%" height="100%" fill="${fill}"/></svg>` });
+  });
+  for (const [index, status] of (['idea', 'revision', 'aprobada', 'publicada', 'error'] as const).entries()) {
+    for (const picture of ['clara', 'oscura']) {
+      const { id } = ctx.store.createItem({ title: `${status} ${picture}`, scheduled_at: `2027-03-${22 + index}T15:00:00.000Z` });
+      ctx.store.updateItem(id, { assets: [`${picture}-${id}.svg`], iteration: 1 });
+      ctx.store.setStatus(id, status, null);
+    }
+  }
+  const origin = new URL(page.url()).origin;
+  const reader = await session.newPage();
+  const wrong: string[] = [];
+  for (const [view, query] of [['mes', ''], ['semana', '&modo=semana&dia=2027-03-22']]) {
+    for (const [theme, scheme] of [['claro', 'light'], ['oscuro', 'dark']] as const) {
+      await page.setViewportSize({ width: 1440, height: view === 'mes' ? 900 : 1100 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto(`${origin}/?vista=calendario${query}`);
+      await step(`${view}, ${theme}: llegan las diez imágenes`, 10, () => page.locator('.sq-pieza-imagen img').evaluateAll((images) => images.filter((image) => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth).length));
+      await step(`${view}: la app se ve en ${theme}`, theme, appTheme(page));
+      await capture(page, `miniaturas-${view}-${theme}`);
+      const spots: Spot[] = await page.locator('.sq-pieza-hora > :is(time, .sq-estado)').evaluateAll((nodes) =>
+        nodes
+          .filter((node) => node.closest('.sq-pieza-imagen')!.querySelector('img'))
+          .map((node) => {
+            const { x, y, width, height } = node.getBoundingClientRect();
+            return { name: `${node.tagName === 'TIME' ? 'hora' : 'estado'} de ${node.closest('button')!.getAttribute('aria-label')!.split('.')[0]}`, x, y, width, height, color: getComputedStyle(node).color };
+          }),
+      );
+      if (spots.length !== 20) wrong.push(`${view}, ${theme}: se ven ${spots.length} de 20 horas y estados`);
+      const hidden = await page.addStyleTag({ content: '.sq-pieza-hora > * { visibility: hidden }' });
+      const shot = await page.screenshot();
+      await hidden.evaluate((node) => (node as Element).remove());
+      for (const { name, worst } of await contrasts(reader, shot, spots)) if (worst < (name.startsWith('hora') ? 4.5 : 3)) wrong.push(`${view}, ${theme}, ${name}: ${worst.toFixed(1)}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test('nada se sale de su sitio en los anchos intermedios, con el menú abierto o recogido y con Producción al lado', options, async (t) => {
   const { page, ctx } = await openAgenda(t);
   for (const [title, at] of [
@@ -221,6 +299,7 @@ test('nada se sale de su sitio en los anchos intermedios, con el menú abierto o
             };
             for (const line of document.querySelectorAll('.sq-agenda-linea')) for (const node of line.children) if (past(node, line)) seen.push(name(node));
             for (const box of document.querySelectorAll('.sq-dia, .sq-columna')) for (const node of box.querySelectorAll('.sq-pieza, .sq-pieza time, .sq-hueco, .sq-cuadro')) if (past(node, box)) seen.push(name(node));
+            for (const node of document.querySelectorAll('.sq-pieza-hora > :is(time, .sq-estado)')) if (past(node, node.closest('.sq-pieza-imagen')!)) seen.push(`fuera de su miniatura: ${name(node)}`);
             for (const image of document.querySelectorAll('.sq-dia-piezas .sq-cuadro')) {
               const { width, height } = image.getBoundingClientRect();
               if (height < 40 || Math.abs(width / height - 0.8) > 0.02) seen.push(`miniatura de ${Math.round(width)}×${Math.round(height)}`);
