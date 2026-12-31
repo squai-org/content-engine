@@ -2,9 +2,9 @@ import './Esqueleto.css';
 
 /**
  * La forma de lo que viene: `filas` con miniatura, una `lista` de renglones, `tarjetas`, un `texto`, los `campos` de un
- * formulario, una `pieza` o un `chip` de la agenda.
+ * formulario, los `ajustes` con su control a la derecha, una `pieza` o un `chip` de la agenda.
  */
-export type Forma = 'filas' | 'lista' | 'tarjetas' | 'texto' | 'campos' | 'pieza' | 'chip';
+export type Forma = 'filas' | 'lista' | 'tarjetas' | 'texto' | 'campos' | 'ajustes' | 'pieza' | 'chip';
 
 type Props = {
   /** Lo dice para quien no lo ve. */
@@ -30,6 +30,7 @@ export const Esqueleto = ({ label, rows = 3, shape = 'filas' }: Props) => (
               <i />
             </span>
           )}
+          {shape === 'ajustes' && <i />}
         </div>
       ))
     )}

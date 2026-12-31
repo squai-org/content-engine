@@ -167,17 +167,18 @@ test('una hora pasada, inexistente o repetida se indica y no se guarda ajustada'
 
 test('los horarios de la agenda de un perfil usan el mismo control', options, async (t) => {
   const { page } = await open(t, null);
-  await page.goto(new URL('/?vista=perfiles&perfil=squai', page.url()).href);
-  await page.getByRole('tab', { name: 'Planificación' }).click();
+  await page.goto(new URL('/?vista=calendario&ajustes=perfiles&ajustes-perfil=squai', page.url()).href);
+  await page.getByRole('button', { name: 'Agregar hora', exact: true }).click();
   await write(page, '07:45');
   await step('queda la hora escrita', 'Hora: 07:45', shown(page));
-  await page.getByRole('button', { name: 'Agregar horario' }).click();
-  await step('el horario se agrega', true, async () => page.getByText('Lunes, 07:45', { exact: true }).isVisible());
   await field(page).click();
   await written(page).fill('');
   await step('un horario no queda sin hora', true, async () => accept(page).isDisabled());
+  await page.getByRole('dialog', { name: 'Hora' }).getByRole('button', { name: 'Cancelar' }).click();
+  await page.getByRole('button', { name: 'Agregar', exact: true }).click();
+  await step('el horario se agrega', true, async () => page.getByText('Lunes, 07:45', { exact: true }).isVisible());
 
-  await page.goto(new URL('/?vista=automatizacion', page.url()).href);
-  await step('las rutinas también', 0, async () => page.locator('input[type="time"]').count());
-  await step('y muestran su hora', true, async () => page.getByRole('button', { name: /^Hora de .+: \d\d:\d\d$/ }).first().isVisible());
+  await page.goto(new URL('/?vista=calendario&ajustes=automatizacion', page.url()).href);
+  await page.getByRole('button', { name: /^Hora de .+: \d\d:\d\d$/ }).first().waitFor();
+  await step('las automatizaciones también', 0, async () => page.locator('input[type="time"]').count());
 });

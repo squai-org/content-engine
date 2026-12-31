@@ -1,14 +1,44 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePlace, placeHref, settled } from '../src/web/place.ts';
+import { parsePlace, placeHref, sameUnder, settled } from '../src/web/place.ts';
 
 test('la URL dice la vista, el perfil y el hilo, bajo la ruta pública', () => {
-  const place = { view: 'perfiles', profile: 'squai', thread: 'h-12' } as const;
-  assert.equal(placeHref(place, '/v2/'), '/v2/?vista=perfiles&perfil=squai&hilo=h-12');
-  assert.deepEqual(parsePlace('?vista=perfiles&perfil=squai&hilo=h-12'), place);
-  assert.equal(placeHref({ view: 'servidor' }, '/'), '/?vista=servidor');
-  // Un enlace a la vista Cola, que ya no existe, lleva a donde están sus ejecuciones.
-  assert.deepEqual(parsePlace('?vista=cola'), { view: 'servidor', profile: undefined, thread: undefined });
+  const place = { view: 'chat', profile: 'squai', thread: 'h-12' } as const;
+  assert.equal(placeHref(place, '/v2/'), '/v2/?vista=chat&perfil=squai&hilo=h-12');
+  assert.deepEqual(parsePlace('?vista=chat&perfil=squai&hilo=h-12'), place);
+  assert.equal(placeHref({ view: 'calendario' }, '/'), '/?vista=calendario');
+});
+
+test('la ventana de Ajustes queda en la URL, encima de la vista en la que se abrió', () => {
+  const place = { view: 'calendario', profile: undefined, thread: undefined, settings: 'perfiles', settingsProfile: 'ana-ruiz' } as const;
+  assert.equal(placeHref(place, '/'), '/?vista=calendario&ajustes=perfiles&ajustes-perfil=ana-ruiz');
+  assert.deepEqual(parsePlace('?vista=calendario&ajustes=perfiles&ajustes-perfil=ana-ruiz'), place);
+  assert.equal(parsePlace('?vista=calendario&ajustes=inicio').settings, 'inicio');
+  assert.equal(parsePlace('?vista=calendario&ajustes=nada').settings, undefined);
+  assert.equal(parsePlace('?vista=calendario&ajustes=perfiles&ajustes-perfil=../items').settingsProfile, undefined);
+  // Un perfil solo cuenta en su sección.
+  assert.equal(parsePlace('?vista=calendario&ajustes=servidor&ajustes-perfil=squai').settingsProfile, undefined);
+});
+
+test('abrir o cerrar Ajustes no cambia lo que hay debajo', () => {
+  const piece = parsePlace('?vista=principal&perfil=squai&pieza=abc');
+  assert.equal(sameUnder(piece, { ...piece, settings: 'perfiles', settingsProfile: 'squai' }), true);
+  assert.equal(sameUnder(piece, { ...piece, piece: undefined }), false);
+});
+
+test('un enlace a una vista que pasó a Ajustes abre su sección', () => {
+  const opened = (search: string) => {
+    const { view, settings, settingsProfile } = parsePlace(search);
+    return [view, settings, settingsProfile];
+  };
+  assert.deepEqual(opened('?vista=perfiles'), ['principal', 'perfiles', undefined]);
+  assert.deepEqual(opened('?vista=perfiles&perfil=ana-ruiz'), ['principal', 'perfiles', 'ana-ruiz']);
+  assert.deepEqual(opened('?vista=automatizacion'), ['principal', 'automatizacion', undefined]);
+  assert.deepEqual(opened('?vista=ajustes'), ['principal', 'credenciales', undefined]);
+  assert.deepEqual(opened('?vista=servidor&perfil=squai'), ['principal', 'servidor', undefined]);
+  assert.deepEqual(opened('?vista=cola'), ['principal', 'servidor', undefined]);
+  // El perfil del enlace es el que se ajusta, no el que queda activo detrás.
+  assert.equal(parsePlace('?vista=perfiles&perfil=ana-ruiz').profile, undefined);
 });
 
 test('sin vista o con una que no existe se abre Estudio', () => {
@@ -24,8 +54,8 @@ test('un perfil o un hilo que no son un id se descartan: acaban en rutas de la A
 });
 
 test('la vuelta de conectar una cuenta abre el perfil que la conectó', () => {
-  assert.deepEqual(parsePlace('?conexion=ok&profile=ana-ruiz'), { view: 'perfiles', profile: 'ana-ruiz', thread: undefined });
-  assert.equal(parsePlace('?conexion=error&motivo=x').profile, 'squai');
+  assert.deepEqual(parsePlace('?conexion=ok&profile=ana-ruiz'), { view: 'principal', profile: undefined, thread: undefined, settings: 'perfiles', settingsProfile: 'ana-ruiz' });
+  assert.equal(parsePlace('?conexion=error&motivo=x').settingsProfile, 'squai');
 });
 
 test('la conversación fija del perfil siempre se ve en Principal', () => {
