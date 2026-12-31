@@ -5,7 +5,7 @@ import { CLAUDE_MODELS } from '../src/server/claude-models.ts';
 import type { Context } from '../src/server/context.ts';
 import { appTheme, capture, openApp, options, step } from './web-support.ts';
 
-test('el modelo se elige para un mensaje, se ve con cuál se respondió y el siguiente vuelve al predeterminado', options, async (t) => {
+test('el modelo se elige para un mensaje y el siguiente vuelve al predeterminado', options, async (t) => {
   let ctx!: Context;
   const { page, url } = await openApp(t, [], {}, async (_page, made) => { ctx = made; }, {}, { adapter: async () => ({ name: 'claude-code', version: '2.1.358', models: CLAUDE_MODELS }) });
   page.setDefaultTimeout(10_000);
@@ -13,7 +13,6 @@ test('el modelo se elige para un mensaje, se ve con cuál se respondió y el sig
   const model = page.getByRole('button', { name: /^Modelo:/ });
   const effort = page.getByRole('button', { name: /^Esfuerzo:/ });
   const box = page.getByRole('textbox', { name: 'Mensaje' });
-  const used = page.locator('.sq-modelo-usado');
   const messages = () => ctx.store.conversations.messages('principal-squai');
   await model.waitFor();
   await step('empieza en el predeterminado', ['Modelo: Predeterminado', 0], async () => [await model.getAttribute('aria-label') ?? '', await effort.count()]);
@@ -26,7 +25,7 @@ test('el modelo se elige para un mensaje, se ve con cuál se respondió y el sig
   await step('se elige con el teclado', 'Modelo: Opus 5.6', async () => await model.getAttribute('aria-label') ?? '');
   await effort.click();
   await page.getByRole('option', { name: 'Esfuerzo muy alto' }).click();
-  await page.getByText('Solo para este mensaje. El siguiente vuelve al predeterminado.').waitFor();
+  await step('el esfuerzo también', 'Esfuerzo: Esfuerzo muy alto', async () => await effort.getAttribute('aria-label') ?? '');
   await box.fill('¿Qué tengo pendiente?');
   await capture(page, 'modelo-elegido-claro');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -41,22 +40,17 @@ test('el modelo se elige para un mensaje, se ve con cuál se respondió y el sig
 
   await page.getByRole('button', { name: 'Enviar' }).click();
   await step('el mensaje guarda lo elegido', { model: 'opus', effort: 'xhigh', name: 'Opus 5.6' }, async () => messages()[0].choice);
-  await step('lo dice mientras espera', ['Opus 5.6, esfuerzo muy alto'], () => used.allInnerTexts());
   await step('y la caja vuelve al predeterminado', 'Modelo: Predeterminado', async () => await model.getAttribute('aria-label') ?? '');
 
   const [question] = messages();
   ctx.store.conversations.saveModel(question.id, { requested: 'opus', effort: 'xhigh', effective: 'claude-opus-5-6', substituted: false });
   ctx.store.conversations.answer(question, 'Nada por ahora.', [], null);
   await page.reload();
-  await step('dice con cuál se respondió', ['Opus 5.6, esfuerzo muy alto · claude-opus-5-6'], () => used.allInnerTexts());
+  await page.getByText('Nada por ahora.').waitFor();
+  await step('el hilo no repite el modelo', 0, () => page.getByText(/claude-opus-5-6|esfuerzo muy alto/).count());
   await box.fill('Sigue');
   await page.getByRole('button', { name: 'Enviar' }).click();
   await step('el siguiente va sin elección', null, async () => messages().at(-1)!.choice);
-  ctx.store.conversations.saveModel(messages().at(-1)!.id, { requested: 'claude-sonnet-5-5', effort: 'low', effective: null, substituted: false });
-  ctx.store.conversations.answer(messages().at(-1)!, 'Listo.', [], null);
-  await page.reload();
-  await step('sin identidad queda sin confirmar', 'Modelo predeterminado · sin confirmar', () => used.last().innerText());
-  await capture(page, 'modelo-respondido-telefono');
 });
 
 test('sin modelos comprobados la caja no ofrece elegir', options, async (t) => {

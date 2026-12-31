@@ -13,9 +13,9 @@ El modelo y el esfuerzo del coordinador salían siempre de su archivo. Para prob
 - **La elección es del mensaje.** Se guarda con él y la usan sus reintentos, también tras un reinicio. El siguiente mensaje vuelve al modelo del archivo del coordinador. No cambia otros hilos, encargos ni especialistas.
 - **La lista está en el código y vale para una sola versión de Claude Code**, la de `deploy/claude-code.version`. Con otra versión no se ofrece ninguno y rige el predeterminado. El chat envía un modelo y un esfuerzo de la lista; cualquier otro dato se rechaza.
 - **Se valida antes de enviar**, al recibir el mensaje y otra vez al responderlo. A un modelo que no recibe imágenes o PDF no le llegan por el mensaje, por el hilo reconstruido ni por una herramienta.
-- **Con un modelo elegido no se acepta otro.** Se apagan los cambios automáticos de Claude Code y, si aun así informa otro, se corta el proceso, no se usa su respuesta y su sesión se descarta. Sin elección, un cambio no corta la respuesta: se muestra, y la sesión tampoco se retoma.
+- **Con un modelo elegido no se acepta otro.** Se apagan los cambios automáticos de Claude Code y, si aun así informa otro, se corta el proceso, no se usa su respuesta y su sesión se descarta. Sin elección, un cambio no corta la respuesta: se guarda, y la sesión tampoco se retoma.
 - **La sesión se retoma solo con el mismo adaptador, versión, modelo, esfuerzo y herramientas.** Si algo cambia se rehace desde el hilo guardado, aunque Claude Code permita retomar con otro modelo. Un mensaje que falla o se detiene sin haber entrado en la sesión guardada la descarta: retomarla lo perdería.
-- **Se guardan lo pedido y lo efectivo.** Si Claude no informa el modelo, queda «sin confirmar».
+- **Se guardan lo pedido y lo efectivo.** Si Claude no informa el modelo, el efectivo queda vacío. Es un registro: el chat solo muestra el selector.
 
 ## Alternativas descartadas
 

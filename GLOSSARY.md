@@ -33,7 +33,7 @@ Con qué respondió un agente: modelo, esfuerzo, versión de Claude Code, si sig
 _Avoid_: traza, métricas
 
 **Modelo del mensaje**:
-El modelo y el esfuerzo que la persona elige para que el coordinador responda un mensaje. Vale para ese mensaje y sus reintentos; el siguiente vuelve al **predeterminado**, que es el del archivo del coordinador. Solo se elige entre los comprobados con la versión instalada de Claude Code. El **modelo efectivo** es el que informó Claude al responder; si no lo informó, queda «sin confirmar». Ver [ADR 0298](docs/adr/0298-modelo-por-mensaje.md).
+El modelo y el esfuerzo que la persona elige para que el coordinador responda un mensaje. Vale para ese mensaje y sus reintentos; el siguiente vuelve al **predeterminado**, que es el del archivo del coordinador. Solo se elige entre los comprobados con la versión instalada de Claude Code. El **modelo efectivo** es el que informó Claude al responder; se guarda con el mensaje y no se muestra en el hilo. Ver [ADR 0298](docs/adr/0298-modelo-por-mensaje.md).
 _Avoid_: modelo del hilo (no queda fijo), modelo del perfil
 
 **Composición de láminas**:

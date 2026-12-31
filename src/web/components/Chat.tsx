@@ -9,7 +9,7 @@ import { Dictado } from './Dictado.tsx';
 import { Icono } from './Icono.tsx';
 import { DraftMentions, MentionMenu, useMentions } from './Menciones.tsx';
 import { Mensaje } from './Mensaje.tsx';
-import { ModeloDelMensaje, ModeloUsado } from './Modelo.tsx';
+import { ModeloDelMensaje } from './Modelo.tsx';
 import { type OpenPiece, type OpenSkill, TarjetaDelHilo } from './Tarjetas.tsx';
 import './Chat.css';
 
@@ -318,7 +318,6 @@ export function Messages({ thread: { profile_id: profile, messages }, live, work
             </div>
             {activity && <Actividad activity={activity} status={message.status} notes={notes.get(message.id)} />}
             {waiting && activity && <Escribiendo text={activity.text} />}
-            <ModeloUsado choice={message.choice} ran={message.ran} waiting={waiting} />
           </div>,
           ...cardsOf({ cards: cards.get(message.id) ?? [], profile, work, onWork, onOpen, onSkill, onChanged }),
           message.status === 'fallido' && (

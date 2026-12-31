@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import { api, type ModelChoice, type ModelOptions, type TurnChoice, type TurnModel } from '../api.ts';
+import { api, type ModelChoice, type ModelOptions } from '../api.ts';
 import { Selector } from './Selector.tsx';
 import './Modelo.css';
 
 const EFFORT: Record<string, string> = { low: 'bajo', medium: 'medio', high: 'alto', xhigh: 'muy alto', max: 'máximo' };
-const effortOf = (effort: string) => EFFORT[effort] ?? effort;
-const effortLabel = (effort: string) => `Esfuerzo ${effortOf(effort)}`;
+const effortLabel = (effort: string) => `Esfuerzo ${EFFORT[effort] ?? effort}`;
 /** El valor de la opción que deja el modelo del coordinador. */
 const DEFAULT = '';
 
@@ -47,27 +46,14 @@ export function ModeloDelMensaje({ choice, onChange, disabled }: Props) {
         disabled={disabled}
       />
       {chosen && choice && (
-        <>
-          <Selector
-            label="Esfuerzo"
-            value={choice.effort}
-            options={chosen.efforts.map((effort) => ({ value: effort, label: effortLabel(effort) }))}
-            onChange={(effort) => onChange({ ...choice, effort })}
-            disabled={disabled}
-          />
-          <p className="sq-modelo-alcance nota" role="status">
-            Solo para este mensaje. El siguiente vuelve al predeterminado.
-          </p>
-        </>
+        <Selector
+          label="Esfuerzo"
+          value={choice.effort}
+          options={chosen.efforts.map((effort) => ({ value: effort, label: effortLabel(effort) }))}
+          onChange={(effort) => onChange({ ...choice, effort })}
+          disabled={disabled}
+        />
       )}
     </div>
   );
-}
-
-/** Con qué se respondió un mensaje: lo que se eligió y el modelo que informó Claude. */
-export function ModeloUsado({ choice, ran, waiting }: { choice: TurnChoice | null; ran: TurnModel | null; waiting: boolean }) {
-  if (waiting ? !choice : !ran) return null;
-  const asked = choice ? `${choice.name}, esfuerzo ${effortOf(choice.effort)}` : 'Modelo predeterminado';
-  const effective = waiting || !ran ? null : `${ran.effective ?? 'sin confirmar'}${ran.substituted ? ` en lugar de ${choice?.name ?? ran.requested}` : ''}`;
-  return <p className="sq-modelo-usado nota">{[asked, effective].filter(Boolean).join(' · ')}</p>;
 }
