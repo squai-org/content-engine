@@ -1,15 +1,20 @@
 import { open } from 'node:fs/promises';
 
-/** Tamaño de 32 bits, 1 seguido de 64 bits o 0 hasta el final del contenedor. */
-function header(bytes: Buffer, offset: number, remaining: number) {
+/** Lo que dice la caja de sí misma, quepa o no. Tamaño de 32 bits, 1 seguido de 64 bits o 0 hasta el final del contenedor. */
+function declared(bytes: Buffer, offset: number, remaining: number) {
   if (remaining < 8) return;
   let size = bytes.readUInt32BE(offset);
   const length = size === 1 ? 16 : 8;
   if (remaining < length) return;
   if (size === 1) size = Number(bytes.readBigUInt64BE(offset + 8));
   else if (size === 0) size = remaining;
-  if (size < length || size > remaining) return;
+  if (size < length) return;
   return { type: bytes.toString('latin1', offset + 4, offset + 8), length, size };
+}
+
+function header(bytes: Buffer, offset: number, remaining: number) {
+  const box = declared(bytes, offset, remaining);
+  return box && box.size <= remaining ? box : undefined;
 }
 
 function* boxes(bytes: Buffer, type: string, offset = 0): Generator<Buffer, undefined> {
@@ -58,21 +63,48 @@ export async function mp4Index(path: string, bytes: number) {
   const file = await open(path, 'r');
   try {
     const buffer = Buffer.alloc(16);
-    let declared: Rates | undefined;
+    let index: Rates | undefined;
     for (let offset = 0; offset < bytes; ) {
       const { bytesRead } = await file.read(buffer, 0, buffer.length, offset);
       const box = header(buffer, 0, bytes - offset);
       if (!box || bytesRead < box.length) break;
-      if (box.type === 'mdat') return { faststart: !!declared, ...declared };
+      if (box.type === 'mdat') return { faststart: !!index, ...index };
       if (box.type === 'moov') {
-        const index = Buffer.alloc(box.size - box.length);
-        const read = await file.read(index, 0, index.length, offset + box.length);
-        if (read.bytesRead !== index.length) break;
-        declared = rates(index);
+        const moov = Buffer.alloc(box.size - box.length);
+        const read = await file.read(moov, 0, moov.length, offset + box.length);
+        if (read.bytesRead !== moov.length) break;
+        index = rates(moov);
       }
       offset += box.size;
     }
     throw new Error('El video no es un MP4 completo.');
+  } finally {
+    await file.close();
+  }
+}
+
+/** Las cajas sin las que faltan imagen, sonido o su índice. */
+const CONTENT = ['moov', 'moof', 'mdat'];
+
+/**
+ * Si el archivo trae entero lo que sus cajas dicen que miden. Con el índice al principio, uno cortado se abre y dice su duración
+ * completa. Lo que sobre al final no le quita nada.
+ */
+export async function isWhole(path: string): Promise<boolean> {
+  const file = await open(path, 'r');
+  try {
+    const { size: bytes } = await file.stat();
+    const buffer = Buffer.alloc(16);
+    let content = false;
+    for (let offset = 0; offset < bytes; ) {
+      await file.read(buffer, 0, buffer.length, offset);
+      const box = declared(buffer, 0, bytes - offset);
+      if (!box) break;
+      if (box.size > bytes - offset) return content && !CONTENT.includes(box.type);
+      content ||= box.type === 'mdat';
+      offset += box.size;
+    }
+    return content;
   } finally {
     await file.close();
   }

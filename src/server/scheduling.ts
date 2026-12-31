@@ -9,6 +9,7 @@ import { cardPiece } from './destinations.ts';
 import { type CardPublication, carouselProblem, formatIn, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
 import { filesFor, jpegFor, missing, versionFor } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
+import { inspect, mediaProblem, mediaReport } from './output-review.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
 import type { ActionKind } from './proposals.ts';
 
@@ -30,15 +31,25 @@ function refusal(ctx: Context, item: Item, destinations: Output['destinations'])
   if (unknown) return `${place(unknown)} no tiene cuenta. Conéctala en Ajustes, en su perfil, o quita ese canal de la pieza.`;
   const long = item.format === 'carrusel' ? carouselProblem(item.assets.length, destinations.map(({ network }) => network)) : '';
   if (long) return long;
-  if (item.final_file) return missing(ctx, item).join(' ') || null;
+  const files = destinations.map((destination) => mediaProblem(ctx, item, destination));
+  const first = files.findIndex((problem) => problem !== null);
+  // El destino se nombra solo si los demás no tienen el mismo problema.
+  const file = first < 0 ? null : files.every((problem) => problem === files[first]) ? files[first] : `${place(destinations[first])}: ${files[first]}`;
+  if (item.final_file) return missing(ctx, item).join(' ') || file;
+  if (file) return file;
   // Una story sale sin texto.
   const empty = item.format === 'story' ? [] : destinations.filter(({ copy }) => !copy.trim());
   if (empty.length) return `Falta el copy de ${empty.map(place).join(' y de ')}.`;
   return destinations.flatMap((destination) => technicalProblems(item, destination).map((problem) => `${place(destination)}: ${problem}`)).join(' ') || null;
 }
 
-/** Lo que falta por salir de la pieza, tal como está ahora. */
-export function output(ctx: Context, item: Item): Output {
+const printed = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
+
+/**
+ * Lo que falta por salir de la pieza, tal como está ahora. `before` es la huella que tendría sin la revisión de los archivos: la que
+ * llevan las tarjetas que ya esperaban cuando se añadió (#295).
+ */
+function read(ctx: Context, item: Item): { output: Output; before: string } {
   const profileName = (id: string) => ctx.store.getProfile(id)?.name ?? id;
   const pending = ctx.store.listPublications(item.id).filter((publication) => !lifecycle.isSent(publication));
   const accounts = pending.map(({ profile_id, network }) => ctx.store.getChannel(profile_id, network));
@@ -54,17 +65,34 @@ export function output(ctx: Context, item: Item): Output {
   const [first, ...rest] = pending.map((publication) => filesFor(item, publication));
   const assets = first && rest.every((files) => files.join() === first.join()) ? first : item.assets;
   const shown = { title, format, iteration, assets, scheduled_at, destinations };
-  // La huella y los documentos del informe no son lo que sale: solo cuenta que cambie algo de lo comprobado.
-  const seen = { ...shown, destinations: destinations.map(({ review, ...destination }) => ({ ...destination, ...(review && { checks: review.checks }) })) };
   const state = [status, accounts.map((account) => account?.accountId), pending.map((publication) => [publication.status, publication.withdrawn])];
+  // La huella y los documentos del informe no son lo que sale: solo cuenta que cambie algo de lo comprobado.
+  const checked = destinations.map(({ review, ...destination }) => ({ ...destination, ...(review && { checks: review.checks }) }));
+  // De los archivos cuentan sus bytes y lo que impide confirmarlos: medir después lo que ya se veía no cambia qué se confirma.
+  const files = pending.map((publication) => mediaReport(ctx, item, publication));
+  const seen = checked.map((destination, index) => {
+    const media = files[index];
+    return { ...destination, ...(media && { files: media.fingerprint, blocks: media.checks.filter(({ status }) => status === 'bloqueo') }) };
+  });
   return {
-    ...shown,
-    owner: profileName(item.profile_id),
-    file: item.final_file?.name ?? null,
-    timezone: ctx.config.timezone,
-    seen: createHash('sha256').update(JSON.stringify([seen, state])).digest('hex').slice(0, 16),
-    blocked: refusal(ctx, item, destinations),
+    output: {
+      ...shown,
+      owner: profileName(item.profile_id),
+      file: item.final_file?.name ?? null,
+      timezone: ctx.config.timezone,
+      seen: printed([{ ...shown, destinations: seen }, state]),
+      blocked: refusal(ctx, item, destinations),
+    },
+    before: printed([{ ...shown, destinations: checked }, state]),
   };
+}
+
+export const output = (ctx: Context, item: Item): Output => read(ctx, item).output;
+
+/** La huella de ahora, para compararla con `seen`. Si la salida sigue como la mostró una tarjeta anterior a #295, es la misma. */
+function seenNow(ctx: Context, item: Item, seen: string): string {
+  const { output: { seen: now }, before } = read(ctx, item);
+  return seen === before ? before : now;
 }
 
 export const pieceOutput = (ctx: Context, id: string): Output => output(ctx, existing(ctx, id));
@@ -94,7 +122,7 @@ export function schedule(ctx: Context, id: string, { at, seen }: { at: string; s
   const item = existing(ctx, id);
   const now = ctx.now().toISOString();
   const current = output(ctx, item);
-  if (current.seen !== seen) {
+  if (seenNow(ctx, item, seen) !== seen) {
     if (repeated(ctx, item, at, now)) return item;
     throw new InputError(CHANGED, 409);
   }
@@ -158,10 +186,11 @@ export const confirmOutput: ActionKind<{ item: string; at: string; seen: string 
       },
     };
   },
-  version(ctx, profile, { item: id }) {
+  version(ctx, profile, { item: id, seen }) {
     const item = ownPiece(ctx, profile, id);
-    return item && output(ctx, item).seen;
+    return item && seenNow(ctx, item, seen);
   },
+  validate: (ctx, { item }) => inspect(ctx, item),
   // La fecha también se mueve desde el calendario, y un cambio puede quitarle la aprobación.
   standing(ctx, profile, { item: id, at }) {
     const item = ownPiece(ctx, profile, id);

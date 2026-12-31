@@ -2,7 +2,7 @@ import type { CopyReport, ReviewCheck } from '../../server/domain.ts';
 import { Acordeon } from './Acordeon.tsx';
 import './Informe.css';
 
-const ASPECT: Record<ReviewCheck['aspect'], string> = { limite: 'Largo', cifras: 'Cifras', tono: 'Tono' };
+export const ASPECT: Record<ReviewCheck['aspect'], string> = { limite: 'Largo', cifras: 'Cifras', tono: 'Tono', archivo: 'Archivo', imagen: 'Imagen', audio: 'Audio', visual: 'Aspecto visual' };
 
 type Props = {
   /** `name` distingue el destino cuando hay varios. */

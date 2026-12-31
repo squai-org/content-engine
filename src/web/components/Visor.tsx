@@ -212,6 +212,8 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const oldLook = look !== lookInUse;
   /** Solo del texto en uso: una versión anterior no es la que se revisó. */
   const report = inUse && !oldLook && (story || shown) ? item.copy_reports?.[here] : undefined;
+  /** De los archivos que recibe este canal; al mirar los de otra versión no se muestra. */
+  const mediaReport = oldLook ? undefined : item.media_reports?.[here];
   const slides = oldLook && look ? look.assets : item.assets;
   const at = Math.min(current, Math.max(0, slides.length - 1));
   const several = item.assets.length > 1;
@@ -732,6 +734,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
           timezone={timezone}
           guardado={guardado}
           run={run}
+          files={mediaReport}
           material={materialFirst ? undefined : material || undefined}
           fieldsShown={status === 'idea'}
           onSave={save}

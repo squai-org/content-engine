@@ -270,6 +270,10 @@ export function setup(
     adapter: ports.adapter ?? (async () => ({ name: 'claude-code', version: 'prueba', models: [] })),
     renderer: async (jobs) => {
       rendered.push(...jobs);
+      for (const { path, html } of jobs) {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, `jpg:${html}`);
+      }
     },
     // Cada lámina de la carpeta se dibuja con el HTML que dejó el productor; `failSlides` decide un problema a partir de él.
     renderSlides: async ({ dir, entries, outputs, width, height }) => {

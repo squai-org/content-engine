@@ -817,6 +817,8 @@ export type ItemView = Item & {
   copy_versions?: CopyVersion[];
   /** Solo en el detalle: el informe del texto en uso de cada destino que falta por salir, por `perfil/red`. Falta con la revisión del copy apagada. */
   copy_reports?: Record<string, CopyReport>;
+  /** Solo en el detalle: la revisión de los archivos de cada destino, por `perfil/red`. Falta con el agente `critico` apagado. */
+  media_reports?: Record<string, MediaReport>;
   /** Solo en el detalle, las versiones de sus láminas, de la primera a la de ahora. */
   looks?: Look[];
   /** Los canales donde la pieza puede salir, activos o no. */
@@ -1380,7 +1382,8 @@ export type CheckOrigin = 'servidor' | 'productor' | 'juicio';
 /** `bloqueo` es técnico e impide confirmar; `aviso` lo decide la persona; `sin-comprobar` nunca equivale a `superada`. */
 export type CheckStatus = 'bloqueo' | 'aviso' | 'superada' | 'sin-comprobar' | 'no-aplica';
 export type ReviewCheck = {
-  aspect: 'limite' | 'cifras' | 'tono';
+  /** Los tres primeros son del texto; los demás, de los archivos que salen. */
+  aspect: 'limite' | 'cifras' | 'tono' | 'archivo' | 'imagen' | 'audio' | 'visual';
   origin: CheckOrigin;
   status: CheckStatus;
   /** Contra qué se comprobó. */
@@ -1397,6 +1400,11 @@ export type CopyReport = {
   /** Los documentos que leyó quien juzgó el tono, cada uno con la huella de la versión consultada. Vacío si nadie lo juzgó. */
   documents: { name: string; version: string }[];
 };
+
+/** Lo que se midió de un archivo que sale; `damaged` si no se puede abrir. */
+export type FileFacts = Pick<FinalFile, 'bytes' | 'size' | 'seconds' | 'video'> | { damaged: true };
+/** Lo que consta de los archivos de un destino. Vale solo para la huella de sus bytes: con el mismo nombre y otros bytes, es otro. */
+export type MediaReport = Pick<CopyReport, 'fingerprint' | 'checks'>;
 
 /** Una cuenta donde falta que salga la pieza, con el texto exacto que recibiría. */
 /** `jpg` y `video`: ese destino recibe la copia en JPG, o esa versión del video, y no el archivo original. */

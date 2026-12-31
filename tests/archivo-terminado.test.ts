@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { Item } from '../src/server/domain.ts';
 import { prepareFile } from '../src/server/final-file-preparation.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import { mediaFolder } from '../src/server/media.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { at, JPG, kept, MP4, PNG, scene, sentTo, to, TOMORROW, written } from './archivo-terminado-escena.ts';
@@ -463,4 +464,20 @@ test('nadie produce ni edita un archivo terminado', async () => {
   const [{ allowed }] = await items();
   assert.deepEqual([allowed.runs, allowed.footage, allowed.moves], [[], false, ['aprobada']]);
   assert.ok((await call('POST', `items/${pieza}/run`, { action: 'produce' })).status >= 400);
+});
+
+test('mientras se mide el archivo que reemplaza a otro, la pieza ya no se puede aprobar como el de antes', async () => {
+  const { attach, say, ctx } = await scene();
+  const first = await attach('viejo.jpg', JPG);
+  const { pieza } = await say({ adjunto: first, cuando: TOMORROW, destinos: [to('instagram', 'IG')] }, [first]);
+  const second = await attach('nuevo.jpg', Buffer.concat([JPG, Buffer.from('otra')]));
+  const seen: unknown[] = [];
+  const { imageSize } = ctx.media;
+  ctx.media.imageSize = async (path) => {
+    const item = ctx.store.getItem(pieza) as Item;
+    if (path === mediaFolder(ctx.config).path(item.assets[0])) seen.push([item.iteration, item.final_file?.name, item.status]);
+    return imageSize(path);
+  };
+  await say({ pieza, adjunto: second, cuando: TOMORROW, destinos: [to('instagram', 'IG')] }, [second]);
+  assert.deepEqual(seen, [[2, 'nuevo.jpg', 'revision']]);
 });

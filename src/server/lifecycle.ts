@@ -77,6 +77,7 @@ import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
 import { filesFor, missing, updateFile } from './final-files.ts';
 import * as reviews from './copy-review.ts';
+import { inspect, mediaProblem } from './output-review.ts';
 import * as facts from './memory-facts.ts';
 import { MEMORY_AGENT } from './memory-notes.ts';
 import { storyPhotoHtml } from './render.ts';
@@ -483,7 +484,10 @@ export async function approveAsIs(ctx: Context, id: string): Promise<Item> {
     // Mientras se armaba la lámina la persona pudo aprobarla de otra forma: no se guarda una segunda versión.
     if (approvable(ctx, id).approved_at) throw new LifecycleError('La pieza ya se aprobó.', 409);
   });
-  return enter(ctx, markApproved(ctx, version, 'la persona', 'revision', insumos), 'revision');
+  const approved = enter(ctx, markApproved(ctx, version, 'la persona', 'revision', insumos), 'revision');
+  // Medir espera: va con la pieza ya aprobada, para que nadie la apruebe otra vez en medio.
+  await inspect(ctx, id);
+  return ctx.store.getItem(id) ?? approved;
 }
 
 /** Lo que escribe el productor en la preproducción: guion o láminas y copy por canal, sin render. */
@@ -697,10 +701,13 @@ function requireComplete(ctx: Context, item: Item): void {
   if (item.final_file) {
     const problems = missing(ctx, item);
     if (problems.length) throw new LifecycleError(problems.join(' '), 409);
-    return;
   }
-  if (item.format === 'story') return;
   const pending = ctx.store.listPublications(item.id).filter((publication) => !isSent(publication));
+  for (const publication of pending) {
+    const problem = mediaProblem(ctx, item, publication);
+    if (problem) throw new LifecycleError(about(ctx, item, publication, problem), 409);
+  }
+  if (item.final_file || item.format === 'story') return;
   for (const publication of pending.filter(({ copy }) => copy.trim())) {
     const [problem] = reviews.technicalProblems(item, publication);
     if (problem) throw new LifecycleError(about(ctx, item, publication, problem), 409);
@@ -1096,8 +1103,9 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
   if (publication.status === 'por-comprobar') throw new LifecycleError(UNCERTAIN, 409);
   if (publication.status !== 'error' && recoveryOf(ctx, item, publication) !== 'reintentar') throw new LifecycleError('Solo se reintenta una publicación que no salió.', 409);
   if (isStale(ctx, item)) throw new LifecycleError(EXPIRED, 409);
-  const problems = item.final_file ? missing(ctx, item, publication) : reviews.technicalProblems(item, publication);
-  if (problems.length) throw new LifecycleError(problems.join(' '), 409);
+  const text = item.final_file ? missing(ctx, item, publication) : reviews.technicalProblems(item, publication);
+  const problem = text.join(' ') || mediaProblem(ctx, item, publication, publication.assets ?? undefined);
+  if (problem) throw new LifecycleError(problem, 409);
   // Con otro video elegido, reintentar sacaría el que ya no quiere: se confirma en su tarjeta.
   if (item.final_file && publication.assets && publication.assets.join() !== filesFor(item, publication).join()) {
     throw new LifecycleError('Cambió el video de ese destino. Confírmalo en su tarjeta del chat para que salga.', 409);
