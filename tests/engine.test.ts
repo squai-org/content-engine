@@ -1109,7 +1109,6 @@ test('foto de fondo subida: va a la carpeta donde se compone, sobrevive a la lim
   assert.equal(rendered.length, 1);
   assert.deepEqual(readFileSync(delivered(ctx, item.id, 1, 'foto/persona.png')), PNG);
   assert.match(prompts[0], /La persona subió la foto de esta pieza/);
-  assert.match(prompts[0], /no busques/i);
   assert.match(prompts[0], /material-foto\.png/);
   // La limpieza de versiones borra lo viejo pero conserva el material: la foto sigue ahí tras producir.
   assert.deepEqual(readdirSync(join(ctx.config.dataDir, 'media', item.id)).sort(), ['material-foto.png', 'v1-1.jpg']);

@@ -115,10 +115,10 @@ export const plan: AssignmentKind = {
       `Arma un plan de contenido para ${name}, según este encargo del coordinador. Es una propuesta: la persona elige qué ideas se vuelven piezas, y nada de lo que propongas se programa ni se publica.`,
       [
         'Con `ver_agenda` ves lo que ya tiene fecha y los horarios preferidos que siguen libres.',
-        slots.length ? `Ritmo que prefiere el perfil: ${pieces} piezas por semana.` : 'El perfil no ha dicho qué ritmo ni qué horarios prefiere: no los supongas como suyos.',
+        slots.length ? `Ritmo que prefiere el perfil: ${pieces} piezas por semana.` : 'El perfil no ha dicho qué ritmo ni qué horarios prefiere.',
         `Un plan trae hasta ${max_pieces} ideas.`,
       ].join('\n'),
-      ...(earlier.length ? [`Ya se propuso en este hilo. No lo repitas, salvo que el encargo pida retomarlo:\n${earlier.map(({ idea, item_id }) => `- ${idea.title}${item_id ? ' (ya es una pieza)' : ''}`).join('\n')}`] : []),
+      ...(earlier.length ? [`Ya se propuso en este hilo:\n${earlier.map(({ idea, item_id }) => `- ${idea.title}${item_id ? ' (ya es una pieza)' : ''}`).join('\n')}`] : []),
     ]);
     const found = await consult(run, prompt, PLAN_SCHEMA, opened, answersOnly(materials));
     if ('question' in found) return found;
