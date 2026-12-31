@@ -7,7 +7,7 @@ import { spent } from '../writing.ts';
 import { Hecho } from './Actividad.tsx';
 import { Boton } from './Boton.tsx';
 import { CajaTarea } from './CajaTarea.tsx';
-import { Icono } from './Icono.tsx';
+import { Icono, type IconoName } from './Icono.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import { PanelLateral } from './PanelLateral.tsx';
 import { Progreso } from './Progreso.tsx';
@@ -39,12 +39,13 @@ function ago(iso: string): string {
   return minutes < 1440 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`;
 }
 
-/** El aro de estado: gira mientras corre, queda abierto mientras espera a la persona y se cierra al terminar. */
-type AroState = 'espera' | 'curso' | 'turno' | 'hecho' | 'fallido' | 'detenido' | 'idea';
+/** El aro de estado: gira mientras corre, queda abierto mientras espera a la persona y se cierra al terminar. Lo programado lleva un reloj. */
+type AroState = 'espera' | 'curso' | 'turno' | 'hecho' | 'fallido' | 'detenido' | 'idea' | 'programada';
 const ARO: Record<Work['status'], AroState> = { 'en-curso': 'curso', 'en-espera': 'turno', reintento: 'turno', hecho: 'hecho', fallido: 'fallido', detenido: 'detenido' };
+const ARO_ICON: Partial<Record<AroState, IconoName>> = { hecho: 'hecho', fallido: 'alerta', programada: 'reloj' };
 const Aro = ({ state }: { state: AroState }) => (
   <span className={`sq-aro sq-aro-${state}`} aria-hidden="true">
-    {state === 'hecho' ? <Icono name="hecho" /> : state === 'fallido' ? <Icono name="alerta" /> : null}
+    {ARO_ICON[state] && <Icono name={ARO_ICON[state]} />}
   </span>
 );
 
@@ -250,11 +251,11 @@ function Programadas({ items, profile, timezone, onPiece }: ListProps) {
   return (
     <div className="sq-grupo-filas">
       {next.map((item) => (
-        <Fila key={item.id} aro="turno" title={item.title} line={`${FORMAT_LABEL[item.format]} · ${shortDate(item.scheduled_at as string, timezone)}`} onOpen={() => onPiece(item.id)} />
+        <Fila key={item.id} aro="programada" title={item.title} line={`${FORMAT_LABEL[item.format]} · ${shortDate(item.scheduled_at as string, timezone)}`} onOpen={() => onPiece(item.id)} />
       ))}
       {routines.map(({ id, name, weekday, time }) => (
         <div key={id} className="sq-fila sq-fila-quieta">
-          <Aro state="turno" />
+          <Aro state="programada" />
           <span className="sq-fila-texto">
             <span className="sq-fila-titulo etiqueta">{name}</span>
             <span className="sq-fila-linea cuerpo">{[weekday !== null && `Cada ${WEEKDAYS[weekday].toLowerCase()}`, time].filter(Boolean).join(', ')}</span>

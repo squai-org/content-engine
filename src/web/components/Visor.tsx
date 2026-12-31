@@ -48,7 +48,7 @@ function stateOf(item: ItemView, publication: Publication): [string, Tono] {
   if (publication.status === 'publicando') return ['Publicando', 'acento'];
   if (publication.withdrawn) return ['Por aprobar', 'advertencia'];
   if (item.status === 'revision') return ['En revisión', 'advertencia'];
-  return [STATUS_LABEL[item.status], item.status === 'aprobada' ? 'exito' : item.status === 'error' ? 'error' : 'neutra'];
+  return [STATUS_LABEL[item.status], item.status === 'aprobada' ? 'programada' : item.status === 'error' ? 'error' : 'neutra'];
 }
 
 const origin = ({ author, base }: CopyVersion) =>
