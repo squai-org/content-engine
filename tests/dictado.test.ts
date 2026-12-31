@@ -3,11 +3,11 @@ import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { chromium, type Page } from 'playwright-core';
-import { build } from 'vite';
+import { buildWeb } from './build-web.ts';
 import { createApp } from '../src/server/app.ts';
 import { headlessShell, login, setup } from './support.ts';
 
@@ -69,7 +69,7 @@ test('Dictar, corregir o cancelar antes de enviar', {
   });
   const root = mkdtempSync(join(tmpdir(), 'dictado-'));
   const webDir = join(root, 'web');
-  await build({ configFile: resolve('vite.config.ts'), build: { outDir: webDir }, logLevel: 'silent' });
+  await buildWeb(webDir);
   const app = createApp({ ...ctx, config: { ...ctx.config, webDir } });
   const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
   await once(server, 'listening');

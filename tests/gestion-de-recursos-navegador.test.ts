@@ -3,11 +3,11 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { chromium } from 'playwright-core';
-import { build } from 'vite';
+import { buildWeb } from './build-web.ts';
 import { createApp } from '../src/server/app.ts';
 import type { ResourcePage, VisualResource } from '../src/server/domain.ts';
 import { headlessShell, login, setup } from './support.ts';
@@ -22,7 +22,7 @@ test('Los recursos de un perfil se buscan, cargan, sustituyen, retiran y recuper
   skip: shell ? false : 'no hay headless shell de playwright', timeout: 600_000,
 }, async (t) => {
   const webDir = mkdtempSync(join(tmpdir(), 'ce-web-'));
-  await build({ configFile: resolve('vite.config.ts'), logLevel: 'error', build: { outDir: webDir, emptyOutDir: true } });
+  await buildWeb(webDir);
   const { ctx } = setup(async () => { throw new Error('No corresponde llamar a Claude'); }, { PUBLIC_URL: 'http://127.0.0.1', CHROMIUM_PATH: shell ?? '' });
   const app = createApp({ ...ctx, config: { ...ctx.config, webDir } });
   const cookie = await login(app);

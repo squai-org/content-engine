@@ -4,11 +4,11 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { chromium } from 'playwright-core';
-import { build } from 'vite';
+import { buildWeb } from './build-web.ts';
 import type { Writing } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { headlessShell, setup, useTool } from './support.ts';
@@ -30,7 +30,7 @@ test('El chat muestra en vivo lo que hace el coordinador y lo deja cerrado sobre
   skip: shell ? false : 'no hay headless shell de playwright', timeout: 240_000,
 }, async (t) => {
   const webDir = mkdtempSync(join(tmpdir(), 'ce-web-'));
-  await build({ configFile: resolve('vite.config.ts'), logLevel: 'error', build: { outDir: webDir, emptyOutDir: true } });
+  await buildWeb(webDir);
   let gates: ReturnType<typeof gate>[] = [];
   const { ctx } = setup(async (input) => {
     const write = (kind: Writing['kind'], block: number, text: string) => input.onWriting?.({ kind, block, text });

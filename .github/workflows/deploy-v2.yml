@@ -46,9 +46,9 @@ jobs:
                   exit 0
                 fi
                 echo "Esperando que V2 sirva $GITHUB_SHA"
+                sleep 5
                 ;;
-              pending) echo "Esperando CI de $GITHUB_SHA" ;;
+              pending) echo "Esperando CI de $GITHUB_SHA"; sleep 10 ;;
               *) echo "::error::CI terminó con $result para $GITHUB_SHA"; exit 1 ;;
             esac
-            sleep 15
           done
