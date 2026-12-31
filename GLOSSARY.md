@@ -307,7 +307,7 @@ La pasada opcional en que el agente `critico` ve la pieza terminada, el encargo 
 _Avoid_: control de calidad, QA, revisión visual, puntaje
 
 **Informe del copy**:
-Lo que se comprobó del texto de un destino que falta por salir, y lo que no. Cada comprobación dice quién la sostiene: lo **midió el servidor** (el límite de la red, si una cifra declarada está escrita en su fuente vigente), lo **declaró el productor** (que no hay cifras) o es un **juicio** (el tono, que lee el agente `critico` si está encendido con la skill `revision-de-copy` del perfil que firma). Su estado es bloqueo, aviso, superada, sin comprobar o no aplica: solo el bloqueo, que es técnico, impide confirmar, y un aspecto sin comprobar nunca se muestra como superado. Vale para la huella del texto, la cuenta, las fuentes y los documentos consultados; si algo cambia, se retira. Ver [ADR 0037](docs/adr/0037-informe-del-copy.md).
+Lo que se comprobó del texto de un destino que falta por salir, y lo que no. Cada comprobación dice quién la sostiene: lo **midió el servidor** (el límite de la red, si una cifra declarada está escrita en su fuente vigente), lo **declaró el productor** (que no hay cifras) o es un **juicio** (el tono, que lee el agente `critico` con la skill `revision-de-copy` del perfil que firma). Su estado es bloqueo, aviso, superada, sin comprobar o no aplica: solo el bloqueo, que es técnico, impide confirmar, y un aspecto sin comprobar nunca se muestra como superado. Vale para la huella del texto, la cuenta, las fuentes y los documentos consultados; si algo cambia, se retira. Con el agente `critico` apagado no hay informe: solo queda el límite de la red al confirmar. Ver [ADR 0037](docs/adr/0037-informe-del-copy.md).
 _Avoid_: verificación de datos, puntaje, control de calidad
 
 **Situación**:
@@ -331,7 +331,7 @@ Lo que pasó con cada dato de las listas editoriales que un perfil tenía antes,
 _Avoid_: informe, reporte de migración
 
 **Cifra sin respaldo**:
-Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. Solo se admiten las bases y fichas autorizadas del perfil y, para una amplificación, la pieza terminada. No bastan la idea, el research semanal ni una atribución escrita sobre la imagen. En la producción de láminas se reintenta y, si persiste, queda un aviso para la revisión. Ver [ADR 0021](docs/adr/0021-criterios-creativos-en-documentos.md).
+Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. Solo se admiten las bases y fichas autorizadas del perfil y, para una amplificación, la pieza terminada. No bastan la idea, el research semanal ni una atribución escrita sobre la imagen. En la producción de láminas se reintenta y, si persiste, queda anotada para la revisión, que la muestra si el **informe del copy** está encendido. Ver [ADR 0021](docs/adr/0021-criterios-creativos-en-documentos.md).
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
