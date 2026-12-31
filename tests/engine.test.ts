@@ -284,7 +284,7 @@ test('api: estado, conexión y analítica de instagram', async () => {
     followers: 1200,
     posts: [],
     stale: null,
-    warning: '',
+    warning: '', unanswered: false,
   });
   const [channel] = (await (await app.request('/api/profiles/squai/channels', { headers })).json()) as {
     connected: boolean;
