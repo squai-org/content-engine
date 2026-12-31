@@ -102,6 +102,8 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   encargar_idea: () => orders('una idea'),
   encargar_texto: () => orders('un texto para LinkedIn'),
   encargar_investigacion: () => orders('una investigación'),
+  encargar_resumen_de_video: () => orders('un resumen del video'),
+  encargar_ficha_de_produccion: () => orders('una ficha de producción'),
   encargar_plan: () => orders('un plan de contenido'),
   encargar_a_especialista: ({ especialista }) => orders(`un trabajo a ${text(especialista) ? quote(especialista) : 'un especialista'}`),
   corregir_texto: ({ pieza }, title) => orders(`otra versión del texto de ${title(pieza)}`),

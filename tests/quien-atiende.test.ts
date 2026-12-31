@@ -14,13 +14,15 @@ const change = (anterior: string, instruccion: string): Call => [
 ];
 const order: Call = ['encargar_idea', { encargo: 'Una idea sobre inventario', referencias: [] }];
 
-test('el documento de fábrica nombra todos los encargos, menos los de montaje: el video lo hace un solo agente', async () => {
+test('el documento de fábrica nombra todos los encargos, menos los de video: cada uno tiene su agente fijo', async () => {
   const { ctx } = await scene();
   const text = ctx.workspace.files(null).read('manifiesto', ATTENDANTS) ?? '';
   const named = [...text.matchAll(/^- ([a-z-]+): ([a-z-]+)$/gm)].map(([, kind, agent]) => [kind, agent]);
   assert.deepEqual(Object.fromEntries(named), { idea: 'planner', investigacion: 'planner', plan: 'planner', texto: 'productor', copy: 'productor', correccion: 'revisor' });
   const fixed = Object.entries(ASSIGNMENT_KINDS).filter(([kind]) => kind !== 'especialista' && !named.some(([name]) => name === kind));
-  assert.deepEqual(fixed.map(([kind, { agent }]) => [kind, agent]).sort(), [['corte-youtube', 'productor'], ['final-youtube', 'productor'], ['guion-youtube', 'productor']]);
+  assert.deepEqual(fixed.map(([kind, { agent }]) => [kind, agent]).sort(), [
+    ['corte-youtube', 'productor'], ['ficha-de-produccion', 'productor'], ['final-youtube', 'productor'], ['guion-youtube', 'productor'], ['resumen-de-video', 'explorador'],
+  ]);
 });
 
 test('cambiar quién atiende un encargo desde el chat rige desde el siguiente, sin desplegar', async () => {

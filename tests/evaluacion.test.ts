@@ -52,6 +52,7 @@ const ports: Ports = {
     normalizeVoice: async () => 16,
     transcribe: async () => [],
     listen: async () => '',
+    cuts: async () => [],
     glance: async () => [],
     seconds: async () => 20,
     still: async () => {},

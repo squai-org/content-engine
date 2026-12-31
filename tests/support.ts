@@ -185,6 +185,7 @@ export function setup(
     voice?: MediaTools['normalizeVoice'];
     transcribe?: MediaTools['transcribe'];
     listen?: MediaTools['listen'];
+    cuts?: MediaTools['cuts'];
     /** Si el executor de la prueba atiende también la composición de los textos aprobados de un post, un carrusel o una story. */
     composes?: boolean;
     /** Las actualizaciones de las skills de video que trae el workspace de prueba; vacío, uno sin ellas. */
@@ -280,6 +281,7 @@ export function setup(
       }),
       transcribe: ports.transcribe ?? (async () => transcript),
       listen: ports.listen ?? (async () => 'Nivel RMS del audio del MP4 por tramos de 0.5 s:\n0.0 s: -24 dB\n0.5 s: -18 dB'),
+      cuts: ports.cuts ?? (async () => []),
       glance: async () => [],
       seconds: ports.seconds ?? (async () => 20),
       still: ports.still ?? (async (_video, at, target) => writeFileSync(target, `jpg:${at}`)),

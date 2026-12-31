@@ -12,6 +12,7 @@ import type { Outcome } from './coordination-store.ts';
 import { type Assignment, type Card, cardPiece, channelId, FinalError, InputError, type Item, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
 import { agendaTool } from './agenda.ts';
 import { cleanupEdit, youtubeAssignments } from './youtube.ts';
+import { videoAssignments } from './video-analysis.ts';
 import { idea } from './ideas.ts';
 import { investigacion, plan, planView } from './plans.ts';
 import { copyDeArchivo } from './final-file-copy.ts';
@@ -34,14 +35,16 @@ const MAX_REFS = 10;
 export const TOOLS_SERVER = 'contenido';
 
 export type AssignmentKind = {
-  /** Quien lo atiende siempre. Sin él lo dice `contexto/encargos.md`: solo se fija donde un mismo agente responde por todo, como el video. */
+  /** Quien lo atiende siempre. Sin él lo dice `contexto/encargos.md`: solo se fija en los encargos de video: el montaje y el análisis de un adjunto. */
   agent?: string;
+  /** Cuánto puede durar, si no alcanza con los minutos de su agente. */
+  minutes?: number;
   /** Los turnos de codificación no necesitan copiar de nuevo los videos de referencia. */
   needsReferences?(ctx: Context, assignment: Assignment): boolean;
   /** `opened`: lo que el agente abrió con las herramientas de consulta. */
   run(run: Run, assignment: Assignment, materials: Materials, opened: Map<string, Opened>): Promise<Outcome | { more: true }>;
 };
-export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan, copy: copyDeArchivo, especialista, ...youtubeAssignments };
+export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan, copy: copyDeArchivo, especialista, ...youtubeAssignments, ...videoAssignments };
 
 /** Lo que el agente lee de una herramienta que falló: lo que puede corregir, nunca el detalle interno. */
 export const toolError = (ctx: Context) => (error: unknown) => {
@@ -72,7 +75,8 @@ export function assign(ctx: Context, origin: Origin, kind: string, input: { brie
   const specialist = input.specialist ?? null;
   const asked = Array.isArray(input.refs) ? input.refs.map(String) : [];
   if (kind === 'guion-youtube' && asked.length > MAX_REFS) throw new InputError(`Señala hasta ${MAX_REFS} archivos. Puedes pegar el guion en el chat.`);
-  if (kind === 'guion-youtube') return ctx.store.coordination.assign({ ...origin, kind, brief, refs: asked, target: null }, enqueue(ctx, { kind, specialist }));
+  // Sus referencias son adjuntos del hilo, no materiales del catálogo.
+  if (kind === 'guion-youtube' || Object.hasOwn(videoAssignments, kind)) return ctx.store.coordination.assign({ ...origin, kind, brief, refs: asked, target: null }, enqueue(ctx, { kind, specialist }));
   const refs = identify(ctx, origin.profile_id, asked).map(({ id }) => id);
   const missing = asked.filter((id) => !refs.includes(id));
   if (missing.length) throw new InputError(`No existen en este perfil: ${missing.join(', ')}. Usa los id que devuelve buscar.`);
@@ -132,7 +136,7 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
   const { coordination } = ctx.store;
   const assignment = coordination.assignmentOfJob(job.id);
   if (assignment?.status !== 'pendiente') return;
-  const limit = AbortSignal.timeout(((assignment.specialist ? specialistMinutes(ctx, assignment) : ctx.workspace.agentSettings(job.agent).maxMinutes) ?? ASSIGNMENT_MINUTES) * 60_000);
+  const limit = AbortSignal.timeout((ASSIGNMENT_KINDS[assignment.kind].minutes ?? (assignment.specialist ? specialistMinutes(ctx, assignment) : ctx.workspace.agentSettings(job.agent).maxMinutes) ?? ASSIGNMENT_MINUTES) * 60_000);
   // Corregir el texto de la cuenta de otro perfil corre como ese perfil: lee sus documentos y no los del dueño de la pieza.
   const profile = assignment.target?.profile_id ?? assignment.profile_id;
   const run: Run = { ctx, job, profile, signal: signal ? AbortSignal.any([signal, limit]) : limit };
