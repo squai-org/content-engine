@@ -1884,7 +1884,7 @@ function nativeRequest(ctx: Context, item: Item, dir: string, staged: StagedReso
       'Es la única carpeta donde puedes escribir; si ya tiene trabajo tuyo, parte de él.',
       `La entrada es \`${dir}/index.html\`, de ${CANVAS.width}×${CANVAS.height}. Usa rutas relativas a la carpeta.`,
       'El render no tiene red: todo lo que use la composición debe estar en la carpeta.',
-      `Las herramientas \`${REVIEW_SERVER}\` revisan la composición: lint, check, snapshot y audio.`,
+      `Las herramientas \`${REVIEW_SERVER}\` (lint, check, snapshot, audio) revisan la composición.`,
     ].join(' '),
     stagedBrief(staged),
     nativeVoiceBrief(voice),
