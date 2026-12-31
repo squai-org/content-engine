@@ -12,7 +12,7 @@ import { savedProfile, saveProfile } from './preferences.ts';
 import { useBoard } from './trabajo.ts';
 import { Icon } from './ui.tsx';
 import { type Aim, type Shell, VIEWS } from './views.tsx';
-import { GENERAL, type LibraryTab } from './views/Library.tsx';
+import { GENERAL } from './views/Library.tsx';
 import type { LogsScope } from './views/Logs.tsx';
 
 function Login({ onDone }: { onDone: () => void }) {
@@ -72,7 +72,7 @@ export function App() {
   );
   const [items, setItems] = useState<ItemView[]>([]);
   const [logs, setLogs] = useState<LogsScope | undefined>(undefined);
-  const [file, setFile] = useState<string | undefined>(undefined);
+  const [file, setFile] = useState<FileLink | undefined>(undefined);
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [profilesError, setProfilesError] = useState('');
   const [storedProfile, setStoredProfile] = useState(savedProfile);
@@ -104,7 +104,6 @@ export function App() {
   useEffect(() => {
     if (chosenLibrary) setLastLibrary(chosenLibrary);
   }, [chosenLibrary]);
-  const [libraryTab, setLibraryTab] = useState<LibraryTab>('consulta');
   const refresh = useCallback(async () => {
     try {
       const [pieces, counts] = await Promise.all([api<ItemView[]>('/items'), api<Record<string, number>>('/waiting')]);
@@ -212,10 +211,9 @@ export function App() {
     setLogs(scope);
   };
 
-  const showFile = ({ kind, name, profile = SQUAI.id }: FileLink) => {
-    go({ view: 'biblioteca', profile: kind === 'redes' ? GENERAL : profile });
-    setFile(name);
-    setLibraryTab(kind);
+  const showFile = (link: FileLink) => {
+    go({ view: 'biblioteca', profile: link.kind === 'redes' ? GENERAL : (link.profile ?? SQUAI.id) });
+    setFile(link);
   };
 
   const chatting = place.view === 'principal' || place.view === 'chat';
@@ -308,15 +306,7 @@ export function App() {
     showLogs,
     connection,
     logs,
-    library: {
-      scope: library,
-      tab: libraryTab,
-      onTab: (next) => {
-        setFile(undefined);
-        setLibraryTab(next);
-      },
-      file,
-    },
+    library: { scope: library, file },
   };
 
   return (

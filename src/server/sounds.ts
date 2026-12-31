@@ -1,7 +1,6 @@
 /**
- * La biblioteca de sonidos, compartida entre perfiles. Los efectos y la lista de ánimos viven en el
- * workspace (llegan por actualización y se versionan); los temas de música, en medios con sus etiquetas
- * en la base.
+ * La biblioteca de sonidos, compartida entre perfiles. Los efectos de fábrica viven en el workspace (llegan por
+ * actualización); los temas de música y lo importado, en medios con sus etiquetas en la base.
  */
 import { perfilDePieza, type PiezaContext } from './insumos.ts';
 import { basename, extname } from 'node:path';
@@ -12,16 +11,6 @@ import { AUDIO_EXTENSIONS, mediaFolder } from './media.ts';
 import type { VoiceLevels } from './render.ts';
 
 type SoundsContext = Pick<Context, 'config' | 'store' | 'workspace'>;
-
-/** Guarda la lista de ánimos de la biblioteca, sin vacíos ni repetidos. */
-export function saveMoods(ctx: Pick<Context, 'workspace'>, list: unknown): string[] {
-  if (!Array.isArray(list) || list.some((mood) => typeof mood !== 'string')) {
-    throw new InputError('Los ánimos son una lista de textos.');
-  }
-  const saved = [...new Set(list.map((mood: string) => mood.trim()).filter(Boolean))];
-  ctx.workspace.setMoods(saved, 'archivos');
-  return saved;
-}
 
 /** Archivos de la biblioteca, nunca rutas que proponga el agente. */
 export function effectFiles({ workspace }: Pick<Context, 'workspace'>) {
@@ -41,36 +30,30 @@ export function effects({ workspace }: Pick<Context, 'workspace'>): SoundEffect[
   return [...effectFiles({ workspace })].map(([name, file]) => ({ name, url: `/api/sonidos/efectos/${encodeURIComponent(file)}` }));
 }
 
+const basePath = ({ config }: Pick<Context, 'config'>) => new URL(config.publicUrl).pathname.replace(/\/$/, '');
+
 export function music(ctx: Pick<Context, 'config' | 'store'>): Music[] {
   return ctx.store.listMusic().map((track) => view(ctx, track));
 }
 
-export function library(ctx: SoundsContext, prefix = ''): SoundLibrary {
-  return { moods: ctx.workspace.moods(), music: music(ctx), effects: effects(ctx).map(effect => ({ ...effect, url: prefix + effect.url })), imported: imported(ctx) };
+/** Lo que se sabe de un sonido, como lo lee la persona; sin lo que nadie anotó. Uno que llegó varias veces dice cada procedencia. */
+export function facts(ctx: Pick<Context, 'store'>, sound: MusicTrack): [string, string][] {
+  const { kind, description, tags, mood, bpm, duration, author, license, attribution, source } = sound;
+  const imports = ctx.store.soundImports(sound.id);
+  return ([
+    ['Tipo', kind === 'musica' ? 'Música' : 'Efecto'], ['Descripción', description], ['Etiquetas', tags.join(', ')], ['Ánimo', mood],
+    ['BPM', bpm ? String(bpm) : ''], ['Duración', duration ? `${duration} s` : ''], ['Autor', author], ['Licencia', license], ['Atribución', attribution], ['Origen', source],
+    ...(imports.length > 1 ? imports.map(({ name, ...from }) => ['También llegó como', [name, from.author, from.license, from.source].filter(Boolean).join(' · ')]) : []),
+  ] as [string, string][]).filter(([, value]) => value);
+}
+
+export function library(ctx: SoundsContext): SoundLibrary {
+  return { music: music(ctx), effects: effects(ctx).map((effect) => ({ ...effect, url: basePath(ctx) + effect.url })), imported: imported(ctx) };
 }
 
 /** Los efectos importados a la biblioteca, aparte de los instalados en el workspace. */
 export function imported(ctx: Pick<Context, 'config' | 'store'>): Music[] {
   return ctx.store.listSounds().filter((sound) => sound.kind === 'efecto').map((sound) => view(ctx, sound));
-}
-
-/** Busca entre los sonidos importados por texto (nombre, descripción, etiquetas, autor, ánimo) y tipo. */
-export function search(ctx: Pick<Context, 'config' | 'store'>, query: { q?: string; kind?: string }): Music[] {
-  if (query.kind && !SOUND_KINDS.includes(query.kind as SoundKind)) throw new InputError(`El tipo de sonido es ${SOUND_KINDS.join(' o ')}.`);
-  const words = (query.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-  return ctx.store.listSounds()
-    .filter((sound) => !query.kind || sound.kind === query.kind)
-    .filter((sound) => {
-      const text = [sound.title, sound.description, sound.tags.join(' '), sound.author, sound.mood, sound.license].join(' ').toLowerCase();
-      return words.every((word) => text.includes(word));
-    })
-    .map((sound) => view(ctx, sound));
-}
-
-/** De dónde llegó un sonido y con qué permisos: una anotación por importación. */
-export function provenance(ctx: Pick<Context, 'store'>, id: string): SoundImport[] {
-  if (!ctx.store.getMusic(id)) throw new InputError('No existe ese sonido.', 404);
-  return ctx.store.soundImports(id);
 }
 
 function found(ctx: SoundsContext, id: string): MusicTrack {
@@ -80,7 +63,7 @@ function found(ctx: SoundsContext, id: string): MusicTrack {
 }
 
 function view(ctx: Pick<Context, 'config'>, track: MusicTrack): Music {
-  return { ...track, url: new URL(ctx.config.publicUrl).pathname.replace(/\/$/, '') + mediaFolder(ctx.config).url(track.file) };
+  return { ...track, url: basePath(ctx) + mediaFolder(ctx.config).url(track.file) };
 }
 
 /** Lo que acompaña a un sonido al importarlo; todo es opcional salvo lo que la fuente exige. */
@@ -119,14 +102,14 @@ function labels(value: unknown): string[] {
 }
 
 /** Valida todo lo que viaja con el archivo antes de guardarlo, para no dejar nada a medias. */
-function details(ctx: SoundsContext, input: SoundInput) {
+export function soundDetails(input: SoundInput) {
+  if (!AUDIO_EXTENSIONS.includes(extname(input.name).toLowerCase())) throw new InputError(`Formatos de audio permitidos: ${AUDIO_EXTENSIONS.join(', ')}.`);
   const kind = input.kind === undefined || input.kind === '' ? 'musica' : input.kind;
   if (!SOUND_KINDS.includes(kind as SoundKind)) throw new InputError(`El tipo de sonido es ${SOUND_KINDS.join(' o ')}.`);
   const mood = text(input.mood, 'El ánimo');
-  if (mood && !ctx.workspace.moods().includes(mood)) throw new InputError('Ese ánimo no está en la lista de la biblioteca.');
-  const bpm = input.bpm === undefined || input.bpm === '' ? null : positive(Number(input.bpm), 'El BPM');
+  const bpm = (input.bpm ?? '') === '' ? null : positive(Number(input.bpm), 'El BPM');
   if (bpm !== null && !Number.isInteger(bpm)) throw new InputError('El BPM debe ser un número entero.');
-  const duration = input.duration === undefined || input.duration === '' ? null : positive(Number(input.duration), 'La duración');
+  const duration = (input.duration ?? '') === '' ? null : positive(Number(input.duration), 'La duración');
   return {
     kind: kind as SoundKind,
     title: text(input.title, 'El título') || basename(input.name, extname(input.name)).trim() || 'Tema',
@@ -149,10 +132,8 @@ function details(ctx: SoundsContext, input: SoundInput) {
  */
 export async function importSound(ctx: SoundsContext, input: SoundInput, body: ReadableStream | null): Promise<Music> {
   const extension = extname(input.name).toLowerCase();
-  if (!AUDIO_EXTENSIONS.includes(extension) || !body) {
-    throw new InputError(`Formatos de audio permitidos: ${AUDIO_EXTENSIONS.join(', ')}.`);
-  }
-  const data = details(ctx, input);
+  const data = soundDetails(input);
+  if (!body) throw new InputError('Falta el audio.');
   const folder = mediaFolder(ctx.config);
   const file = await folder.saveMusic(extension, body);
   try {
@@ -191,27 +172,29 @@ function sameContent(ctx: SoundsContext, hash: string): MusicTrack | null {
   return null;
 }
 
+/** El enlace de una fuente autorizada, con su licencia y el nombre del archivo. Lanza `InputError` si no lo es. */
+export function soundSource(ctx: Pick<Context, 'config'>, url: unknown): { address: URL; license: string; name: string } {
+  const address = URL.parse(String(url));
+  const license = address ? ctx.config.soundSources[address.hostname.toLowerCase()] : undefined;
+  if (address?.protocol !== 'https:' || license === undefined) {
+    throw new InputError(`El sonido debe venir de una fuente autorizada: ${Object.keys(ctx.config.soundSources).join(', ') || 'ninguna'}.`);
+  }
+  return { address, license, name: decodeURIComponent(basename(address.pathname)) || 'sonido' };
+}
+
 /**
  * Importa desde una fuente autorizada del workspace (host https de `FUENTES_DE_SONIDO`), fuera del entorno de
  * render. La licencia de la fuente queda anotada si la persona no indica otra; una descarga fallida no deja nada.
  */
 export async function importFromSource(ctx: SoundsContext & Pick<Context, 'soundSource'>, url: unknown, input: Omit<SoundInput, 'name' | 'source'> & { name?: string }): Promise<Music> {
-  let address: URL | undefined;
-  try {
-    address = new URL(String(url));
-  } catch {}
-  const license = address ? ctx.config.soundSources[address.hostname.toLowerCase()] : undefined;
-  if (address?.protocol !== 'https:' || license === undefined) {
-    throw new InputError(`El sonido debe venir de una fuente autorizada: ${Object.keys(ctx.config.soundSources).join(', ') || 'ninguna'}.`);
-  }
+  const { address, license, name } = soundSource(ctx, url);
   let body;
   try {
     body = await ctx.soundSource(address.href);
   } catch (error) {
     throw new InputError(`No se pudo descargar el sonido: ${(error as Error).message}`, 409);
   }
-  const name = input.name?.trim() || decodeURIComponent(basename(address.pathname)) || 'sonido';
-  return importSound(ctx, { ...input, name, source: address.href, license: input.license || license }, body);
+  return importSound(ctx, { ...input, name: input.name?.trim() || name, source: address.href, license: input.license || license }, body);
 }
 
 function positive(value: unknown, field: string): number | null {
@@ -220,7 +203,7 @@ function positive(value: unknown, field: string): number | null {
   return value;
 }
 
-/** Cambia las etiquetas enviadas. El ánimo debe estar en la lista de la biblioteca; el origen es un enlace http(s). */
+/** Cambia las etiquetas enviadas; el origen es un enlace http(s). */
 export function tagMusic(ctx: SoundsContext, id: string, body: Record<string, unknown>): Music {
   found(ctx, id);
   const tags: Partial<MusicTags> = {};
@@ -229,11 +212,7 @@ export function tagMusic(ctx: SoundsContext, id: string, body: Record<string, un
     tags.title = body.title.trim();
   }
   if ('mood' in body) {
-    const mood = typeof body.mood === 'string' ? body.mood.trim() : null;
-    if (mood === null || (mood && !ctx.workspace.moods().includes(mood))) {
-      throw new InputError('El ánimo no está en la lista de la biblioteca.');
-    }
-    tags.mood = mood;
+    tags.mood = text(body.mood, 'El ánimo');
   }
   if ('bpm' in body) {
     const bpm = positive(body.bpm, 'El BPM');
@@ -262,14 +241,20 @@ export function tagMusic(ctx: SoundsContext, id: string, body: Record<string, un
   return view(ctx, found(ctx, id));
 }
 
+/** El sonido, si se puede borrar: no es la música de una pieza sin publicar. */
+export function removable(ctx: SoundsContext, id: string): MusicTrack {
+  const track = found(ctx, id);
+  const pieces = ctx.store.musicInUse(id);
+  if (pieces.length) throw new InputError(`El tema es la música de ${pieces.map((title) => `«${title}»`).join(', ')}: elige otra antes de borrarlo.`, 409);
+  return track;
+}
+
 /**
  * Borra un tema y su audio. No se borra el que es la música de una pieza sin publicar: su producción o su mezcla
  * lo necesitan. Las piezas ya publicadas conservan en su historial cuál fue.
  */
 export function removeMusic(ctx: SoundsContext, id: string): void {
-  const track = found(ctx, id);
-  const pieces = ctx.store.musicInUse(id);
-  if (pieces.length) throw new InputError(`El tema es la música de ${pieces.map((title) => `«${title}»`).join(', ')}: elige otra antes de borrarlo.`, 409);
+  const track = removable(ctx, id);
   ctx.store.removeMusic(id);
   mediaFolder(ctx.config).discard(track.file);
 }

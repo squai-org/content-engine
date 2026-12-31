@@ -16,7 +16,6 @@ import {
   ACTIONS,
   type Action,
   type AppStatus,
-  diffLines,
   InputError,
   EDITORIAL_NOTES,
   formatsFor,
@@ -33,7 +32,6 @@ import {
   isPieceAction,
   inGrid,
   isNetwork,
-  isRegenerationTarget,
   normalizeAnnotations,
   normalizeNewItem,
   isConnected,
@@ -41,15 +39,12 @@ import {
   PLANNING_NUMBERS,
   type Publication,
   weekStart,
-  BRAND_IN_CHAT,
-  isBrandFile,
   DAY_MS,
 } from './domain.ts';
 import * as learnings from './learnings.ts';
 import { convertFor } from './final-file-preparation.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
-import * as sounds from './sounds.ts';
 import { AUDIO_EXTENSIONS, BACKDROP_EXTENSIONS, FOOTAGE_EXTENSIONS, mediaFolder } from './media.ts';
 import { compositionFolder } from './composicion.ts';
 import { isProposal } from './preproduccion.ts';
@@ -75,8 +70,7 @@ import { register as registerReports } from './routes/reports.ts';
 import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
 import { previewDesign, register as registerTemplates } from './routes/templates.ts';
 import { isDesign } from './plantillas.ts';
-import { ATTENDANTS } from './attendants.ts';
-import { EFFECTS_DIR, isKind, type Kind, MANIFEST, READ_ONLY } from './workspace.ts';
+import { EFFECTS_DIR, isKind, type Kind } from './workspace.ts';
 
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 /** Los días que resume la pantalla de los agentes. */
@@ -622,26 +616,10 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.view(ctx, updated));
   });
 
-  app.get('/api/sonidos', (c) => c.json(sounds.library(ctx, prefix)));
-  app.get('/api/sonidos/buscar', (c) => c.json(sounds.search(ctx, { q: c.req.query('q'), kind: c.req.query('tipo') })));
-  app.get('/api/sonidos/musica/:id/procedencia', (c) => c.json(sounds.provenance(ctx, c.req.param('id'))));
-  app.post('/api/sonidos/importar', async (c) => {
-    const { url, ...rest } = (await c.req.json()) as Record<string, unknown>;
-    return c.json(await sounds.importFromSource(ctx, url, rest as never), 201);
-  });
-  app.put('/api/sonidos/animos', async (c) => c.json(sounds.saveMoods(ctx, ((await c.req.json()) as { moods?: unknown }).moods)));
   app.get('/api/sonidos/efectos/:name', (c) => {
     const name = c.req.param('name');
     const response = workspace.effects().includes(name) ? sendFile(c, join(workspace.root, EFFECTS_DIR), name) : null;
     return response ?? c.notFound();
-  });
-  app.post('/api/sonidos/musica', async (c) =>
-    c.json(await sounds.importSound(ctx, { ...c.req.query(), name: c.req.query('name') ?? '' }, c.req.raw.body as import('node:stream/web').ReadableStream | null), 201),
-  );
-  app.patch('/api/sonidos/musica/:id', async (c) => c.json(sounds.tagMusic(ctx, c.req.param('id'), await c.req.json())));
-  app.delete('/api/sonidos/musica/:id', (c) => {
-    sounds.removeMusic(ctx, c.req.param('id'));
-    return c.json({ ok: true });
   });
 
   registerProfiles(app, ctx);
@@ -706,23 +684,6 @@ export function createApp(ctx: Context): Hono {
     return c.json({ name: c.req.param('name'), content, ...(official && { official }) });
   });
 
-  const writable = (kind: Kind, name: string) => {
-    const readOnly = READ_ONLY[kind];
-    if (readOnly) throw new InputError(readOnly);
-    if (isBrandFile(kind, name)) throw new InputError(BRAND_IN_CHAT, 403);
-    // Al quitar algo de una nota también se recuerda que no vuelva, y el índice se rehace.
-    if (kind === 'memoria') throw new InputError('Las notas de la memoria se corrigen y se borran en el chat.', 403);
-  };
-
-  app.put('/api/files/:kind/:name', async (c) => {
-    const scope = filesOf(c);
-    if (!scope) return c.json(NO_KIND, 404);
-    writable(scope.kind, c.req.param('name'));
-    const body = (await c.req.json()) as { content?: string };
-    scope.files.write(scope.kind, c.req.param('name'), body.content ?? '', 'archivos');
-    return c.json({ ok: true });
-  });
-
   app.get('/api/files/:kind/:name/versions', (c) => {
     const scope = filesOf(c);
     if (!scope) return c.json(NO_KIND, 404);
@@ -734,43 +695,6 @@ export function createApp(ctx: Context): Hono {
     if (!scope) return c.json(NO_KIND, 404);
     const found = scope.files.version(scope.kind, c.req.param('name'), Number(c.req.param('id')));
     return found ? c.json(found) : c.json({ error: 'No existe esa versión.' }, 404);
-  });
-
-  app.get('/api/files/:kind/:name/diff', (c) => {
-    const scope = filesOf(c);
-    if (!scope) return c.json(NO_KIND, 404);
-    const name = c.req.param('name');
-    const from = scope.files.version(scope.kind, name, Number(c.req.query('from')));
-    const to = scope.files.version(scope.kind, name, Number(c.req.query('to')));
-    if (!from || !to) return c.json({ error: 'No existe esa versión.' }, 404);
-    return c.json(diffLines(from.content, to.content));
-  });
-
-  app.post('/api/files/:kind/:name/versions/:id/restore', (c) => {
-    const scope = filesOf(c);
-    if (!scope) return c.json(NO_KIND, 404);
-    writable(scope.kind, c.req.param('name'));
-    return scope.files.restore(scope.kind, c.req.param('name'), Number(c.req.param('id')))
-      ? c.json({ ok: true })
-      : c.json({ error: 'No existe esa versión.' }, 404);
-  });
-
-  app.delete('/api/files/:kind/:name', (c) => {
-    const scope = filesOf(c);
-    if (!scope) return c.json(NO_KIND, 404);
-    writable(scope.kind, c.req.param('name'));
-    // Sin el manifiesto ningún agente recibe bases ni skills: se edita, no se borra.
-    if (scope.kind === 'manifiesto' && c.req.param('name') === MANIFEST) {
-      throw new InputError('El manifiesto de contexto no se borra: edítalo.');
-    }
-    if (scope.kind === 'manifiesto' && c.req.param('name') === ATTENDANTS) throw new InputError('El documento que dice quién atiende cada encargo no se borra: edítalo.');
-    const name = c.req.param('name');
-    // Quitar una skill instalada la desactiva: lo que está en marcha conserva la que tenía.
-    if (scope.kind === 'skills' && scope.files.installed(name)) lifecycle.keepInputs(ctx, scope.files.scope('skills', name) === 'general' ? null : asked(c.req.query('profile')).id);
-    // Un componente retirado se recupera desde el chat: queda en su historial.
-    if (scope.kind !== 'componentes') scope.files.remove(scope.kind, name);
-    else if (scope.files.read(scope.kind, name) !== null) scope.files.retire(scope.kind, name, 'archivos');
-    return c.json({ ok: true });
   });
 
   /** Los aprendizajes del perfil. */
@@ -824,12 +748,6 @@ export function createApp(ctx: Context): Hono {
     const iteration = Number(c.req.param('iteration'));
     if (!Number.isInteger(iteration) || iteration < 1) return c.json({ error: 'Versión inválida.' }, 400);
     return c.json(lifecycle.reproduceVersion(ctx, c.req.param('id'), iteration));
-  });
-
-  app.post('/api/items/:id/regenerate', async (c) => {
-    const { target } = (await c.req.json()) as { target?: unknown };
-    if (!isRegenerationTarget(target)) return c.json({ error: 'Se regenera el copy o una lámina.' }, 400);
-    return c.json(lifecycle.regenerate(ctx, c.req.param('id'), target));
   });
 
   app.get('/api/queue', (c) => c.json(store.listQueue()));

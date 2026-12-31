@@ -331,12 +331,6 @@ test('api exige sesión y protege rutas de archivos', async () => {
   assert.equal((await app.request('/api/files/skills', { headers })).status, 200);
   const traversal = await app.request('/api/files/bases/..%2F..%2Fsecreto.md?profile=squai', { headers });
   assert.equal(traversal.status, 400);
-  await app.request('/api/files/skills/nueva', {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ content: '# Nueva' }),
-  });
-  assert.equal(existsSync(join(ctx.workspace.root, '.claude/skills/nueva/SKILL.md')), true);
   writeFileSync(join(ctx.config.dataDir, 'secreto.txt'), 'RESERVADO');
   mkdirSync(join(ctx.config.dataDir, 'media'), { recursive: true });
   writeFileSync(join(ctx.config.dataDir, 'media/video.mp4'), '0123456789');
@@ -466,7 +460,7 @@ test('el detalle de la pieza trae sus ejecuciones en orden y solo las suyas', as
   assert.ok(!body.jobs.some((job) => job.id === otherJobs[0].id));
 });
 
-test('regenerar una propuesta y reejecutar una ejecución', async () => {
+test('volver a producir una propuesta y reejecutar una ejecución', async () => {
   const { ctx, rendered } = setup(async () => structuredClone(proposal));
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };

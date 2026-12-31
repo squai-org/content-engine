@@ -17,7 +17,7 @@ Nunca publica: las dos redes se reemplazan por una que rechaza cualquier uso.
 
 ## Criterios
 
-Están en `.claude/agents/evaluador.md`, que se edita desde la Biblioteca. Cada sección `##` es un criterio, y un juez distinto califica cada uno sin ver los demás. Agregar, quitar o cambiar una sección no requiere tocar el código. Si un criterio cambia, sus notas anteriores dejan de valer. Quien produce las piezas no puede leer el documento: se borra de cada copia de trabajo.
+Están en `.claude/agents/evaluador.md`, que se cambia desde el chat. Cada sección `##` es un criterio, y un juez distinto califica cada uno sin ver los demás. Agregar, quitar o cambiar una sección no requiere tocar el código. Si un criterio cambia, sus notas anteriores dejan de valer. Quien produce las piezas no puede leer el documento: se borra de cada copia de trabajo.
 
 ## Comandos en la VM
 

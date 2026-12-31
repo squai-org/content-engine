@@ -231,7 +231,6 @@ test('un aprendizaje de un servicio se aprueba y llega a sus piezas sin que el s
   const add = (profile_id: string, scope: string) => ctx.store.addLearning({ text: `Nombra el barrio de ${scope}.`, scope: { kind: 'servicio', value: scope }, profile_id, status: 'pendiente', item_id: id });
   const { services } = await api('GET', `aprendizajes?profile=${acme}`);
   assert.deepEqual(services, ['Asesoría', 'Taller Exprés'], 'el de una ficha, con el nombre de su título');
-  assert.deepEqual(await api('GET', `profiles/${acme}/services`), services);
   await api('POST', `aprendizajes/${add(acme, 'Taller Exprés').id}/aprobar`, { scope: 'servicio', value: 'Taller Exprés' });
   // En otro perfil ese servicio no existe.
   assert.deepEqual((await api('GET', `aprendizajes?profile=${beta}`)).services, []);
@@ -311,9 +310,9 @@ test('ni la primera plantilla ni su nombre deciden el diseño de una pieza', asy
   });
   ctx.store.setStatus(series, 'revision', null);
   const asked = briefs.length;
-  const job = lifecycle.regenerate(ctx, series, 2);
+  lifecycle.edit(ctx, series, { status: 'ajustes', annotations: [{ target: 2, text: 'Otra' }] });
   await work();
-  assert.match(ctx.store.getJob(job.id)?.error ?? '', /borrada\.html.*toda la pieza/);
+  assert.match(ctx.store.listItemJobs(series).at(-1)?.error ?? '', /borrada\.html.*toda la pieza/);
   assert.equal(briefs.length, asked);
 });
 

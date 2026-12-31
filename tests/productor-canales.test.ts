@@ -74,8 +74,8 @@ test('el copy para la cuenta de otro perfil lo escribe un encargo aparte, con la
     [JOSE]: ['Copy de José.', `Primer comentario de ${JOSE}`],
   });
 
-  // Regenerar el copy repite también el encargo de la otra cuenta.
-  lifecycle.regenerate(ctx, item.id, 'copy');
+  // Corregir el copy repite también el encargo de la otra cuenta.
+  lifecycle.edit(ctx, item.id, { status: 'ajustes', annotations: [{ target: 'copy', text: 'Más corto' }] });
   await ctx.queue.work();
   assert.ok(forJose(inputs.at(-1)!));
 });

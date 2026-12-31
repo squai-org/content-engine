@@ -10,8 +10,10 @@ type Props = {
   onChange: (value: string | null) => void;
   /** Se escribió algo que no es una fecha disponible: no se aplicó y el campo conserva la que tenía. */
   onInvalid?: () => void;
-  /** El día de hoy en la zona de quien lo usa: se marca, y los anteriores no se pueden elegir. */
+  /** El día de hoy en la zona de quien lo usa: se marca y, sin `past`, los anteriores no se pueden elegir. */
   today: string;
+  /** Para consultar lo que ya pasó: admite también días anteriores. */
+  past?: boolean;
   disabled?: boolean;
 };
 
@@ -52,7 +54,7 @@ const MONTHS = Array.from({ length: 12 }, (_, month) => ({
   label: monthName.format(new Date(Date.UTC(2000, month, 1))),
 }));
 const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
-/** Cuántos años ofrece el menú desde el actual; con las flechas y escribiendo se llega más lejos. */
+/** Cuántos años ofrece el menú, desde el actual o, con `past`, hasta él; con las flechas y escribiendo se llega más lejos hacia delante. */
 const YEARS = 6;
 const WIDTH = 328;
 const HEIGHT = 420;
@@ -64,7 +66,9 @@ function place(popup: HTMLElement, anchor: HTMLElement) {
 }
 
 /** Campo de fecha con calendario. Lo elegido en el calendario solo se aplica con Aceptar. */
-export function CampoFecha({ label, value, onChange, onInvalid, today, disabled }: Props) {
+export function CampoFecha({ label, value, onChange, onInvalid, today, past, disabled }: Props) {
+  /** El primer día que se puede elegir. */
+  const first = past ? `${Number(today.slice(0, 4)) - YEARS + 1}-01-01` : today;
   const id = useId();
   const box = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -79,7 +83,7 @@ export function CampoFecha({ label, value, onChange, onInvalid, today, disabled 
   const focusCursor = useRef(false);
 
   const month = cursor.slice(0, 7);
-  const move = (day: string) => setCursor(day < today ? today : day);
+  const move = (day: string) => setCursor(day < first ? first : day);
 
   useEffect(() => {
     if (!open) return;
@@ -105,8 +109,8 @@ export function CampoFecha({ label, value, onChange, onInvalid, today, disabled 
     if (!text.trim()) {
       if (value) onChange(null);
     }
-    else if (!day || day < today) {
-      setError(day ? `${written(day)} ya pasó.` : 'Escribe una fecha como DD/MM/AAAA.');
+    else if (!day || day < first) {
+      setError(day ? (past ? `Elige una fecha desde el ${written(first)}.` : `${written(day)} ya pasó.`) : 'Escribe una fecha como DD/MM/AAAA.');
       onInvalid?.();
       return;
     }
@@ -118,7 +122,7 @@ export function CampoFecha({ label, value, onChange, onInvalid, today, disabled 
     // Los menús de mes y año también avisan aquí al abrirse.
     if (event.target !== event.currentTarget || event.newState !== 'open' || !box.current) return;
     place(event.currentTarget, box.current);
-    const available = value && value >= today ? value : null;
+    const available = value && value >= first ? value : null;
     setPicked(available);
     move(available ?? today);
     focusCursor.current = true;
@@ -173,17 +177,17 @@ export function CampoFecha({ label, value, onChange, onInvalid, today, disabled 
   };
 
   /** Las semanas completas del mes a la vista, con los días vecinos que las rellenan. */
-  const first = `${month}-01`;
-  const start = addDays(first, -weekday(first));
-  const last = addDays(addMonths(first, 1), -1);
-  const days = Array.from({ length: (Math.floor((weekday(first) + Number(last.slice(8)) - 1) / 7) + 1) * 7 }, (_, at) =>
+  const opening = `${month}-01`;
+  const start = addDays(opening, -weekday(opening));
+  const last = addDays(addMonths(opening, 1), -1);
+  const days = Array.from({ length: (Math.floor((weekday(opening) + Number(last.slice(8)) - 1) / 7) + 1) * 7 }, (_, at) =>
     addDays(start, at),
   );
 
   const year = Number(month.slice(0, 4));
-  const thisYear = Number(today.slice(0, 4));
-  const years = Array.from({ length: Math.max(YEARS, year - thisYear + 1) }, (_, at) => {
-    const option = String(thisYear + at);
+  const firstYear = Number(first.slice(0, 4));
+  const years = Array.from({ length: Math.max(YEARS, year - firstYear + 1) }, (_, at) => {
+    const option = String(firstYear + at);
     return { value: option, label: option };
   });
   const jump = (to: string) => move(addMonths(cursor, (Number(to.slice(0, 4)) - year) * 12 + Number(to.slice(5)) - Number(month.slice(5))));
@@ -249,7 +253,7 @@ export function CampoFecha({ label, value, onChange, onInvalid, today, disabled 
         </span>
       ) : (
         <span id={`${id}-ayuda`} className="sq-fecha-ayuda nota">
-          {!disabled && value && value < today ? 'La fecha ya pasó.' : 'DD/MM/AAAA'}
+          {!disabled && !past && value && value < today ? 'La fecha ya pasó.' : 'DD/MM/AAAA'}
         </span>
       )}
       <div
@@ -271,17 +275,17 @@ export function CampoFecha({ label, value, onChange, onInvalid, today, disabled 
           <>
             <div className="sq-fecha-cabecera">
               <div className="sq-fecha-salto">
-                {arrow('Mes anterior', 'izquierda', -1, month <= today.slice(0, 7))}
+                {arrow('Mes anterior', 'izquierda', -1, month <= first.slice(0, 7))}
                 <Selector
                   label="Mes"
                   value={month.slice(5)}
-                  options={MONTHS.filter((option) => `${year}-${option.value}` >= today.slice(0, 7))}
+                  options={MONTHS.filter((option) => `${year}-${option.value}` >= first.slice(0, 7))}
                   onChange={(option) => jump(`${year}-${option}`)}
                 />
                 {arrow('Mes siguiente', 'derecha', 1, false)}
               </div>
               <div className="sq-fecha-salto">
-                {arrow('Año anterior', 'izquierda', -12, year <= thisYear)}
+                {arrow('Año anterior', 'izquierda', -12, year <= firstYear)}
                 <Selector label="Año" value={String(year)} options={years} onChange={(option) => jump(`${option}-${month.slice(5)}`)} />
                 {arrow('Año siguiente', 'derecha', 12, false)}
               </div>
@@ -302,7 +306,7 @@ export function CampoFecha({ label, value, onChange, onInvalid, today, disabled 
                   aria-label={fullName.format(utc(day))}
                   aria-pressed={day === picked}
                   aria-current={day === today ? 'date' : undefined}
-                  disabled={day < today}
+                  disabled={day < first}
                   onClick={() => {
                     setPicked(day);
                     focusCursor.current = true;

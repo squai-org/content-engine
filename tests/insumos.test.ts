@@ -164,7 +164,7 @@ test('la rotación del historial y una restauración del workspace no cambian lo
   const profile = ctx.workspace.profile('squai');
   assert.equal(profile.versions('templates', 'tokens.css').length, 1);
   // Restaurar la única versión que queda tampoco devuelve la aprobada.
-  profile.restore('templates', 'tokens.css', profile.versions('templates', 'tokens.css')[0].id);
+  profile.write('templates', 'tokens.css', profile.version('templates', 'tokens.css', profile.versions('templates', 'tokens.css')[0].id)!.content, 'restauracion');
 
   lifecycle.reproduceVersion(ctx, item.id, 1);
   await ctx.queue.work();
