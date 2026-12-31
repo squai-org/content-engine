@@ -151,6 +151,8 @@ test('pedir un cambio cita la lámina que se mira, y el texto de cada canal se g
     await side.locator('form').getByText(/Lámina 2/).isVisible(),
     await piece.isVisible(),
   ]);
+  await side.getByRole('button', { name: 'Cerrar panel' }).click();
+  await step('al cerrar el chat, el foco vuelve a la pieza', [0, true], async () => [await side.count(), await piece.evaluate((node) => node.contains(document.activeElement))]);
   assert.equal(await windows(page), 0);
 });
 
