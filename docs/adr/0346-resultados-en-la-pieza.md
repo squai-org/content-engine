@@ -2,7 +2,7 @@
 
 Estado: aceptado (2026-12-31)
 
-Amplía los ADR [0036](0036-la-pieza-en-el-centro.md) y [0334](0334-analitica-en-una-ventana.md).
+Amplía los ADR [0036](0036-la-pieza-entera-en-el-centro.md) y [0334](0334-analitica-en-una-ventana.md).
 
 ## Contexto
 
