@@ -3,6 +3,7 @@ import { api, type AppStatus, DAY_MS, type LogEntry, logLine, type ServerSnapsho
 import { useCarga } from '../carga.ts';
 import { Ajuste, Grupo } from './Ajuste.tsx';
 import { Boton } from './Boton.tsx';
+import { Capacidad } from './Capacidad.tsx';
 import { Carga } from './Carga.tsx';
 import { Confirmar } from './Confirmar.tsx';
 import { Copiar } from './Copiar.tsx';
@@ -11,8 +12,6 @@ import { Mensaje } from './Mensaje.tsx';
 import { Selector } from './Selector.tsx';
 import { VerMas } from './VerMas.tsx';
 
-const GB = 1024 ** 3;
-const gb = (bytes: number) => `${(bytes / GB).toLocaleString('es', { maximumFractionDigits: bytes < 10 * GB ? 1 : 0 })} GB`;
 const ago = (count: number, one: string, many: string) => `Hace ${count} ${count === 1 ? one : many}`;
 function uptime(seconds: number): string {
   if (seconds >= 86400) return ago(Math.floor(seconds / 86400), 'día', 'días');
@@ -20,8 +19,8 @@ function uptime(seconds: number): string {
   return ago(Math.max(1, Math.floor(seconds / 60)), 'minuto', 'minutos');
 }
 
-/** Si produce, cuánto disco queda y lo que haya que atender. */
-function Estado() {
+/** Cuánto se usa de la máquina, si produce y lo que haya que atender. */
+function Estado({ timezone }: { timezone: string }) {
   const load = useCallback(async () => {
     const [server, { paused }] = await Promise.all([api<ServerSnapshot>('/server'), api<AppStatus>('/status')]);
     return { ...server, paused };
@@ -37,13 +36,9 @@ function Estado() {
       <Grupo title="Estado">
         {value ? (
           <>
+            <Capacidad {...value} timezone={timezone} />
             <Ajuste name="Producción">
               <Insignia tone={value.paused ? 'error' : 'exito'}>{value.paused ? 'En pausa' : 'Activa'}</Insignia>
-            </Ajuste>
-            <Ajuste name="Espacio en disco">
-              <span className="cuerpo sq-ajustes-dato">
-                {gb(value.disk.total - value.disk.used)} libres de {gb(value.disk.total)}
-              </span>
             </Ajuste>
             <Ajuste name="Encendido">
               <span className="cuerpo sq-ajustes-dato">{uptime(value.uptime)}</span>
@@ -156,9 +151,9 @@ function Actualizaciones() {
 }
 
 /** Cómo está el servidor, sus registros y lo que cambió cada actualización. */
-export const AjustesServidor = () => (
+export const AjustesServidor = ({ timezone }: { timezone: string }) => (
   <>
-    <Estado />
+    <Estado timezone={timezone} />
     <Registros />
     <Actualizaciones />
   </>
