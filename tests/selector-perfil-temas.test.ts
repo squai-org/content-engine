@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
-import { capture, openApp as open, options, step } from './web-support.ts';
+import { capture, openApp, options, step } from './web-support.ts';
+
+/** La app en la Biblioteca, donde el perfil activo se ve y se cambia arriba, junto a lo General. En Estudio, cambiarlo abre otra conversación. */
+async function open(...how: Parameters<typeof openApp>) {
+  const app = await openApp(...how);
+  await app.page.goto(`${app.url}/?vista=biblioteca`);
+  await app.page.getByRole('button', { name: /^Perfil:/ }).waitFor();
+  return app;
+}
 
 const trigger = (page: Page, label: 'Perfil') => page.getByRole('button', { name: new RegExp(`^${label}:`) });
 const chosen = (page: Page, label: 'Perfil') => async () => trigger(page, label).getAttribute('aria-label');
@@ -68,7 +76,7 @@ test('el perfil se alterna y queda activo al volver a abrir', options, async (t)
   await step('abrir por primera vez', 'Perfil: Squai', chosen(page, 'Perfil'));
 
   await trigger(page, 'Perfil').click();
-  await step('la lista tiene los dos perfiles', ['Ana Ruiz', 'Squai'], async () => (await optionNames(page)()).sort());
+  await step('la lista tiene los dos perfiles y lo General', ['Ana Ruiz', 'General', 'Squai'], async () => (await optionNames(page)()).sort());
   await step('la elegida se anuncia', 'Squai', async () => list(page).getByRole('option', { selected: true }).textContent());
   await step('con dos perfiles no hay búsqueda', 0, async () => page.getByRole('combobox', { name: 'Buscar perfil' }).count());
   await page.getByRole('option', { name: 'Ana Ruiz' }).click();
@@ -131,11 +139,11 @@ test('el perfil se elige solo con el teclado', options, async (t) => {
   await page.keyboard.press('Home');
   await step('Inicio va a la primera', names[0], highlighted);
   await page.keyboard.press('End');
-  await step('Fin va a la última', names[2], highlighted);
+  await step('Fin va a la última', names.at(-1), highlighted);
   await page.keyboard.press('ArrowDown');
-  await step('la última no da la vuelta', names[2], highlighted);
+  await step('la última no da la vuelta', names.at(-1), highlighted);
   await page.keyboard.press('ArrowUp');
-  await step('flecha arriba', names[1], highlighted);
+  await step('flecha arriba', names.at(-2), highlighted);
 
   await page.keyboard.press('Escape');
   await step('Escape cierra', false, isOpen(page));
@@ -144,8 +152,10 @@ test('el perfil se elige solo con el teclado', options, async (t) => {
 
   await page.keyboard.press('ArrowDown');
   await step('flecha abajo también abre', 'Squai', highlighted);
-  await page.keyboard.press(names[0] === 'Squai' ? 'End' : 'Home');
-  const target = names[0] === 'Squai' ? names[2] : names[0];
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  const target = 'Ana Ruiz';
+  await step('flecha abajo pasa de lo General al primer perfil', target, highlighted);
   await page.keyboard.press('Enter');
   await step('Enter elige', `Perfil: ${target}`, chosen(page, 'Perfil'));
   await step('Enter cierra', false, isOpen(page));
@@ -167,7 +177,7 @@ test('una lista larga se busca y no se recorta en una pantalla estrecha', option
   });
   await step('los perfiles cargan', 'Perfil: Squai', chosen(page, 'Perfil'));
   await trigger(page, 'Perfil').tap();
-  await step('la lista abre completa', 32, async () => (await optionNames(page)()).length);
+  await step('la lista abre completa', 33, async () => (await optionNames(page)()).length);
   await step('la búsqueda recibe el foco', 'Buscar perfil', focused(page));
 
   /** El menú está dentro de la pantalla y nada lo tapa: en cada esquina y en el centro, lo que se toca es suyo. */
@@ -192,7 +202,7 @@ test('una lista larga se busca y no se recorta en una pantalla estrecha', option
   await search.fill('nadie');
   await step('buscar sin resultados lo dice', true, async () => page.getByText('Sin resultados').isVisible());
   await page.getByRole('button', { name: 'Borrar búsqueda' }).tap();
-  await step('borrar devuelve la lista', 32, async () => (await optionNames(page)()).length);
+  await step('borrar devuelve la lista', 33, async () => (await optionNames(page)()).length);
   await search.fill('nunez');
   await step('buscar sin tildes encuentra', ['Íñigo Núñez de la Cámara y Fernández'], optionNames(page));
 
@@ -228,7 +238,7 @@ test('si los perfiles no cargan, se dice y se puede reintentar', options, async 
   await page.getByRole('button', { name: 'Reintentar' }).click();
   await step('mientras reintenta, el botón espera', true, async () => page.getByRole('alert').getByRole('button', { name: 'Cargando…' }).isDisabled());
   release();
-  await step('reintentar trae la lista', 2, async () => (await optionNames(page)()).length);
+  await step('reintentar trae la lista', 3, async () => (await optionNames(page)()).length);
   await step('el error desaparece', 0, async () => page.getByRole('alert').count());
 });
 
@@ -237,7 +247,9 @@ test('una pieza nueva propone el perfil activo, y cambiar el tema no toca el bor
   ctx.store.saveChannel('ana-ruiz', 'instagram', { accountId: '9', username: 'ana', avatar: '', token: 't', expiresAt: Date.parse('2099-01-01') });
   await trigger(page, 'Perfil').click();
   await page.getByRole('option', { name: 'Ana Ruiz' }).click();
-  await page.getByRole('button', { name: 'Nueva idea' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Calendario' }).click();
+  await page.getByRole('button', { name: 'Crear', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Nueva idea' }).click();
   await page.getByRole('dialog').getByRole('textbox').first().fill('Mi borrador');
   await step('el dueño propuesto es Ana, con su canal', 'true', async () => page.getByRole('dialog').getByRole('switch', { name: 'Ana Ruiz en Instagram' }).getAttribute('aria-checked'));
   await page.emulateMedia({ colorScheme: 'dark' });

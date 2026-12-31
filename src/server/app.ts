@@ -140,7 +140,13 @@ export function createApp(ctx: Context): Hono {
     return c.json({ error: error.message }, 500);
   });
 
-  app.get('/api/health', (c) => c.json({ ok: true, busy: ctx.queue.busy(), ...(prefix && { base: prefix, commit: config.commit }) }));
+  app.get('/api/health', (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json({
+      ok: true, busy: ctx.queue.busy(), base: prefix || '/', commit: config.commit,
+      ...(config.deploymentPaused && { deploymentPaused: true }),
+    });
+  });
 
   app.post('/api/login', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { password?: string };
@@ -167,6 +173,11 @@ export function createApp(ctx: Context): Hono {
 
   app.use('/api/*', async (c, next) => {
     if (!(await hasSession(c))) return c.json({ error: 'No autorizado.' }, 401);
+    if (config.deploymentPaused) {
+      // Algunos GET, como OAuth y Analítica, guardan datos o consultan las redes.
+      const read = ['GET', 'HEAD'].includes(c.req.method) && ['/api/profiles', '/api/status'].includes(c.req.path);
+      if (!read) return c.json({ error: 'Operación en pausa durante el despliegue.' }, 503);
+    }
     await next();
   });
 

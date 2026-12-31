@@ -71,7 +71,9 @@ jobs:
           # Playwright también usa apt. Ambas instalaciones deben ir en serie.
           (
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
+            packages=(ffmpeg)
+            if [[ ${{ matrix.shard }} == 3 ]]; then packages+=(sqlite3); fi
+            sudo apt-get install -y --no-install-recommends "${packages[@]}"
             npx playwright-core install --with-deps --only-shell chromium
           ) &
           browser=$!
@@ -83,6 +85,13 @@ jobs:
           echo "CE_TEST_WEB_DIR=$web" >> "$GITHUB_ENV"
           wait "$claude"
           wait "$browser"
+      - name: Verificar la raíz y ensayar el despliegue sin SSH
+        if: matrix.shard == 3
+        run: |
+          node deploy/v2/check-build.mjs --root
+          bash -n deploy/ssh-deploy.sh
+          for script in deploy/v2/*.sh; do bash -n "$script"; done
+          bash tests/deploy-main.sh
       - name: Verificar el build bajo /v2
         if: matrix.shard == 2 && (github.ref == 'refs/heads/v2' || github.base_ref == 'v2')
         env:
@@ -92,9 +101,6 @@ jobs:
           grep -q 'src="/v2/assets/' dist/web/index.html
           grep -q 'href="/v2/assets/' dist/web/index.html
           node deploy/v2/check-build.mjs
-          for script in deploy/v2/*.sh; do
-            if test -f "$script"; then bash -n "$script"; fi
-          done
       - name: npm test
         shell: bash
         env:

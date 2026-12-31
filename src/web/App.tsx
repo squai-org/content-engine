@@ -10,7 +10,7 @@ import { Esqueleto } from './components/Esqueleto.tsx';
 import { Cajon, Menu, type MenuProps, Pestanas } from './components/Menu.tsx';
 import { type Cita, Tareas, waitingIn } from './components/Tareas.tsx';
 import { useDisposicion, useTamano } from './disposicion.ts';
-import { asksAnalytics, GENERAL, NEW_PIECE, parsePlace, type Place, placeHref, sameUnder, settled, type View } from './place.ts';
+import { asksAnalytics, GENERAL, LIST, NEW_PIECE, parsePlace, type Place, placeHref, sameUnder, settled, type View } from './place.ts';
 import { savedProfile, saveProfile } from './preferences.ts';
 import { useBoard } from './trabajo.ts';
 import { Icon } from './ui.tsx';
@@ -54,8 +54,6 @@ function Login({ onDone }: { onDone: () => void }) {
 
 /** Lo que cada paso del historial recuerda: de qué vista se vino, cuántos pasos después y qué abrió. */
 type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' | 'settings' };
-/** Lo que se ve en Producción cuando no se mira un trabajo por dentro. */
-const LIST = 'lista';
 
 export function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
@@ -94,8 +92,8 @@ export function App() {
   const [analytics, setAnalytics] = useState<{ profile: string | null; behind?: boolean } | null>(asksAnalytics(window.location.search) ? { profile: null } : null);
   const size = useTamano();
   const layout = useDisposicion(size, place.piece !== undefined);
-  // En Estudio, en el chat y en la Biblioteca manda el perfil de la URL: un enlace o volver atrás también cambian el activo.
-  const linked = ['principal', 'chat', 'biblioteca'].includes(place.view) ? place.profile : undefined;
+  // En Estudio, en el chat, en el Calendario y en la Biblioteca manda el perfil de la URL: un enlace o volver atrás también cambian el activo.
+  const linked = ['principal', 'chat', 'calendario', 'biblioteca'].includes(place.view) ? place.profile : undefined;
   const wanted = linked && profiles?.some(({ id }) => id === linked) ? linked : storedProfile;
   useEffect(() => {
     if (wanted === storedProfile) return;
@@ -286,6 +284,8 @@ export function App() {
     refresh();
     setChanges((count) => count + 1);
   };
+  const onMenu = size === 'telefono' ? () => setDrawer(true) : undefined;
+  const tasks = size === 'telefono' || listed ? undefined : { waiting: waitingHere, onOpen: () => showTasks() };
   const header = (own: Pick<CabeceraProps, 'title' | 'before' | 'search' | 'scope'>) => (
     <Cabecera
       {...own}
@@ -294,8 +294,8 @@ export function App() {
       profilesError={profilesError}
       onLoadProfiles={loadProfiles}
       onProfile={chooseProfile}
-      onMenu={size === 'telefono' ? () => setDrawer(true) : undefined}
-      tasks={size === 'telefono' || listed ? undefined : { waiting: waitingHere, onOpen: () => showTasks() }}
+      onMenu={onMenu}
+      tasks={tasks}
     />
   );
   const menu: MenuProps = {
@@ -317,12 +317,16 @@ export function App() {
   const shell: Shell = {
     status,
     profile,
-    profiles,
     items,
     itemsLoaded: loaded !== null,
     itemsError,
     place,
     go,
+    profiles,
+    profilesError,
+    loadProfiles,
+    onMenu,
+    tasks,
     header,
     back,
     changes,
@@ -379,7 +383,6 @@ export function App() {
         tabs={<Pestanas place={place} waiting={waitingHere} tasks={place.work !== undefined} onView={choose} onTasks={() => showTasks()} />}
       >
         {status.paused && <p className="banner error flush">{status.paused}</p>}
-        {!chatting && place.view !== 'biblioteca' && header({})}
         {VIEWS[place.view].render(shell)}
       </Disposicion>
       {drawer && <Cajon {...menu} onClose={() => setDrawer(false)} />}
