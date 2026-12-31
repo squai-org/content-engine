@@ -1,7 +1,7 @@
 /** Lo que muestra el chat mientras la respuesta se escribe: Markdown a medias y tiempo (#194). */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { closeMarkdown, opening, spent, statements } from '../src/web/writing.ts';
+import { closeMarkdown, glance, paragraphs, plain, spent } from '../src/web/writing.ts';
 
 test('el Markdown a medias no deja ver sus marcas', () => {
   const cases = {
@@ -25,14 +25,23 @@ test('el tiempo se lee en segundos y minutos', () => {
   assert.deepEqual([0, 12, 60, 65, 125].map(spent), ['0 s', '12 s', '1 min', '1 min 5 s', '2 min 5 s']);
 });
 
-test('de un texto largo se ve el comienzo, y lo que anuncia si termina en dos puntos', () => {
-  assert.equal(opening('Corto.\nEn dos líneas.'), 'Corto.\nEn dos líneas.');
-  assert.equal(opening('El fondo pasa a claro.\n\nUno\nDos\nTres'), 'El fondo pasa a claro.');
-  assert.equal(opening('Dos cosas quedaron distintas:\n\n- La foto.\n- El logo.\n\nLo demás sigue igual.'), 'Dos cosas quedaron distintas:\n- La foto.\n- El logo.');
-  assert.equal(opening('palabra '.repeat(60)).at(-1), '…');
+test('de un texto de cualquier largo se ve lo que cabe de un vistazo, sin marcas ni frases a medias', () => {
+  const cases = {
+    'Corto.': 'Corto.',
+    '## Pilares\n\n- Inventario': 'Pilares',
+    'Dos cosas quedaron **distintas**:\n\n- La foto.\n- El logo.': 'Dos cosas quedaron distintas',
+    '- Con `código` y un [enlace](https://a.test)': 'Con código y un enlace',
+    [`El fondo pasa a claro. ${'palabra '.repeat(30)}`]: 'El fondo pasa a claro.',
+    ['palabra '.repeat(30)]: `${'palabra '.repeat(15).trim()}…`,
+  };
+  for (const [text, seen] of Object.entries(cases)) assert.equal(glance(text), seen, text);
 });
 
-test('de un texto hecho de frases no se pierde la última', () => {
-  const lines = Array.from({ length: 20 }, (_, index) => `Frase ${index + 1}.`);
-  assert.deepEqual(statements(lines.join('\n')).split('\n'), [...lines.slice(0, 6), '…', 'Frase 20.']);
+test('dos textos dicen lo mismo aunque cambien sus marcas y sus líneas', () => {
+  assert.equal(plain('**Uno**\n\n- Dos'), plain('Uno\nDos'));
+  assert.notEqual(plain('Uno\nDos'), plain('Uno'));
+});
+
+test('un texto escrito en líneas las conserva como párrafos y no parte sus listas', () => {
+  assert.equal(paragraphs('Trae:\n- Una\n- Dos\nY nada más.\n\nFin.'), 'Trae:\n\n- Una\n- Dos\n\nY nada más.\n\nFin.');
 });

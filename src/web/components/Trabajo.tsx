@@ -3,8 +3,8 @@ import { WORK_STATUS, workLine, workTitle } from '../trabajo.ts';
 import { spent } from '../writing.ts';
 import { useElapsed } from './Actividad.tsx';
 import './CargaVideo.css';
-import { Icono } from './Icono.tsx';
 import { Progreso } from './Progreso.tsx';
+import { Mosaico, Tarjeta } from './Tarjeta.tsx';
 import './Trabajo.css';
 
 /** Lo que lleva, contado aquí entre un aviso del servidor y otro. */
@@ -44,24 +44,20 @@ type CardProps = {
   onOpen: (id: string) => void;
 };
 
-/** Lo que alguien está haciendo, en una línea, dentro del marco de su tarjeta. Se abre por dentro en el panel de la derecha. */
+/** Lo que alguien está haciendo, en la caja de su tarjeta. Se abre por dentro en el panel de la derecha. */
 export function TarjetaDeTrabajo({ work, opened, onOpen }: CardProps) {
-  const [word, tone] = WORK_STATUS[work.status];
+  const image = work.piece?.image;
   return (
     <>
-      <button type="button" className={`sq-curso${opened ? ' sq-curso-abierta' : ''}`} aria-expanded={opened} onClick={() => onOpen(work.id)}>
-        <Miniatura image={work.piece?.image ?? null} />
-        <span className="sq-fila-texto">
-          <span className="sq-fila-titulo etiqueta">{workTitle(work)}</span>
-          <span className="sq-fila-linea cuerpo">
-            <span className={`sq-tono-${tone}`}>{word}</span>
-            <span aria-hidden="true"> · </span>
-            <span>{workLine(work)}</span>
-          </span>
-        </span>
-        {work.status === 'en-curso' && <Tiempo work={work} />}
-        <Icono name="derecha" />
-      </button>
+      <Tarjeta
+        title={workTitle(work)}
+        badge={WORK_STATUS[work.status]}
+        thumb={image ? <Miniatura image={image} /> : <Mosaico icon="rayo" />}
+        text={workLine(work)}
+        aside={work.status === 'en-curso' && <Tiempo work={work} />}
+        open={opened}
+        onPress={() => onOpen(work.id)}
+      />
       {/* Dentro de un botón un lector no anuncia los cambios. */}
       <span className="sq-chat-oculto" role="status">{workLine(work)}</span>
     </>

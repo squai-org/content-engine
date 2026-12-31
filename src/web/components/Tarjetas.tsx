@@ -1,26 +1,28 @@
 import { type ReactNode, useState } from 'react';
 import { appBase, type Card, type CopyRef, type Status, STATUS_LABEL } from '../api.ts';
+import type { ThreadCard } from '../publicaciones.ts';
+import { ASSIGNMENT_NAME } from '../trabajo.ts';
+import { useAct } from '../useAct.ts';
 import { Boton } from './Boton.tsx';
-import { CambioDeArchivos, VerCambios } from './CambioDeArchivos.tsx';
+import { cambio, Colores } from './CambioDeArchivos.tsx';
 import { Conexion } from './Conexion.tsx';
 import { useEnvio } from './Destinos.tsx';
 import { Enlace } from './Enlace.tsx';
-import { Insignia, type Tono } from './Insignia.tsx';
+import type { IconoName } from './Icono.tsx';
+import type { Tono } from './Insignia.tsx';
 import { Marco } from './Marco.tsx';
 import { Muestra } from './Muestra.tsx';
-import { createLabel, Plan } from './Plan.tsx';
+import { createLabel, Ideas, Razones } from './Plan.tsx';
 import { Preproduccion, preproductionLabel } from './Preproduccion.tsx';
 import { Progreso } from './Progreso.tsx';
+import { Publicacion } from './Publicacion.tsx';
 import { type Rhythm, Rutina } from './Rutina.tsx';
 import { Resultados } from './Resultados.tsx';
-import { ASSIGNMENT_NAME } from '../trabajo.ts';
-import { useAct } from '../useAct.ts';
-import { statements } from '../writing.ts';
 import { Eleccion, Selector } from './Selector.tsx';
-import { Recorte } from './Recorte.tsx';
+import { Mosaico, Tarjeta } from './Tarjeta.tsx';
+import './Tarjetas.css';
 import { Miniatura, TarjetaDeTrabajo } from './Trabajo.tsx';
 import { VistaComponente } from './VistaComponente.tsx';
-import './Tarjetas.css';
 
 type Assignment = Extract<Card, { type: 'encargo' }>;
 type Proposal = Extract<Card, { type: 'propuesta' }>;
@@ -58,61 +60,49 @@ export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, mo
 export type OpenSkill = (proposal: string, name: string) => void;
 
 type Act = { path: string; label: string; tone?: 'principal' | 'neutro' | 'texto'; body?: object; disabled?: boolean };
-type FrameProps = {
-  title: string;
-  badge: [string, Tono];
-  error: string | null;
+type DecisionProps = Omit<Parameters<typeof Tarjeta>[0], 'actions' | 'onPress' | 'thumb'> & {
   acts: Act[];
+  /** Lo que identifica de qué trata, si la pieza no tiene imagen. */
+  icon: ReactNode;
   piece: Card['piece'];
   copy?: CopyRef | null;
   /** Qué dice el botón que abre la pieza. */
   openLabel?: string;
   /** Otra acción de menor peso, después de las demás. */
-  more?: ReactNode;
+  other?: ReactNode;
   onOpen: OpenPiece;
   onDone: () => void;
-  children: ReactNode;
 };
 
-/** Lo de adentro de una propuesta o un encargo: de qué trata, en qué va y qué se puede hacer. */
-function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel = 'Ver detalle', more, onOpen, onDone, children }: FrameProps) {
+/** Una propuesta o un encargo en la tarjeta: pone sus acciones, la imagen de su pieza y cómo quedó cada destino. */
+function Decision({ acts, icon, piece, copy, openLabel = 'Ver detalle', other, onOpen, onDone, error, children, ...shown }: DecisionProps) {
   const { act, busy, failure } = useAct(onDone);
   const sending = useEnvio(acts.length ? null : piece, onOpen, onDone);
-  const problem = error ?? failure;
-  const image = piece?.image;
   return (
-    <>
-      {image && <Miniatura image={image} />}
-      <div className="sq-tarjeta-cuerpo">
-        <div className="sq-tarjeta-titulo">
-          <h3 className="titulo-3">{title}</h3>
-          <Insignia tone={tone}>{word}</Insignia>
-        </div>
-        {children}
-        {sending?.rows}
-        {problem && (
-          <p className="sq-tarjeta-error cuerpo" role="alert">
-            {problem}
-          </p>
-        )}
-        {(acts.length > 0 || piece || more) && (
-          <div className="sq-tarjeta-acciones">
-            {acts.map((each) => (
-              <Boton key={each.path} tone={each.tone} disabled={busy || each.disabled} onClick={() => act([each.path], each.body)}>
-                {each.label}
-              </Boton>
-            ))}
-            {sending?.button}
-            {piece && (
-              <Boton tone={acts.length || sending?.button ? 'texto' : 'neutro'} onClick={() => onOpen(piece.id, copy)}>
-                {openLabel}
-              </Boton>
-            )}
-            {more}
-          </div>
-        )}
-      </div>
-    </>
+    <Tarjeta
+      {...shown}
+      thumb={piece?.image ? <Miniatura image={piece.image} /> : icon}
+      error={error ?? failure}
+      actions={(acts.length > 0 || piece || other) && (
+        <>
+          {acts.map((each) => (
+            <Boton key={each.path} tone={each.tone} disabled={busy || each.disabled} onClick={() => act([each.path], each.body)}>
+              {each.label}
+            </Boton>
+          ))}
+          {sending?.button}
+          {piece && (
+            <Boton tone={acts.length || sending?.button ? 'texto' : 'neutro'} onClick={() => onOpen(piece.id, copy)}>
+              {openLabel}
+            </Boton>
+          )}
+          {other}
+        </>
+      )}
+    >
+      {sending?.rows}
+      {children}
+    </Tarjeta>
   );
 }
 
@@ -139,7 +129,7 @@ export function Usados({ used }: Pick<Assignment, 'used'>) {
 }
 
 type Props = {
-  card: Card;
+  card: ThreadCard;
   profile: string;
   /** El trabajo que está abierto en el panel. */
   work: string | null;
@@ -152,78 +142,115 @@ type Props = {
 
 const assignmentTitle = ({ piece, kind, specialist }: Assignment) => piece?.title ?? (specialist ? `Encargo a «${specialist}»` : ASSIGNMENT_NAME[kind] ?? 'Encargo');
 
-/** Una tarjeta del hilo. Solo existen estas y la de una publicación (`Publicacion.tsx`): lo que escribe el agente llega como texto, nunca como interfaz. */
-export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onSkill, onDone }: Props) {
-  if (card.type === 'conexion') return <Conexion card={card} profile={profile} onDone={onDone} />;
-  if (card.type === 'resultados') return <Resultados card={card} onOpen={onOpen} />;
-  const label = card.type === 'propuesta' ? card.summary.title : card.type === 'preproduccion' ? preproductionLabel(card) : assignmentTitle(card);
-  const underway = card.progress;
-  const image = card.type !== 'preproduccion' && card.piece?.image;
+/** Cómo se nombra cada una para quien no la ve. */
+function labelOf(card: ThreadCard): string {
+  if (card.type === 'propuesta') return card.summary.title;
+  if (card.type === 'preproduccion') return preproductionLabel(card);
+  if (card.type === 'resultados') return 'Resultados';
+  return card.type === 'encargo' ? assignmentTitle(card) : card.title;
+}
+
+/** Lo que va en el hilo: una caja que no cambia y, adentro, siempre la misma `Tarjeta`. Lo que escribe el agente llega como texto, nunca como interfaz. */
+export function TarjetaDelHilo({ card, profile, work: opened, onWork, onOpen, onSkill, onDone }: Props) {
+  const underway = 'progress' in card ? card.progress : null;
   return (
-    <Marco label={label} className={underway ? 'sq-curso-marco' : `sq-tarjeta${image ? ' sq-tarjeta-con-imagen' : ''}`}>
+    <Marco label={labelOf(card)} className="sq-tarjeta">
       {underway ? (
         <TarjetaDeTrabajo work={underway} opened={opened === underway.id} onOpen={onWork} />
+      ) : card.type === 'publicacion' ? (
+        <Publicacion card={card} profile={profile} onOpen={onOpen} onDone={onDone} />
+      ) : card.type === 'conexion' ? (
+        <Conexion card={card} profile={profile} onDone={onDone} />
+      ) : card.type === 'resultados' ? (
+        <Resultados card={card} onOpen={onOpen} />
       ) : card.type === 'preproduccion' ? (
         <Preproduccion card={card} profile={profile} onOpen={onOpen} onDone={onDone} />
+      ) : card.type === 'propuesta' ? (
+        <Propuesta card={card} profile={profile} onOpen={onOpen} onSkill={onSkill} onDone={onDone} />
       ) : (
-        <Contenido card={card} profile={profile} onOpen={onOpen} onSkill={onSkill} onDone={onDone} />
+        <Encargo card={card} profile={profile} onOpen={onOpen} onDone={onDone} />
       )}
     </Marco>
   );
 }
 
-/** Lo que se lee y se decide en una propuesta o un encargo cuando nadie está trabajando en él. */
-function Contenido({ card, profile, onOpen, onSkill, onDone }: Pick<Props, 'profile' | 'onOpen' | 'onSkill' | 'onDone'> & { card: Proposal | Assignment }) {
-  const [marked, setMarked] = useState<number[]>([]);
+/** El icono de lo que trata una propuesta que no tiene imagen. */
+const PROPOSAL_ICON: Record<string, IconoName> = {
+  montaje: 'video', producir: 'reproducir', crear_perfil: 'grupo', 'deshacer-memoria': 'idea', aprendizaje: 'idea', 'cambio-aprendizaje': 'idea', logo: 'imagen', recurso: 'imagen', 'estado-de-recurso': 'imagen',
+  sonido: 'sonido', 'story-de-foto': 'celular', ajustar: 'rehacer', voz: 'microfono', grabacion: 'camara', 'recuperar-texto': 'texto', 'recuperar-visual': 'deshacer', 'version-de-video': 'video',
+  plantilla: 'laminas', 'contexto-plantilla': 'laminas', especialista: 'grupo', skill: 'guion', 'cambio-de-skill': 'guion', pendientes: 'lista', rutina: 'reloj', 'estado-de-rutina': 'reloj',
+};
+const ASSIGNMENT_ICON: Record<string, IconoName> = { idea: 'idea', texto: 'texto', copy: 'texto', correccion: 'texto', investigacion: 'buscar', plan: 'calendario', 'guion-youtube': 'video', 'corte-youtube': 'video', 'final-youtube': 'video', 'resumen-de-video': 'video' };
+
+type Inner<C> = Pick<Props, 'profile' | 'onOpen' | 'onDone'> & { card: C };
+
+/** Lo que se lee y se decide en una propuesta cuando nadie está trabajando en ella. */
+function Propuesta({ card, profile, onOpen, onSkill, onDone }: Inner<Proposal> & Pick<Props, 'onSkill'>) {
   const [choice, setChoice] = useState<string | null>(null);
   const [rhythm, setRhythm] = useState<Rhythm | null>(null);
-  if (card.type === 'propuesta') {
-    const { id, kind, summary, status, error, outcome, undone, piece, copy, work } = card;
-    const { change } = summary;
-    const done = piece && work && !work.busy;
-    const path = `/profiles/${profile}/proposals/${id}`;
-    // Se confirma lo que se ve: con una rutina, los días y la hora que quedaron en la tarjeta.
-    const when = summary.routine && (rhythm ?? summary.routine);
-    const chosen = when ?? (summary.choices && (choice ?? summary.choices.value));
-    const said = kind === 'montaje' ? summary.detail : outcome ?? summary.detail;
-    // De un ajuste se lee su primera línea, que resume el cambio; de lo demás, cada cosa que se confirma.
-    const start = kind === 'ajustar' ? undefined : said === summary.detail && summary.short ? summary.short : statements(said);
-    const acts: Act[] =
-      status === 'propuesta'
-        ? [
-            { path: `${path}/confirm`, label: summary.confirm, tone: 'principal', ...(chosen && { body: { choice: when ? { days: when.days, time: when.time } : chosen } }), disabled: when && (!when.days.length || !when.time) },
-            { path: `${path}/discard`, label: 'Descartar', tone: 'neutro' },
-          ]
-        : card.undoable
-          ? [{ path: `${path}/undo`, label: 'Deshacer', tone: 'neutro' }]
-          : [];
-    return (
-      <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : undone ? UNDONE : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} more={change && change.texts.length > 0 && <VerCambios title={summary.title} change={change} />} onOpen={onOpen} onDone={onDone}>
-        {change ? <CambioDeArchivos change={change} open={status === 'propuesta'} /> : !done && <Recorte text={said} start={start} />}
-        {summary.skill && (
-          <span className="sq-recorte-mas">
-            <Boton tone="texto" onClick={() => onSkill(id, summary.skill!.name)}>
-              {kind === 'cambio-de-skill' ? 'Ver cambios' : 'Ver contenido'}
-            </Boton>
-          </span>
-        )}
-        {kind === 'montaje' && outcome && <p className="nota">{outcome}</p>}
-        {work?.notices.map((notice) => <Recorte key={notice} text={notice} />)}
-        {done && <p className="nota">{stage(piece)}</p>}
-        {status === 'propuesta' && summary.sample && summary.sample.length > 0 && <Muestra images={summary.sample} />}
-        {status === 'propuesta' && summary.routine && when && <Rutina routine={summary.routine} value={when} onChange={setRhythm} />}
-        {status === 'propuesta' && summary.components?.map((component) => <VistaComponente key={component.name} {...component} />)}
-        {status === 'propuesta' && summary.choices && (
-          <Eleccion label={summary.choices.label}>
-            <Selector label={summary.choices.label} value={choice ?? summary.choices.value} options={summary.choices.options} onChange={setChoice} />
-          </Eleccion>
-        )}
-      </Frame>
-    );
+  const { id, kind, summary, status, error, outcome, undone, piece, copy, work } = card;
+  const open = status === 'propuesta';
+  const done = piece && work && !work.busy;
+  const path = `/profiles/${profile}/proposals/${id}`;
+  // Se confirma lo que se ve: con una rutina, los días y la hora que quedaron en la tarjeta.
+  const when = summary.routine && (rhythm ?? summary.routine);
+  const chosen = when ?? (summary.choices && (choice ?? summary.choices.value));
+  const acts: Act[] = open
+    ? [
+        { path: `${path}/confirm`, label: summary.confirm, tone: 'principal', ...(chosen && { body: { choice: when ? { days: when.days, time: when.time } : chosen } }), disabled: when && (!when.days.length || !when.time) },
+        { path: `${path}/discard`, label: 'Descartar', tone: 'neutro' },
+      ]
+    : card.undoable
+      ? [{ path: `${path}/undo`, label: 'Deshacer', tone: 'neutro' }]
+      : [];
+  /** Lo que se lee: en qué quedó la pieza; los archivos que cambian; el resultado; o lo que se propone, con su resumen si lo tiene. */
+  function reading() {
+    if (done) return { lead: stage(piece), text: work.notices.join('\n') };
+    if (summary.change) return cambio(summary.change, open);
+    if (outcome && kind !== 'montaje') return { text: outcome };
+    const [text, ...notes] = (summary.short ?? summary.detail).split('\n');
+    return summary.short ? { text, notes, full: summary.detail } : { text: summary.detail, notes: outcome ? [outcome] : [] };
   }
+  return (
+    <Decision
+      title={summary.title}
+      badge={work?.busy ? PROPOSAL_STATUS.confirmando : undone ? UNDONE : PROPOSAL_STATUS[status]}
+      icon={<Mosaico icon={PROPOSAL_ICON[kind] ?? 'pagina'} />}
+      {...reading()}
+      error={error ?? work?.error ?? null}
+      acts={acts}
+      piece={piece}
+      copy={copy}
+      openLabel={copy ? 'Revisar pieza' : undefined}
+      other={summary.skill && (
+        <Boton tone="texto" onClick={() => onSkill(id, summary.skill!.name)}>
+          {kind === 'cambio-de-skill' ? 'Ver cambios' : 'Ver contenido'}
+        </Boton>
+      )}
+      onOpen={onOpen}
+      onDone={onDone}
+    >
+      {summary.change?.rows.length === 1 && <Colores colors={summary.change.rows[0].colors} />}
+      {open && summary.sample && summary.sample.length > 0 && <Muestra images={summary.sample} />}
+      {open && summary.routine && when && <Rutina routine={summary.routine} value={when} onChange={setRhythm} />}
+      {open && summary.components?.map((component) => <VistaComponente key={component.name} {...component} />)}
+      {open && summary.choices && (
+        <Eleccion label={summary.choices.label}>
+          <Selector label={summary.choices.label} value={choice ?? summary.choices.value} options={summary.choices.options} onChange={setChoice} />
+        </Eleccion>
+      )}
+    </Decision>
+  );
+}
+
+/** Lo que se lee y se decide en un encargo cuando nadie está trabajando en él. */
+function Encargo({ card, profile, onOpen, onDone }: Inner<Assignment>) {
+  const [marked, setMarked] = useState<number[]>([]);
   const { id, kind, specialist, brief, status, running, now, question, note, error, piece, copy, used, plan } = card;
   const path = `/profiles/${profile}/assignments/${id}`;
   const video = `${appBase}api${path}/video`;
+  const done = status === 'hecho';
+  const montage = kind === 'corte-youtube' || kind === 'final-youtube';
   // Una idea que ya es pieza deja de estar marcada, también si se creó desde el chat.
   const open = plan?.ideas.filter((idea) => !idea.piece).map(({ number }) => number) ?? [];
   const chosen = open.filter((number) => marked.includes(number));
@@ -236,36 +263,44 @@ function Contenido({ card, profile, onOpen, onSkill, onDone }: Pick<Props, 'prof
           ? [{ path: `${path}/pieces`, label: createLabel(chosen.length), tone: 'principal', body: { ideas: chosen }, disabled: !chosen.length }]
           : [];
   const [word, tone] = (kind === 'plan' || specialist ? PLAN_STATUS : ASSIGNMENT_STATUS)[status];
+  function reading() {
+    if (status === 'aclaracion') return { notes: [question ?? '', 'Responde en el chat para seguir.'].filter(Boolean) };
+    if (!done) return { text: brief };
+    const explained = plan && (plan.hypotheses.length > 0 || plan.ideas.length > 0);
+    return {
+      lead: plan ? plan.period : piece && stage(piece),
+      text: note,
+      notes: !plan && !piece && !kind.endsWith('-youtube') ? ['La pieza ya no está en este perfil.'] : [],
+      more: explained || used.length ? { content: <>{plan && <Razones plan={plan} />}{used.length > 0 && <Usados used={used} />}</> } : null,
+    };
+  }
   return (
-    <Frame title={assignmentTitle(card)} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} openLabel={copy ? `Ver versión ${copy.number}` : undefined} onOpen={onOpen} onDone={onDone}>
-      {status === 'hecho' ? (
+    <Decision
+      title={assignmentTitle(card)}
+      badge={[running ? 'En curso' : word, tone]}
+      icon={<Mosaico icon={specialist ? 'grupo' : ASSIGNMENT_ICON[kind] ?? 'pagina'} />}
+      {...reading()}
+      error={error}
+      acts={acts}
+      piece={piece}
+      copy={copy}
+      openLabel={copy ? `Ver versión ${copy.number}` : undefined}
+      onOpen={onOpen}
+      onDone={onDone}
+    >
+      {done && plan && plan.ideas.length > 0 && <Ideas plan={plan} chosen={chosen} onChoose={setMarked} onOpen={onOpen} />}
+      {done && montage && (
         <>
-          {plan ? <Plan plan={plan} summary={note} chosen={chosen} onChoose={setMarked} onOpen={onOpen} /> : <p className="cuerpo">{note}</p>}
-          {(kind === 'corte-youtube' || kind === 'final-youtube') && (
-            <>
-              <video aria-label={ASSIGNMENT_NAME[kind]} src={video} controls playsInline preload="metadata" />
-              <a className="sq-enlace" href={video} download={kind + '.mp4'}>Descargar MP4</a>
-            </>
-          )}
-          {!plan && !kind.endsWith('-youtube') && <p className="nota">{piece ? stage(piece) : 'La pieza ya no está en este perfil.'}</p>}
-          {used.length > 0 && <Usados used={used} />}
-        </>
-      ) : status === 'aclaracion' ? (
-        <>
-          <p className="cuerpo">{question}</p>
-          <p className="nota">Responde en el chat para seguir.</p>
-        </>
-      ) : (
-        <>
-          <Recorte text={brief} />
-          {now && (
-            <div className="sq-tarjeta-ahora">
-              <p className="cuerpo" role="status">{now}</p>
-              <Progreso />
-            </div>
-          )}
+          <video aria-label={ASSIGNMENT_NAME[kind]} src={video} controls playsInline preload="metadata" />
+          <a className="sq-enlace" href={video} download={kind + '.mp4'}>Descargar MP4</a>
         </>
       )}
-    </Frame>
+      {status === 'pendiente' && now && (
+        <div className="sq-tarjeta-ahora">
+          <p className="cuerpo" role="status">{now}</p>
+          <Progreso />
+        </div>
+      )}
+    </Decision>
   );
 }

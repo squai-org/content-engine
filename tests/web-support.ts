@@ -75,6 +75,12 @@ export const openPiece = (page: Page, id: string) =>
     dispatchEvent(new PopStateEvent('popstate'));
   }, id);
 export const closePiece = (page: Page) => page.getByRole('button', { name: 'Cerrar la pieza' }).click();
+/** Lo que una tarjeta del hilo abre aparte. Se cierra con `closeMore` para volver a usarla. */
+export async function openMore(card: Locator, name = 'Ver más') {
+  await card.getByRole('button', { name, exact: true }).click();
+  return card.getByRole('dialog');
+}
+export const closeMore = (dialog: Locator) => dialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
 /** Si ocupa la ventana de un teléfono y tiene el foco. */
 export const fillsPhone = (panel: Locator) =>
   panel.evaluate((node) => {

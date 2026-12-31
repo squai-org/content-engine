@@ -100,6 +100,11 @@ export const saveResource: ActionKind<Saving> = {
           ...(uses.length ? [`En uso en: ${uses.join(', ')}`] : []),
           old ? `Lo que ya usa la versión ${old.resource.version} no cambia, y se puede volver a ella.` : 'Queda disponible para sus piezas. No publica nada ni cambia la marca.',
         ].join('\n'),
+        short: [
+          description || `Entra como ${KIND_NAME[kind]}.`,
+          ...(scope === 'general' ? ['Lo comparten todos los perfiles.'] : []),
+          ...(uses.length ? [`En uso en: ${uses.join(', ')}`] : []),
+        ].join('\n'),
         confirm: old ? 'Sustituir' : 'Guardar en la Biblioteca',
       },
     };
@@ -158,6 +163,10 @@ export const changeResource: ActionKind<State> = {
           ...(uses.length ? [`Sigue en uso en: ${uses.join(', ')}`] : []),
           ...(back ? [`Vuelve a la versión ${number}. La ${resource.version} se conserva y lo que ya la usa no cambia.`] : []),
           ...(!retire && !back ? ['Vuelve a ofrecerse como estaba.'] : []),
+        ].join('\n'),
+        short: [
+          retire ? 'Deja de ofrecerse, y se puede recuperar.' : back ? `Vuelve a la versión ${number}.` : 'Vuelve a ofrecerse como estaba.',
+          ...(uses.length ? [`Sigue en uso en: ${uses.join(', ')}`] : []),
         ].join('\n'),
         confirm: verb,
       },

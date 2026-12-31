@@ -98,6 +98,7 @@ const produce: ActionKind<{ item: string }> = {
       summary: {
         title: `Producir «${item.title}»`,
         detail: (lifecycle.preproduces(item) ? 'Se escriben el guion y la propuesta. Los apruebas en este hilo antes de producir el video.' : 'Los agentes trabajan en la pieza. Podrás revisarla antes de aprobarla.') + missing,
+        ...(missing && { short: missing.trim() }),
         confirm: 'Producir',
       },
     };
@@ -206,6 +207,7 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[]; moment
       summary: {
         title,
         detail: `${withCitedNames(ctx, profile, change)}\n${video ? `${guion === 'igual' ? 'El guion queda igual.' : 'Cambia el guion.'} ` : ''}${keeps}`,
+        short: `${withCitedNames(ctx, profile, change).split('\n')[0]}\n${video && guion === 'cambia' ? 'Cambia el guion. ' : ''}${keeps.split(/(?<=\.) /)[0]}`,
         confirm: 'Ajustar la pieza',
       },
     };

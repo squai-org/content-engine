@@ -68,10 +68,9 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await ask('Prográmala mañana a las 9', '2027-03-30 09:00');
   const card = feed.getByRole('region', { name: 'Qué delegar', exact: true });
-  await step('la tarjeta dice en qué va, dónde y cuándo sale', [true, true, true], async () => [
+  await step('la tarjeta dice en qué va, dónde y cuándo sale', [true, true], async () => [
     await card.getByText('Por confirmar', { exact: true }).isVisible(),
-    await card.getByText('Instagram y LinkedIn', { exact: true }).isVisible(),
-    await card.getByText('mar, 30 mar, 9:00', { exact: true }).isVisible(),
+    await card.getByText('Instagram y LinkedIn · mar, 30 mar, 9:00', { exact: true }).isVisible(),
   ]);
   await step('pedirla no la aprueba', ['revision', null], state);
   await card.scrollIntoViewIfNeeded();

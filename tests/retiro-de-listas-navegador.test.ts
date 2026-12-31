@@ -13,7 +13,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { lists, saveLists } from './listas-editoriales.ts';
 import { copies, insights as noInsights, proposal, slide, useTool, writeSlides } from './support.ts';
-import { capture, openApp, options, step } from './web-support.ts';
+import { capture, openApp, openMore, options, step } from './web-support.ts';
 
 const ACCOUNT = { accountId: 'squai', username: 'squai', avatar: '', token: 'tok', expiresAt: null };
 const FIELDS = ['Piezas por semana', 'Máximo de piezas', 'Títulos recientes', 'Huecos por pieza', 'Días del rendimiento', 'Mejores y peores', 'Muestra mínima', 'Días del informe'];
@@ -204,8 +204,9 @@ test('dos marcas recorren alta, encargo, campaña, corrección, aprendizaje y re
     // Resultados, con la cuenta de esta marca.
     ctx.networks.instagram.insights = async ({ profile_id }) => ({ ...noInsights, fetchedAt: ctx.now().getTime(), media: [{ permalink: `https://ig.test/p/${profile_id}`, id: profile_id, caption: '', thumbnail: '', timestamp: ctx.now().toISOString(), type: 'IMAGE', likes: 7, comments: 0, reach: 100, saved: 10, shares: 0, views: null }] });
     await say('¿Cómo vamos?', 'consultar_resultados', { sugerencia: 'Repetir el tema' });
+    const whole = await openMore(region('Resultados'), `Ver más: Instagram · @${id}`);
     await step(`${name}: sus resultados`, [true, false], async () => {
-      const text = await region('Resultados').innerText();
+      const text = await whole.innerText();
       return [text.includes(`Publicada de ${name}`), text.includes(`de ${other}`)];
     });
     await page.goto(`${url}/?vista=analitica`);

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { skillFile, zip } from './skill-zip.ts';
 import { proposal, useTool } from './support.ts';
-import { capture, openApp, options, step } from './web-support.ts';
+import { capture, closeMore, openApp, openMore, options, step } from './web-support.ts';
 
 const LINK = 'https://github.com/acme/skills/tree/main/guion';
 const NAME = 'guion-corto';
@@ -31,10 +31,16 @@ test('Comparar una actualización con el teclado, confirmarla y volver a la vers
   await ask('Actualiza la skill de guiones');
 
   const card = page.getByRole('region', { name: `Actualizar la skill «${NAME}» de Squai` });
-  await step('la tarjeta dice a quién alcanza, de qué versión a cuál y qué cambia', true, async () => {
+  await step('la tarjeta dice a quién alcanza', [true, true, false], async () => {
     const text = await card.innerText();
-    return ['Por confirmar', 'Solo afecta a Squai', 'Versión: 1 → 2', `Origen: ${LINK}`, 'Antes: PRIMERA', 'Después: SEGUNDA', 'referencias/cierres.md'].every((part) => text.includes(part));
+    return ['Por confirmar', 'Solo afecta a Squai', 'PRIMERA'].map((part) => text.includes(part));
   });
+  const whole = await openMore(card);
+  await step('aparte se lee de qué versión a cuál y qué cambia', true, async () => {
+    const text = await whole.innerText();
+    return ['Versión: 1 → 2', `Origen: ${LINK}`, 'Antes: PRIMERA', 'Después: SEGUNDA', 'referencias/cierres.md'].every((part) => text.includes(part));
+  });
+  await closeMore(whole);
   await capture(page, 'ciclo-de-skill-01-tarjeta');
 
   await card.getByRole('button', { name: 'Ver cambios' }).focus();
@@ -58,12 +64,12 @@ test('Comparar una actualización con el teclado, confirmarla y volver a la vers
   await contents.getByRole('button', { name: 'Cerrar el contenido' }).click();
 
   await card.getByRole('button', { name: 'Actualizar' }).click();
-  await step('dice qué versión quedó en uso', true, async () => (await card.innerText()).includes('Versión en uso: 2'));
+  await step('dice qué versión quedó en uso', true, async () => (await card.innerText()).includes('quedó en la versión 2'));
   assert.match(ctx.workspace.files('squai').read('skills', NAME) ?? '', /SEGUNDA/);
 
   await ask('Vuelve a la primera');
   const back = page.getByRole('region', { name: `Volver a la versión 1 de la skill «${NAME}» de Squai` });
   await back.getByRole('button', { name: 'Usar esta versión' }).click();
-  await step('queda como una versión nueva', true, async () => (await back.innerText()).includes('Versión en uso: 3'));
+  await step('queda como una versión nueva', true, async () => (await back.innerText()).includes('quedó en la versión 3'));
   assert.match(ctx.workspace.files('squai').read('skills', NAME) ?? '', /PRIMERA/);
 });

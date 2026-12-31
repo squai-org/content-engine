@@ -7,7 +7,7 @@ import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Item } from '../src/server/domain.ts';
 import { activate, reelProposal, useTool, videoAnswer } from './support.ts';
-import { openApp, options, step } from './web-support.ts';
+import { closeMore, openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -84,17 +84,17 @@ for (const [kind, { seed, label }] of Object.entries(KINDS)) {
       await press('Aprobar').focus();
       await page.keyboard.press('Enter');
     }
-    await step('aprobado, el guion y las tomas quedan a la vista para grabar', ['esperando-material', true, true, true, false], async () => [
-      item(id).status, await says('Falta material'), await says(reelProposal.script), await says(reelProposal.tomas), await says(LOOK.texto),
+    await step('aprobado, el guion y las tomas quedan a la vista para grabar', ['esperando-material', true, true, true], async () => [
+      item(id).status, await says('Falta material'), await says(reelProposal.script), await says(reelProposal.tomas),
     ]);
-    if (phone) await press('Ver propuesta').tap();
+    if (phone) await press('Ver más: Propuesta').tap();
     else {
-      await press('Ver propuesta').focus();
+      await press('Ver más: Propuesta').focus();
       await page.keyboard.press('Enter');
     }
-    await step('la propuesta aprobada se consulta ahí mismo', [true, 'true', true], async () => [
-      await says(LOOK.texto), await press('Ocultar propuesta').getAttribute('aria-expanded'), await fits(),
-    ]);
+    const whole = card.getByRole('dialog');
+    await step('la propuesta aprobada se consulta ahí mismo', [true, true], async () => [await whole.getByText(LOOK.texto, { exact: true }).isVisible(), await fits()]);
+    await closeMore(whole);
     await shot(page, `224-${kind}-02-grabando`);
 
     // La red se corta en la segunda parte: se dice, y reintentar sigue desde lo que ya llegó.

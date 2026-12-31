@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { Executor, ExecutorInput } from '../src/server/agents.ts';
 import { proposal, useTool } from './support.ts';
-import { closePiece, openApp, options, step } from './web-support.ts';
+import { closeMore, closePiece, openApp, openMore, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -43,7 +43,7 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await say('Dame una idea sobre inventario');
   await ctx.queue.work('chat');
-  await step('el encargo aparece en el hilo', ['Idea nueva', 'Espera turno · Empieza en un momento.'], async () => (await textOf(page, 'Idea nueva')()).slice(0, 2));
+  await step('el encargo aparece en el hilo', ['Idea nueva', 'Espera turno', 'Empieza en un momento.'], async () => (await textOf(page, 'Idea nueva')()).slice(0, 3));
   await ctx.queue.work('encargo');
   await step(
     'la pregunta llega sin recargar',
@@ -76,10 +76,13 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   await step('al recargar sigue ahí', true, async () => (await textOf(page, 'Idea nueva')())[1].startsWith('En curso'));
   release();
   await working;
-  await step('la idea trae qué usó y por qué', ['Contar una sola vez', 'Lista', 'Muestra el problema que pediste.', true, true], async () => {
-    const lines = await textOf(page, 'Contar una sola vez')();
-    return [...lines.slice(0, 3), lines.some((line) => /^Pieza en /.test(line)), lines.some((line) => /^Estrategia, versión \d+: Dice de qué habla el perfil$/.test(line))];
+  await step('la idea dice en qué va y por qué', ['Contar una sola vez', 'Lista', true, 'Muestra el problema que pediste.'], async () => {
+    const [title, badge, stage, why] = await textOf(page, 'Contar una sola vez')();
+    return [title, badge, /^Pieza en /.test(stage), why];
   });
+  const used = await openMore(card(page, 'Contar una sola vez'));
+  await step('aparte trae qué usó', true, async () => /^Estrategia, versión \d+: Dice de qué habla el perfil$/m.test(await used.innerText()));
+  await closeMore(used);
   await shot(page, '02-idea-claro');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot(page, '03-idea-oscuro');
@@ -110,7 +113,7 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   // La idea de antes ya está en la fila: sus textos van primero.
-  await step('se ejecuta una sola vez', ['Espera turno · Empieza cuando termine «Contar una sola vez».', 1], async () => [(await textOf(page, title)())[1], productions()]);
+  await step('se ejecuta una sola vez', ['Espera turno', 'Empieza cuando termine «Contar una sola vez».', 1], async () => [...(await textOf(page, title)()).slice(1, 3), productions()]);
 
   // Si la pieza cambia antes de confirmar, no se ejecuta y se explica.
   const other = ctx.store.createItem({ title: 'Pieza que cambia', format: 'post', profile_id: 'squai' });

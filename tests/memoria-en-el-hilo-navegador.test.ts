@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { useTool } from './support.ts';
-import { openApp, options, step } from './web-support.ts';
+import { closeMore, openApp, openMore, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -49,19 +49,26 @@ test('Un aprendizaje se guarda, se descarta o se promueve en su hilo y se ve en 
   const listed = (rule: string) => page.locator('.sq-consulta').getByText(rule).count();
 
   await say(WARM);
-  await step('la tarjeta dice la regla, de dónde sale, a qué llega y por qué', [true, true, true, true, true], async () => {
+  await step('la tarjeta dice la regla y a qué llega', [true, true, true], async () => {
     const shown = await text();
-    return [WARM, 'Origen: lo que pediste en el chat', 'Alcance: solo las piezas de Squai de formato carrusel', 'Motivo: Lo pidió la persona.', 'Por confirmar'].map((part) => shown.includes(part));
+    return [WARM, 'Alcance: solo las piezas de Squai de formato carrusel', 'Por confirmar'].map((part) => shown.includes(part));
   });
+  const whole = await openMore(card);
+  await step('aparte dice de dónde sale y por qué', [true, true], async () => {
+    const shown = await whole.innerText();
+    return ['Origen: lo que pediste en el chat', 'Motivo: Lo pidió la persona.'].map((part) => shown.includes(part));
+  });
+  await closeMore(whole);
   await shot(page, '01-propuesta-claro');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot(page, '02-propuesta-oscuro');
   await page.emulateMedia({ colorScheme: 'light' });
   await card.getByRole('button', { name: 'Guardar', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await step('al guardar queda confirmada y dice desde cuándo rige', [true, true, 0], async () => [
-    (await text()).includes('Confirmada'), (await text()).includes('Desde el siguiente encargo'), await card.getByRole('button').count(),
-  ]);
+  await step('al guardar queda confirmada', [true, 0], async () => [(await text()).includes('Confirmada'), await card.getByRole('button', { name: 'Guardar', exact: true }).count()]);
+  const kept = await openMore(card);
+  await step('aparte dice desde cuándo rige', true, async () => (await kept.innerText()).includes('Desde el siguiente encargo'));
+  await closeMore(kept);
   await page.reload();
   await step('al volver al hilo sigue confirmada, una sola vez', [true, 1], async () => [(await text()).includes('Confirmada'), await page.getByRole('region', { name: 'Guardar aprendizaje' }).count()]);
   await shot(page, '03-guardada');
@@ -117,7 +124,9 @@ test('Un aprendizaje se guarda, se descarta o se promueve en su hilo y se ve en 
     (await text()).includes('No se pudo guardar el aprendizaje.'), await save.isEnabled(),
   ]);
   await save.tap();
-  await step('dice en qué documento quedó', true, async () => (await text()).includes('Guardado en «Guía de voz y tono»'));
+  await step('queda confirmado en el documento', true, async () => (await text()).includes('Confirmada'));
+  const settled = await openMore(card);
+  await step('dice en qué documento quedó', true, async () => (await settled.innerText()).includes('Guardado en «Guía de voz y tono»'));
   assert.match(ctx.workspace.profile('squai').read('bases', 'voz-y-tono.md') ?? '', /Tono formal\.\n\n- Solo en piezas de formato carrusel: Usar frases cortas\.\n$/);
   assert.doesNotMatch(ctx.workspace.profile('lago').read('bases', 'voz-y-tono.md') ?? '', /frases cortas/);
 });

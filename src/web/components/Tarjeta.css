@@ -1,0 +1,205 @@
+/* La caja, que se queda mientras cambia lo de adentro. */
+.sq-tarjeta {
+  align-self: flex-start;
+  width: min(100%, 520px);
+  border-radius: var(--radio-28);
+  background: var(--material);
+  overflow-wrap: anywhere;
+}
+
+.sq-tarjeta p,
+.sq-tarjeta :is(h3, h4) {
+  margin: 0;
+}
+
+.sq-tarjeta p,
+.sq-tarjeta-boton .cuerpo {
+  color: var(--texto-2);
+}
+
+/* El título y en qué va; debajo, la miniatura con lo que se lee; al final, lo que se decide. */
+.sq-tarjeta-interior,
+.sq-tarjeta-boton,
+.sq-tarjeta-boton:hover:not(:disabled) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-12);
+  padding: var(--espacio-16) var(--espacio-24);
+}
+
+.sq-tarjeta-vista {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-12);
+}
+
+.sq-tarjeta-vista > .sq-tarjeta-lectura {
+  flex: 1;
+}
+
+.sq-tarjeta-vista > svg {
+  flex: none;
+}
+
+.sq-tarjeta-miniatura {
+  display: block;
+  flex: none;
+  align-self: flex-start;
+  width: 72px;
+  overflow: hidden;
+  border-radius: var(--radio-12);
+}
+
+.sq-tarjeta-miniatura > .sq-miniatura {
+  width: 100%;
+  border-radius: inherit;
+}
+
+.sq-tarjeta-miniatura > .sq-miniatura > :is(img, video) {
+  height: 56px;
+  aspect-ratio: auto;
+}
+
+.sq-tarjeta-mosaico {
+  display: grid;
+  place-items: center;
+  height: 56px;
+  background: var(--relleno-3);
+  color: var(--texto-2);
+}
+
+.sq-tarjeta-lectura {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Si no caben en una línea, la insignia baja y el título conserva su ancho. */
+.sq-tarjeta-titulo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--espacio-4) var(--espacio-12);
+}
+
+.sq-tarjeta-titulo > .titulo-3 {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--texto-1);
+}
+
+/* La insignia queda centrada con la primera línea del título. */
+.sq-tarjeta-titulo > .sq-insignia {
+  margin-top: var(--espacio-4);
+}
+
+.sq-tarjeta :is(.sq-tarjeta-frase, .sq-tarjeta-renglones h4) {
+  color: var(--texto-1);
+}
+
+.sq-tarjeta p.sq-tarjeta-error {
+  color: var(--error);
+}
+
+.sq-tarjeta-renglones {
+  display: grid;
+  gap: var(--espacio-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-tarjeta-renglones > li:has(> .sq-tarjeta-miniatura) {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--espacio-12);
+}
+
+.sq-tarjeta-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espacio-8);
+}
+
+.sq-tarjeta-acciones > .sq-ver-mas:not(:first-child) {
+  margin-left: var(--espacio-12);
+}
+
+.sq-tarjeta-aparte {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-12);
+  color: var(--texto-2);
+}
+
+.sq-tarjeta-aparte :is(p, h1, h2, h3, h4, ul, ol) {
+  margin: 0;
+}
+
+.sq-tarjeta-aparte :is(h1, h2, h3, h4) {
+  color: var(--texto-1);
+  font: 600 14px/20px var(--font-texto);
+}
+
+.sq-tarjeta-aparte :is(ul, ol) {
+  padding-left: var(--espacio-24);
+}
+
+/* Tarjeta clicable del kit: toda la superficie abre y no tiene botones adentro. */
+.sq-tarjeta-boton,
+.sq-tarjeta-boton:hover:not(:disabled) {
+  position: relative;
+  width: 100%;
+  height: auto;
+  border: 0;
+  border-radius: inherit;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  background: none;
+  color: var(--texto-2);
+  text-align: left;
+  white-space: normal;
+  isolation: isolate;
+}
+
+.sq-tarjeta-boton::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--texto-1);
+  content: '';
+  opacity: 0;
+}
+
+.sq-tarjeta-boton:hover::after,
+.sq-tarjeta-abierta::after {
+  opacity: var(--capa-hover);
+}
+
+.sq-tarjeta-boton:active::after {
+  opacity: var(--capa-presionado);
+}
+
+/* Con el teclado, el foco del kit invierte la superficie: lo que va adentro toma su color. */
+.sq-tarjeta-boton:focus-visible,
+.sq-tarjeta-boton:focus-visible:hover:not(:disabled) {
+  background: var(--texto-1);
+  color: var(--fondo-base);
+}
+
+.sq-tarjeta-boton:focus-visible :is(span, svg) {
+  color: inherit;
+}
+
+@media (max-width: 600px) {
+  .sq-tarjeta-interior,
+  .sq-tarjeta-boton,
+  .sq-tarjeta-boton:hover:not(:disabled) {
+    padding-inline: var(--espacio-16);
+  }
+}

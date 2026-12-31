@@ -1,16 +1,11 @@
-/* Lo que alguien está haciendo: su línea de avance y su tarjeta. El Progreso de la IA es el de `Actividad.css`. */
+/* Lo que alguien está haciendo: su línea de avance. El Progreso de la IA es el de `Actividad.css`. */
 .sq-avance {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--espacio-8);
 }
 
-.sq-curso-marco {
-  align-self: flex-start;
-  width: min(100%, 480px);
-}
-
-/* Tarjeta clicable del kit, en una sola línea. */
+/* Fila clicable del kit, en una sola línea. */
 .sq-curso,
 .sq-curso:hover {
   position: relative;
@@ -33,8 +28,7 @@
   white-space: normal;
 }
 
-.sq-curso:hover,
-.sq-curso-abierta {
+.sq-curso:hover {
   background: var(--relleno-2);
 }
 

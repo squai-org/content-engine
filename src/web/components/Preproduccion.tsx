@@ -1,15 +1,14 @@
 import { type ReactNode, useRef, useState } from 'react';
 import { api, type Card, uploadMaterial } from '../api.ts';
-import { opening } from '../writing.ts';
 import './Adjuntos.css';
 import { Boton } from './Boton.tsx';
 import './CargaVideo.css';
 import { useEnvio } from './Destinos.tsx';
 import { useGrabacion } from './Grabacion.tsx';
-import { Insignia, type Tono } from './Insignia.tsx';
-import './Preproduccion.css';
-import { Recorte } from './Recorte.tsx';
+import type { Tono } from './Insignia.tsx';
+import { Mosaico, Tarjeta } from './Tarjeta.tsx';
 import type { OpenPiece } from './Tarjetas.tsx';
+import { Miniatura } from './Trabajo.tsx';
 
 type Preproduction = Extract<Card, { type: 'preproduccion' }>;
 
@@ -44,13 +43,6 @@ function materialNote({ status, material }: Preproduction): string | null {
 /** Cómo se nombra su tarjeta para quien no la ve. */
 export const preproductionLabel = ({ piece }: Pick<Preproduction, 'piece'>) => `Guion y propuesta de «${piece.title}»`;
 
-const Part = ({ title, children }: { title: string; children: string }) => (
-  <div className="sq-preproduccion-parte">
-    <h4 className="etiqueta">{title}</h4>
-    <Recorte text={children} start={opening(children, 4)} what={title} />
-  </div>
-);
-
 type Props = { card: Preproduction; profile: string; onOpen: OpenPiece; onDone: () => void };
 
 /** El guion y la propuesta de un video, con su única aprobación, y lo que quedó. Mientras alguien trabaja en él, el hilo muestra su `TarjetaDeTrabajo`. */
@@ -61,8 +53,6 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
   /** La voz que se está subiendo o la que no se pudo subir, para reintentarla sin elegirla otra vez. */
   const [audio, setAudio] = useState<{ file: File; error: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  /** Mientras se graba manda el guion; la propuesta aprobada queda a un toque. */
-  const [consulting, setConsulting] = useState(false);
   const sending = useEnvio(status === 'lista' ? piece : null, onOpen, onDone);
   const recording = useGrabacion(profile, piece.id, onDone);
   const path = `/profiles/${profile}/preproductions/${piece.id}`;
@@ -97,7 +87,6 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
   const wantsVoice = missing === 'voz';
   const wantsVideo = missing === 'video';
   const note = materialNote(card);
-  const [word, tone] = BADGE[status];
   const open = (label: string, main = false) => (
     <Boton tone={main ? 'neutro' : 'texto'} onClick={() => onOpen(piece.id, copy)}>
       {label}
@@ -109,23 +98,45 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
     </Boton>
   );
 
+  /** Lo que se aprueba, y después se lee al grabar: una línea de cada cosa y lo demás aparte. */
+  const items = reading
+    ? [
+        ...(guion ? [{ title: 'Guion', text: guion }] : []),
+        ...(tomas ? [{ title: 'Tomas', text: tomas }] : []),
+        ...(parts.length
+          ? [{ title: 'Propuesta', text: parts[0].texto, full: parts.map(({ titulo, texto }) => `### ${titulo}\n\n${texto}`).join('\n\n') }]
+          : []),
+      ]
+    : [];
   return (
-    <>
-      <div className="sq-tarjeta-titulo">
-        <h3 className="titulo-3">{piece.title}</h3>
-        <Insignia tone={tone}>{word}</Insignia>
-      </div>
-      {KIND[kind] && <p className="nota">{KIND[kind]}</p>}
-      {status === 'lista' && <p className="cuerpo">El video está hecho con el guion y la propuesta que aprobaste.</p>}
+    <Tarjeta
+      title={piece.title}
+      badge={BADGE[status]}
+      thumb={piece.image ? <Miniatura image={piece.image} /> : <Mosaico icon="video" />}
+      text={KIND[kind]}
+      notes={note ? [note] : []}
+      items={items}
+      error={failure || error}
+      actions={
+        <>
+          {sending?.button}
+          {deciding && (
+            <Boton tone="principal" disabled={busy} onClick={() => act('approve')}>
+              {material && !material.ready ? 'Aprobar' : 'Aprobar y producir'}
+            </Boton>
+          )}
+          {status === 'fallo' && (
+            <Boton tone="principal" disabled={busy} onClick={() => act('retry')}>
+              Reintentar
+            </Boton>
+          )}
+          {wantsVoice && uploading(!deciding)}
+          {wantsVideo && recording.button(!deciding)}
+          {!(deciding && (wantsVoice || wantsVideo)) && open(status === 'lista' || copy ? 'Revisar video' : 'Ver detalle', status === 'lista' && !sending?.button)}
+        </>
+      }
+    >
       {sending?.rows}
-      {reading && (
-        <div className="sq-preproduccion">
-          {guion && <Part title="Guion">{guion}</Part>}
-          {tomas && <Part title="Tomas">{tomas}</Part>}
-          {(deciding || consulting) && parts.map(({ titulo, texto }, index) => <Part key={index} title={titulo}>{texto}</Part>)}
-        </div>
-      )}
-      {note && <p className="cuerpo">{note}</p>}
       {wantsVoice && (
         <input
           ref={input}
@@ -158,32 +169,6 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
         </div>
       )}
       {recording.progress(wantsVideo)}
-      {(failure || error) && (
-        <p className="sq-tarjeta-error cuerpo" role="alert">
-          {failure || error}
-        </p>
-      )}
-      <div className="sq-tarjeta-acciones">
-        {sending?.button}
-        {deciding && (
-          <Boton tone="principal" disabled={busy} onClick={() => act('approve')}>
-            {material && !material.ready ? 'Aprobar' : 'Aprobar y producir'}
-          </Boton>
-        )}
-        {status === 'fallo' && (
-          <Boton tone="principal" disabled={busy} onClick={() => act('retry')}>
-            Reintentar
-          </Boton>
-        )}
-        {wantsVoice && uploading(!deciding)}
-        {wantsVideo && recording.button(!deciding)}
-        {status === 'esperando' && parts.length > 0 && (
-          <Boton tone="texto" aria-expanded={consulting} onClick={() => setConsulting(!consulting)}>
-            {consulting ? 'Ocultar propuesta' : 'Ver propuesta'}
-          </Boton>
-        )}
-        {!(deciding && (wantsVoice || wantsVideo)) && open(status === 'lista' || copy ? 'Revisar video' : 'Ver detalle', status === 'lista' && !sending?.button)}
-      </div>
-    </>
+    </Tarjeta>
   );
 }
