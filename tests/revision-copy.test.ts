@@ -148,8 +148,8 @@ test('una corrección cambia un solo canal, conserva la base y se puede volver a
   assert.deepEqual(texts(corrected), [[1, BASE, null], [2, 'Otra apertura.\n\nUn tablero lo mostró.', 1]]);
   assert.deepEqual([of(corrected, 'squai').copy_version, of(corrected, 'ana')], [2, ana]);
 
-  await api('POST', `items/${id}/publications/squai/linkedin/versions/1/restore`, { expected: of(corrected, 'squai').revision - 1 }, 409);
-  await api('POST', `items/${id}/publications/squai/linkedin/versions/1/restore`, { expected: of(corrected, 'squai').revision });
+  await api('POST', `items/${id}/publications/squai/linkedin/versions/1/restore`, { revision: of(corrected, 'squai').revision - 1 }, 409);
+  await api('POST', `items/${id}/publications/squai/linkedin/versions/1/restore`, { revision: of(corrected, 'squai').revision });
   const back = await piece(id);
   assert.deepEqual([of(back, 'squai').copy, of(back, 'squai').copy_version, texts(back).length], [BASE, 1, 2]);
   assert.deepEqual(of(back, 'ana'), ana);

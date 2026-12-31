@@ -43,7 +43,7 @@ async function scene() {
   };
   const piece = (): Promise<ItemView> => api('GET', `items/${id}`);
   const of = async (profile = 'squai') => (await piece()).publications!.find((entry) => entry.profile_id === profile) as Publication;
-  const edit = (text: object, expected: number, status = 200) => api('PATCH', `items/${id}/${CHANNEL}`, { ...text, expected }, status);
+  const edit = (text: object, revision: number, status = 200) => api('PATCH', `items/${id}/${CHANNEL}`, { ...text, revision }, status);
   const say = async (name: string, args: Record<string, unknown>) => {
     turn = { name, args };
     const thread = (await api('POST', 'profiles/squai/conversations', { text: 'Más corto', key: crypto.randomUUID(), refs: [] }, 201)) as ConversationView;
@@ -78,8 +78,11 @@ test('una ventana que se quedó atrás no pisa lo que escribió la otra, aunque 
 
 test('la API pide la revisión que se veía; repetir una escritura que ya entró no es un conflicto', async () => {
   const { api, id, edit, of } = await scene();
-  await api('PATCH', `items/${id}/${CHANNEL}`, { copy: 'Sin decir qué veía' }, 400);
   const { revision } = await of();
+  // Una ventana abierta desde antes no la manda, o al volver a una versión manda el número de la que veía: se le pide recargar.
+  const old = await api('PATCH', `items/${id}/${CHANNEL}`, { copy: 'Sin decir qué veía' }, 400);
+  assert.match(old.error, /recarga la página/);
+  assert.deepEqual(await api('POST', `items/${id}/${CHANNEL}/versions/1/restore`, { expected: revision }, 400), old);
   await edit({ copy: 'Una vez' }, revision);
   const saved = await of();
   await edit({ copy: 'Una vez' }, revision);
@@ -99,7 +102,7 @@ test('un canal no genera conflictos en el otro', async () => {
   const { revision } = await of('ana');
   await edit({ copy: 'Squai' }, (await of()).revision);
   assert.equal((await of('ana')).revision, revision);
-  await api('PATCH', `items/${id}/publications/ana/linkedin`, { copy: 'Ana', expected: revision });
+  await api('PATCH', `items/${id}/publications/ana/linkedin`, { copy: 'Ana', revision });
   assert.equal((await of('ana')).copy, 'Ana');
 });
 
@@ -112,7 +115,7 @@ test('aprobar, volver a una versión y quitar y volver a poner el canal cambian 
   assert.match(error, /cambió/);
   const approved = await of();
   assert.deepEqual([approved.copy, approved.withdrawn], ['Mío', false]);
-  const restore = (expected: unknown, status: number) => api('POST', `items/${id}/${CHANNEL}/versions/1/restore`, { expected }, status);
+  const restore = (revision: unknown, status: number) => api('POST', `items/${id}/${CHANNEL}/versions/1/restore`, { revision }, status);
   await restore(undefined, 400);
   await restore(old.revision, 409);
   await restore(approved.revision, 200);
@@ -121,6 +124,89 @@ test('aprobar, volver a una versión y quitar y volver a poner el canal cambian 
   await api('DELETE', `items/${id}/${CHANNEL}`);
   await api('PUT', `items/${id}/${CHANNEL}`);
   assert.ok((await of()).revision > restored.revision, 'un canal que vuelve no repite una revisión');
+});
+
+/** Dos canales aprobados, y cómo llevar la pieza de un estado a otro por la API. */
+async function approved() {
+  const env = await scene();
+  const { api, id, ctx, clock } = env;
+  const at = '2099-01-01T10:00:00.000Z';
+  const approve = async () => api('POST', `items/${id}/schedule`, { at, seen: (await api('GET', `items/${id}/output`)).seen });
+  const giveBack = () => api('PATCH', `items/${id}`, { status: 'revision' });
+  const publish = async () => {
+    clock.set(at);
+    for (const profile of ['squai', 'ana']) ctx.store.saveChannel(profile, 'linkedin', { ...linkedinAccount(ctx.now()), ...(profile === 'ana' && { accountId: 'ana' }) });
+    await lifecycle.publishDue(ctx);
+  };
+  await approve();
+  return { ...env, approve, giveBack, publish };
+}
+
+test('devolver la pieza a revisión y aprobarla otra vez cambia la revisión, aunque el texto sea el mismo', async () => {
+  const { approve, giveBack, edit, of, piece } = await approved();
+  const first = await of();
+  await giveBack();
+  const returned = await of();
+  await edit({ copy: 'Creía que estaba aprobada' }, first.revision, 409);
+  await approve();
+  await edit({ copy: 'No vi que se aprobó' }, returned.revision, 409);
+  const now = await of();
+  assert.deepEqual([now.copy, now.withdrawn, (await piece()).status], [BASE, false, 'aprobada']);
+  await edit({ copy: 'Lo cambio aunque esté aprobada' }, now.revision);
+});
+
+test('si la pieza se aprueba mientras corrige el agente, lo aprobado sigue en uso y aprobado', async () => {
+  const { approve, giveBack, correct, of, piece, ctx } = await approved();
+  await giveBack();
+  await correct();
+  await approve();
+  await ctx.queue.work('encargo');
+  const now = await of();
+  assert.deepEqual([now.copy, now.withdrawn, (await piece()).status], [BASE, false, 'aprobada']);
+  assert.deepEqual(versions(await piece()).at(-1), [2, 'Lo del agente', 'Fuente del agente', 'agente']);
+});
+
+test('reintentar un envío que falló cambia la revisión: una ventana que lo veía fallido no lo retira', async () => {
+  const { publish, edit, of, piece, api, id, linkedin } = await approved();
+  linkedin.failure = 'LinkedIn no lo recibió';
+  await publish();
+  const failed = await of();
+  assert.deepEqual([failed.status, (await piece()).status], ['error', 'error']);
+  await api('POST', `items/${id}/${CHANNEL}/retry`);
+  await edit({ copy: 'Lo veía fallido' }, failed.revision, 409);
+  const now = await of();
+  assert.deepEqual([now.copy, now.withdrawn, now.status], [BASE, false, 'programada']);
+});
+
+test('reintentar el segundo canal que falló también cambia su revisión, aunque la pieza ya esté aprobada por el primero', async () => {
+  const { publish, edit, of, piece, api, id, linkedin } = await approved();
+  linkedin.failure = 'LinkedIn no lo recibió';
+  await publish();
+  await api('POST', `items/${id}/publications/ana/linkedin/retry`);
+  const [failed, first] = [await of(), await of('ana')];
+  assert.deepEqual([failed.status, first.status, (await piece()).status], ['error', 'programada', 'aprobada']);
+  await api('POST', `items/${id}/${CHANNEL}/retry`);
+  await edit({ copy: 'Lo veía fallido' }, failed.revision, 409);
+  assert.deepEqual([(await of()).copy, (await of()).withdrawn, (await of('ana')).revision], [BASE, false, first.revision]);
+});
+
+test('lo que le pasa a un canal aprobado no cambia la revisión del otro si su aprobación sigue igual', async () => {
+  const { edit, of, api, id, piece } = await approved();
+  await edit({ copy: 'Squai' }, (await of()).revision);
+  const { revision } = await of();
+  // Al quedarse sin destinos aprobados la pieza vuelve a revisión, pero el de Squai ya no lo estaba.
+  await api('PATCH', `items/${id}/publications/ana/linkedin`, { copy: 'Ana', revision: (await of('ana')).revision });
+  assert.equal((await piece()).status, 'revision');
+  assert.equal((await of()).revision, revision);
+
+  // Publicar un canal no toca al que espera su cuenta.
+  const other = await approved();
+  other.clock.set('2099-01-01T10:00:00.000Z');
+  other.ctx.store.saveChannel('squai', 'linkedin', linkedinAccount(other.ctx.now()));
+  const waiting = await other.of('ana');
+  await lifecycle.publishDue(other.ctx);
+  assert.deepEqual([(await other.of()).status, (await other.of('ana')).status, (await other.piece()).status], ['publicada', 'esperando-reconexion', 'aprobada']);
+  assert.equal((await other.of('ana')).revision, waiting.revision);
 });
 
 test('una propuesta de volver a una versión no vale si el texto se reescribió después, sin cambiar de número', async () => {
@@ -211,7 +297,7 @@ test('cada ventana se entera en orden de lo que cambia en su perfil, sin que el 
   lifecycle.editPublication(ctx, other, 'ana', 'linkedin', { copy: 'Otro secreto' });
   await edit({ copy: 'Confidencial uno' }, (await of()).revision);
   await edit({ first_comment: 'Confidencial dos' }, (await of()).revision);
-  await api('PATCH', `items/${id}/publications/ana/linkedin`, { copy: 'Confidencial tres', expected: (await of('ana')).revision });
+  await api('PATCH', `items/${id}/publications/ana/linkedin`, { copy: 'Confidencial tres', revision: (await of('ana')).revision });
   const changes = await window.take(3);
   assert.deepEqual(changes.map(({ event, data }) => [event, JSON.parse(data)]), [
     ['message', { item: id, channel: 'squai/linkedin' }], ['message', { item: id, channel: 'squai/linkedin' }], ['message', { item: id, channel: 'ana/linkedin' }],

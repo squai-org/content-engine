@@ -75,7 +75,7 @@ export function useCopyDrafts(item: string, publication: Publication, onSaved: (
       if (isStale(draft, field, now.current.publication)) throw new Error('Hay un borrador tuyo sin guardar en este canal. Decide qué hacer con él.');
       setSaving(true);
       try {
-        const saved = await api<ItemView>(`/items/${item}/publications/${channelId(publication)}`, 'PATCH', { [field]: draft.text, expected: draft.base, keep: draft.keep });
+        const saved = await api<ItemView>(`/items/${item}/publications/${channelId(publication)}`, 'PATCH', { [field]: draft.text, revision: draft.base, keep: draft.keep });
         const written = saved.publications?.find((entry) => channelId(entry) === channelId(publication));
         const next: Drafts = {};
         for (const [name, other] of Object.entries(now.current.drafts) as [CopyField, CopyDraft][]) {

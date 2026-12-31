@@ -68,7 +68,7 @@ import { register as registerResources } from './routes/resources.ts';
 import { register as registerEditorial } from './routes/editorial.ts';
 import { register as registerLibrary } from './routes/library.ts';
 import { register as registerReports } from './routes/reports.ts';
-import { existingProfile, expectedRevision, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
+import { existingProfile, seenRevision, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
 import { previewDesign, register as registerTemplates } from './routes/templates.ts';
 import { isDesign } from './plantillas.ts';
 import { EFFECTS_DIR, isKind, type Kind } from './workspace.ts';
@@ -499,7 +499,7 @@ export function createApp(ctx: Context): Hono {
     for (const field of ['copy', 'first_comment'] as const) {
       if (typeof body[field] === 'string') text[field] = body[field] as string;
     }
-    return c.json(withChannels(lifecycle.editPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c), text, expectedRevision(body), body.keep === true)));
+    return c.json(withChannels(lifecycle.editPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c), text, seenRevision(body), body.keep === true)));
   });
 
   app.patch('/api/items/:id', async (c) => {

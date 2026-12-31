@@ -465,7 +465,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
 
   const [word, tone] = working && status !== 'publicando' ? (['En curso', 'acento'] as const) : waited ? ([`Falta ${materialOf(item).name.replace(/^la /, 'tu ')}`, 'advertencia'] as const) : (deliveryBadge(status, item.active_channels) ?? STATE[status]);
   const primary = working ? null : !inUse && !sent ? (
-    <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/versions/${shown.number}/restore`, 'POST', { expected: publication?.revision }))}>
+    <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/versions/${shown.number}/restore`, 'POST', { revision: publication?.revision }))}>
       Usar esta versión
     </Boton>
   ) : oldLook ? (

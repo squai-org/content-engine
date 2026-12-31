@@ -21,16 +21,29 @@ CREATE INDEX IF NOT EXISTS copy_changes_owner ON copy_changes (owner, id);
 /** Lo que cambia la revisión: el texto en uso y si está aprobado, para qué salida y qué cuenta. */
 const WATCHED = ['copy', 'first_comment', 'copy_version', 'withdrawn', 'assets', 'approved_account'];
 
-/** Anota el cambio de un canal. De una pieza que se está borrando no queda nada que anotar. */
-const note = (row: 'NEW' | 'OLD') => `
-  INSERT INTO copy_changes (owner, item_id, profile_id, network)
-    SELECT profile_id, id, ${row}.profile_id, ${row}.network FROM items WHERE id = ${row}.item_id;
-  DELETE FROM copy_changes WHERE id <= (SELECT MAX(id) FROM copy_changes) - ${KEEP};`;
+/** Reintentar un envío que falló es aprobarlo otra vez, también si la pieza ya estaba aprobada por otro canal. */
+const RETRIED = "(OLD.status = 'error' AND NEW.status = 'programada')";
 
-/** La revisión es el número del cambio: nunca se repite, tampoco si el canal se quita y vuelve. */
-const revise = `
-  UPDATE publications SET revision = (SELECT MAX(id) FROM copy_changes)
-    WHERE item_id = NEW.item_id AND profile_id = NEW.profile_id AND network = NEW.network;`;
+const prune = `DELETE FROM copy_changes WHERE id <= (SELECT MAX(id) FROM copy_changes) - ${KEEP};`;
+
+/**
+ * Anota el cambio de los canales que cumplen `where` y les pone su número como revisión: nunca se repite, tampoco si el
+ * canal se quita y vuelve.
+ */
+const revise = (where: string) => `
+  INSERT INTO copy_changes (owner, item_id, profile_id, network)
+    SELECT items.profile_id, items.id, publications.profile_id, publications.network FROM publications JOIN items ON items.id = publications.item_id WHERE ${where};
+  UPDATE publications SET revision = COALESCE((SELECT MAX(id) FROM copy_changes AS change
+    WHERE change.item_id = publications.item_id AND change.profile_id = publications.profile_id AND change.network = publications.network), revision)
+    WHERE ${where};
+  ${prune}`;
+
+const SAME = 'publications.item_id = NEW.item_id AND publications.profile_id = NEW.profile_id AND publications.network = NEW.network';
+
+/** La aprobación también está en el estado de la pieza. Mientras publica un canal, los demás siguen aprobados. */
+const approved = (row: 'NEW' | 'OLD') => `(${row}.status IN ('aprobada', 'publicando'))`;
+/** Los canales que salen, o dejan de salir, cuando la pieza se aprueba o deja de estarlo: ni los retirados, ni los que ya salieron o fallaron. */
+const AFFECTED = "publications.item_id = NEW.id AND publications.withdrawn = 0 AND publications.status IN ('programada', 'esperando-reconexion')";
 
 /** Con las columnas de `publications` ya completas. Se rehacen al abrir, por si cambió lo que miran. */
 export function watchCopies(db: DatabaseSync): void {
@@ -38,10 +51,17 @@ export function watchCopies(db: DatabaseSync): void {
 DROP TRIGGER IF EXISTS copy_added;
 DROP TRIGGER IF EXISTS copy_changed;
 DROP TRIGGER IF EXISTS copy_removed;
-CREATE TRIGGER copy_added AFTER INSERT ON publications BEGIN ${note('NEW')} ${revise} END;
-CREATE TRIGGER copy_changed AFTER UPDATE OF ${WATCHED.join(', ')} ON publications
-  WHEN ${WATCHED.map((column) => `OLD.${column} IS NOT NEW.${column}`).join(' OR ')} BEGIN ${note('NEW')} ${revise} END;
-CREATE TRIGGER copy_removed AFTER DELETE ON publications BEGIN ${note('OLD')} END;
+DROP TRIGGER IF EXISTS copy_approved;
+CREATE TRIGGER copy_added AFTER INSERT ON publications BEGIN ${revise(SAME)} END;
+CREATE TRIGGER copy_changed AFTER UPDATE OF ${WATCHED.join(', ')}, status ON publications
+  WHEN ${WATCHED.map((column) => `OLD.${column} IS NOT NEW.${column}`).join(' OR ')} OR ${RETRIED} BEGIN ${revise(SAME)} END;
+CREATE TRIGGER copy_approved AFTER UPDATE OF status ON items
+  WHEN ${approved('OLD')} <> ${approved('NEW')} BEGIN ${revise(AFFECTED)} END;
+-- De una pieza que se está borrando no queda nada que anotar.
+CREATE TRIGGER copy_removed AFTER DELETE ON publications BEGIN
+  INSERT INTO copy_changes (owner, item_id, profile_id, network)
+    SELECT profile_id, id, OLD.profile_id, OLD.network FROM items WHERE id = OLD.item_id;
+  ${prune} END;
 `);
 }
 

@@ -8,8 +8,8 @@ Lo que la persona sigue escribiendo va a la misma versión, así que el número 
 
 ## Decisión
 
-- **Cada canal de una pieza tiene una revisión**, aparte del número de versión. Cambia cada vez que cambia el texto en uso, el primer comentario, la versión o la aprobación, y nunca se repite, tampoco si el canal se quita y vuelve. La lleva la base de datos con disparadores: ninguna entrada puede cambiar un texto sin cambiarla.
-- **La API pide la revisión que se veía** (`expected`) para escribir un texto o volver a una versión. Si ya es otra responde 409 y no escribe. Se comprueba y se guarda en la misma transacción. Repetir una escritura que ya entró no es un conflicto.
+- **Cada canal de una pieza tiene una revisión**, aparte del número de versión. Cambia cada vez que cambia el texto en uso, el primer comentario, la versión o la aprobación, y nunca se repite, tampoco si el canal se quita y vuelve. La aprobación incluye el estado de la pieza: devolverla a revisión, aprobarla otra vez o reintentar un envío cambia la de los canales que salen o dejan de salir con ella, y no la de los demás. La lleva la base de datos con disparadores: ninguna entrada puede cambiar un texto sin cambiarla.
+- **La API pide la revisión que se veía** (`revision`) para escribir un texto o volver a una versión. Si ya es otra responde 409 y no escribe. Se comprueba y se guarda en la misma transacción. Repetir una escritura que ya entró no es un conflicto.
 - **Una corrección delegada guarda la revisión del momento en que se pidió.** Si al terminar es otra, lo que escribió el agente queda como otra versión, sin ponerse en uso.
 - **El número de revisión es el del cambio** en un registro por orden. `GET /api/profiles/:id/changes` lo entrega por SSE a las ventanas del perfil, con ese número como cursor. Un aviso solo dice qué pieza y qué canal: el texto se lee aparte. Si el cursor ya no se puede seguir, pide releer. La conexión dura cinco minutos y se vuelve a abrir, y ahí se comprueban otra vez la sesión y el perfil.
 - **El borrador es de la ventana.** Lo escrito se conserva en la pestaña, también al recargar, con la revisión de la que partió. Si el canal cambió, la persona lo compara, lo copia, lo descarta o lo guarda sobre lo actual. En ese caso lo que estaba en uso queda como otra versión.
@@ -26,4 +26,5 @@ Lo que la persona sigue escribiendo va a la misma versión, así que el número 
 - Se guardan los últimos 1000 cambios. Quien se quedó más atrás vuelve a leer la pieza.
 - La pieza se sigue pidiendo cada pocos segundos: si un proxy corta los avisos, solo tarda más.
 - Cerrar la pestaña con un borrador sin resolver lo pierde, igual que un borrador del chat.
+- Una ventana abierta desde antes de este cambio no manda la revisión: se le pide recargar.
 - Lo que se encargó antes de este cambio se sigue comparando por número de versión.

@@ -362,7 +362,7 @@ export function withOpenSkills(input: Pick<ExecutorInput, 'prompt' | 'cwd'>): st
 
 /** El texto de un canal como lo manda quien ve lo que hay ahora. */
 export function seeing({ store }: Pick<Context, 'store'>, item: string, channel: string, text: Partial<CopyText>) {
-  return { ...text, expected: store.listPublications(item).find((entry) => channelId(entry) === channel)?.revision ?? 0 };
+  return { ...text, revision: store.listPublications(item).find((entry) => channelId(entry) === channel)?.revision ?? 0 };
 }
 
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {
