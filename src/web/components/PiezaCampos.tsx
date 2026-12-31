@@ -48,7 +48,7 @@ export function CamposDePieza({ item, guardado, onSave, onFormat }: Props) {
         <Campo
           label="Duración objetivo, en segundos"
           numeric
-          help={`De ${range.min} a ${range.max}. Vacía, la decide el productor.`}
+          help={`Escribe de ${range.min} a ${range.max}, o déjala vacía y la decide el productor.`}
           value={target === null || target === undefined ? '' : String(target).replace('.', ',')}
           disabled={locked}
           guardado={guardado}
@@ -60,7 +60,7 @@ export function CamposDePieza({ item, guardado, onSave, onFormat }: Props) {
         />
       )}
       {recordsVideo(item) && (
-        <Campo kind="corto" label="Qué no tapar" help="Los rostros se protegen siempre." placeholder="La taza, la pantalla del portátil" value={item.keep_visible} disabled={locked} guardado={guardado} onSave={(keep_visible) => onSave({ keep_visible })} />
+        <Campo kind="corto" label="Qué no tapar" help="Protege siempre los rostros, aunque no los escribas." placeholder="La taza, la pantalla del portátil" value={item.keep_visible} disabled={locked} guardado={guardado} onSave={(keep_visible) => onSave({ keep_visible })} />
       )}
     </>
   );

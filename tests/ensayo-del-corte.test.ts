@@ -128,7 +128,9 @@ test('V2 pasa a la raíz con sus datos, publica una vez y vuelve a /v2 sin perde
   const cookie = await login(app.app);
   assert.match(cookie, /^ce_session=/);
   assert.equal(((await (await app.call('GET', `/api/profiles/acme/conversations/${thread}`, cookie)).json()) as { messages: unknown[] }).messages.length, 2, 'el hilo sigue');
-  assert.deepEqual(await (await app.app.request('/api/health')).json(), { ok: true, busy: false }, 'la salud de la raíz');
+  assert.deepEqual(await (await app.app.request('/api/health')).json(), {
+    ok: true, busy: false, base: '/', commit: 'testsha',
+  }, 'la salud de la raíz');
   const back = await app.call('GET', '/api/connections/instagram/callback?error=denied', cookie);
   assert.match(back.headers.get('location') ?? '', /^\/\?conexion=error/, 'la vuelta de una red cae en la raíz');
   const [image] = app.store.getItem(ids['acme-revision'])?.assets ?? [];

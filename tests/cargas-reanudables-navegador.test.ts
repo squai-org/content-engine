@@ -96,7 +96,7 @@ test('Video en partes: se corta, sigue desde lo confirmado y queda una sola copi
     cut = true;
     await page.goto(`${origin}/?vista=calendario`);
     const input = () => page.locator('input[type=file][accept^=".mp4"]');
-    await page.getByRole('button', { name: 'Desde video' }).waitFor();
+    await page.getByRole('button', { name: 'Crear', exact: true }).waitFor();
     await input().setInputFiles(file);
     await page.getByRole('alert').getByText('Se cortó la conexión.').waitFor();
     await page.getByRole('progressbar', { name: 'Carga de toma.mp4' }).waitFor();
@@ -105,7 +105,7 @@ test('Video en partes: se corta, sigue desde lo confirmado y queda una sola copi
     await shot('carga-cortada-claro');
     await page.reload();
     cut = false;
-    await page.getByRole('button', { name: 'Desde video' }).waitFor();
+    await page.getByRole('button', { name: 'Crear', exact: true }).waitFor();
     await input().setInputFiles(file);
     await page.getByRole('dialog').waitFor();
     assert.deepEqual(sent, [0, 1, 2]);
@@ -139,7 +139,7 @@ test('Video en partes: se corta, sigue desde lo confirmado y queda una sola copi
 
   await step('móvil, oscuro y tacto', 'el aviso cabe en el ancho y sus botones miden 44 px', async () => {
     cut = true;
-    await page.getByRole('button', { name: 'Desde video' }).waitFor();
+    await page.getByRole('button', { name: 'Crear', exact: true }).waitFor();
     await page.locator('input[type=file][accept^=".mp4"]').setInputFiles(file);
     await page.getByRole('button', { name: 'Reintentar', exact: true }).waitFor();
     await shot('carga-movil-oscuro');

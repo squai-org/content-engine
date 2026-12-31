@@ -55,7 +55,13 @@ test('Un componente propuesto en el chat se ve aislado antes de confirmarlo', op
 
   await step('la vista previa muestra el componente', 'Hasta pronto', () => preview().locator('#visto').innerText());
   await step('el código del componente no llega a la app', 'aislado', () => preview().locator('#fuga').innerText());
-  await step('la tarjeta dice origen y versión', true, async () => /Origen: nuevo[\s\S]*Versión: 1/.test(await card().innerText()));
+  await step('la tarjeta dice que es nuevo, sin su código', [true, false], async () => {
+    const text = await card().innerText();
+    return [text.includes('Componente nuevo'), text.includes('<')];
+  });
+  await card().getByRole('button', { name: 'Ver cambios' }).click();
+  await step('al abrirla dice origen y versión', true, async () => /Origen: nuevo[\s\S]*Versión: 1/.test(await page.getByRole('dialog').innerText()));
+  await page.keyboard.press('Escape');
   await shot(page, '01-componente-claro');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot(page, '02-componente-oscuro');

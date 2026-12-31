@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ToggleEvent, useEffect, useId, useRef, useState } from 'react';
 import { isTime } from '../api.ts';
 import { Boton } from './Boton.tsx';
+import { Etiqueta, helpId } from './Etiqueta.tsx';
 import { Icono } from './Icono.tsx';
 import { fit } from './Selector.tsx';
 import './SelectorHora.css';
@@ -53,7 +54,9 @@ export function SelectorHora({ label, value, onChange, onInvalid, disabled, comp
   const parsed = read(draft);
   const invalid = parsed === undefined || (required && parsed === null);
   const parts = parsed?.split(':');
-  const format = zone ? `HH:MM · ${zone}` : 'HH:MM';
+  const help = zone ? `Escribe la hora como HH:MM, en la zona ${zone}.` : 'Escribe la hora como HH:MM.';
+  /** El control que lleva la ayuda en su etiqueta: sin etiqueta a la vista, la hora que se escribe en el cuadro. */
+  const helped = helpId(`${id}-${compact ? 'escrita' : 'campo'}`, help);
 
   const place = () => {
     const box = popup.current;
@@ -143,28 +146,24 @@ export function SelectorHora({ label, value, onChange, onInvalid, disabled, comp
 
   return (
     <div className={`sq-hora${compact ? ' sq-hora-compacto' : ''}`}>
-      {!compact && (
-        <span className="sq-hora-etiqueta" aria-hidden="true">
-          {label}
-        </span>
-      )}
+      {!compact && <Etiqueta silent field={`${id}-campo`} label={label} help={help} className="sq-hora-etiqueta" />}
       <button
         ref={button}
+        id={`${id}-campo`}
         type="button"
         className="sq-hora-campo"
         aria-label={`${label}: ${value ?? 'sin hora'}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-invalid={error ? true : undefined}
-        aria-describedby={`${id}-ayuda`}
+        aria-describedby={`${helped} ${id}-aviso`}
         disabled={disabled}
         popoverTarget={id}
       >
         <span>{value ?? '--:--'}</span>
         <Icono name="reloj" />
       </button>
-      <div id={`${id}-ayuda`} className="sq-hora-ayuda">
-        {!compact && <span>{format}</span>}
+      <div id={`${id}-aviso`} className="sq-hora-aviso">
         {warning && <span role="status">{warning}</span>}
         {error && (
           <span role="alert" className="sq-hora-error">
@@ -188,21 +187,22 @@ export function SelectorHora({ label, value, onChange, onInvalid, disabled, comp
           if (next && next !== button.current && !event.currentTarget.contains(next)) popup.current?.hidePopover();
         }}
       >
-        <label className="sq-hora-escribir">
-          <span>Hora</span>
+        <div className="sq-hora-escribir">
+          <Etiqueta field={`${id}-escrita`} label="Hora" help={compact ? help : undefined} />
           <input
+            id={`${id}-escrita`}
             value={draft}
             inputMode="numeric"
             autoComplete="off"
             maxLength={5}
             placeholder="HH:MM"
             aria-invalid={invalid}
-            aria-describedby={`${id}-formato`}
+            aria-describedby={`${helped} ${id}-problema`}
             onChange={(event) => setDraft(event.target.value)}
           />
-        </label>
-        <p id={`${id}-formato`} className={invalid ? 'sq-hora-nota sq-hora-error' : 'sq-hora-nota'}>
-          {invalid ? `Escribe una hora entre 00:00 y 23:59. ${format}` : format}
+        </div>
+        <p id={`${id}-problema`} className="sq-hora-nota sq-hora-error">
+          {invalid && 'Escribe una hora entre 00:00 y 23:59.'}
         </p>
         <div className="sq-hora-columnas">
           {PARTS.map(({ at, label: part, options }) => (

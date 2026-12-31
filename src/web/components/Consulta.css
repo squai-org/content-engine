@@ -29,6 +29,10 @@
   flex: none;
 }
 
+.sq-consulta-lado > .sq-ver-mas {
+  align-self: center;
+}
+
 .sq-consulta-abierta > .sq-consulta-lado {
   padding-inline: var(--espacio-24) var(--espacio-8);
 }

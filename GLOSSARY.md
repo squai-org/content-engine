@@ -84,7 +84,7 @@ Los segundos que debería durar una pieza de video, dentro del rango de su forma
 _Avoid_: largo, duración (a secas, para la meta)
 
 **Esperando material**:
-El estado de un reel o una story de video con la preproducción aprobada que todavía no tiene su video grabado (o de una story de foto que todavía no tiene su foto, o de un motion con voz que todavía no tiene su voz en off). La parrilla y el **visor** muestran el guion aprobado para leer al grabar. Nada se encola mientras espera; al subir el video la producción se encola sola sobre lo aprobado. Desde aquí la pieza puede volver a preproducción para corregir el guion.
+El estado de un reel o una story de video con la preproducción aprobada que todavía no tiene su video grabado (o de una story de foto que todavía no tiene su foto, o de un motion con voz que todavía no tiene su voz en off). El **visor** muestra el guion aprobado para leer al grabar. Nada se encola mientras espera; al subir el video la producción se encola sola sobre lo aprobado. Desde aquí la pieza puede volver a preproducción para corregir el guion.
 _Avoid_: pendiente de video, sin material
 
 **Motion**:
@@ -175,7 +175,7 @@ La foto sobre la que se compone un post con foto o una story de foto. En el post
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:
-Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta en Ajustes, en su perfil; Instagram y LinkedIn también se conectan y se reconectan desde un hilo. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. Un superadministrador conecta la página de un perfil de empresa con la Community Management API. Si administra varias páginas, en Ajustes indica una por ID y en el hilo elige entre ellas. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Analítica permite elegir un canal conectado. Los aprendizajes muestran las métricas guardadas de la pieza por canal.
+Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta en Ajustes, en su perfil; Instagram y LinkedIn también se conectan y se reconectan desde un hilo. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. Un superadministrador conecta la página de un perfil de empresa con la Community Management API. Si administra varias páginas, en Ajustes indica una por ID y en el hilo elige entre ellas. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Analítica junta los canales de todos los perfiles, cada red aparte. Los aprendizajes muestran las métricas guardadas de la pieza por canal.
 _Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
 **Conexión en el hilo**:
@@ -291,7 +291,7 @@ La forma en que abre una pieza, con las palabras de quien la pensó: por ejemplo
 _Avoid_: hook (en prosa), arquetipo
 
 **Nota editorial**:
-Un dato opcional de una pieza que orienta a quien la produce: pilar, servicio, etapa, llamada a la acción, gancho o situación. Es texto libre: no sale de una lista, no se exige y una pieza sin notas se planea, se produce y se publica igual. Las de una pieza publicada son el histórico con que Analítica agrupa. Ver [ADR 0012](docs/adr/0012-notas-editoriales-opcionales.md).
+Un dato opcional de una pieza que orienta a quien la produce: pilar, servicio, etapa, llamada a la acción, gancho o situación. Es texto libre: no sale de una lista, no se exige y una pieza sin notas se planea, se produce y se publica igual. Las de una pieza publicada son el histórico con que se agrupan los resultados que se piden en el chat. Ver [ADR 0012](docs/adr/0012-notas-editoriales-opcionales.md).
 _Avoid_: taxonomía, clasificación, etiqueta
 
 **Guion**:
@@ -319,8 +319,12 @@ El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a
 _Avoid_: segmento, perfil, público
 
 **Rendimiento reciente**:
-Lo que rindieron las piezas publicadas en los últimos días, cruzadas por permalink con las métricas de cada canal. Se muestran las mejores y las peores por (guardados + compartidos) / alcance en Instagram y por compartidos / alcance en LinkedIn, los agregados por formato y por las **notas editoriales** que lleven las piezas (pilar, CTA, gancho y situación), las conversiones registradas y un aviso si la muestra es chica. Cuántos días, cuántas mejores y peores y la muestra mínima salen de la planificación del perfil (al nacer, 28 días, 5 y 10 piezas). El planner recibe las métricas por publicación y cuenta, las fechas y el aviso de muestra chica. La estrategia y la skill `rendimiento` orientan su lectura. Los rankings y agregados quedan en Analítica e informes. Sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
+Lo que rindieron las piezas publicadas en los últimos días, cruzadas por permalink con las métricas de cada canal. Se muestran las mejores y las peores por (guardados + compartidos) / alcance en Instagram y por compartidos / alcance en LinkedIn, los agregados por formato y por las **notas editoriales** que lleven las piezas (pilar, CTA, gancho y situación), las conversiones registradas y un aviso si la muestra es chica. Cuántos días, cuántas mejores y peores y la muestra mínima salen de la planificación del perfil (al nacer, 28 días, 5 y 10 piezas). El planner recibe las métricas por publicación y cuenta, las fechas y el aviso de muestra chica. La estrategia y la skill `rendimiento` orientan su lectura. Los rankings quedan en los informes, y los agregados, en los resultados que se piden en el chat. Sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
 _Avoid_: métricas (para el cálculo completo), performance, KPIs
+
+**Analítica**:
+La ventana con las cifras que dan las redes de lo publicado en los últimos 30 días, de todos los perfiles o de uno. De todos, solo los totales en una tabla; de uno, también sus publicaciones. Cada red va aparte y con el nombre que ella da a cada cifra. El alcance no se suma: va en cada publicación. Lo que la red no entregó dice «Sin dato». Se abre al pie del menú, junto a Ajustes.
+_Avoid_: tablero, dashboard, métricas (para la ventana), rendimiento reciente (es el cálculo de los informes)
 
 **Ficha del perfil**:
 Quién es un perfil: su voz propia, sus temas, sus credenciales reales y lo que nunca dice. Es `ficha.md` en la carpeta del perfil y nace con él, junto a los demás archivos mínimos (voz y tono, ICP, research, sistemas de diseño y de video y personajes de marca); la estrategia es opcional. Al crear un perfil se puede copiar de otro su configuración visual (templates con sus tokens, sistemas de diseño y de video, personajes de marca y skills de sus templates): cada copia es independiente y su historial empieza con la versión del original de la que salió.
@@ -390,7 +394,7 @@ El archivo del workspace (`contexto/manifiesto.md`, editable desde Archivos) que
 _Avoid_: lista de bases, contexto (a secas), config de agentes
 
 **Informe semanal**:
-Lo publicado y medido de un perfil en los últimos 7 días, uno por perfil, que una automatización semanal (lunes 08:00 de fábrica, editable y apagable como las demás, sin agente) arma sola con el cálculo del rendimiento reciente y guarda en la carpeta `informes` del perfil, un archivo por día de generación. Tiene una sección por cada cuenta conectada y su planificación: lo que salió y lo que sigue. Trae el resumen (piezas con métricas y publicadas sin métricas, alcance, guardados, compartidos, conversiones) y las mejores y peores; el aviso de muestra chica usa el umbral escalado a la semana (menos de 3 piezas); Analítica muestra el último del perfil elegido y deja abrir los anteriores. Sin cuentas conectadas se genera igual, con el aviso.
+Lo publicado y medido de un perfil en los últimos 7 días, uno por perfil, que una automatización semanal (lunes 08:00 de fábrica, editable y apagable como las demás, sin agente) arma sola con el cálculo del rendimiento reciente y guarda en la carpeta `informes` del perfil, un archivo por día de generación. Tiene una sección por cada cuenta conectada y su planificación: lo que salió y lo que sigue. Trae el resumen (piezas con métricas y publicadas sin métricas, alcance, guardados, compartidos, conversiones) y las mejores y peores; el aviso de muestra chica usa el umbral escalado a la semana (menos de 3 piezas). Se lee en la Biblioteca del perfil. Sin cuentas conectadas se genera igual, con el aviso.
 _Avoid_: reporte, resumen semanal
 
 **Memoria del perfil**:

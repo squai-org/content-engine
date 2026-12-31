@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import type { ChannelInfo, Item } from '../src/server/domain.ts';
+import type { AccountPost, ChannelInfo, Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { shareOnLinkedIn } from '../src/server/linkedin.ts';
 import { mediaFolder } from '../src/server/media.ts';
@@ -696,9 +696,10 @@ test('linkedin: analítica por canal, con caché y cuota del miembro aun al actu
     ctx.store.updatePublication(item.id, profile_id, 'linkedin', { status: 'publicada', permalink: 'https://www.linkedin.com/feed/update/urn:li:' + post + '/' });
     const path = '/insights?network=linkedin&profile=' + profile_id;
     const body = await (await call(path)).json();
-    assert.equal(body.media.length, 1);
-    assert.equal(body.media[0].reach, profile_id === 'ana' ? 60 : 90);
-    assert.equal(body.performance.best[0].title, profile_id);
+    assert.equal(body.followers, null, 'la app no lee los seguidores de LinkedIn');
+    assert.deepEqual(body.posts.map(({ item: from, title, metrics }: AccountPost) => [from, title, metrics]), [[item.id, profile_id, profile_id === 'ana'
+      ? { likes: 2, comments: 2, reach: 60, saved: null, shares: 2, views: 2 }
+      : { likes: 4, comments: 1, reach: 90, saved: null, shares: 3, views: 120 }]]);
     const count = calls.length;
     await call(path);
     assert.equal(calls.length, count);
@@ -740,4 +741,38 @@ test('linkedin: una publicación eliminada no bloquea otra y cambiar de página 
   assert.ok(data.warning);
   assert.equal((await ctx.networks.linkedin.insights(page(99))).media.length, 0);
   assert.equal(calls.length, 2);
+});
+
+test('linkedin: si no contesta queda lo último leído, y lo recién publicado está sin cifras', async () => {
+  let reply = () => Response.json({ elements: [{ totalShareStatistics: { uniqueImpressionsCount: 90 } }] });
+  const { ctx, clock } = linkedin(() => reply());
+  const { call } = await client(ctx);
+  ctx.store.saveChannel('squai', 'linkedin', { ...linkedinAccount(ctx.now()), accountId: 'urn:li:organization:42' });
+  const publish = (id: number) => {
+    const item = ctx.store.createItem({ title: `Post ${id}`, format: 'texto' }, [{ profile_id: 'squai', network: 'linkedin' }]);
+    ctx.store.updatePublication(item.id, 'squai', 'linkedin', { status: 'publicada', permalink: `https://www.linkedin.com/feed/update/urn:li:share:${id}/` });
+  };
+  const read = () => call('/insights?network=linkedin&profile=squai&refresh=1');
+  const down = () => new Response(null, { status: 503 });
+  publish(1);
+
+  const answers = reply;
+  reply = down;
+  assert.equal((await read()).status, 500, 'sin nada que mostrar no dice que no se publicó');
+  reply = answers;
+  const first = await (await read()).json();
+  assert.deepEqual([first.stale, first.posts.map(({ title, metrics }: AccountPost) => [title, metrics.reach])], [null, [['Post 1', 90]]]);
+
+  clock.advance(60 * 60 * 1000);
+  publish(2);
+  reply = down;
+  const silent = await (await read()).json();
+  assert.deepEqual([silent.stale, silent.readAt], ['red', first.readAt]);
+  assert.deepEqual(new Map(silent.posts.map(({ title, metrics }: AccountPost) => [title, metrics.reach])), new Map([['Post 1', 90], ['Post 2', null]]));
+
+  // Contesta, pero todavía no mide ninguna: no es un fallo ni un cero.
+  reply = () => Response.json({ elements: [] });
+  const fresh = await (await read()).json();
+  assert.equal(fresh.stale, null);
+  assert.deepEqual(fresh.posts.find(({ title }: AccountPost) => title === 'Post 2').metrics, { likes: null, comments: null, reach: null, saved: null, shares: null, views: null });
 });

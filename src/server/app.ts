@@ -140,7 +140,13 @@ export function createApp(ctx: Context): Hono {
     return c.json({ error: error.message }, 500);
   });
 
-  app.get('/api/health', (c) => c.json({ ok: true, busy: ctx.queue.busy(), ...(prefix && { base: prefix, commit: config.commit }) }));
+  app.get('/api/health', (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json({
+      ok: true, busy: ctx.queue.busy(), base: prefix || '/', commit: config.commit,
+      ...(config.deploymentPaused && { deploymentPaused: true }),
+    });
+  });
 
   app.post('/api/login', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { password?: string };
@@ -167,6 +173,11 @@ export function createApp(ctx: Context): Hono {
 
   app.use('/api/*', async (c, next) => {
     if (!(await hasSession(c))) return c.json({ error: 'No autorizado.' }, 401);
+    if (config.deploymentPaused) {
+      // Algunos GET, como OAuth y Analítica, guardan datos o consultan las redes.
+      const read = ['GET', 'HEAD'].includes(c.req.method) && ['/api/profiles', '/api/status'].includes(c.req.path);
+      if (!read) return c.json({ error: 'Operación en pausa durante el despliegue.' }, 503);
+    }
     await next();
   });
 
@@ -242,18 +253,14 @@ export function createApp(ctx: Context): Hono {
     return c.json(ctx.store.listLogs(query));
   });
 
-  app.get('/api/insights/channels', (c) => c.json(store.listChannels()
-    .filter(channel => isConnected(channel, ctx.now()))
-    .map(({ profile_id, network, username }) => ({ profile_id, network, username }))));
+  app.get('/api/insights/channels', (c) => c.json(channels.watched(ctx)));
 
   app.get('/api/insights', async (c) => {
     const network = c.req.query('network') ?? 'instagram';
     if (!isNetwork(network)) throw new InputError('Red no válida.');
-    const channel = channels.connected(ctx, asked(c.req.query('profile')).id, network);
+    const channel = store.getChannel(asked(c.req.query('profile')).id, network);
     if (!channel) return c.json({ error: `Conecta ${NETWORK_LABEL[network]} para ver la analítica.` }, 409);
-    const insights = await channels.insights(ctx, channel, c.req.query('refresh') === '1');
-    const performance = channels.performance(ctx, channel, insights);
-    return c.json({ ...insights, performance });
+    return c.json(await channels.results(ctx, channel, c.req.query('refresh') === '1'));
   });
 
   app.post('/api/templates/preview', async (c) => {

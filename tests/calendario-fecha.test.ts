@@ -29,10 +29,12 @@ async function reopen(page: Page, scheduled: string | null) {
     const day = new Date(Date.parse(scheduled) - 5 * 3_600_000);
     const months = (day.getUTCFullYear() - 2027) * 12 + day.getUTCMonth() - 11;
     for (let step = 0; step < Math.abs(months); step += 1) {
-      await page.getByRole('button', { name: months > 0 ? 'Siguiente' : 'Anterior', exact: true }).click();
+      await page.getByRole('button', { name: months > 0 ? 'Mes siguiente' : 'Mes anterior', exact: true }).click();
     }
   }
-  await page.getByRole('button', { name: /Pieza con fecha/ }).click();
+  // En un teléfono el mes solo dice qué días tienen piezas: se elige el suyo para verla.
+  if (page.viewportSize()!.width < 600) await page.getByRole('button', { name: /^viernes 31 de diciembre, 1 pieza$/ }).tap();
+  await page.getByRole('button', { name: /^Pieza con fecha/ }).click();
   await openDate(page);
 }
 
@@ -158,11 +160,11 @@ test('escribir la fecha: avisa lo que ya pasó o no se entiende y conserva la ú
     await field(page).press('Enter');
   };
   const labelInk = async () => page.getByText('Nueva fecha', { exact: true }).evaluate((node) => getComputedStyle(node).color);
-  const hint = await page.getByText('DD/MM/AAAA').evaluate((node) => getComputedStyle(node).color);
+  const plainInk = await labelInk();
   await type('29/12/2027');
   await step('una fecha pasada se avisa', ['29/12/2027 ya pasó.'], alert);
   const errorInk = await page.getByRole('alert').evaluate((node) => getComputedStyle(node).color);
-  assert.notEqual(errorInk, hint);
+  assert.notEqual(errorInk, plainInk);
   await step('la etiqueta toma el color de error del kit', errorInk, labelInk);
   await step('y se conserva la anterior', '31/12/2027', shownDate(page));
   await type('29/02/2029');
