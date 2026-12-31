@@ -1,7 +1,7 @@
 /**
  * Las versiones de una skill instalada desde el chat. Cada una guarda la skill entera, con sus referencias, así que volver a
  * una no mezcla el texto de antes con los archivos de ahora. La carpeta de la skill es la copia de la última versión: se
- * cambia de una vez y, si algo falla a mitad, sigue la que estaba (ADR-0037).
+ * cambia de una vez y, si algo falla a mitad, sigue la que estaba (ADR-0040).
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';

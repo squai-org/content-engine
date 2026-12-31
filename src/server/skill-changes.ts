@@ -1,6 +1,6 @@
 /**
  * Lo que se hace con una skill ya instalada: actualizarla, desactivarla, activarla o volver a una de sus versiones. Es una
- * sola acción: la skill queda con otros archivos, o sin ninguno, y la persona ve antes qué cambia y para quién (ADR-0037).
+ * sola acción: la skill queda con otros archivos, o sin ninguno, y la persona ve antes qué cambia y para quién (ADR-0040).
  */
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';

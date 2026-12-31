@@ -12,7 +12,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { ATTENDANTS, attendantOf, attendantsProblem } from './attendants.ts';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
 import { installedSkill, repairInstalledSkills, type SkillChange, type SkillFiles, type SkillVersion } from './installed-skills.ts';
-import { profileCriteria } from './workspace-updates/criterios-del-perfil.ts';
+import { copyReview, copyReviewPath, profileCriteria } from './workspace-updates/criterios-del-perfil.ts';
 import { assetText } from './workspace-updates/assets.ts';
 import { INITIAL_FILES, profileFiles } from './initial-files.ts';
 import { AUDIO_SKILL, NATIVE_SKILL, PROPOSAL_SKILL, RECORDED_SKILL } from './workspace-updates/skills-de-video.ts';
@@ -948,6 +948,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     const files = {
       ...profileFiles(id),
       ...profileCriteria(id, (path) => existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null),
+      // La actualización 294 solo alcanza a los perfiles que ya existían.
+      [copyReviewPath(id)]: copyReview(),
       [`${dir}/templates/tokens.css`]: assetText('247-story-foto.css'),
       [ctaSkillPath(id)]: ctaSkill(id),
       ...(existsSync(join(root, SKILLS, 'copy-linkedin')) ? {} : { [linkedinSkillPath(id)]: withCtaSkill(LINKEDIN_SKILL) }),

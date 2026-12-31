@@ -9,6 +9,7 @@ import * as channels from './channels.ts';
 import * as connections from './connections.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
+import { reportsOf } from './copy-review.ts';
 import { revertWorkspaceUpdate } from './workspace-updates.ts';
 import type { ItemPatch } from './db.ts';
 import {
@@ -450,6 +451,7 @@ export function createApp(ctx: Context): Hono {
       ...lifecycle.view(ctx, item),
       publications: store.listPublications(item.id),
       copy_versions: store.copies.ofItem(item.id),
+      copy_reports: reportsOf(ctx, item),
       channels: lifecycle.channelOptions(ctx, item),
     };
   }
