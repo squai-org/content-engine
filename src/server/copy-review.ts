@@ -12,9 +12,11 @@ import {
   type CopyReport,
   type CopyText,
   copyLimitProblems,
+  FIGURES_EVENT,
   formatIn,
   isSent,
   type Item,
+  type ItemEvent,
   localClock,
   MAX_CAPTION,
   NETWORK_LABEL,
@@ -25,6 +27,8 @@ import { figuresIn, figureSources, guestSources, undeclaredNumbers, unsupportedF
 
 /** El agente que da la otra mirada. Viene apagado: su archivo lo enciende. */
 export const CRITIC = 'critico';
+/** Si la revisión del copy está encendida: lo dice el archivo del agente. Apagada no se lee, no se guarda y no se muestra; lo guardado queda. */
+export const reviewsCopy = (ctx: Context): boolean => ctx.workspace.agentSettings(CRITIC).enabled === true;
 /** La clave del manifiesto con los criterios editables para revisar un texto. */
 const CRITERIA = 'copy';
 
@@ -117,10 +121,7 @@ export const unjudged = (reason: string): ReviewCheck =>
 const UNREADABLE = 'No se pudieron leer los documentos del perfil.';
 
 /** Lo que falta para que otra mirada revise el tono, o null si se puede pedir. */
-function unavailable(ctx: Context, { criteria }: Materials): string | null {
-  if (!ctx.workspace.agentSettings(CRITIC).enabled) return 'La mirada nueva está apagada.';
-  return criteria.length ? null : 'El perfil no tiene criterios para revisar textos.';
-}
+const unavailable = ({ criteria }: Materials): string | null => (criteria.length ? null : 'El perfil no tiene criterios para revisar textos.');
 
 /** `reading` es lo que tuvo delante quien juzgó: el texto, la cuenta y los documentos. Si algo cambia, su juicio ya no vale. */
 export type Judgement = { reading: string; tone: ReviewCheck[] };
@@ -149,7 +150,7 @@ export function draft(ctx: Context, piece: Piece, text: ReviewedText, declared: 
   const saved = piece.id ? ctx.store.copies.lastReport({ item_id: piece.id, profile_id: text.profile_id, network: text.network }, reading) : null;
   const judged = saved?.checks.filter(({ aspect }) => aspect === 'tono') ?? [];
   const settled = isJudged(judged);
-  const reason = materials ? unavailable(ctx, materials) : UNREADABLE;
+  const reason = materials ? unavailable(materials) : UNREADABLE;
   const checks: ReviewCheck[] = [
     ...limits(piece, text),
     ...(materials ? figures(text, declared, sources) : [{ aspect: 'cifras' as const, origin: 'servidor' as const, status: 'sin-comprobar' as const, rule: UNREADABLE, evidence: '', action: 'Compruébalas antes de confirmar.' }]),
@@ -167,13 +168,23 @@ export function draft(ctx: Context, piece: Piece, text: ReviewedText, declared: 
 export const draftOf = (ctx: Context, item: Item, publication: Publication): Draft =>
   draft(ctx, item, publication, ctx.store.copies.declared(publication, publication.copy_version));
 
-export const reportOf = (ctx: Context, item: Item, publication: Publication): CopyReport => draftOf(ctx, item, publication).report;
+/** El informe de un destino, o undefined con la revisión apagada. */
+export const reportOf = (ctx: Context, item: Item, publication: Publication): CopyReport | undefined =>
+  reviewsCopy(ctx) ? draftOf(ctx, item, publication).report : undefined;
 
 const waiting = (publication: Publication) => !isSent(publication);
 
-/** El informe de cada destino que falta por salir. */
-export const reportsOf = (ctx: Context, item: Item): Record<string, CopyReport> =>
-  Object.fromEntries(ctx.store.listPublications(item.id).filter(waiting).map((publication) => [channelId(publication), reportOf(ctx, item, publication)]));
+/** El informe de cada destino que falta por salir, o undefined con la revisión apagada. */
+export const reportsOf = (ctx: Context, item: Item): Record<string, CopyReport> | undefined =>
+  reviewsCopy(ctx)
+    ? Object.fromEntries(ctx.store.listPublications(item.id).filter(waiting).map((publication) => [channelId(publication), draftOf(ctx, item, publication).report]))
+    : undefined;
+
+/** El historial de la pieza como lo ve la persona: con la revisión apagada, sin las cifras sin respaldo que se anotaron. */
+export const eventsOf = (ctx: Context, id: string): ItemEvent[] => {
+  const events = ctx.store.listEvents(id);
+  return reviewsCopy(ctx) ? events : events.filter(({ kind }) => kind !== FIGURES_EVENT);
+};
 
 /** El juicio como comprobaciones. Una cita que no está en el texto, o un documento que no recibió, no cuentan como evidencia. */
 export function toneChecks(text: CopyText, documents: Document[], findings: Record<string, unknown>[]): ReviewCheck[] {
@@ -197,9 +208,10 @@ export function toneChecks(text: CopyText, documents: Document[], findings: Reco
 
 /**
  * Guarda el informe de un destino tal como está ahora, con el juicio que se acaba de hacer. Un juicio tardío, de otro texto, otra
- * cuenta u otros documentos, se descarta: nunca se aplica a otra revisión.
+ * cuenta u otros documentos, se descarta: nunca se aplica a otra revisión. Con la revisión apagada no se guarda nada.
  */
 export function keep(ctx: Context, id: string, { profile_id, network }: ChannelKey, judgement: Judgement | null = null): boolean {
+  if (!reviewsCopy(ctx)) return false;
   const item = ctx.store.getItem(id);
   const publication = ctx.store.listPublications(id).find((entry) => entry.profile_id === profile_id && entry.network === network);
   if (!item || !publication || !waiting(publication)) return false;

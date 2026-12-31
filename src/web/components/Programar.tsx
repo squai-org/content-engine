@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
+import { channelId } from '../../server/domain.ts';
 import { api, ApiError, DEFAULT_TIME, localClock, type Output, readSchedule, toZonedInput } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { CampoFecha } from './CampoFecha.tsx';
 import { Dialogo } from './Dialogo.tsx';
 import { Esqueleto } from './Esqueleto.tsx';
+import { Informe } from './Informe.tsx';
 import { Mensaje } from './Mensaje.tsx';
 import { Eleccion, Selector } from './Selector.tsx';
 import { SelectorHora } from './SelectorHora.tsx';
-import { destinationName, VistaPorRed } from './VistaPorRed.tsx';
+import { destinationName, namedReports, VistaPorRed } from './VistaPorRed.tsx';
 import './Programar.css';
 
 /** Cuánto se espera la pieza antes de abrir el diálogo sin ella, para que el clic no parezca perdido. */
@@ -35,23 +37,6 @@ function said(iso: string, timeZone: string): string {
   const day = new Intl.DateTimeFormat('es', { timeZone, weekday: 'long', day: 'numeric', month: 'long', ...(far && { year: 'numeric' }) }).format(at);
   const time = new Intl.DateTimeFormat('es', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).format(at);
   return `${day.replace(',', '')} ${time.startsWith('1:') ? 'a la' : 'a las'} ${time}`;
-}
-
-/** Lo que conviene resolver antes de confirmar, de cualquiera de las redes, aunque se esté viendo otra. */
-function warnings({ destinations }: Output): string[] {
-  return destinations.flatMap((destination) => {
-    const name = destinationName(destination, destinations);
-    const checks = destination.review?.checks ?? [];
-    return [
-      ...(destination.connected ? [] : [`${name}: cuenta sin conectar. Sale cuando la conectes.`]),
-      // Una cifra sin comprobar solo pide algo si hay números que mirar.
-      ...checks
-        .filter(({ aspect, status, action }) => aspect === 'cifras' && status !== 'superada' && action)
-        .map(({ status, evidence }) =>
-          status === 'aviso' ? `${name}: ${evidence}` : evidence ? `${name}: nadie declaró de dónde salen ${evidence}.` : `${name}: no se pudieron comprobar las cifras.`),
-      ...(checks.some(({ aspect, status }) => aspect === 'tono' && status === 'aviso') ? [`${name}: hay observaciones de tono en la ficha de la pieza.`] : []),
-    ];
-  });
 }
 
 /** Aprobar lo que sale de una pieza y decidir cuándo: se ve como saldrá y nada cambia hasta confirmar. */
@@ -133,11 +118,12 @@ export function Programar({ item, scheduled, now: sooner, onClose, onScheduled }
                 </>
               )}
             </div>
-            {warnings(output).map((warning) => (
-              <Mensaje key={warning} tone="advertencia">
-                {warning}
+            {output.destinations.filter(({ connected }) => !connected).map((destination) => (
+              <Mensaje key={channelId(destination)} tone="advertencia">
+                {destinationName(destination, output.destinations)}: cuenta sin conectar. Sale cuando la conectes.
               </Mensaje>
             ))}
+            <Informe reports={namedReports(output.destinations)} />
             {output.blocked && <Mensaje tone="error">{output.blocked}</Mensaje>}
           </>
         ) : (

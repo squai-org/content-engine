@@ -46,7 +46,8 @@ export function output(ctx: Context, item: Item): Output {
     const { profile_id, network, copy, first_comment, copy_version } = publication;
     const account = accounts[index];
     const version = versionFor(item, publication);
-    return { profile_id, network, copy, first_comment, copy_version, format: formatIn(item, publication), profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()), review: reportOf(ctx, item, publication), ...(jpegFor(item, network) && { jpg: true as const }), ...(version && { video: { asset: version.asset, from: version.from, to: version.to } }) };
+    const review = reportOf(ctx, item, publication);
+    return { profile_id, network, copy, first_comment, copy_version, format: formatIn(item, publication), profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()), ...(review && { review }), ...(jpegFor(item, network) && { jpg: true as const }), ...(version && { video: { asset: version.asset, from: version.from, to: version.to } }) };
   });
   const { title, format, iteration, scheduled_at, status } = item;
   // Si todos reciben la misma copia o versión, se muestra esa: es exactamente lo que sale.
@@ -54,7 +55,7 @@ export function output(ctx: Context, item: Item): Output {
   const assets = first && rest.every((files) => files.join() === first.join()) ? first : item.assets;
   const shown = { title, format, iteration, assets, scheduled_at, destinations };
   // La huella y los documentos del informe no son lo que sale: solo cuenta que cambie algo de lo comprobado.
-  const seen = { ...shown, destinations: destinations.map(({ review, ...destination }) => ({ ...destination, checks: review.checks })) };
+  const seen = { ...shown, destinations: destinations.map(({ review, ...destination }) => ({ ...destination, ...(review && { checks: review.checks }) })) };
   const state = [status, accounts.map((account) => account?.accountId), pending.map((publication) => [publication.status, publication.withdrawn])];
   return {
     ...shown,
