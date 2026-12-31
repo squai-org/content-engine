@@ -10,6 +10,7 @@ import * as connections from './connections.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
 import { eventsOf, reportsOf } from './copy-review.ts';
+import { inspect, mediaReportsOf } from './output-review.ts';
 import { revertWorkspaceUpdate } from './workspace-updates.ts';
 import type { ItemPatch } from './db.ts';
 import {
@@ -140,7 +141,13 @@ export function createApp(ctx: Context): Hono {
     return c.json({ error: error.message }, 500);
   });
 
-  app.get('/api/health', (c) => c.json({ ok: true, busy: ctx.queue.busy(), ...(prefix && { base: prefix, commit: config.commit }) }));
+  app.get('/api/health', (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json({
+      ok: true, busy: ctx.queue.busy(), base: prefix || '/', commit: config.commit,
+      ...(config.deploymentPaused && { deploymentPaused: true }),
+    });
+  });
 
   app.post('/api/login', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { password?: string };
@@ -167,6 +174,11 @@ export function createApp(ctx: Context): Hono {
 
   app.use('/api/*', async (c, next) => {
     if (!(await hasSession(c))) return c.json({ error: 'No autorizado.' }, 401);
+    if (config.deploymentPaused) {
+      // Algunos GET, como OAuth y Analítica, guardan datos o consultan las redes.
+      const read = ['GET', 'HEAD'].includes(c.req.method) && ['/api/profiles', '/api/status'].includes(c.req.path);
+      if (!read) return c.json({ error: 'Operación en pausa durante el despliegue.' }, 503);
+    }
     await next();
   });
 
@@ -459,15 +471,17 @@ export function createApp(ctx: Context): Hono {
       publications: store.listPublications(item.id),
       copy_versions: store.copies.ofItem(item.id),
       copy_reports: reportsOf(ctx, item),
+      media_reports: mediaReportsOf(ctx, item),
       channels: lifecycle.channelOptions(ctx, item),
     };
   }
 
   const PUBLICATION = '/api/items/:id/publications/:profile/:network';
 
-  app.post(`${PUBLICATION}/retry`, (c) =>
-    c.json(withChannels(lifecycle.retryPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
-  );
+  app.post(`${PUBLICATION}/retry`, async (c) => {
+    await inspect(ctx, c.req.param('id'));
+    return c.json(withChannels(lifecycle.retryPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c))));
+  });
 
   // Un envío del que no llegó la respuesta: se le pregunta a la red, o lo dice la persona si la red no deja.
   app.post(`${PUBLICATION}/check`, async (c) =>
@@ -533,6 +547,8 @@ export function createApp(ctx: Context): Hono {
       }
       patch.conversions = body.conversions as number;
     }
+    // Antes de comparar lo que veía la persona: medir puede tardar.
+    if (body.status === 'aprobada') await inspect(ctx, item.id);
     const preproduction = preproductionEdit(body);
     if (!preproduction) return c.json({ error: 'Guion inválido.' }, 400);
     // Mover una fecha dice cuál veía la persona: si otro la cambió entretanto, no se pisa. Repetir el mismo cambio sí vale.

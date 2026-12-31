@@ -77,6 +77,8 @@ export function useCopyDrafts(item: string, publication: Publication, onSaved: (
       try {
         const saved = await api<ItemView>(`/items/${item}/publications/${channelId(publication)}`, 'PATCH', { [field]: draft.text, revision: draft.base, keep: draft.keep });
         const written = saved.publications?.find((entry) => channelId(entry) === channelId(publication));
+        // Lo que se escriba antes de que React vuelva a dibujar ya parte de lo guardado: si no, chocaría consigo mismo.
+        if (written) now.current.publication = written;
         const next: Drafts = {};
         for (const [name, other] of Object.entries(now.current.drafts) as [CopyField, CopyDraft][]) {
           if (name === field && other.text === draft.text) continue;

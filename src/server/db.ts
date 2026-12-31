@@ -24,6 +24,7 @@ import {
   type LogLevel,
   type LogQuery,
   isConnected,
+  type MetricCounts,
   type Network,
   type NewItem,
   type Planning,
@@ -51,6 +52,7 @@ import { COORDINATION_SCHEMA, createCoordination } from './coordination-store.ts
 import { createResearch, RESEARCH_SCHEMA } from './research-store.ts';
 import { COPY_CHANGES_SCHEMA, createCopyChanges, watchCopies } from './copy-changes.ts';
 import { COPY_SCHEMA, createCopies, firstCopies } from './copy-store.ts';
+import { createEvidence, EVIDENCE_SCHEMA } from './evidence-store.ts';
 import { createMemory, MEMORY_SCHEMA } from './memory-store.ts';
 import { readSpec } from './preproduccion.ts';
 import { type Lane, laneActions } from './queue.ts';
@@ -176,6 +178,14 @@ CREATE TABLE IF NOT EXISTS publications (
   attempts INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
+  PRIMARY KEY (item_id, profile_id, network)
+);
+CREATE TABLE IF NOT EXISTS publication_results (
+  item_id TEXT NOT NULL,
+  profile_id TEXT NOT NULL,
+  network TEXT NOT NULL,
+  metrics TEXT NOT NULL,
+  read_at INTEGER NOT NULL,
   PRIMARY KEY (item_id, profile_id, network)
 );
 CREATE TABLE IF NOT EXISTS logs (
@@ -623,6 +633,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(ROUTINES_SCHEMA);
   db.exec(CONNECTIONS_SCHEMA);
   db.exec(COPY_SCHEMA);
+  db.exec(EVIDENCE_SCHEMA);
   db.exec(COPY_CHANGES_SCHEMA);
   addColumn(db, 'copy_versions', 'figures', 'TEXT');
   db.exec(MEMORY_SCHEMA);
@@ -639,6 +650,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // Cómo se respondió cada mensaje del chat: vacía en los de antes.
   addColumn(db, 'conversation_messages', 'activity', 'TEXT');
   addColumn(db, 'agent_runs', 'recovered', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'agent_runs', 'requested', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'channels', 'scopes', 'TEXT');
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
   // De dónde salió una plantilla visual importada de una HTML: el original y el informe de la importación.
@@ -716,6 +728,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   watchCopies(db);
   addColumn(db, 'items', 'final_file', 'TEXT');
   addColumn(db, 'conversations', 'session_state', 'TEXT');
+  addColumn(db, 'conversation_messages', 'choice', 'TEXT');
+  addColumn(db, 'conversation_messages', 'ran', 'TEXT');
   addColumn(db, 'assignments', 'target', 'TEXT');
   addColumn(db, 'assignments', 'plan', 'TEXT');
   addColumn(db, 'assignments', 'specialist', 'TEXT');
@@ -954,8 +968,10 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('DELETE FROM item_versions WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM item_events WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM publications WHERE item_id = ?').run(id);
+      db.prepare('DELETE FROM publication_results WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM copy_versions WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM copy_reports WHERE item_id = ?').run(id);
+      db.prepare('DELETE FROM output_evidence WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM piece_sessions WHERE item_id = ?').run(id);
       db.prepare(`UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE item_id = ? AND status = 'queued'`).run(
         now(),
@@ -1022,9 +1038,20 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       ).run(itemId, profile, network, text.copy ?? '', text.first_comment ?? '', at, at);
     },
 
+    /** Las últimas cifras que la red dio de esa publicación. */
+    publicationResults({ item_id, profile_id, network }: Pick<Publication, 'item_id' | 'profile_id' | 'network'>): { metrics: MetricCounts; readAt: number } | null {
+      const row = db.prepare('SELECT metrics, read_at FROM publication_results WHERE item_id = ? AND profile_id = ? AND network = ?').get(item_id, profile_id, network) as Row | undefined;
+      return row ? { metrics: JSON.parse(String(row.metrics)) as MetricCounts, readAt: Number(row.read_at) } : null;
+    },
+
+    savePublicationResults({ item_id, profile_id, network }: Pick<Publication, 'item_id' | 'profile_id' | 'network'>, metrics: MetricCounts, readAt: number): void {
+      db.prepare('INSERT OR REPLACE INTO publication_results (item_id, profile_id, network, metrics, read_at) VALUES (?, ?, ?, ?, ?)').run(item_id, profile_id, network, JSON.stringify(metrics), readAt);
+    },
+
     /** Desactiva la pieza en el canal: su publicación se borra. */
     removePublication(itemId: string, profile: string, network: Network): void {
       db.prepare('DELETE FROM publications WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
+      db.prepare('DELETE FROM publication_results WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
       db.prepare('DELETE FROM copy_versions WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
       db.prepare('DELETE FROM copy_reports WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
     },
@@ -1681,6 +1708,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     connections: createConnections(db, now),
     /** Las versiones del texto de cada canal de una pieza. */
     copies: createCopies(db, now),
+    /** Lo que consta de los archivos de cada pieza, por la huella de sus bytes. */
+    evidence: createEvidence(db, now),
     /** Qué textos y aprobaciones cambiaron en las piezas de cada perfil, para las ventanas abiertas. */
     copyChanges: createCopyChanges(db),
     /** Lo que `run` escribe queda todo o nada. No puede esperar nada. */

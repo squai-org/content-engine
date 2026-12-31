@@ -125,6 +125,7 @@ const closedNetwork: NetworkClient = {
   publish: refuse,
   find: refuse,
   insights: refuse,
+  measure: refuse,
 };
 
 /** El documento con los criterios de la evaluación. Quien produce la pieza no lo puede leer. */
@@ -163,6 +164,8 @@ export function isolatedContext(app: App, dataDir: string, executor: Executor, p
     store,
     workspace,
     executor,
+    // Solo elige modelo quien escribe en el chat, y aquí nadie escribe.
+    adapter: async () => ({ name: '', version: '', models: [] }),
     renderer: ports.renderer ?? app.render.chromiumRenderer(config.chromiumPath),
     renderFolder: ports.renderFolder ?? app.engines.folderRenderer(config),
     // Una versión anterior a la composición de láminas en carpeta no lo tiene ni lo pide.

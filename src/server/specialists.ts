@@ -81,6 +81,7 @@ export const createSpecialist: ActionKind<Draft> = {
           `Instrucciones:\n${draft.instructions}`,
           'Trabaja solo cuando se le encarga algo en el chat y responde en el hilo. No crea piezas, no publica y no activa rutinas.',
         ].join('\n\n'),
+        short: draft.purpose,
         confirm: 'Crear especialista',
       },
     };

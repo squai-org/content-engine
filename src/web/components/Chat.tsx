@@ -9,8 +9,8 @@ import { Dictado } from './Dictado.tsx';
 import { Icono } from './Icono.tsx';
 import { DraftMentions, MentionMenu, useMentions } from './Menciones.tsx';
 import { Mensaje } from './Mensaje.tsx';
-import { Publicacion } from './Publicacion.tsx';
-import { type OpenPiece, type OpenSkill, Tarjeta } from './Tarjetas.tsx';
+import { ModeloDelMensaje } from './Modelo.tsx';
+import { type OpenPiece, type OpenSkill, TarjetaDelHilo } from './Tarjetas.tsx';
 import './Chat.css';
 
 /** Un problema que se queda a la vista hasta resolverse, con su salida. */
@@ -170,7 +170,7 @@ export function Composer({ profile, thread, query = '', draft: { draft, change, 
       const base = `/profiles/${profile}/conversations`;
       const refs = mentions.toSend();
       const cited = about && !refs.some(({ id }) => id === about.id) ? [{ kind: 'pieza', id: about.id }, ...refs] : refs;
-      const body = { text: draft.text, key: draft.key, refs: cited, attachments: files.toSend() };
+      const body = { text: draft.text, key: draft.key, refs: cited, attachments: files.toSend(), ...(draft.choice ? { choice: draft.choice } : {}) };
       const sent = await api<ConversationView>(thread ? `${base}/${thread}/messages${query}` : base, 'POST', body);
       clear();
       // Si la persona ya se fue a otro perfil o vista, el envío no la trae de vuelta.
@@ -226,6 +226,7 @@ export function Composer({ profile, thread, query = '', draft: { draft, change, 
         {...mentions.field}
       />
       <MentionMenu mentions={mentions} />
+      <ModeloDelMensaje choice={draft.choice} onChange={(choice) => change({ choice })} disabled={sending} />
       <div className="sq-chat-acciones">
         <AttachButton files={files} disabled={sending} />
         <Dictado
@@ -264,13 +265,7 @@ type CardsProps = {
 
 /** Las tarjetas de un mensaje. Es una función y no un componente: en el hilo van al lado de los mensajes, sin nada en medio. */
 export const cardsOf = ({ cards, profile, work, onWork, onOpen, onSkill, onChanged }: CardsProps) =>
-  cards.map((card) =>
-    card.type === 'publicacion' ? (
-      <Publicacion key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
-    ) : (
-      <Tarjeta key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onSkill={onSkill} onDone={onChanged} />
-    ),
-  );
+  cards.map((card) => <TarjetaDelHilo key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onSkill={onSkill} onDone={onChanged} />);
 
 type MessagesProps = Omit<CardsProps, 'cards' | 'profile'> & {
   thread: ConversationView;

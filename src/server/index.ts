@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { claudeExecutor } from './claude.ts';
+import { claudeAdapter } from './claude-models.ts';
 import { installedVersion, versionNotice } from './claude-version.ts';
 import { createApp } from './app.ts';
 import { graphInstagram } from './instagram.ts';
@@ -37,6 +38,7 @@ const ctx = createContext({
   store,
   workspace,
   executor: claudeExecutor(config.claudeBin, config.agentMaxBudgetUsd),
+  adapter: () => claudeAdapter(config.claudeBin),
   renderer: chromiumRenderer(config.chromiumPath),
   renderFolder: folderRenderer(config),
   renderSlides: slidesRenderer(config.chromiumPath),

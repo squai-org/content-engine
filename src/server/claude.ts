@@ -6,10 +6,11 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput, Media, Writing } from './agents.ts';
-import { type AgentSettings, type AgentTrace, FinalError, LimitReachedError, PROFILES_DIR, PlainAnswerError, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
+import { type AgentSettings, type AgentTrace, FinalError, LimitReachedError, ModelSubstitutedError, PROFILES_DIR, PlainAnswerError, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
 import { agentDefinition, agentSettings, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
 import { absoluteRule, deniedReads, deniedWrites, memoryFolder } from './isolation.ts';
 import { CHECKED_VERSION, installedVersion } from './claude-version.ts';
+import { sameModel } from './models.ts';
 import { type StreamEvent, writingReader } from './claude-writing.ts';
 import type { McpServer } from './mcp.ts';
 
@@ -37,7 +38,7 @@ type CallUsage = {
 type StreamLine = {
   type?: string;
   subtype?: string;
-  message?: { id?: string; content?: Block[] | string; usage?: CallUsage };
+  message?: { id?: string; model?: string; content?: Block[] | string; usage?: CallUsage };
   /** En una línea `stream_event`: un evento de la API, con un trozo de lo que se está escribiendo. */
   event?: StreamEvent;
   /** En lo que hace un subagente: la llamada con que se le pidió ayuda. */
@@ -90,6 +91,8 @@ export type ClaudeStream = {
   memory(): string | null | undefined;
   /** El identificador de la sesión, desde la línea de arranque. */
   session(): string | undefined;
+  /** Los modelos que ha informado, desde el arranque, sin los de quien ayuda. */
+  models(): string[];
   /** Las herramientas con que arrancó Claude; sin definir hasta leer la línea de arranque. */
   tools(): string[] | undefined;
   /** Cuántos mensajes de los que entraron por stdin ya leyó, contando el pedido. */
@@ -222,6 +225,13 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
   let memory: string | null | undefined;
   let session: string | undefined;
   let tools: string[] | undefined;
+  const models: string[] = [];
+  /** El último que informa es con el que responde. Los mensajes que escribe el propio Claude Code no llevan uno de verdad. */
+  const seen = (model?: string) => {
+    if (!model || model.startsWith('<')) return;
+    trace.model = model;
+    if (!models.includes(model)) models.push(model);
+  };
   /** A quién se le pidió ayuda en cada llamada. */
   const helpers = new Map<string, string>();
 
@@ -234,7 +244,10 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
       return [];
     }
     if (line.type === 'stream_event') {
-      if (line.event && !line.parent_tool_use_id) writing?.(line.event);
+      if (line.event && !line.parent_tool_use_id) {
+        seen(line.event.message?.model);
+        writing?.(line.event);
+      }
       return [];
     }
     if (line.type === 'result') {
@@ -248,7 +261,7 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
     session ??= line.session_id;
     if (line.type === 'system' && line.subtype === 'init') memory = line.memory_paths?.auto?.replace(/[\\/]+$/, '') || null;
     if (line.type === 'system' && line.subtype === 'init') {
-      trace.model = line.model ?? '';
+      seen(line.model);
       trace.version = line.claude_code_version ?? '';
       tools = line.tools;
     }
@@ -265,7 +278,10 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
         ...(line.parent_tool_use_id ? { helper: true as const } : {}),
       });
     }
-    if (line.type === 'assistant' && !line.parent_tool_use_id) unauthenticated = line.error === 'authentication_failed';
+    if (line.type === 'assistant' && !line.parent_tool_use_id) {
+      seen(line.message?.model);
+      unauthenticated = line.error === 'authentication_failed';
+    }
     const events = agentEvents(line);
     if (Array.isArray(line.message?.content)) {
       for (const { type, id, name, input } of line.message.content) {
@@ -283,6 +299,7 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
   return {
     memory: () => memory,
     session: () => session,
+    models: () => models,
     tools: () => tools,
     heard: () => heard,
     answered: () => answered,
@@ -393,7 +410,7 @@ export function claudeInput(prompt: string, media: Media[]): string {
 }
 
 export function claudeArgs(
-  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, delegates, web, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd, onWriting, mailbox }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'delegates' | 'web' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills' | 'onWriting' | 'mailbox'> &
+  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, delegates, web, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd, admits, onWriting, mailbox }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'delegates' | 'web' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills' | 'admits' | 'onWriting' | 'mailbox'> &
     AgentSettings & { cwd?: string; definition?: string; helpers?: Record<string, string>; denied?: string[]; memory?: string | null },
   maxBudgetUsd: number,
 ): string[] {
@@ -448,6 +465,9 @@ export function claudeArgs(
       // Una skill es texto que el agente lee: ni sus comandos ni sus hooks corren en el servidor.
       disableSkillShellExecution: true,
       disableAllHooks: true,
+      // Con un modelo elegido, lo que otro tendría que responder termina en un rechazo y no en otro modelo:
+      // https://code.claude.com/docs/en/model-config#ask-before-switching
+      ...(admits ? { switchModelsOnFlag: false } : {}),
       ...(skills?.off.length ? { skillOverrides: Object.fromEntries(skills.off.map((name) => [name, 'off'])) } : {}),
     }),
     // Solo los servidores MCP que pasa el servidor, nunca los configurados en la máquina o el workspace.
@@ -504,6 +524,8 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: '1',
         // La versión la fija deploy/claude-code.version.
         DISABLE_AUTOUPDATER: '1',
+        // Con un modelo elegido no hay otro que lo reemplace, y la variable de esfuerzo mandaría sobre el elegido.
+        ...(input.admits ? { CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1', CLAUDE_CODE_EFFORT_LEVEL: undefined } : {}),
         // Sin esto corta a los 60 s una herramienta de la app, como dibujar un video o buscar una foto. Manda el tope del agente.
         MCP_TOOL_TIMEOUT: String(TOOL_TIMEOUT_MS),
       };
@@ -558,8 +580,13 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
           foreignMemory = true;
           stop();
         }
+        if (input.admits && !otherModel) {
+          otherModel = stream.models().find((model) => !input.admits?.some((admitted) => sameModel(admitted, model)));
+          // De golpe: con un cierre ordenado alcanzaría a usar otra herramienta.
+          if (otherModel) child.kill('SIGKILL');
+        }
         const pieces = written.splice(0);
-        if (foreignMemory) return;
+        if (foreignMemory || otherModel) return;
         const tools = stream.tools();
         if (tools && !checkedWeb) {
           checkedWeb = true;
@@ -573,6 +600,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       let stderr = '';
       let timedOut = false;
       let foreignMemory = false;
+      let otherModel: string | undefined;
       const stop = () => child.kill('SIGTERM');
       const timer = setTimeout(() => {
         timedOut = true;
@@ -603,6 +631,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         if (usage) onUsage?.({ ...usage, cost_usd: Math.max(0, usage.cost_usd - (input.session?.spentUsd ?? 0)) });
         if (signal?.aborted) return reject(new Error('Ejecución cancelada.'));
         if (foreignMemory) return reject(new FinalError('Claude arrancó con una memoria que no es la de este perfil. La ejecución se detuvo antes de empezar.'));
+        if (otherModel) return reject(new ModelSubstitutedError(`Claude respondió con ${otherModel} y no con el modelo elegido. La respuesta se detuvo. Reinténtalo o escribe otro mensaje con otro modelo.`));
         if (timedOut) return reject(new LimitReachedError(`El agente alcanzó su tope de tiempo sin terminar (${String(minutes).replace('.', ',')} minutos).`));
         if (!answer) return reject(new Error(stderr.trim() || `Claude terminó con código ${code}.`));
         if ('error' in answer) {

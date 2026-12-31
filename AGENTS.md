@@ -12,10 +12,11 @@ La app es un puente entre la IA y el sistema que publica y orquesta las piezas.
 
 ## Antes de cada push
 
-1. `npm run typecheck && npm test`: la suite entera, en verde.
-2. Sin Chromium, las pruebas de navegador se omiten y no cuentan: `npx playwright-core install --only-shell chromium`. Lo que no se pudo correr va en el PR.
-3. Pantallas: componentes e íconos de `src/web/components/`, no de `ui.tsx` ni `legacy.css`. Mirarlas a 1440, 900 y 390 px, con el menú abierto y recogido.
-4. Prueba intermitente: hallar la causa antes de reintentar o agregar esperas.
+1. La suite y los tipos corren en el CI de GitHub, no en local. Antes de subir, solo `node --test tests/limites-de-los-agentes.test.ts`: tarda segundos y no instala nada.
+2. Buscar en `tests/` los textos, estados y nombres que cambiaron y ajustarlos en el mismo push.
+3. Subir a un PR en borrador. Si el CI falla, esperar a que termine, leer los fallos de todas las particiones en el registro de `check` y corregirlos en un solo push. Al tercer rojo seguido, parar y explicar la causa.
+4. Pantallas: componentes e íconos de `src/web/components/`, no de `ui.tsx` ni `legacy.css`. Mirarlas a 1440, 900 y 390 px, con el menú abierto y recogido, en las capturas que guarda el CI.
+5. Prueba intermitente: hallar la causa antes de reintentar o agregar esperas.
 
 ## Entrega
 

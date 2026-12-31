@@ -11,7 +11,6 @@ import { GENERAL, NEW_PIECE, type Place, type View } from './place.ts';
 import { Calendar } from './views/Calendar.tsx';
 import { Chat, type Hilo } from './views/Chat.tsx';
 import { Library } from './views/Library.tsx';
-import { Review } from './views/Review.tsx';
 
 /** Una pieza que se abre en el centro y qué se viene a ver de ella: la versión del texto de un canal, una lámina, un instante del video o una ejecución. */
 export type Aim = {
@@ -31,8 +30,6 @@ export type Shell = {
   status: AppStatus;
   /** El perfil activo: el elegido arriba del centro, para todo lo que no indique otro. */
   profile: string;
-  /** `null` mientras cargan. */
-  profiles: Profile[] | null;
   items: ItemView[];
   /** Las piezas ya llegaron; si no, por qué. */
   itemsLoaded: boolean;
@@ -42,6 +39,13 @@ export type Shell = {
   go: (place: Place) => void;
   /** Cambia el día, el modo o el filtro de la vista abierta. */
   adjust: (change: Partial<Place>) => void;
+  /** `null` mientras cargan; si no se pudo, por qué. */
+  profiles: Profile[] | null;
+  profilesError: string;
+  loadProfiles: () => Promise<void>;
+  /** Abre el menú, y Producción, donde no están a la vista. */
+  onMenu: CabeceraProps['onMenu'];
+  tasks: CabeceraProps['tasks'];
   /** La cabecera de una vista que lleva la suya. */
   header: (own: Pick<CabeceraProps, 'title' | 'before' | 'search' | 'scope'>) => ReactNode;
   /** A dónde devuelve la flecha, si se vino del Calendario a buscar un mensaje. */
@@ -79,7 +83,7 @@ type ViewSpec = {
 const aimed = ({ item, copy, slide, moment, run }: Aim) => [item, copy && `${copy.profile_id}/${copy.network}/${copy.number}`, slide, moment && `${moment.version}@${moment.at}`, run].join();
 
 /** Lo que se abre en el lugar del hilo: una pieza, o una idea nueva. */
-function center({ status, go, aim, changes, closePiece, pieceCreated, pieceChanged, askChange, showFile }: Shell, profile: string, piece: string, { thread, pulse, reload }: Hilo) {
+function center({ status, place, go, aim, changes, closePiece, pieceCreated, pieceChanged, askChange, showFile }: Shell, profile: string, piece: string, { thread, pulse, reload }: Hilo) {
   const seen = aim?.item === piece ? aim : { item: piece };
   if (piece === NEW_PIECE) return <NuevaIdea profile={profile} timezone={status.timezone} at={seen.at ?? null} onCreated={pieceCreated} onClose={closePiece} />;
   return (
@@ -101,6 +105,7 @@ function center({ status, go, aim, changes, closePiece, pieceCreated, pieceChang
       onWork={() => askChange(piece)}
       onThread={(id, message) => go({ view: 'chat', profile, thread: id, message })}
       onFile={showFile}
+      onAccounts={(id) => go({ ...place, settings: 'perfiles', settingsProfile: id })}
     />
   );
 }
@@ -141,7 +146,7 @@ export const VIEWS: Record<View, ViewSpec> = {
   },
   calendario: {
     label: 'Calendario',
-    render: ({ items, itemsLoaded, itemsError, status, profile, place, adjust, openPiece, refresh }) => (
+    render: ({ items, itemsLoaded, itemsError, status, profile, profiles, place, adjust, go, openPiece, refresh, profilesError, loadProfiles, onMenu, tasks }) => (
       <Calendar
         items={items}
         loaded={itemsLoaded}
@@ -151,15 +156,15 @@ export const VIEWS: Record<View, ViewSpec> = {
         onOpen={(item, owner) => openPiece({ item, profile: owner })}
         onCreate={(at, owner) => openPiece({ item: NEW_PIECE, profile: owner, at })}
         onChanged={refresh}
+        profiles={profiles}
+        profilesError={profilesError}
+        onLoadProfiles={loadProfiles}
+        onReconnect={(owner) => go({ ...place, settings: 'perfiles', settingsProfile: owner })}
+        onMenu={onMenu}
+        tasks={tasks}
         place={place}
         onPlace={adjust}
       />
-    ),
-  },
-  revision: {
-    label: 'Revisión',
-    render: ({ items, itemsLoaded, itemsError, refresh, status, openPiece }) => (
-      <Review items={items} loaded={itemsLoaded} error={itemsError} onRetry={refresh} timezone={status.timezone} onOpen={(item) => openPiece({ item })} />
     ),
   },
   biblioteca: {

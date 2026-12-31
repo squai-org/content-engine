@@ -4,19 +4,6 @@
   gap: var(--espacio-12);
 }
 
-.sq-rutina dl,
-.sq-rutina dd {
-  margin: 0;
-}
-
-.sq-rutina dt {
-  color: var(--texto-2);
-}
-
-.sq-rutina dd + dt {
-  margin-top: var(--espacio-8);
-}
-
 .sq-rutina-dias {
   display: flex;
   flex-wrap: wrap;

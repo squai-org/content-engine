@@ -1,0 +1,27 @@
+.sq-resultados-fuente {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-4);
+}
+
+.sq-resultados-fuente ul {
+  display: grid;
+  gap: var(--espacio-12);
+  margin-top: var(--espacio-8);
+  padding: 0;
+  list-style: none;
+}
+
+.sq-resultados-fuente li {
+  display: grid;
+  justify-items: start;
+  gap: var(--espacio-4);
+}
+
+.sq-resultados-fuente li > .sq-boton {
+  margin-left: calc(-1 * var(--espacio-16));
+}
+
+.sq-resultados-fuente a {
+  color: var(--texto-1);
+}

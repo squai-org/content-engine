@@ -68,10 +68,9 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await ask('Prográmala mañana a las 9', '2027-03-30 09:00');
   const card = feed.getByRole('region', { name: 'Qué delegar', exact: true });
-  await step('la tarjeta dice en qué va, dónde y cuándo sale', [true, true, true], async () => [
+  await step('la tarjeta dice en qué va, dónde y cuándo sale', [true, true], async () => [
     await card.getByText('Por confirmar', { exact: true }).isVisible(),
-    await card.getByText('Instagram y LinkedIn', { exact: true }).isVisible(),
-    await card.getByText('mar, 30 mar, 9:00', { exact: true }).isVisible(),
+    await card.getByText('Instagram y LinkedIn · mar, 30 mar, 9:00', { exact: true }).isVisible(),
   ]);
   await step('pedirla no la aprueba', ['revision', null], state);
   await card.scrollIntoViewIfNeeded();
@@ -179,11 +178,8 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
   await shot(page, '227-03b-programadas');
 
   await page.goto(`${url}/?vista=calendario&perfil=squai`);
-  const chip = page.getByRole('button', { name: /Qué delegar/ }).last();
-  await step('la agenda la muestra el 31 a las 23:59', [true, true], async () => [
-    /23:59/.test(await chip.innerText()),
-    /^31\b/.test(await chip.locator('xpath=..').innerText()),
-  ]);
+  const seen = page.getByRole('button', { name: /^Qué delegar\. Programada, mié 31 mar, 23:59\. / });
+  await step('el Calendario la muestra el 31 a las 23:59', true, async () => /^31\b/.test(await page.locator('.sq-dia').filter({ has: seen }).innerText()));
 
   // Ahora, en el teléfono y en oscuro.
   await page.setViewportSize({ width: 390, height: 844 });

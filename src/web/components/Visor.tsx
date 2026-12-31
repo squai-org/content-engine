@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { channelId, composesOnPhoto, type CopyRef, currentFigures, formatIn, isSent, isUnresolved, type Look, NETWORK_LABEL, type Slide, slideLines } from '../../server/domain.ts';
-import { api, appBase, type Card, type ChannelKey, type FileLink, FORMAT_LABEL, inProfile, isBusy, isVideo, isVideoFormat, type ItemChannel, type ItemView, missingMaterial, spokenDate, type Status, takesBackdrop, upload } from '../api.ts';
-import { attempted, deliveryBadge, RECOVERY_LABEL, recover } from '../envios.ts';
+import { api, appBase, type Card, type ChannelKey, type FileLink, FORMAT_LABEL, inProfile, isBusy, isVideo, isVideoFormat, type ItemChannel, type ItemView, missingMaterial, spokenDate, takesBackdrop, upload } from '../api.ts';
+import { attempted, RECOVERY_LABEL, recover } from '../envios.ts';
 import { useChanges } from '../cambios.ts';
 import { leftBehind } from '../copy-drafts.ts';
 import { newGuardado } from '../guardado.ts';
@@ -16,7 +16,7 @@ import { Confirmar } from './Confirmar.tsx';
 import { EstadoDeDestino, SalioONo } from './Destinos.tsx';
 import { Enlace } from './Enlace.tsx';
 import { Esqueleto } from './Esqueleto.tsx';
-import { dayAndTime, FORMAT_ICON, isLate, NETWORK_ICON } from './Ficha.tsx';
+import { dayAndTime, FORMAT_ICON, isLate, NETWORK_ICON, stateOf } from './Ficha.tsx';
 import { Icono } from './Icono.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import { Interruptor } from './Interruptor.tsx';
@@ -29,6 +29,7 @@ import { DetallesAvanzados } from './PiezaAvanzado.tsx';
 import { CamposDePieza, type Forma } from './PiezaCampos.tsx';
 import { Guion, GuionEditable } from './PiezaGuion.tsx';
 import { Material, materialOf } from './PiezaMaterial.tsx';
+import { Cuenta, Cuentas, PiezaResultados, type Publicada, useResultados, VerPublicacion } from './PiezaResultados.tsx';
 import { Programar } from './Programar.tsx';
 import { Progreso } from './Progreso.tsx';
 import { Reprogramar } from './Reprogramar.tsx';
@@ -75,19 +76,8 @@ type Props = {
   onThread: (thread: string, message?: number) => void;
   /** Abre en la Biblioteca el archivo de una regla. */
   onFile: (file: FileLink) => void;
-};
-
-const STATE: Record<Status, [string, Tono]> = {
-  idea: ['Idea', 'neutra'],
-  preproduccion: ['Guion por aprobar', 'advertencia'],
-  'esperando-material': ['Falta material', 'advertencia'],
-  produciendo: ['En curso', 'acento'],
-  revision: ['Por aprobar', 'advertencia'],
-  ajustes: ['Cambios por aplicar', 'advertencia'],
-  aprobada: ['Programada', 'programada'],
-  publicando: ['Publicando', 'acento'],
-  publicada: ['Publicada', 'exito'],
-  error: ['Con error', 'error'],
+  /** Lleva a las cuentas de un perfil, para reconectar una. */
+  onAccounts: (profile: string) => void;
 };
 
 /** Lo que dice la imagen de una story, para leerlo sin mirarla. */
@@ -113,7 +103,7 @@ function EnMarcha({ item, profile, pulse }: { item: string; profile: string; pul
 type Ventana = 'programar' | 'ahora' | 'mover' | 'eliminar';
 
 /** Una pieza en el centro, en el lugar del chat, con todos sus datos: se mira, se corrige, se aprueba y se programa aquí. */
-export function Visor({ item: id, profile, timezone, target, slide, moment, run, proposal, onConfirmed, pulse, onChanged, onClose, onAsk, onWork, onThread, onFile }: Props) {
+export function Visor({ item: id, profile, timezone, target, slide, moment, run, proposal, onConfirmed, pulse, onChanged, onClose, onAsk, onWork, onThread, onFile, onAccounts }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
   const [failure, setFailure] = useState('');
   const [problem, setProblem] = useState('');
@@ -138,6 +128,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const own = useRef<HTMLInputElement>(null);
   const video = useVideoUpload();
   const limit = useVideoLimit(profile);
+  const results = useResultados(id, (item?.publications ?? []).filter(({ status }) => status === 'publicada').map(channelId));
 
   /** Solo cuenta la última lectura que se pidió: una de antes de guardar traería lo viejo. */
   const reading = useRef(0);
@@ -188,7 +179,14 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const here = publication ? channelId(publication) : '';
   /** Los canales de la pieza: los que puede tener y los que ya tiene, aunque su cuenta ya no esté. */
   const options = [...(item.channels ?? []), ...item.active_channels.filter((entry) => !item.channels?.some((option) => channelId(option) === channelId(entry))).map((entry) => ({ ...entry, connected: false }))];
-  const nameOf = (entry: ChannelKey) => `${options.find((option) => channelId(option) === channelId(entry))?.profile_name ?? entry.profile_id} en ${NETWORK_LABEL[entry.network]}`;
+  const profileOf = (entry: ChannelKey) => options.find((option) => channelId(option) === channelId(entry))?.profile_name ?? entry.profile_id;
+  const nameOf = (entry: ChannelKey) => `${profileOf(entry)} en ${NETWORK_LABEL[entry.network]}`;
+  const published = publications.filter((entry) => entry.status === 'publicada').map((entry): Publicada => ({
+    id: channelId(entry), profile_id: entry.profile_id, network: entry.network, profile: profileOf(entry), label: nameOf(entry), permalink: entry.permalink, story: formatIn(item, entry) === 'story',
+  }));
+  /** Ya salió en todas partes: sus canales no se eligen y se mira cuenta por cuenta. */
+  const over = published.length > 0 && published.length === publications.length;
+  const seen = published.find((entry) => entry.id === here);
   const path = `/items/${id}/publications/${here}`;
   const versions = (item.copy_versions ?? []).filter((entry) => channelId(entry) === here);
   const shown = versions.find(({ number }) => number === (picked ?? publication?.copy_version)) ?? versions.find(({ number }) => number === publication?.copy_version);
@@ -205,14 +203,16 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const look = lookOf(pickedLook) ?? lookInUse;
   const comparedLook = looks.find(({ iteration }) => iteration === againstLook && iteration !== look?.iteration);
   const film = item.assets.some(isVideo);
-  /** Un video solo ya ocupa todo el alto: ampliarlo no lo haría más grande. */
-  const widenable = film ? comparedLook !== undefined : item.assets.length > 0 || looks.length > 0;
+  /** Un video solo ya ocupa todo el alto: ampliarlo no lo haría más grande, salvo que lleve debajo sus resultados. */
+  const widenable = film ? comparedLook !== undefined || seen !== undefined : item.assets.length > 0 || looks.length > 0;
   const nameOfLook = (iteration: number) => `Versión ${iteration}${iteration === lookInUse?.iteration ? ' · en uso' : ''}`;
   const filmOf = (entry: Look): Toma => ({ label: nameOfLook(entry.iteration), src: entry === lookInUse ? `${appBase}media/${item.assets.find(isVideo)}` : `${appBase}api/items/${id}/composicion/video?version=${entry.iteration}` });
   /** Se miran láminas o un video que no son las que saldrían: no se pide un cambio ni se programa sobre ellas. */
   const oldLook = look !== lookInUse;
   /** Solo del texto en uso: una versión anterior no es la que se revisó. */
   const report = inUse && !oldLook && (story || shown) ? item.copy_reports?.[here] : undefined;
+  /** De los archivos que recibe este canal; al mirar los de otra versión no se muestra. */
+  const mediaReport = oldLook ? undefined : item.media_reports?.[here];
   const slides = oldLook && look ? look.assets : item.assets;
   const at = Math.min(current, Math.max(0, slides.length - 1));
   const several = item.assets.length > 1;
@@ -425,7 +425,11 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const laminas = looks.some(({ assets }) => assets.length > 1);
   const kind = film ? 'del video' : laminas ? 'de las láminas' : 'de la imagen';
   const media = slides.length > 0 || looks.length > 0;
-  const main =
+  // Mirando un canal que todavía no sale no hay cifras que mostrar: serían de otra cuenta.
+  const figures = seen && (
+    <PiezaResultados all={published} value={seen} results={results} timezone={timezone} onChange={chooseChannel} onAccounts={onAccounts} />
+  );
+  const work =
     status === 'idea' ? undefined : media ? (
       <>
         {film && look ? (
@@ -461,7 +465,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
       <Esqueleto label="La pieza todavía no está lista" shape="pieza" />
     ) : undefined;
 
-  const [word, tone] = working && status !== 'publicando' ? (['En curso', 'acento'] as const) : waited ? ([`Falta ${materialOf(item).name.replace(/^la /, 'tu ')}`, 'advertencia'] as const) : (deliveryBadge(status, item.active_channels) ?? STATE[status]);
+  const [word, tone] = working && status !== 'publicando' ? (['En curso', 'acento'] as const) : waited ? ([`Falta ${materialOf(item).name.replace(/^la /, 'tu ')}`, 'advertencia'] as const) : stateOf(item);
   const primary = working ? null : !inUse && !sent ? (
     <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/versions/${shown.number}/restore`, 'POST', { revision: publication?.revision }))}>
       Usar esta versión
@@ -539,7 +543,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
         title={item.title || 'Pieza sin título'}
         what="la pieza"
         tools={tools}
-        main={main}
+        main={work && <>{work}{figures}</>}
         wide={wide && widenable}
         onClose={onClose}
         actions={
@@ -568,6 +572,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
         }
       >
         {trouble}
+        {!work && figures}
         <div className="sq-visor-linea">
           <Insignia tone={tone}>{word}</Insignia>
           <span className="sq-visor-tipo cuerpo">
@@ -633,41 +638,47 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
             <Boton tone="texto" disabled={busy} onClick={nextFree}>Usar la siguiente libre</Boton>
           </div>
         ))}
-        <section className="sq-renglones" aria-label="Canales">
-          {options.map((option) => {
-            const active = publications.find((entry) => channelId(entry) === channelId(option));
-            const out = !!active && isSent(active);
-            const destination = told && item.active_channels.find((entry) => channelId(entry) === channelId(option));
-            const fixed = active ? out || publications.length === 1 : !option.connected;
-            const row = (
-              <div key={channelId(option)} className="sq-renglon">
-                <Icono name={NETWORK_ICON[option.network]} size={20} />
-                <span>
-                  {nameOf(option)}
-                  {!option.connected ? <span className="nota">Sin conectar</span> : active && publications.length === 1 && !out && <span className="nota">Necesita al menos un canal</span>}
-                </span>
-                <Interruptor label={nameOf(option)} on={!!active} disabled={busy || !allowed.content || fixed} onChange={(on) => toggleChannel(option, on)} />
-              </div>
-            );
-            if (!destination) return row;
-            const { status: state, reason, recovery } = destination;
-            return (
-              <div key={channelId(option)} className="sq-renglon-destino" role="group" aria-label={nameOf(option)}>
-                {row}
-                <EstadoDeDestino channel={destination} />
-                {reason && (
-                  <Mensaje tone={state === 'error' ? 'error' : 'advertencia'} action={recovery ? { label: RECOVERY_LABEL[recovery], onAct: () => settle(destination), disabled: busy } : undefined}>
-                    {reason}
-                  </Mensaje>
-                )}
-              </div>
-            );
-          })}
-        </section>
+        {!over && (
+          <section className="sq-renglones" aria-label="Canales">
+            {options.map((option) => {
+              const active = publications.find((entry) => channelId(entry) === channelId(option));
+              const out = !!active && isSent(active);
+              const destination = told && item.active_channels.find((entry) => channelId(entry) === channelId(option));
+              const fixed = active ? out || publications.length === 1 : !option.connected;
+              const row = (
+                <div key={channelId(option)} className="sq-renglon">
+                  <Icono name={NETWORK_ICON[option.network]} size={20} />
+                  <span>
+                    {nameOf(option)}
+                    {!option.connected ? <span className="nota">Sin conectar</span> : active && publications.length === 1 && !out && <span className="nota">Necesita al menos un canal</span>}
+                  </span>
+                  <Interruptor label={nameOf(option)} on={!!active} disabled={busy || !allowed.content || fixed} onChange={(on) => toggleChannel(option, on)} />
+                </div>
+              );
+              if (!destination) return row;
+              const { status: state, reason, recovery } = destination;
+              return (
+                <div key={channelId(option)} className="sq-renglon-destino" role="group" aria-label={nameOf(option)}>
+                  {row}
+                  <EstadoDeDestino channel={destination} />
+                  {reason && (
+                    <Mensaje tone={state === 'error' ? 'error' : 'advertencia'} action={recovery ? { label: RECOVERY_LABEL[recovery], onAct: () => settle(destination), disabled: busy } : undefined}>
+                      {reason}
+                    </Mensaje>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        )}
         {publication && (
           <section className="sq-visor-canal" aria-label="Publicación">
-            <h3 className="subtitulo">Texto</h3>
-            {publications.length > 1 &&
+            <div className="sq-visor-linea">
+              <h3 className="subtitulo">Texto</h3>
+              {/* Con las cifras a la vista la cuenta se cambia allí, y aquí solo se lee cuál es. */}
+              {over && seen && (results.any ? published.length > 1 && <Cuenta of={seen} /> : <Cuentas all={published} value={seen} onChange={chooseChannel} />)}
+            </div>
+            {!over && publications.length > 1 &&
               (publications.length < 4 && new Set(publications.map(({ profile_id }) => profile_id)).size === 1 ? (
                 <Segmentado label="Canal" value={here} options={publications.map((entry) => ({ value: channelId(entry), label: NETWORK_LABEL[entry.network] }))} onChange={chooseChannel} />
               ) : (
@@ -700,6 +711,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
               />
             )}
             {copyHere}
+            {seen?.permalink && !results.any && <p className="sq-visor-enlaces cuerpo"><VerPublicacion of={seen} /></p>}
             {(!allowed.content || sent) && inUse && !compared && <TextoDeCanal key={`${here}-pendiente`} {...writing} publication={publication} editable={false} />}
             {(received.length > 0 || (item.format === 'carrusel' && publication.network === 'linkedin' && !oldLook && item.assets.length > 0)) && (
               <p className="sq-visor-enlaces cuerpo">
@@ -720,6 +732,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
           guardado={guardado}
           run={run}
           report={publication && !sent && inUse && !oldLook ? report : undefined}
+          files={mediaReport}
           material={materialFirst ? undefined : material || undefined}
           fieldsShown={status === 'idea'}
           onSave={save}

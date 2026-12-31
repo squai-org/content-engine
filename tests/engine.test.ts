@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpus, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { nextWeek, type ExecutorInput } from '../src/server/agents.ts';
@@ -22,7 +22,7 @@ import { tickWeekly } from '../src/server/automations.ts';
 import { compositionFolder } from '../src/server/composicion.ts';
 import type { Context } from '../src/server/context.ts';
 import { nextSlot } from '../src/server/pipeline.ts';
-import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
+import { addCpu, addEgress, transmittedBytes } from '../src/server/monitor.ts';
 import { downloadPhoto, findHeadlessShell } from '../src/server/engines.ts';
 import { readBackdrop } from '../src/server/media.ts';
 import { buildSlideHtml } from '../src/server/render.ts';
@@ -309,14 +309,14 @@ test('health avisa si hay una ejecución corriendo', async () => {
   );
   const app = createApp(ctx);
   const health = async () => (await app.request('/api/health')).json();
-  assert.deepEqual(await health(), { ok: true, busy: false });
+  assert.deepEqual(await health(), { ok: true, busy: false, base: '/', commit: 'testsha' });
   lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   const work = ctx.queue.work();
   await running;
-  assert.deepEqual(await health(), { ok: true, busy: true });
+  assert.deepEqual(await health(), { ok: true, busy: true, base: '/', commit: 'testsha' });
   release();
   await work;
-  assert.deepEqual(await health(), { ok: true, busy: false });
+  assert.deepEqual(await health(), { ok: true, busy: false, base: '/', commit: 'testsha' });
 });
 
 test('api exige sesión y protege rutas de archivos', async () => {
@@ -576,6 +576,16 @@ test('tráfico de salida acumulado por mes', () => {
   assert.equal(addEgress(second, '2026-12', 8000).bytes, 500);
 });
 
+test('el procesador se guarda en promedios de 15 minutos, de las últimas 24 horas', () => {
+  const start = Date.parse('2026-11-18T10:00:00Z');
+  const minutes = (count: number) => start + count * 60_000;
+  const quarter = addCpu(addCpu([], minutes(1), 0.2), minutes(14), 0.6);
+  assert.deepEqual(quarter, [{ at: start, cpu: 0.4, count: 2 }]);
+  const next = addCpu(quarter, minutes(15), 0.1);
+  assert.deepEqual(next.map(({ at, cpu }) => [at, cpu]), [[start, 0.4], [minutes(15), 0.1]]);
+  assert.deepEqual(addCpu(next, minutes(24 * 60 + 1), 0.3).map(({ at }) => at), [minutes(15), minutes(24 * 60)]);
+});
+
 test('api: vista previa de template, planificación y servidor', async () => {
   const { ctx } = setup(async () => proposal);
   const app = createApp(ctx);
@@ -623,10 +633,13 @@ test('api: vista previa de template, planificación y servidor', async () => {
   });
 
   const server = (await (await app.request('/api/server', { headers })).json()) as {
-    limits: { ocpu: number };
+    cpu: { cores: number };
+    memory: { used: number; total: number };
     disk: { total: number };
   };
-  assert.equal(server.limits.ocpu, 4);
+  assert.equal(server.cpu.cores, cpus().length);
+  assert.equal(server.memory.total, totalmem());
+  assert.ok(server.memory.used > 0);
   assert.ok(server.disk.total > 0);
 });
 

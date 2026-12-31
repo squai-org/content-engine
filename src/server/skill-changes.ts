@@ -32,26 +32,9 @@ function differences(before: SkillFiles, after: SkillFiles): Differences {
   };
 }
 
-/** Cuánto de un fragmento se lee en la tarjeta sin abrirlo. */
-const SHORT_CHARS = 160;
-
-/** La primera línea de un fragmento, con puntos suspensivos si sigue. */
-function shortened(fragment: string): string {
-  const [line] = fragment.trim().split('\n');
-  const start = line.length > SHORT_CHARS ? line.slice(0, SHORT_CHARS).replace(/\s+\S*$/, '') : line;
-  return start === fragment.trim() ? start : `${start}…`;
-}
-
-/** Cuántos fragmentos del SKILL.md se leen en la tarjeta sin abrirla. */
-const SHOWN = 2;
-
-function differencesText({ added, removed, altered, text }: Differences, short: boolean): string[] {
-  const said = (value: string) => (short ? shortened(value) : value);
-  const shown = short ? text.slice(0, SHOWN) : text;
-  const more = text.length - shown.length;
+function differencesText({ added, removed, altered, text }: Differences): string[] {
   const lines = [
-    ...shown.flatMap(([before, after]) => (before ? [`Antes: ${said(before)}`, after ? `Después: ${said(after)}` : 'Se quita.'] : after ? [`Se añade: ${said(after)}`] : [])),
-    ...(more ? [`Hay ${more === 1 ? 'otro cambio' : `otros ${more} cambios`} en el SKILL.md.`] : []),
+    ...text.flatMap(([before, after]) => (before ? [`Antes: ${before}`, after ? `Después: ${after}` : 'Se quita.'] : after ? [`Se añade: ${after}`] : [])),
     ...(added.length ? [`Archivos nuevos: ${added.join(', ')}`] : []),
     ...(altered.length ? [`Archivos que cambian: ${altered.join(', ')}`] : []),
     ...(removed.length ? [`Archivos que se quitan: ${removed.join(', ')}`] : []),
@@ -115,33 +98,35 @@ export const changeSkill: ActionKind<Payload> = {
     const number = lastOf(versions).number + 1;
     const who = profileName(ctx, profile);
     const named = files ? [] : namedBy(ctx, profile, name);
-    const detail = (short: boolean) => [
-      `${scope ? `Solo afecta a ${who}.` : `Afecta a todos los perfiles, no solo a ${who}.`} Rige desde el siguiente encargo.`,
+    const reach = `${scope ? `Solo afecta a ${who}.` : `Afecta a todos los perfiles, no solo a ${who}.`} Rige desde el siguiente encargo.`;
+    // Lo que se pierde se sabe antes de confirmar.
+    const warnings = [
+      ...(files && action === 'actualizar' && used.edited ? [`Su texto se cambió en la app: esos cambios no están en la nueva y quedan en la versión ${used.number}.`] : []),
+      ...(named.length ? [`La nombran en sus instrucciones: ${spokenList.format(named)}.`] : []),
+    ];
+    const detail = [
+      reach,
       'Las piezas en curso y las aprobadas conservan la que tenían.',
       ...(files
         ? [
-            ...(short ? [] : [`Qué hace: ${frontmatterText(files[0].text, 'description')}`]),
+            `Qué hace: ${frontmatterText(files[0].text, 'description')}`,
             `Versión: ${active ? active.number : 'desactivada'} → ${number}${like ? `, igual a la ${like}` : ''}`,
             `Revisión: ${used.revision} → ${revisionOf(files)}`,
             `Origen: ${origin}`,
             ...(origin !== used.origin ? [`Antes venía de: ${used.origin}`] : []),
-            ...(action === 'actualizar' && used.edited ? [`Su texto se cambió en la app: esos cambios no están en la nueva y quedan en la versión ${used.number}.`] : []),
-            ...differencesText(differences(used.files as SkillFiles, files), short),
-            ...(action === 'actualizar' && !short ? ['No trae código ni pide permisos.'] : []),
+            ...warnings,
+            ...differencesText(differences(used.files as SkillFiles, files)),
+            ...(action === 'actualizar' ? ['No trae código ni pide permisos.'] : []),
           ]
-        : [
-            `Deja de usarse la versión ${used.number}. Se conserva, con las anteriores, para volver a activarla.`,
-            `Origen: ${origin}`,
-            ...(named.length ? [`La nombran en sus instrucciones: ${spokenList.format(named)}.`] : []),
-          ]),
+        : [`Deja de usarse la versión ${used.number}. Se conserva, con las anteriores, para volver a activarla.`, `Origen: ${origin}`, ...warnings]),
     ].join('\n');
     return {
       payload: { profile, scope, name, action, files, origin, from: used.number },
       target: `skill:${name}`,
       summary: {
         title: TITLES[action](`skill «${name}» ${scope ? `de ${who}` : 'para todos los perfiles'}`, like),
-        detail: detail(false),
-        short: detail(true),
+        detail,
+        short: [reach, ...warnings].join('\n'),
         confirm: scope ? CONFIRM[action] : `${CONFIRM[action]} para todos`,
         ...(files && { skill: { name } }),
       },

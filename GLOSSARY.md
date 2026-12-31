@@ -32,6 +32,10 @@ _Avoid_: plan de gráficos, marco, plantilla de video, boceto
 Con qué respondió un agente: modelo, esfuerzo, versión de Claude Code, si siguió en su sesión o por qué la rehízo, reintentos, costo y cuánto leyó en cada llamada. Está en su ejecución. No guarda textos. Se conserva 30 días. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
 _Avoid_: traza, métricas
 
+**Modelo del mensaje**:
+El modelo y el esfuerzo que la persona elige para que el coordinador responda un mensaje. Vale para ese mensaje y sus reintentos; el siguiente vuelve al **predeterminado**, que es el del archivo del coordinador. Solo se elige entre los comprobados con la versión instalada de Claude Code. El **modelo efectivo** es el que informó Claude al responder; se guarda con el mensaje y no se muestra en el hilo. Ver [ADR 0298](docs/adr/0298-modelo-por-mensaje.md).
+_Avoid_: modelo del hilo (no queda fijo), modelo del perfil
+
 **Composición de láminas**:
 La carpeta donde el productor escribe un `lamina-N.html` por cada lámina de un post, un carrusel o una story de foto, con los textos aprobados, la marca, los recursos del perfil y sus plantillas como punto de partida. Las mira con el mismo render que se publica, las corrige y las entrega; cada versión guarda su carpeta junto a las imágenes. La medida la dice la primera lámina. Al corregir, el texto y la composición cambian por separado: si se pide otra composición, los textos no se tocan. Se dibuja sin red ni scripts. Ver [ADR 0009](docs/adr/0009-laminas-compuestas-en-carpeta.md).
 _Avoid_: pase visual, plantilla llena
@@ -80,7 +84,7 @@ Los segundos que debería durar una pieza de video, dentro del rango de su forma
 _Avoid_: largo, duración (a secas, para la meta)
 
 **Esperando material**:
-El estado de un reel o una story de video con la preproducción aprobada que todavía no tiene su video grabado (o de una story de foto que todavía no tiene su foto, o de un motion con voz que todavía no tiene su voz en off). La parrilla y el **visor** muestran el guion aprobado para leer al grabar. Nada se encola mientras espera; al subir el video la producción se encola sola sobre lo aprobado. Desde aquí la pieza puede volver a preproducción para corregir el guion.
+El estado de un reel o una story de video con la preproducción aprobada que todavía no tiene su video grabado (o de una story de foto que todavía no tiene su foto, o de un motion con voz que todavía no tiene su voz en off). El **visor** muestra el guion aprobado para leer al grabar. Nada se encola mientras espera; al subir el video la producción se encola sola sobre lo aprobado. Desde aquí la pieza puede volver a preproducción para corregir el guion.
 _Avoid_: pendiente de video, sin material
 
 **Motion**:
@@ -310,6 +314,9 @@ _Avoid_: control de calidad, QA, revisión visual, puntaje
 Lo que se comprobó del texto de un destino que falta por salir, y lo que no. Cada comprobación dice quién la sostiene: lo **midió el servidor** (el límite de la red, si una cifra declarada está escrita en su fuente vigente), lo **declaró el productor** (que no hay cifras) o es un **juicio** (el tono, que lee el agente `critico` con la skill `revision-de-copy` del perfil que firma). Su estado es bloqueo, aviso, superada, sin comprobar o no aplica: solo el bloqueo, que es técnico, impide confirmar, y un aspecto sin comprobar nunca se muestra como superado. Vale para la huella del texto, la cuenta, las fuentes y los documentos consultados; si algo cambia, se retira. Con el agente `critico` apagado no hay informe: solo queda el límite de la red al confirmar. Ver [ADR 0037](docs/adr/0037-informe-del-copy.md).
 _Avoid_: verificación de datos, puntaje, control de calidad
 
+**Revisión del archivo**:
+Lo que consta de las láminas o el video que recibe un destino, con el mismo modelo que el **informe del copy**: lo que **midió el servidor** (si se abre, sus medidas, su duración y si trae audio), lo que **recibió y declaró el productor** (qué láminas entregadas vio, qué instantes de un borrador, qué dijo del audio del MP4) y el **juicio** de la mirada nueva, si está encendida. Vale para los bytes exactos: el mismo nombre con otros bytes no la hereda, y una captura anterior al último cambio no cuenta. Un archivo ausente o dañado impide confirmar. Se ve en «Detalles avanzados» de la pieza y solo con el agente `critico` encendido; el bloqueo vale siempre. En el código se llama `MediaReport`. Ver [ADR 0295](docs/adr/0295-evidencia-por-bytes.md).
+
 **Situación**:
 El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es una **nota editorial**.
 _Avoid_: segmento, perfil, público
@@ -321,6 +328,10 @@ _Avoid_: métricas (para el cálculo completo), performance, KPIs
 **Analítica**:
 La ventana con las cifras que dan las redes de lo publicado en los últimos 30 días, de todos los perfiles o de uno. De todos, solo los totales en una tabla; de uno, también sus publicaciones. Cada red va aparte y con el nombre que ella da a cada cifra. El alcance no se suma: va en cada publicación. Lo que la red no entregó dice «Sin dato». Se abre al pie del menú, junto a Ajustes.
 _Avoid_: tablero, dashboard, métricas (para la ventana), rendimiento reciente (es el cálculo de los informes)
+
+**Resultados de la pieza**:
+Las cifras acumuladas de cada publicación de una pieza, debajo de ella, una cuenta a la vez y con los nombres de su red. Se leen al abrirla, aunque la pieza sea de hace meses o haya salido en la cuenta de otro perfil, y se guarda la última lectura. Ver [ADR 0346](docs/adr/0346-resultados-en-la-pieza.md).
+_Avoid_: analítica (es la ventana de todas las cuentas), métricas, estadísticas
 
 **Ficha del perfil**:
 Quién es un perfil: su voz propia, sus temas, sus credenciales reales y lo que nunca dice. Es `ficha.md` en la carpeta del perfil y nace con él, junto a los demás archivos mínimos (voz y tono, ICP, research, sistemas de diseño y de video y personajes de marca); la estrategia es opcional. Al crear un perfil se puede copiar de otro su configuración visual (templates con sus tokens, sistemas de diseño y de video, personajes de marca y skills de sus templates): cada copia es independiente y su historial empieza con la versión del original de la que salió.

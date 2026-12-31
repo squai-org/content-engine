@@ -15,7 +15,6 @@ export type {
   ChannelOption,
   FileVersion,
   Format,
-  GridFilter,
   Hook,
   ItemChannel,
   ItemEvent,
@@ -31,6 +30,7 @@ export type {
   Profile,
   ProfileType,
   Publication,
+  PublicationResults,
   PublicationStatus,
   Recovery,
   ServerSnapshot,
@@ -39,7 +39,7 @@ export type {
   VersionOrigin,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
-export type { RoutineCard, RoutineView, Activity, ActivityStep, AttachmentUse, AttachmentView, Card, CardPiece, CardPublication, ConversationSummary, CopyRef, ConversationView, Mention, Output, Pending, ResearchView, Work, WorkBoard, WorkDetail, WorkHelper } from '../server/domain.ts';
+export type { RoutineCard, RoutineView, Activity, ActivityStep, AttachmentUse, AttachmentView, Card, CardPiece, CardPublication, ConversationSummary, CopyRef, ConversationView, Mention, ModelChoice, ModelOptions, Output, Pending, ResearchView, Work, WorkBoard, WorkDetail, WorkHelper } from '../server/domain.ts';
 export { ATTACHMENT_MAX_MB, contextTokens, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
 export {
   accountName,

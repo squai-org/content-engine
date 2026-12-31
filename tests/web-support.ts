@@ -75,6 +75,12 @@ export const openPiece = (page: Page, id: string) =>
     dispatchEvent(new PopStateEvent('popstate'));
   }, id);
 export const closePiece = (page: Page) => page.getByRole('button', { name: 'Cerrar la pieza' }).click();
+/** Lo que una tarjeta del hilo abre aparte. Se cierra con `closeMore` para volver a usarla. */
+export async function openMore(card: Locator, name = 'Ver más') {
+  await card.getByRole('button', { name, exact: true }).click();
+  return card.getByRole('dialog');
+}
+export const closeMore = (dialog: Locator) => dialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
 /** Si ocupa la ventana de un teléfono y tiene el foco. */
 export const fillsPhone = (panel: Locator) =>
   panel.evaluate((node) => {
@@ -89,8 +95,9 @@ export async function openApp(
   context: BrowserContextOptions = {},
   prepare: (page: Page, ctx: Context, clock: ReturnType<typeof setup>['clock']) => Promise<unknown> = async () => {},
   env: Record<string, string> = {},
+  ports: Parameters<typeof setup>[2] = {},
 ) {
-  const { ctx, clock } = setup(async () => assert.fail('No corresponde llamar a Claude'), { PUBLIC_URL: 'http://127.0.0.1', ...env });
+  const { ctx, clock } = setup(async () => assert.fail('No corresponde llamar a Claude'), { PUBLIC_URL: 'http://127.0.0.1', ...env }, ports);
   for (const name of names) profiles.create(ctx, { name, type: 'persona' });
   const app = createApp({ ...ctx, config: { ...ctx.config, webDir } });
   const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
@@ -108,7 +115,7 @@ export async function openApp(
   await page.goto(`${url}/?vista=calendario`);
   await page.getByPlaceholder('Contraseña').fill('clave');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await page.getByRole('button', { name: /^Perfil:/ }).waitFor();
+  await page.getByRole('button', { name: 'Crear', exact: true }).waitFor();
   return { page, session, url, ctx };
 }
 

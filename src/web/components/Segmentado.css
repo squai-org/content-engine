@@ -29,6 +29,23 @@
   margin: auto;
 }
 
+/* Ícono y texto: si no caben, el texto se corta y el ícono no. */
+.sq-segmento > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--espacio-8);
+}
+
+.sq-segmento > span > svg {
+  flex: none;
+}
+
+.sq-segmento > span > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .sq-segmento[aria-pressed='true'],
 .sq-segmento[aria-pressed='true']:hover {
   background: var(--segmento-activo);

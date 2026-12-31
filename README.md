@@ -138,7 +138,7 @@ La primera transcripción compila whisper.cpp y descarga el modelo (unos 500 MB 
 
 ## Límites de Oracle
 
-La capa gratuita da 4 OCPU, 24 GB de memoria, 200 GB de almacenamiento y 10 TB de salida al mes. Ajustes, en Servidor, muestra el espacio libre en disco y avisa si algo se acerca al límite. Los agentes corren de uno en uno, el servicio queda limitado a 3,5 núcleos y 20 GB, cada pieza conserva solo los archivos de su última versión y los agentes se pausan si quedan menos de 2 GB libres.
+La capa gratuita da 4 OCPU, 24 GB de memoria, 200 GB de almacenamiento y 10 TB de salida al mes. Ajustes, en Servidor, muestra el uso y la capacidad medidos en la máquina; los topes gratuitos solo se usan para avisar cuando algo se acerca a ellos o los pasa. Los agentes corren de uno en uno, el servicio queda limitado a 3,5 núcleos y 20 GB, cada pieza conserva solo los archivos de su última versión y los agentes se pausan si quedan menos de 2 GB libres.
 
 ## Permisos de Meta
 

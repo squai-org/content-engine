@@ -4,8 +4,7 @@ import { openApp, options, step } from './web-support.ts';
 
 /** Qué se pide, qué dice el esqueleto y qué se ve al llegar la respuesta en un workspace vacío. */
 const VIEWS: [view: string, request: RegExp, loading: string, arrived: string][] = [
-  ['revision', /\/api\/items$/, 'Cargando las piezas', 'Aún no hay piezas.'],
-  ['calendario', /\/api\/items$/, 'Cargando las piezas', ''],
+  ['calendario', /\/api\/items$/, 'Cargando el calendario', ''],
   ['biblioteca', /\/api\/items$/, 'Cargando las piezas', 'Todavía no hay piezas'],
   ['biblioteca&seccion=memoria', /\/api\/library\?/, 'Cargando la Biblioteca', 'Todavía no hay memoria'],
   ['perfiles', /\/api\/profiles$/, 'Cargando los perfiles', 'Empresa · sin cuentas'],
@@ -62,5 +61,5 @@ test('Las vistas muestran el esqueleto y no dicen que están vacías antes de ti
     await page.getByRole('status', { name: 'Cargando la app' }).isVisible(),
   ]);
   release();
-  await page.getByRole('button', { name: /^Perfil:/ }).waitFor();
+  await page.getByRole('button', { name: 'Crear', exact: true }).waitFor();
 });

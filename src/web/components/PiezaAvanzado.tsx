@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { currentFigures, UNPINNED_EVENT, UNPINNED_WARNING, type CopyReport } from '../../server/domain.ts';
+import { currentFigures, UNPINNED_EVENT, UNPINNED_WARNING, type CopyReport, type MediaReport } from '../../server/domain.ts';
 import { api, type Card, type FileLink, type ItemEvent, type ItemView, ruleFile, STATUS_LABEL, type Status, usd } from '../api.ts';
 import type { Guardado } from '../guardado.ts';
 import { ItemRuns } from '../views/ItemRuns.tsx';
@@ -10,6 +10,7 @@ import { Informe } from './Informe.tsx';
 import './PiezaAvanzado.css';
 import { CamposDePieza, type Forma } from './PiezaCampos.tsx';
 import { Guion } from './PiezaGuion.tsx';
+import { RevisionDeArchivos } from './RevisionDeArchivos.tsx';
 import { Usados } from './Tarjetas.tsx';
 
 type Origin = Extract<Card, { type: 'encargo' }>;
@@ -49,6 +50,8 @@ type Props = {
   run?: string;
   /** El informe del texto del canal que se ve, mientras todavía se pueda corregir. */
   report?: CopyReport;
+  /** La revisión de los archivos que recibe el canal que se ve. */
+  files?: MediaReport;
   /** La foto, la voz o la grabación, si la pieza la lleva y no está ya a la vista. */
   material?: ReactNode;
   /** Los campos de la pieza ya se ven fuera de aquí. */
@@ -60,7 +63,7 @@ type Props = {
 };
 
 /** Todo lo que se consulta de una pieza sin tener que decidir nada, en un solo lugar y cerrado. */
-export function DetallesAvanzados({ item, timezone, guardado, run, report, material, fieldsShown, onSave, onFormat, onAct, onFile }: Props) {
+export function DetallesAvanzados({ item, timezone, guardado, run, report, files, material, fieldsShown, onSave, onFormat, onAct, onFile }: Props) {
   const { spec, jobs = [], events = [], cost } = item;
   const origin = useOrigin(item.id, item.profile_id, item.message_id !== null);
   const rules = spec?.rules ?? [];
@@ -84,6 +87,7 @@ export function DetallesAvanzados({ item, timezone, guardado, run, report, mater
         </Acordeon>
       )}
       {material && <Acordeon title="Material">{material}</Acordeon>}
+      {files && <RevisionDeArchivos report={files} />}
       {rules.length > 0 && (
         <Acordeon title="Reglas aplicadas" fact={rules.length}>
           <ul className="sq-avanzado-lista cuerpo">

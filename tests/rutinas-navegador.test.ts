@@ -34,8 +34,7 @@ test('una rutina se corrige y se activa en su tarjeta, espera en Principal y se 
   const card = page.getByRole('region', { name: 'Crear la rutina «Ideas del lunes»' });
   const day = (name: string) => card.getByRole('button', { name, exact: true });
   const confirm = card.getByRole('button', { name: 'Activar rutina' });
-  await step('la tarjeta dice el perfil, el objetivo y la próxima ejecución', [true, true, true, 'true'], async () => [
-    await card.getByText('Squai', { exact: true }).isVisible(),
+  await step('la tarjeta dice el objetivo y la próxima ejecución', [true, true, 'true'], async () => [
     await card.getByText('Propón un plan con las ideas de la semana.').isVisible(),
     /^Próxima ejecución: lunes, .*8:00\.$/.test(await card.getByRole('status').innerText()),
     await day('Lunes').getAttribute('aria-pressed'),
