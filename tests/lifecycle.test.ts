@@ -128,10 +128,10 @@ test('una pieza vencida hace más de un día pasa a error sin publicarse', async
   assert.match(failed.error ?? '', /venció/);
 });
 
-test('al arrancar, una pieza cortada a mitad de publicar pasa a error para revisarla en Instagram', async () => {
+test('al arrancar, una pieza cortada antes de pedirle a Instagram que la publique queda en error: no salió', async () => {
   const { ctx, instagram } = setup(async () => structuredClone(proposal));
   instagram.connected = true;
-  // El servidor se detiene mientras Instagram publica: la promesa nunca vuelve.
+  // El servidor se detiene mientras se prepara el envío: la promesa nunca vuelve.
   instagram.publish = () => new Promise(() => {});
   const pieza = await reach(ctx, 'aprobada', undefined, new Date(ctx.now().getTime() - 60000).toISOString());
   void lifecycle.publishDue(ctx);
@@ -142,9 +142,9 @@ test('al arrancar, una pieza cortada a mitad de publicar pasa a error para revis
   lifecycle.recover(ctx);
   const recovered = ctx.store.getItem(pieza.id) as Item;
   assert.equal(recovered.status, 'error');
-  assert.match(recovered.error ?? '', /Revisa en Instagram/);
+  assert.match(recovered.error ?? '', /antes de enviarla a Instagram: no salió/);
   assert.ok(
-    ctx.store.listEvents(pieza.id).some((event) => event.kind === 'error' && /Revisa en Instagram/.test(event.detail)),
+    ctx.store.listEvents(pieza.id).some((event) => event.kind === 'error' && /no salió/.test(event.detail)),
   );
   assert.equal(lifecycle.edit(ctx, pieza.id, { status: 'aprobada', scheduled_at: ctx.now().toISOString() }).status, 'aprobada');
   assert.equal(ctx.store.getItem(idea.id)?.status, 'preproduccion');

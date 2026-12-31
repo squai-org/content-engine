@@ -190,5 +190,5 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
   await publishDue(ctx);
   await step('sale una vez en cada cuenta, con el texto que se vio', [`instagram: ${COPY}`, 'linkedin: Texto corregido'], async () => sent);
   await publishDue(ctx);
-  await step('y el visor lo dice', [2, true], async () => [sent.length, await panel.getByText('Publicada', { exact: true }).isVisible()]);
+  await step('y el visor lo dice', [2, true], async () => [sent.length, await panel.getByText('Publicada', { exact: true }).first().isVisible()]);
 });

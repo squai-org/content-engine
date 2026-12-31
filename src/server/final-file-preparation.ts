@@ -10,7 +10,7 @@ import { assign, cancel, requireRoom, resume } from './assignments.ts';
 import { attachmentFile } from './attachments.ts';
 import * as channels from './channels.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Assignment, type ChannelId, channelId, type ChannelKey, type FinalFile, type Format, formatIn, InputError, isVideo, type Item, type Job, type Network, NETWORK_LABEL, type Publication, type TextField } from './domain.ts';
+import { type ActionProposal, type Assignment, type ChannelId, channelId, type ChannelKey, type FinalFile, type Format, formatIn, InputError, isVideo, type Item, type Job, type Network, NETWORK_LABEL, type Publication, sentNotice, type TextField } from './domain.ts';
 import { isWaiting, missing, needsJpeg, STORED_AS, TEXT_FIELDS, textNames, updateFile } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
@@ -161,7 +161,7 @@ function checkDestination(ctx: Context, item: Item | null, { key, story, texts }
   if (!profile) throw new InputError('El perfil ya no existe.', 404);
   const where = channels.where(ctx, key);
   const asStory = story ?? (current && item ? formatIn(item, current) === 'story' : false);
-  if (current && lifecycle.isSent(current)) throw new InputError(`${where} ya salió: no cambia.`, 409);
+  if (current && lifecycle.isSent(current)) throw new InputError(`${where} ${sentNotice(current)}: no cambia.`, 409);
   if (asStory && key.network === 'linkedin') throw new InputError(`${where} no publica stories.`);
   // Un destino nuevo necesita su cuenta conectada; de uno que ya estaba, la tarjeta dice si se desconectó.
   const refused = current ? null : channels.refusal(ctx, profile, key, asStory ? 'story' : 'post');
@@ -274,7 +274,7 @@ export async function prepareFile(ctx: Context, origin: Origin, input: Record<st
   for (const key of removed) {
     const current = now.find((entry) => same(entry, key));
     if (!current) throw new InputError(`La pieza no sale en ${channelId(key)}.`, 404);
-    if (lifecycle.isSent(current)) throw new InputError(`${channels.where(ctx, key)} ya salió: no se puede retirar.`, 409);
+    if (lifecycle.isSent(current)) throw new InputError(`${channels.where(ctx, key)} ${sentNotice(current)}: no se puede retirar.`, 409);
   }
   const stories = new Set(known ? now.filter((entry) => formatIn(known, entry) === 'story').map(channelId) : []);
   if (!now.some((entry) => !removed.some((key) => same(entry, key))) && !destinations.length) throw new InputError('Falta dónde sale: pregunta en qué red. No lo supongas.');

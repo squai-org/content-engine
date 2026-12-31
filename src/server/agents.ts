@@ -51,6 +51,7 @@ import {
   MAX_CAPTION,
   type Network,
   isConnected,
+  isSent,
   type Job,
   localClock,
   SISTEMA_DE_VIDEO,
@@ -1449,7 +1450,7 @@ async function guestCopy(run: Run, item: Item, spec: Spec, own: ChannelCopy[], c
 
 /** Los copies de la pieza en las cuentas de otros perfiles: los que `rewrite` pide, de nuevo; los demás y lo ya publicado, como estaban. */
 async function guestCopies(run: Run, item: Item, spec: Spec, own: ChannelCopy[], rewrite: Rewrite): Promise<ChannelCopy[]> {
-  const sent = run.ctx.store.listPublications(item.id).filter(({ status }) => status === 'publicada' || status === 'publicando').map(channelId);
+  const sent = run.ctx.store.listPublications(item.id).filter(isSent).map(channelId);
   const copies: ChannelCopy[] = [];
   for (const current of channelsOf(run.ctx, item).filter(({ channel }) => !isOwn(item, channel))) {
     const keep = sent.some((channel) => channel === current.channel) || !rewrite(current);
