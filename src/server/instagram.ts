@@ -184,7 +184,7 @@ export function graphInstagram(deps: Deps): NetworkClient {
   return {
     configured: appConfigured,
     setup: SETUP,
-    grants: GRANTS,
+    grants: () => GRANTS,
     redirectUri: callbackUrl,
 
     authorizeUrl(state) {

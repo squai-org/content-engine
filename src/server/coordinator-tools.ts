@@ -10,7 +10,7 @@ import { agendaTool } from './agenda.ts';
 import { OPEN_CHARS, type Opened, readTools } from './catalog.ts';
 import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
-import { type Assignment, FORMATS, InputError, type Message, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
+import { type Assignment, FORMATS, InputError, isNetwork, type Message, NETWORKS, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
 import { LEARNING_TOOLS } from './learning-tools.ts';
 import { checkLinks, type Page, sentLink } from './links.ts';
 import { readSentSkill } from './skill-install.ts';
@@ -796,12 +796,12 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       'Muestra en el hilo el canal de este perfil en una red: qué cuenta tiene, si sigue conectada y el botón para conectarla o reconectarla. La persona autoriza en la red y confirma la cuenta en esa tarjeta: aquí no llegan contraseñas ni claves.',
     inputSchema: {
       type: 'object',
-      properties: { red: { ...string, enum: ['instagram'] } },
+      properties: { red: { ...string, enum: [...NETWORKS] } },
       required: ['red'],
       additionalProperties: false,
     },
     run: (turn, { red }) => {
-      if (red !== 'instagram') throw new InputError('Desde el chat solo se conecta Instagram.');
+      if (typeof red !== 'string' || !isNetwork(red)) throw new InputError('La red es instagram o linkedin.');
       return connections.show(turn.run.ctx, originOf(turn), red);
     },
   },
