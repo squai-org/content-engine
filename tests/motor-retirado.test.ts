@@ -82,7 +82,7 @@ for (const { name, fields, upload, material, required } of FORMATS) {
       const refused = await call<{ error: string }>('POST', `/api/items/${id}/run`, { action: 'produce' });
       assert.equal(refused.status, 409);
       assert.ok(refused.body.error.includes(missing), refused.body.error);
-      assert.match(refused.body.error, /Biblioteca/);
+      assert.match(refused.body.error, /pide en el chat recuperarla/);
       await drain();
       assert.equal((await get(id)).status, 'idea');
       assert.deepEqual([asked, rendered], [[], []]);
@@ -151,7 +151,7 @@ test('sin las skills, la pieza que esperaba su boceto queda en error con cómo r
   await drain();
   const item = await get(id);
   assert.equal(item.status, 'error');
-  assert.match(item.error ?? '', /composicion-hyperframes.*Biblioteca/);
+  assert.match(item.error ?? '', /composicion-hyperframes.*pide en el chat recuperarla/);
   assert.deepEqual(asked, []);
 });
 
@@ -210,9 +210,9 @@ test('una versión del motor anterior se recupera copiando su MP4; si ya no est�
   assert.match(item.error ?? '', /Ya no se conserva el MP4 de la versión 1/);
 });
 
-test('regenerar el copy de un video lo escribe el productor y conserva el MP4', async () => {
+test('corregir solo el copy de un video lo escribe el productor y conserva el MP4', async () => {
   const { id, call, get, drain, asked, video, folderRenders } = await oldVideo('revision');
-  assert.equal((await call('POST', `/api/items/${id}/regenerate`, { target: 'copy' })).status, 200);
+  assert.equal((await call('PATCH', `/api/items/${id}`, { status: 'ajustes', annotations: [{ target: 'copy', text: 'Más corto' }] })).status, 200);
   await drain();
   const item = await get(id);
   assert.equal(item.status, 'revision', item.error ?? '');

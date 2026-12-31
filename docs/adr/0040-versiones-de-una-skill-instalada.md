@@ -27,7 +27,6 @@ Una skill instalada desde el chat no se podía actualizar ni quitar. El historia
 
 - Una instalada antes de este cambio cuenta como su primera versión.
 - Se guardan tantas versiones como de los demás archivos (`VERSIONES_POR_ARCHIVO`), con un mínimo de dos.
-- Quitarla en la Biblioteca también la desactiva: se recupera desde el chat.
 - El historial de archivos de su SKILL.md se puede leer, pero no restaurar: se vuelve a una versión entera, desde el chat.
 - Los archivos de apoyo de una pieza en curso los fija [#292](https://github.com/squai-org/content-engine/issues/292). Sin eso, la pieza conserva el SKILL.md que tenía, pero no las referencias que hayan cambiado.
 - Quien lee skills con `abrir` lee la de ese momento: si cambia mientras trabaja, abre la nueva.

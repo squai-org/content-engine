@@ -135,15 +135,3 @@ test('el propio con nombre de uno General se retira y se recupera desde el chat 
   assert.equal(await ask('Retira también el común', { borrar: true }), undefined);
   assert.match(results.at(-1) ?? '', /es General/);
 });
-
-test('lo retirado desde la Biblioteca se recupera desde el chat', async () => {
-  const { results, call, say, cards, decide, ctx } = await scene();
-  ctx.workspace.profile('squai').write('componentes', 'sello.html', component('Sello.', 'uno'), 'archivos');
-  assert.equal((await call('DELETE', path)).status, 200);
-  await say('¿Qué retiré?', ['buscar', { texto: 'sello' }]);
-  assert.ok((results.at(-1) ?? '').includes('retirado:componentes/sello.html'), 'paso: retirar en la Biblioteca; esperado: queda en el historial como retirado');
-  const back = (await cards(await say('Recupéralo', ['proponer_cambio', change({ restaurar: 1 })])))[0];
-  assert.ok(back, results.at(-1) + ' paso: recuperar lo retirado en la Biblioteca; esperado: una tarjeta por confirmar');
-  await decide(back.id, 'confirm');
-  assert.match((await call('GET', path)).body.content, />uno</);
-});

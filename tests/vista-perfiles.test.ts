@@ -62,9 +62,9 @@ test('crear un perfil por la API crea su carpeta solo con los archivos mínimos 
 });
 
 test('copiar la configuración de otro perfil deja copias independientes, cada una con su versión de origen', async () => {
-  const { call } = await client();
-  await call('/files/templates/editorial.html?profile=squai', 'PUT', { content: '<html>editorial v1</html>' });
-  await call('/files/templates/editorial.html?profile=squai', 'PUT', { content: '<html>editorial v2</html>' });
+  const { ctx, call } = await client();
+  ctx.workspace.files('squai', true).write('templates', 'editorial.html', '<html>editorial v1</html>', 'archivos');
+  ctx.workspace.files('squai', true).write('templates', 'editorial.html', '<html>editorial v2</html>', 'archivos');
   const [original] = (await call<FileVersion[]>('/files/templates/editorial.html/versions?profile=squai')).data;
 
   const created = await call<Profile>('/profiles', 'POST', { name: 'Otra Empresa', type: 'empresa', copyFrom: 'squai' });
@@ -84,34 +84,30 @@ test('copiar la configuración de otro perfil deja copias independientes, cada u
   );
 
   // Editar la copia no cambia el original, ni al revés.
-  await call('/files/templates/editorial.html?profile=otra-empresa', 'PUT', { content: '<html>de otra</html>' });
-  await call('/files/skills/carrusel-squai?profile=otra-empresa', 'PUT', { content: '# Carrusel de otra\n' });
+  ctx.workspace.files('otra-empresa', true).write('templates', 'editorial.html', '<html>de otra</html>', 'archivos');
+  ctx.workspace.files('otra-empresa', true).write('skills', 'carrusel-squai', '# Carrusel de otra\n', 'archivos');
   const content = async (path: string) => (await call<{ content: string }>(path)).data.content;
   assert.equal(await content('/files/templates/editorial.html?profile=squai'), '<html>editorial v2</html>');
   assert.doesNotMatch(await content('/files/skills/carrusel-squai?profile=squai'), /de otra/);
-  await call('/files/templates/editorial.html?profile=squai', 'PUT', { content: '<html>editorial v3</html>' });
+  ctx.workspace.files('squai', true).write('templates', 'editorial.html', '<html>editorial v3</html>', 'archivos');
   assert.equal(await content('/files/templates/editorial.html?profile=otra-empresa'), '<html>de otra</html>');
   assert.equal((await call<FileVersion[]>('/files/templates/editorial.html/versions?profile=otra-empresa')).data.length, 2);
 });
 
-test('un perfil sin estrategia se muestra sin error, su estrategia se edita con versión y su ficha solo cambia en el chat; uno de persona no ofrece servicios', async () => {
-  const { call } = await client();
+test('un perfil sin estrategia se muestra sin error, la suya no toca la de otro y uno de persona no ofrece servicios', async () => {
+  const { ctx, call } = await client();
   await call('/profiles', 'POST', { name: 'Ana', type: 'persona' });
 
-  // Sin estrategia: la página la pide y la API responde que no existe, sin romper.
-  assert.equal((await call('/files/bases/estrategia.md?profile=ana')).status, 404);
+  // Sin estrategia: la API responde que no existe, sin romper.
+  const strategy = '/files/bases/estrategia.md';
+  assert.equal((await call(`${strategy}?profile=ana`)).status, 404);
   assert.ok(!(await call<string[]>('/files/bases?profile=ana')).data.includes('estrategia.md'));
 
-  const strategy = '/files/bases/estrategia.md';
-  assert.equal((await call(`${strategy}?profile=ana`, 'PUT', { content: '# Estrategia de Ana\n' })).status, 200);
+  ctx.workspace.files('ana', true).write('bases', 'estrategia.md', '# Estrategia de Ana\n', 'chat');
   assert.equal((await call<{ content: string }>(`${strategy}?profile=ana`)).data.content, '# Estrategia de Ana\n');
-  const [latest] = (await call<FileVersion[]>(`${strategy}/versions?profile=ana`)).data;
-  assert.equal(latest.origin, 'archivos');
-  // Lo de Ana no toca a Squai.
-  assert.notEqual((await call<{ content: string }>(strategy)).data.content, '# Estrategia de Ana\n');
-  assert.equal((await call('/files/bases/ficha.md?profile=ana', 'PUT', { content: '# Ana\n' })).status, 403);
+  assert.notEqual((await call<{ content: string }>(`${strategy}?profile=squai`)).data.content, '# Estrategia de Ana\n');
 
-  const services = await call<{ error: string }>('/files/servicios/one.md?profile=ana', 'PUT', { content: '# One\n' });
+  const services = await call<{ error: string }>('/files/servicios?profile=ana');
   assert.equal(services.status, 400);
   assert.match(services.data.error, /persona no ofrece servicios/);
   assert.equal((await call('/files/servicios?profile=squai')).status, 200);
@@ -133,6 +129,6 @@ test('un perfil creado por el asistente nace sin listas editoriales y con la pla
   writeFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/taxonomia.json'), JSON.stringify({ pillars: ['Anti-humo'] }));
   assert.equal((await call('/profiles', 'POST', { name: 'Acme', type: 'empresa', copyFrom: 'squai' })).status, 201);
   assert.ok(!filesIn(join(ctx.workspace.root, 'bases/perfiles/acme')).includes('taxonomia.json'));
-  assert.deepEqual((await call<string[]>('/profiles/acme/services')).data, []);
+  assert.deepEqual((await call<{ services: string[] }>('/aprendizajes?profile=acme')).data.services, []);
   assert.deepEqual((await call<Planning>('/profiles/acme/planning')).data, INITIAL_PLANNING);
 });

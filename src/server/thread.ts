@@ -96,8 +96,8 @@ function standing(ctx: Context, profile: string): Map<string, proposals.Standing
   const repeated = removed(ctx, profile);
   const all = ctx.store.coordination.confirmed(profile);
   return new Map(all.map((proposal, index) => {
-    const own = proposal.item_id !== null && !ownPiece(ctx, profile, proposal.item_id) ? 'retirada' : proposals.standing(ctx, proposal) ?? (repeated(toldOf(proposal)) ? 'retirada' : 'vigente');
-    return [proposal.id, own === 'vigente' && all.slice(index + 1).some((later) => proposals.corrects(later, proposal)) ? 'corregida' : own];
+    const own = proposal.item_id !== null && !ownPiece(ctx, profile, proposal.item_id) ? 'retirada' : proposals.standing(ctx, proposal) ?? (repeated(toldOf(proposal)) ? 'retirada' : proposal.undone_at ? 'corregida' : 'vigente');
+    return [proposal.id, own === 'vigente' && all.slice(index + 1).some((later) => !later.undone_at && proposals.corrects(later, proposal)) ? 'corregida' : own];
   }));
 }
 
@@ -129,7 +129,7 @@ function workOf(ctx: Context, profile: string, id: string): Work[] {
       };
     }),
     ...thread.flatMap((proposal): Work[] => {
-      const { id, message_id, kind, summary, status, error, item_id, created_at } = proposal;
+      const { id, message_id, kind, summary, status, error, item_id, created_at, undone_at } = proposal;
       const item = item_id === null ? null : ownPiece(ctx, profile, item_id);
       if (item_id && !item) return [];
       const stand = stands.get(id);
@@ -138,7 +138,7 @@ function workOf(ctx: Context, profile: string, id: string): Work[] {
       const avisos = item ? proposals.workOf(ctx, proposal, item)?.notices : undefined;
       return [{
         id, message: message_id, created_at, pending: status === 'propuesta' && !unsaid && !proposals.stale(ctx, proposal),
-        line: { [stand === 'vigente' ? 'decision' : 'propuesta']: id, tipo: kind, titulo: unsaid ? undefined : summary.title, estado: status, vigente: stand && stand !== 'vigente' ? false : undefined, error, pieza: item_id, avisos: avisos?.length ? avisos : undefined },
+        line: { [stand === 'vigente' ? 'decision' : 'propuesta']: id, tipo: kind, titulo: unsaid ? undefined : summary.title, estado: undone_at ? 'deshecha' : status, vigente: stand && stand !== 'vigente' ? false : undefined, error, pieza: item_id, avisos: avisos?.length ? avisos : undefined },
       }];
     }),
   ].sort((a, b) => a.created_at.localeCompare(b.created_at));

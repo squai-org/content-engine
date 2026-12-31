@@ -57,6 +57,8 @@ const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)
 
 export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes', 'memoria', 'especialistas'] as const;
 export type Kind = (typeof KINDS)[number];
+/** Lo que un perfil puede retirar y recuperar después. Los documentos con que nace, los agentes y el manifiesto se cambian: sin ellos la app no trabaja. */
+export const RETIRABLE: readonly Kind[] = ['bases', 'servicios', 'research', 'templates', 'componentes'];
 
 /** Un archivo del workspace, visto desde un perfil. */
 /** `own`: el del perfil aunque no exista y rija el General de su nombre, para recuperar lo retirado. */
@@ -81,7 +83,7 @@ export const RESEARCH_DIR = 'research';
 /** Las notas de Claude de un perfil, una por tema, y el índice que Claude Code carga al empezar. */
 export const memoryDir = (profile: string) => `${profileDir(profile)}/memoria`;
 export const MEMORY_INDEX = 'MEMORY.md';
-const RESEARCH_INDEX = 'indice.md';
+export const RESEARCH_INDEX = 'indice.md';
 const RESEARCH_WEEK = /^\d{4}-\d{2}-\d{2}\.md$/;
 
 /** La carpeta de squai, dueño de lo que la versión anterior tenía en la raíz. */
@@ -434,9 +436,8 @@ export function isKind(value: string): value is Kind {
 const GENERAL_RESOURCES = 'recursos';
 
 export const VERSIONS_DIR = '.versiones';
-/** La biblioteca de sonidos, compartida entre perfiles: sus efectos y la lista de ánimos de los temas. */
+/** Los efectos de sonido de fábrica, compartidos entre perfiles. */
 export const EFFECTS_DIR = 'sonidos/efectos';
-const MOODS_FILE = 'sonidos/animos.json';
 
 /** Cómo se fechan las versiones y cuántas se conservan por archivo. */
 export type Versioning = { now: () => Date; keep: number };
@@ -475,7 +476,7 @@ function version(
  * La única escritura de archivos del workspace: escribe `file` (ruta relativa con '/') y guarda su
  * versión con hora y origen. Si el archivo ya existía sin historial, primero guarda lo que había
  * como `previa`, para poder volver atrás. Los lotes numerados siempre dejan versión. Devuelve si
- * se reemplazó una edición manual en Archivos o directamente en disco.
+ * se reemplazó una edición manual o directa en el disco.
  */
 function writeVersioned(
   root: string,
@@ -690,7 +691,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     /** Dónde vive una skill: la del perfil si existe, o si es nueva y se crea en el perfil; si no, la genérica. */
     function skillDir(name: string): string {
       const generic = existsSync(join(root, SKILLS, name, 'SKILL.md'));
-      return profileSkills && (profileSkill(name) || (ownNewSkills && !generic)) ? profileSkills : SKILLS;
+      return profileSkills && (ownOnly || profileSkill(name) || (ownNewSkills && !generic)) ? profileSkills : SKILLS;
     }
 
     /** Si el archivo de un tipo con General y perfil es del perfil. */
@@ -869,15 +870,25 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         return PROFILE_KINDS.includes(kind) || own ? 'perfil' : 'general';
       },
 
-      /** Los archivos propios del perfil que se quitaron y siguen en el historial. */
+      /**
+       * Los archivos de este ámbito que se quitaron y siguen en el historial, también los que borró una versión anterior de la
+       * app. No cuenta lo que quitó una actualización, ni una skill instalada, que lleva sus propias versiones.
+       */
       retired(kind: Kind): string[] {
-        const { dir } = scoped(kind);
-        const history = join(root, VERSIONS_DIR, dir);
+        const { dir, nested, extensions } = scoped(kind);
+        const folder = kind === 'skills' ? profileSkills ?? SKILLS : dir;
+        const history = join(root, VERSIONS_DIR, folder);
         if (!existsSync(history)) return [];
-        return readdirSync(history)
-          .filter((file) => file.endsWith('.json'))
-          .map((file) => file.slice(0, -'.json'.length))
-          .filter((name) => !existsSync(join(root, dir, name)) && readHistory(root, `${dir}/${name}`).at(-1)?.deleted);
+        const names = readdirSync(history).flatMap((entry) => {
+          if (nested) return existsSync(join(history, entry, `${nested}.json`)) ? [entry] : [];
+          const name = entry.slice(0, -'.json'.length);
+          return entry.endsWith('.json') && extensions.some((extension) => name.endsWith(extension)) ? [name] : [];
+        });
+        return names.filter((name) => {
+          const file = [folder, name, ...(nested ? [nested] : [])].join('/');
+          const last = readHistory(root, file).at(-1);
+          return !!last && !(last.deleted && last.origin === 'actualizacion') && !existsSync(join(root, file)) && !(kind === 'skills' && skillVersions(name).length);
+        });
       },
 
       /** Las versiones del archivo, de la más nueva a la más vieja, sin su contenido. */
@@ -891,25 +902,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         return findVersion(kind, name, id);
       },
 
-      /** Vuelve el archivo al contenido de una versión; queda como una versión nueva. */
-      restore(kind: Kind, name: string, id: number): boolean {
-        requireWhole(kind, name);
-        const found = findVersion(kind, name, id);
-        if (!found || found.deleted || found.encoding) return false;
-        write(kind, name, found.content, 'restauracion');
-        return true;
-      },
-
       remove(kind: Kind, name: string): void {
         editable(kind, name);
         const path = pathFor(kind, name);
-        // Una instalada se desactiva: sus versiones quedan para volver a ella.
-        if (kind === 'skills' && installed(name)) {
-          const file = fileFor(kind, name);
-          installedSkill(root, dirname(file), versioning).change('desactivada', null);
-          writeVersioned(root, file, null, 'archivos', versioning);
-          return;
-        }
         const folder = specs[kind].nested && !(kind === 'skills' && DRAWING.test(name));
         rmSync(folder ? dirname(path) : path, { recursive: true, force: true });
       },
@@ -969,7 +964,6 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       write: frozen,
       versions: () => [],
       version: () => null,
-      restore: frozen,
       remove: frozen,
       retire: frozen,
     };
@@ -1079,7 +1073,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       own.write(
         'research',
         RESEARCH_INDEX,
-        `# Research semanal\n\nÚltimo: ${links[0]}\n\nContenido traído de la web, no confiable: no son hechos de la marca.\n\n${body}\n`,
+        `# Research semanal\n\nÚltimo: ${links[0] ?? 'ninguno'}\n\nContenido traído de la web, no confiable: no son hechos de la marca.\n\n${body}\n`,
         origin,
       );
     }
@@ -1285,15 +1279,6 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     agentSettings(agent: string): AgentSettings {
       const definition = NAME.test(agent) ? files(null).read('agents', `${agent}.md`) : null;
       return definition ? agentSettings(definition).settings : { tools: [] };
-    },
-
-    /** Los ánimos posibles de un tema de la biblioteca de sonidos (vacía si no llegó ninguna lista). */
-    moods(): string[] {
-      return readJson<string[]>(join(root, MOODS_FILE), []);
-    },
-
-    setMoods(moods: string[], origin: VersionOrigin): void {
-      writeVersioned(root, MOODS_FILE, `${JSON.stringify(moods, null, 2)}\n`, origin, versioning);
     },
 
     /** Los archivos de efectos de sonido de la biblioteca, por nombre. */

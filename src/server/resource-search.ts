@@ -77,6 +77,10 @@ const whole = (value: unknown, fallback: number, min: number, max: number) => {
   return Math.min(number, max);
 };
 
+/** Lo que se sabe de un recurso, para encontrarlo: nombre, tipo, procedencia y descripciones. */
+export const textOf = (shelf: Shelf, resource: VisualResource, descriptions = descriptionsOf(shelf, resource)): string =>
+  [resource.name, resource.kind, provenanceOf(resource), ...descriptions.map((row) => row.text)].join(' ');
+
 /**
  * Los recursos vigentes que contienen todas las palabras de `q` en su nombre, tipo, procedencia o descripciones; sin
  * `q`, todos. `kind` admite varios tipos separados por comas. Van en el orden de la biblioteca: la búsqueda localiza, no opina cuál conviene.
@@ -90,7 +94,7 @@ export function searchResources(shelf: Shelf, query: { q?: unknown; kind?: unkno
   const found = shelf.library.list().flatMap((resource) => {
     if (kinds.length && !kinds.includes(resource.kind)) return [];
     const descriptions = descriptionsOf(shelf, resource);
-    const text = fold([resource.name, resource.kind, provenanceOf(resource), ...descriptions.map((row) => row.text)].join(' '));
+    const text = fold(textOf(shelf, resource, descriptions));
     return words.every((word) => text.includes(word)) ? [{ resource, descriptions }] : [];
   });
   return {

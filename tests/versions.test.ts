@@ -4,78 +4,59 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import { diffLines, type DiffLine, type FileVersion } from '../src/server/domain.ts';
-import { createWorkspace } from '../src/server/workspace.ts';
+import { diffLines, type FileVersion } from '../src/server/domain.ts';
+import { createWorkspace, type Kind } from '../src/server/workspace.ts';
 import { login, setup } from './support.ts';
 
 async function client(env: Record<string, string> = {}) {
   const harness = setup(async () => ({}), env);
   const app = createApp(harness.ctx);
   const headers = { cookie: await login(app) };
-  const call = async <T>(path: string, method = 'GET', body?: unknown) => {
-    const response = await app.request(`/api/files${path}${path.includes('?') ? '&' : '?'}profile=squai`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+  const call = async <T>(path: string) => {
+    const response = await app.request(`/api/files${path}?profile=squai`, { headers });
     return { status: response.status, data: (await response.json()) as T };
   };
-  const write = (path: string, content: string) => call(path, 'PUT', { content });
+  const write = (path: string, content: string) => {
+    const [, kind, name] = path.split('/');
+    harness.ctx.workspace.files('squai', true).write(kind as Kind, name, content, 'chat');
+  };
   return { ...harness, call, write };
 }
 
-test('cada escritura desde Archivos deja una versión con hora y origen', async () => {
+test('cada cambio deja una versión con hora y origen', async () => {
   const { call, write, clock } = await client();
   clock.set('2026-12-01T10:00:00Z');
-  await write('/bases/nueva.md', 'uno\n');
+  write('/bases/nueva.md', 'uno\n');
   clock.set('2026-12-02T10:00:00Z');
-  await write('/bases/nueva.md', 'uno\ndos\n');
+  write('/bases/nueva.md', 'uno\ndos\n');
 
   const { data } = await call<FileVersion[]>('/bases/nueva.md/versions');
   assert.deepEqual(
     data.map(({ at, origin }) => ({ at, origin })),
     [
-      { at: '2026-12-02T10:00:00.000Z', origin: 'archivos' },
-      { at: '2026-12-01T10:00:00.000Z', origin: 'archivos' },
+      { at: '2026-12-02T10:00:00.000Z', origin: 'chat' },
+      { at: '2026-12-01T10:00:00.000Z', origin: 'chat' },
     ],
   );
 
   // Guardar sin cambios no agrega una versión.
-  await write('/bases/nueva.md', 'uno\ndos\n');
+  write('/bases/nueva.md', 'uno\ndos\n');
   assert.equal((await call<FileVersion[]>('/bases/nueva.md/versions')).data.length, 2);
 });
 
-test('se comparan dos versiones y se restaura una anterior', async () => {
-  const { call, write, ctx } = await client();
-  await write('/agents/nuevo.md', 'a\nb\nc\n');
-  await write('/agents/nuevo.md', 'a\nB\nc\n');
-  const [newer, older] = (await call<FileVersion[]>('/agents/nuevo.md/versions')).data;
-
-  const diff = await call<DiffLine[]>(`/agents/nuevo.md/diff?from=${older.id}&to=${newer.id}`);
-  assert.deepEqual(diff.data, [
-    { op: 'same', text: 'a' },
-    { op: 'remove', text: 'b' },
-    { op: 'add', text: 'B' },
-    { op: 'same', text: 'c' },
-    { op: 'same', text: '' },
-  ]);
-  assert.equal((await call(`/agents/nuevo.md/versions/${older.id}`)).status, 200);
-  assert.equal((await call('/agents/nuevo.md/versions/999')).status, 404);
-  assert.equal((await call(`/agents/nuevo.md/diff?from=${older.id}&to=999`)).status, 404);
-
-  assert.equal((await call(`/agents/nuevo.md/versions/${older.id}/restore`, 'POST')).status, 200);
-  assert.equal((await call<{ content: string }>('/agents/nuevo.md')).data.content, 'a\nb\nc\n');
-  const after = (await call<FileVersion[]>('/agents/nuevo.md/versions')).data;
-  assert.deepEqual(after.map((version) => version.origin), ['restauracion', 'archivos', 'archivos']);
+test('una versión que no existe se dice, sin romper', async () => {
+  const { call, write } = await client();
+  write('/bases/nueva.md', 'uno\n');
+  assert.equal((await call('/bases/nueva.md/versions/999')).status, 404);
 });
 
 test('un archivo sin historial guarda su contenido previo antes del primer cambio', async () => {
   const { call, write, ctx } = await client();
   mkdirSync(join(ctx.workspace.root, 'bases/perfiles/squai'), { recursive: true });
   writeFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/vieja.md'), 'previo\n');
-  await write('/bases/vieja.md', 'nuevo\n');
+  write('/bases/vieja.md', 'nuevo\n');
   const versions = (await call<FileVersion[]>('/bases/vieja.md/versions')).data;
-  assert.deepEqual(versions.map((version) => version.origin), ['archivos', 'previa']);
+  assert.deepEqual(versions.map((version) => version.origin), ['chat', 'previa']);
   const previous = await call<{ content: string }>(`/bases/vieja.md/versions/${versions[1].id}`);
   assert.equal(previous.data.content, 'previo\n');
 });
@@ -92,7 +73,7 @@ test('un archivo inicial deja versión', () => {
 test('la retención borra las versiones más viejas al pasar el límite', async () => {
   const { call, write, ctx } = await client({ VERSIONES_POR_ARCHIVO: '3' });
   assert.equal(ctx.config.versionsKept, 3);
-  for (const n of [1, 2, 3, 4, 5]) await write('/bases/limite.md', `v${n}`);
+  for (const n of [1, 2, 3, 4, 5]) write('/bases/limite.md', `v${n}`);
   const versions = (await call<FileVersion[]>('/bases/limite.md/versions')).data;
   assert.equal(versions.length, 3);
   const contents = await Promise.all(

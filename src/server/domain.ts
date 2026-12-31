@@ -72,13 +72,17 @@ export type LibraryEntry = {
   id: string;
   title: string;
   detail: string;
+  /** Lo demás que se sabe y no se ve en la fila, para encontrarla. */
+  search?: string;
   owner: LibraryScope;
   open:
     | { type: 'file'; kind: string; name: string }
     /** `context`: para qué sirve la plantilla, si alguien lo escribió. */
     | { type: 'template'; name: string; context: string }
-    | { type: 'resource'; url: string }
-    | { type: 'audio'; url: string }
+    /** `detail`: dónde se piden su procedencia, sus descripciones y sus versiones. */
+    | { type: 'resource'; url: string; detail: string }
+    /** `facts`: lo que se sabe del sonido, como su licencia y su origen. */
+    | { type: 'audio'; url: string; facts: [name: string, value: string][] }
     | { type: 'text'; text: string }
     /** Un disparador del servidor, igual para todos los perfiles. */
     | { type: 'routine'; hook: Hook }
@@ -105,7 +109,6 @@ export type BrandSource = keyof typeof BRAND_SOURCES;
 /** El índice de la guía que entregó la persona: nombra sus archivos y dice qué trae. Es lo que se versiona. */
 export const GUIDE = 'guia-de-marca.md' satisfies BrandSource;
 export const isBrandFile = (kind: string, name: string) => Object.hasOwn(BRAND_SOURCES, name) && BRAND_SOURCES[name as BrandSource].kind === kind;
-export const BRAND_IN_CHAT = 'La marca se cambia pidiéndolo en el chat del perfil.';
 /** Los valores vigentes de la identidad visual; `use` dice si los usan las imágenes o el video. */
 export type BrandValues = {
   /** Los archivos de la guía que entregó la persona, tal como llegaron. */
@@ -237,8 +240,6 @@ export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId
  * del video no cambia. Solo los pone el servidor.
  */
 export type Annotation = { target: AnnotationTarget; text: string; at?: number; version?: number; scoped?: true; keepsScript?: true };
-/** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
-export type RegenerationTarget = 'copy' | number;
 
 export type Item = {
   id: string;
@@ -682,10 +683,10 @@ export type Job = Usage & {
   agent: string;
   item_id: string | null;
   /**
-   * En una regeneración (`revise`), la parte que el revisor regenera; en una producción, la versión guardada que se
-   * reproduce; null en cualquier otra ejecución.
+   * En una producción, la versión guardada que se reproduce; null en cualquier otra ejecución. En una corrección (`revise`)
+   * solo lo llevan las guardadas de cuando se regeneraba una parte de la pieza: el copy o una lámina.
    */
-  target: RegenerationTarget | null;
+  target: 'copy' | number | null;
   status: JobStatus;
   attempts: number;
   run_after: string;
@@ -751,8 +752,6 @@ export type Allowed = {
   format: boolean;
   date: boolean;
   footage: boolean;
-  /** Se puede regenerar solo una lámina o el copy. */
-  regenerate: boolean;
   conversions: boolean;
   /** La preproducción está lista para aprobarse. */
   approve: boolean;
@@ -1510,8 +1509,8 @@ export type Music = MusicTrack & { url: string };
 /** De dónde salió un sonido y con qué licencia, tal como lo conserva la pieza que lo publicó. */
 export type SoundCredit = Pick<MusicTrack, 'id' | 'title' | 'author' | 'source' | 'license' | 'attribution'>;
 export type SoundEffect = { name: string; url: string };
-/** La biblioteca de sonidos que ve la vista Sonidos: la lista de ánimos, los temas y los efectos. */
-export type SoundLibrary = { moods: string[]; music: Music[]; effects: SoundEffect[]; imported: Music[] };
+/** Los sonidos de la Biblioteca: los temas, los efectos de fábrica y los importados. */
+export type SoundLibrary = { music: Music[]; effects: SoundEffect[]; imported: Music[] };
 export type WorkspaceUpdateInfo = { number: number; title: string; applied: string; manual: string[]; reverted: string | null };
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
 export type FileVersion = {
@@ -1899,11 +1898,11 @@ export function appliedRules(value: unknown): AppliedRule[] {
   });
 }
 
-/** Un archivo de Archivos: de qué tipo, cómo se llama y de qué perfil es (sin perfil, de squai). */
+/** Un archivo del workspace: de qué tipo, cómo se llama y de qué perfil es (sin perfil, de squai). */
 export type FileLink = { kind: 'bases' | 'servicios' | 'redes'; name: string; profile?: string };
 
 /**
- * La base de una regla aplicada como archivo de Archivos: una base o ficha de servicio de un perfil, o las reglas
+ * La base de una regla aplicada como archivo: una base o ficha de servicio de un perfil, o las reglas
  * de una red. Las rutas de antes de los perfiles (`bases/x.md`) son de squai. null si la ruta no es de esas.
  */
 export function ruleFile(path: string): FileLink | null {
@@ -1992,7 +1991,7 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
 /** Las migraciones históricas conservan la ruta. Las preferencias se leen como parte de la marca. */
 export const SISTEMA_DE_DISENO = { document: 'sistema-de-diseno.md' };
 
-/** Los bloques de valores que se validan al guardar su documento desde Archivos. */
+/** Los bloques de valores que se validan al guardar su documento. */
 export const VALUE_SCHEMAS: readonly ValueSchema[] = [SISTEMA_DE_VIDEO];
 
 export const decimal = (value: number) => String(Math.round(value * 100) / 100).replace('.', ',');
@@ -2200,23 +2199,6 @@ export const spokenSlides = (numbers: number[]): string => `${numbers.length ===
 /** Las láminas de `before` con solo las de `numbers` tomadas de `after`; si no trae alguna, queda la que había. */
 export const withSlides = (before: Slide[], after: Slide[], numbers: number[]): Slide[] =>
   before.map((slide, index) => (numbers.includes(index + 1) ? (after[index] ?? slide) : slide));
-
-export function isRegenerationTarget(value: unknown): value is RegenerationTarget {
-  return value === 'copy' || (Number.isInteger(value) && (value as number) >= 1);
-}
-
-/**
- * La propuesta actual con solo `target` tomado de la respuesta del revisor: el resto queda tal
- * cual, aunque el revisor lo haya reescrito. Si no devolvió esa lámina, queda la actual.
- */
-export function withRegenerated<T extends { copies: ChannelCopy[]; slides: Slide[] }>(
-  current: T,
-  output: { copies: ChannelCopy[]; slides: Slide[] },
-  target: RegenerationTarget,
-): T {
-  if (target === 'copy') return { ...current, copies: output.copies };
-  return { ...current, slides: withSlides(current.slides, output.slides, [target]) };
-}
 
 // Las preferencias del catálogo de skills de video, retirado por el ADR 0005: las que guardó cada perfil siguen en la
 // base y la actualización 151 las traslada a su DESIGN.md.
@@ -2452,6 +2434,9 @@ export type ActionProposal = {
   resource_id: string | null;
   confirmed_by: string | null;
   confirmed_at: string | null;
+  /** Con qué se deshace lo que hizo; null si no se puede o si ya se deshizo. */
+  undo: unknown;
+  undone_at: string | null;
   created_at: string;
 };
 /** `version`, 0 mientras no se ha producido. `image`: su imagen o su video, el primero si son varios. */
@@ -2637,6 +2622,8 @@ export type Card =
     })
   | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & {
       type: 'propuesta';
+      /** Si ya se hizo y todavía se puede deshacer desde la tarjeta. */
+      undoable: boolean;
       piece: CardPiece | null;
       /** El texto de su salida o de la pieza que hizo, para revisarla en el visor. */
       copy: CopyRef | null;

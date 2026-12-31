@@ -265,6 +265,39 @@ test('una rutina que se cambia después deja en el registro solo la decisión qu
   ctx.store.close();
 });
 
+test('lo que se deshizo desde su tarjeta deja de estar decidido y vuelve a regir lo anterior', async () => {
+  const { ctx, call, decide, say, fill, view, state } = await scene();
+  const change = (instruccion: string) => ({
+    alcance: 'todo', conflicto: '', cambios: [{ archivo: 'bases/cierres.md', anterior: '', seccion: '', instruccion, restaurar: 0, borrar: false }],
+  });
+  const first = await decide('Cierra sin urgencia', 'proponer_cambio', change('# Cierres\n\nSin urgencia.'));
+  const second = await decide('Mejor con prisa', 'proponer_cambio', change('Con prisa.'));
+  assert.equal((await call('POST', `squai/proposals/${second}/undo`)).status, 200);
+  await fill();
+  assert.deepEqual((await view()).record?.decisions.map(({ id }) => id), [first]);
+  state.lost = true;
+  const { prompt } = await say('¿En qué quedamos?');
+  assert.ok(prompt.includes(`"decision":"${first}"`));
+  assert.match(prompt, new RegExp(`"propuesta":"${second}"[^\\n]*"estado":"deshecha"`));
+  ctx.store.close();
+});
+
+test('un sonido guardado desde el chat y después borrado deja de estar decidido, y su adjunto no se vuelve a leer', async () => {
+  const { ctx, attach, decide, fill, view, say } = await scene();
+  const audio = await attach('calma.mp3', Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64)]));
+  const none = { sonido: '', enlace: '', titulo: '', descripcion: '', etiquetas: [], animo: '', bpm: 0, duracion: 0, quitar: [], autor: '', licencia: '', atribucion: '', origen: '' };
+  const saved = await decide('Guárdala', 'proponer_sonido', { ...none, accion: 'guardar', adjunto: audio.id, tipo: 'musica' }, { attachments: [audio] });
+  const [{ id }] = ctx.store.listMusic();
+  await fill();
+  assert.deepEqual((await view()).record?.decisions.map((each) => each.id), [saved]);
+  const removed = await decide('Bórrala', 'proponer_sonido', { ...none, accion: 'borrar', sonido: id, adjunto: '', tipo: 'musica' });
+  assert.deepEqual((await view()).record?.decisions.map((each) => each.id), [removed]);
+  let opened: unknown;
+  await say('Ábrela otra vez', async (input) => { opened = await useTool(input, 'abrir_adjunto', { adjunto: audio.id }); });
+  assert.match(JSON.stringify(opened), /No existe ese adjunto/);
+  ctx.store.close();
+});
+
 test('la actualización 291 suma al coordinador cómo leer el registro, una vez, y conserva lo que la persona escribió', () => {
   const run = (mine = '') => {
     const { ctx } = setup(async () => null, {}, { updates: [131, 201] });
