@@ -370,7 +370,7 @@ export function App() {
               pulse={`${pulse}/${changes}`}
               onSelect={(work) => showTasks(work ?? LIST)}
               onPiece={(item, copy, slide, moment) => openPiece({ item, copy, slide, moment })}
-              onThread={(thread, message) => go({ view: 'chat', profile, thread, message })}
+              onThread={(thread) => go({ view: 'chat', profile, thread })}
               onNew={() => openPiece({ item: NEW_PIECE })}
               cited={cited}
               onCited={() => setCited(null)}
