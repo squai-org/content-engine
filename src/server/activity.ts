@@ -83,6 +83,16 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
     done: ({ titulo }) => `Leyó ${text(titulo) ? quote(titulo) : 'un material'}`,
     looks: true,
   }),
+  leer_mensajes: ({ texto }) => ({
+    doing: text(texto) ? `Buscando ${quote(texto)} en el hilo` : 'Leyendo mensajes anteriores',
+    done: () => (text(texto) ? `Buscó ${quote(texto)} en el hilo` : 'Leyó mensajes anteriores'),
+    looks: true,
+  }),
+  abrir_adjunto: () => ({
+    doing: 'Abriendo un adjunto del hilo',
+    done: ({ nombre }) => `Leyó ${text(nombre) ? quote(nombre) : 'un adjunto del hilo'}`,
+    looks: true,
+  }),
   ver_agenda: ({ desde, hasta }) => ({
     doing: `Revisando la agenda${days(desde, hasta)}`,
     done: ({ piezas }) => `Revisó la agenda${days(desde, hasta)}${Array.isArray(piezas) ? `: ${count(piezas.length, 'pieza con fecha', 'piezas con fecha')}` : ''}`,
@@ -136,7 +146,8 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_plantilla: () => prepares('guardar una plantilla'),
   proponer_contexto_de_plantilla: () => prepares('el contexto de una plantilla'),
   proponer_especialista: ({ nombre }) => prepares(text(nombre) ? `el alta del especialista ${quote(nombre)}` : 'el alta de un especialista'),
-  proponer_instalar_skill: () => prepares('la instalación de una skill'),
+  proponer_instalar_skill: ({ actualizar }) => prepares(text(actualizar) ? `la actualización de la skill ${quote(actualizar)}` : 'la instalación de una skill'),
+  proponer_estado_de_skill: ({ skill }) => prepares(`un cambio en la skill ${quote(skill)}`),
   proponer_alta_perfil: ({ nombre }) => prepares(`el alta de ${text(nombre) ? quote(nombre) : 'un perfil'}`),
   mostrar_conexion: ({ red }) => acts('Revisando', 'Mostró', `la conexión con ${NETWORK_LABEL[red as Network] ?? 'la red'}`),
   proponer_version: ({ pieza }, title) => prepares(`volver a otra versión del texto de ${title(pieza)}`),

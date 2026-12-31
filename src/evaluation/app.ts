@@ -123,6 +123,7 @@ const closedNetwork: NetworkClient = {
   },
   connect: refuse,
   publish: refuse,
+  find: refuse,
   insights: refuse,
 };
 

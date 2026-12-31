@@ -1,7 +1,7 @@
 /**
  * Una investigación con una lista fija de fuentes. El servidor lee una por turno, la guarda y cede el carril; cuando no queda
  * ninguna, quien la atiende responde una sola vez con lo guardado y sin acceso a la web. Así una página no puede llevar a
- * otra, y lo que se corta se retoma desde la fuente que faltaba (ADR 0040).
+ * otra, y lo que se corta se retoma desde la fuente que faltaba (ADR 0042).
  */
 import { type AskOptions, log, type Run } from './agents.ts';
 import type { Context } from './context.ts';
@@ -9,6 +9,7 @@ import type { Outcome } from './coordination-store.ts';
 import { type Assignment, InputError, ProviderAuthError, type ResearchView } from './domain.ts';
 import { linkOrigin, PAGE_TIMEOUT_MS } from './links.ts';
 import type { Attempt, Limits, NewSource, Refusal } from './research-store.ts';
+import { messagesIn } from './thread.ts';
 
 const MAX_SOURCES = 10;
 /** Cuánto se guarda del texto de una página. */
@@ -27,18 +28,24 @@ const STOPPED: Record<Exclude<Refusal, 'ajeno'>, string> = {
   costo: 'La investigación agotó su saldo estimado. Para seguir, pide otra.',
 };
 
-/** Las páginas que ya son fuente en el hilo. */
-export const knownLinks = (ctx: Context, conversation: string): string[] =>
-  ctx.store.coordination.assignments(conversation).flatMap(({ used }) => used.flatMap(({ url }) => url ?? []));
+/** Las páginas que ya son fuente en el hilo; con `from`, solo las de encargos de esos mensajes. */
+export const knownLinks = (ctx: Context, conversation: string, from?: Set<number>): string[] =>
+  ctx.store.coordination.assignments(conversation).flatMap(({ message_id, used }) => (from && !from.has(message_id) ? [] : used.flatMap(({ url }) => url ?? [])));
+
+/** De dónde sale un enlace que esta investigación puede leer ahora. Un mensaje que trata de algo retirado ya no autoriza los suyos. */
+function authorized(ctx: Context, profile: string, conversation: string): (url: unknown) => NewSource | null {
+  const messages = messagesIn(ctx, profile, conversation);
+  const known = knownLinks(ctx, conversation, new Set(messages.map(({ id }) => id)));
+  return (url) => linkOrigin(messages, known, url);
+}
 
 /** La lista que fijó el encargo, sin repetidas. Solo admite enlaces de la persona o que ya son fuente en ese hilo. */
-export function fixSources(ctx: Context, conversation: string, asked: unknown): NewSource[] {
+export function fixSources(ctx: Context, profile: string, conversation: string, asked: unknown): NewSource[] {
   if (!Array.isArray(asked) || !asked.length) return [];
-  const messages = ctx.store.conversations.messages(conversation);
-  const known = knownLinks(ctx, conversation);
+  const origin = authorized(ctx, profile, conversation);
   const found = new Map<string, NewSource>();
   for (const each of asked) {
-    const source = linkOrigin(messages, known, each);
+    const source = origin(each);
     if (!source) throw new InputError(`En \`fuentes\` solo van enlaces que envió la persona o que ya son fuente en este hilo. No lo es: ${String(each)}.`, 403);
     found.set(source.url, source);
   }
@@ -109,10 +116,9 @@ export async function advance(run: Run, assignment: Assignment, prepare: (source
   const { research, conversations } = ctx.store;
   const { id, conversation_id, profile_id } = assignment;
   if (!conversations.get(profile_id, conversation_id)) throw new InputError('El hilo de esta investigación ya no existe en este perfil.', 404);
-  const messages = conversations.messages(conversation_id);
-  const known = knownLinks(ctx, conversation_id);
+  const origin = authorized(ctx, profile_id, conversation_id);
   for (const { position, url, status } of research.sources(id)) {
-    if (status !== 'inaccesible' && !linkOrigin(messages, known, url)) research.withdraw(id, position, 'El enlace ya no está en este hilo.');
+    if (status !== 'inaccesible' && !origin(url)) research.withdraw(id, position, 'El enlace ya no está en este hilo.');
   }
   const pending = research.sources(id).find(({ status }) => status === 'pendiente');
   if (pending) {

@@ -107,6 +107,7 @@ export function setAccount(ctx: Deps, profile: string, network: Network, account
   const old = ctx.store.getChannel(profile, network);
   if (old && old.accountId !== account.accountId) ctx.store.setSetting(insightsKey(old), null);
   ctx.store.connections.reset(profile, network);
+  noteReconnection(ctx, profile, network, '');
   return ctx.store.saveChannel(profile, network, account);
 }
 
@@ -116,6 +117,23 @@ export async function connect(ctx: Deps, profile: string, network: Network, code
   // Aquí no hay dónde elegir entre páginas: se indica cuál al conectar, o se elige en la tarjeta de un hilo.
   if (network === 'linkedin' && another) throw new InputError('Administras varias páginas. Indica el ID de la página al conectar.');
   return setAccount(ctx, profile, network, account);
+}
+
+const reconnectionKey = (profile: string, network: Network) => `reconexion:${profile}:${network}`;
+/** Por qué no terminó el último intento de reconectar el canal; vacío si nada. */
+export const reconnectionError = (ctx: Pick<Context, 'store'>, profile: string, network: Network): string =>
+  ctx.store.getSetting(reconnectionKey(profile, network), '');
+/** Anota cómo terminó el último intento de reconectar el canal. */
+export const noteReconnection = (ctx: Pick<Context, 'store'>, profile: string, network: Network, error: string): void =>
+  ctx.store.setSetting(reconnectionKey(profile, network), error);
+
+/** Renueva el acceso de la cuenta que ya tiene el canal. Si la persona autorizó otra, no se cambia: lo pendiente se aprobó para esta. */
+export async function reconnect(ctx: Deps, profile: string, network: Network, code: string): Promise<Channel> {
+  const current = ctx.store.getChannel(profile, network);
+  const accounts = await authorize(ctx, profile, network, code);
+  const same = accounts.find(({ accountId }) => accountId === current?.accountId);
+  if (!same) throw new InputError(`Se autorizó otra cuenta y no ${current?.username || 'la del canal'}. Vuelve a intentarlo con esa, o cámbiala en Perfiles.`);
+  return setAccount(ctx, profile, network, same);
 }
 
 /** Desconecta el canal y olvida su analítica guardada. */

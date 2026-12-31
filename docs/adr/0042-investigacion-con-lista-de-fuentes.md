@@ -16,7 +16,7 @@ Una investigación era una sola llamada a Claude. Si se cortaba, se perdía lo l
 - **Solo confirma el intento vigente.** Cada paso reserva un intento ligado a su ejecución. Uno detenido o reemplazado ya no guarda nada, pero lo que gastó se anota.
 - **El saldo es del encargo.** Son dos ejecuciones completas del agente que lo atiende, en costo y en tiempo, y un paso por fuente, uno para responder y tres repeticiones. Se fija al crearlo y retomarlo no lo renueva. Cada llamada recibe como tope lo que queda.
 - **Si no se sabe cuánto gastó una llamada, cuenta lo reservado.** Si el servidor se corta mientras se responde, la investigación se detiene y la persona decide si sigue.
-- **Antes de cada paso se comprueba que el enlace siga en el hilo.** Si no está, lo leído de él no se usa.
+- **Antes de cada paso se comprueba que el enlace siga autorizado.** Un mensaje que trata de algo retirado ([ADR 0041](0041-registro-del-hilo.md)) ya no autoriza los suyos, y lo leído de ellos no se usa.
 - **Una aclaración abre otra revisión** con la misma lista y conserva lo leído.
 
 ## Consecuencias

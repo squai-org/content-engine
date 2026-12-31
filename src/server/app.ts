@@ -311,11 +311,23 @@ export function createApp(ctx: Context): Hono {
     return c.json({ url });
   });
 
+  // Lo mismo desde una pieza que espera la cuenta: al volver se renueva la que ya tenía el canal y se sigue en `back`.
+  app.post('/api/profiles/:id/channels/:network/reconnect', async (c) => {
+    const profile = profileOf(c).id;
+    const network = networkOf(c);
+    const back = connections.readBack(((await c.req.json()) as { back?: unknown }).back);
+    if (!back) throw new InputError('Falta a dónde volver.');
+    const state = randomBytes(24).toString('hex');
+    const url = channels.authorizeUrl(ctx, profile, network, state);
+    await rememberState(c, `${state}:${profile}:${network}::${encodeURIComponent(back)}`);
+    return c.json({ url });
+  });
+
   // La ruta de vuelta es la que está registrada en la app de la red: no lleva el perfil.
   app.get('/api/connections/:network/callback', async (c) => {
     const network = networkOf(c);
     const signed = await getSignedCookie(c, config.sessionSecret, stateCookie);
-    const [expected, profile = '', started = '', organization = ''] = signed ? signed.split(':') : [];
+    const [expected, profile = '', started = '', organization = '', from = ''] = signed ? signed.split(':') : [];
     const { state = '', code, error, error_description: description } = c.req.query();
     // La vuelta de un intento anterior no gasta la del que sigue abierto.
     if (!expected || expected === state) deleteCookie(c, stateCookie, { path: cookiePath });
@@ -324,6 +336,10 @@ export function createApp(ctx: Context): Hono {
     if (asked) {
       await connections.arrive(ctx, asked, { trusted: expected === state && asked.network === network, code, error, description });
       return c.redirect(`${prefix}${connections.place(ctx, asked)}`);
+    }
+    if (from && started === network && store.getProfile(profile)) {
+      await connections.renew(ctx, profile, network, { trusted: expected === state, code, error, description });
+      return c.redirect(`${prefix}/?${decodeURIComponent(from)}`);
     }
     const back = (query: string) => c.redirect(`${prefix}/?${query}${profile ? `&profile=${encodeURIComponent(profile)}` : ''}`);
     const fail = (reason: string) => back(`conexion=error&motivo=${encodeURIComponent(reason)}`);
@@ -461,6 +477,16 @@ export function createApp(ctx: Context): Hono {
   app.post(`${PUBLICATION}/retry`, (c) =>
     c.json(withChannels(lifecycle.retryPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
   );
+
+  // Un envío del que no llegó la respuesta: se le pregunta a la red, o lo dice la persona si la red no deja.
+  app.post(`${PUBLICATION}/check`, async (c) =>
+    c.json(withChannels(await lifecycle.checkNow(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
+  );
+  app.post(`${PUBLICATION}/outcome`, async (c) => {
+    const { sent } = (await c.req.json()) as { sent?: unknown };
+    if (typeof sent !== 'boolean') throw new InputError('Falta decir si salió.');
+    return c.json(withChannels(lifecycle.decideOutcome(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c), sent)));
+  });
 
   app.put(PUBLICATION, async (c) => {
     // Una imagen terminada que esa red no recibe necesita antes su copia en JPG.
@@ -737,6 +763,8 @@ export function createApp(ctx: Context): Hono {
     }
     if (scope.kind === 'manifiesto' && c.req.param('name') === ATTENDANTS) throw new InputError('El documento que dice quién atiende cada encargo no se borra: edítalo.');
     const name = c.req.param('name');
+    // Quitar una skill instalada la desactiva: lo que está en marcha conserva la que tenía.
+    if (scope.kind === 'skills' && scope.files.installed(name)) lifecycle.keepInputs(ctx, scope.files.scope('skills', name) === 'general' ? null : asked(c.req.query('profile')).id);
     // Un componente retirado se recupera desde el chat: queda en su historial.
     if (scope.kind !== 'componentes') scope.files.remove(scope.kind, name);
     else if (scope.files.read(scope.kind, name) !== null) scope.files.retire(scope.kind, name, 'archivos');

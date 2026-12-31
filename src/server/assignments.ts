@@ -9,7 +9,8 @@ import { citeOf, missingNotice } from './citas.ts';
 import { identify, type Opened, readTools } from './catalog.ts';
 import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
-import { type Assignment, type Card, cardPiece, channelId, FinalError, InputError, type Item, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
+import { cardPiece } from './destinations.ts';
+import { type Assignment, type Card, channelId, FinalError, InputError, type Item, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
 import { agendaTool } from './agenda.ts';
 import { cleanupEdit, youtubeAssignments } from './youtube.ts';
 import { videoAssignments } from './video-analysis.ts';
@@ -197,7 +198,7 @@ export function usedNow(ctx: Context, { profile_id, used }: Assignment) {
 
 export function pieceOf(ctx: Context, profile: string, id: string | null) {
   const item: Item | null = id ? ctx.store.getItem(id) : null;
-  return item?.profile_id === profile ? cardPiece(item) : null;
+  return item?.profile_id === profile ? cardPiece(ctx, item) : null;
 }
 
 export function card(ctx: Context, assignment: Assignment): Card {

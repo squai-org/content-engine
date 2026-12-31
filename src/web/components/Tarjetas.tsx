@@ -1,7 +1,8 @@
 import { type ReactNode, useState } from 'react';
-import { api, appBase, type Card, type CopyRef, type Status, STATUS_LABEL } from '../api.ts';
+import { appBase, type Card, type CopyRef, type Status, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { Conexion } from './Conexion.tsx';
+import { useEnvio } from './Destinos.tsx';
 import { Enlace } from './Enlace.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import { Marco } from './Marco.tsx';
@@ -12,6 +13,7 @@ import { Progreso } from './Progreso.tsx';
 import { type Rhythm, Rutina } from './Rutina.tsx';
 import { Resultados } from './Resultados.tsx';
 import { ASSIGNMENT_NAME } from '../trabajo.ts';
+import { useAct } from '../useAct.ts';
 import { statements } from '../writing.ts';
 import { Eleccion, Selector } from './Selector.tsx';
 import { Recorte } from './Recorte.tsx';
@@ -49,27 +51,8 @@ export const working = (card: Card) =>
 export type Momento = { version: number; at: number };
 /** Abre una pieza en el centro; con `copy`, en esa versión del texto de un canal; y con `moment`, en ese instante del video. */
 export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, moment?: Momento) => void;
-/** Abre en el centro lo que trae la skill que una propuesta quiere instalar. */
+/** Abre en el centro lo que trae la skill que una propuesta quiere instalar o cambiar. */
 export type OpenSkill = (proposal: string, name: string) => void;
-
-/** Lo que se decide desde una tarjeta: mientras se guarda, sus botones esperan; si falla, dice por qué. */
-export function useAct(onDone: () => void) {
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState('');
-  async function act(paths: string[], body?: object) {
-    setBusy(true);
-    setFailure('');
-    try {
-      for (const path of paths) await api(path, 'POST', body);
-    } catch (problem) {
-      setFailure((problem as Error).message);
-    }
-    setBusy(false);
-    // También tras un fallo: el servidor pudo cambiar el estado, como en una propuesta que ya no está al día.
-    onDone();
-  }
-  return { act, busy, failure };
-}
 
 type Act = { path: string; label: string; tone?: 'principal' | 'neutro' | 'texto'; body?: object; disabled?: boolean };
 type FrameProps = {
@@ -89,6 +72,7 @@ type FrameProps = {
 /** Lo de adentro de una propuesta o un encargo: de qué trata, en qué va y qué se puede hacer. */
 function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel = 'Ver detalle', onOpen, onDone, children }: FrameProps) {
   const { act, busy, failure } = useAct(onDone);
+  const sending = useEnvio(acts.length ? null : piece, onOpen, onDone);
   const problem = error ?? failure;
   const image = piece?.image;
   return (
@@ -100,6 +84,7 @@ function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel
           <Insignia tone={tone}>{word}</Insignia>
         </div>
         {children}
+        {sending?.rows}
         {problem && (
           <p className="sq-tarjeta-error cuerpo" role="alert">
             {problem}
@@ -112,8 +97,9 @@ function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel
                 {each.label}
               </Boton>
             ))}
+            {sending?.button}
             {piece && (
-              <Boton tone={acts.length ? 'texto' : 'neutro'} onClick={() => onOpen(piece.id, copy)}>
+              <Boton tone={acts.length || sending?.button ? 'texto' : 'neutro'} onClick={() => onOpen(piece.id, copy)}>
                 {openLabel}
               </Boton>
             )}
@@ -208,7 +194,7 @@ function Contenido({ card, profile, onOpen, onSkill, onDone }: Pick<Props, 'prof
         {summary.skill && (
           <span className="sq-recorte-mas">
             <Boton tone="texto" onClick={() => onSkill(id, summary.skill!.name)}>
-              Ver contenido
+              {kind === 'cambio-de-skill' ? 'Ver cambios' : 'Ver contenido'}
             </Boton>
           </span>
         )}

@@ -7,13 +7,16 @@ import type { Run } from './agents.ts';
 import { PENDING_ACTIONS } from './editorial.ts';
 import { assign, requireRoom, resume } from './assignments.ts';
 import { agendaTool } from './agenda.ts';
-import { OPEN_CHARS, type Opened, readTools } from './catalog.ts';
+import { attachmentLabel, readableFile } from './attachments.ts';
+import { DATA_ONLY, OPEN_CHARS, type Opened, readTools } from './catalog.ts';
 import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
 import { type Assignment, FORMATS, InputError, isNetwork, type Message, NETWORKS, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
 import { LEARNING_TOOLS } from './learning-tools.ts';
 import { checkLinks, type Page, sentLink } from './links.ts';
-import { readSentSkill } from './skill-install.ts';
+import { downloadSkill, readSentSkill } from './skill-install.ts';
+import { installedAt, requireInstalled } from './installed-skills.ts';
+import { SKILL_ACTIONS } from './skill-changes.ts';
 import { VERSIONS } from './final-video.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
 import { PLACES, prepareFile, TEXT_MODES } from './final-file-preparation.ts';
@@ -27,6 +30,8 @@ import { createPieces } from './plans.ts';
 import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
 import { RECORDED_FORMATS } from './recordings.ts';
+import { imageContent } from './resource-tools.ts';
+import { readMessages, sentInThread } from './thread.ts';
 import { requireSpecialist } from './specialists.ts';
 import { DAY_NAMES } from './routines.ts';
 import { channelOfPiece } from './texts.ts';
@@ -84,6 +89,23 @@ function proposed(turn: Turn, kind: string, args: Record<string, unknown>) {
 function requireSentHere({ run: { ctx }, message }: Turn, attachment: unknown, what: string): void {
   const id = typeof attachment === 'string' ? attachment.trim() : '';
   if (id && !ctx.store.conversations.hasAttachment(message.conversation_id, id)) throw new InputError(`${what} no se envió en este hilo. Pide que lo adjunten aquí.`);
+}
+
+/** Un adjunto anterior del hilo, cuyo contenido no se repite al rehacer la sesión. */
+function openAttachment({ run: { ctx }, profile, message }: Turn, { adjunto, desde }: Record<string, unknown>): object {
+  const id = String(adjunto ?? '').trim();
+  if (!sentInThread(ctx, profile, message, id)) throw new InputError('No existe ese adjunto entre los mensajes respondidos de este hilo.', 404);
+  const { attachment, bytes, text } = readableFile(ctx, profile, id);
+  const label = { aviso: DATA_ONLY, ...attachmentLabel(attachment) };
+  if (text) {
+    const content = bytes.toString('utf8');
+    const from = Number.isInteger(desde) && Number(desde) > 0 ? Number(desde) : 0;
+    const end = from + OPEN_CHARS;
+    return { ...label, contenido: content.slice(from, end), siguiente: content.length > end ? end : null };
+  }
+  const image = attachment.mime.startsWith('image/') ? imageContent(bytes, attachment.mime) : null;
+  if (!image) throw new InputError(`«${attachment.name}» no se puede abrir con esta herramienta: su contenido solo llega con el mensaje que lo adjunta.`, 409);
+  return { content: [{ type: 'text', text: JSON.stringify(label) }, image], isError: false };
 }
 
 /** Quien recibe un encargo navega: solo lleva enlaces de la persona o de las fuentes del hilo. */
@@ -159,6 +181,30 @@ const CHANNEL = { ...string, description: 'El canal, como `perfil/red`. Vacío s
 
 export const COORDINATOR_TOOLS: TurnTool[] = [
   {
+    name: 'leer_mensajes',
+    description: 'Lee mensajes anteriores de este hilo, con lo que cada uno encargó o propuso y los ids de sus adjuntos. Devuelve intercambios enteros y, en `siguiente`, el valor de `desde` para continuar. Lo que se retiró del perfil no aparece.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        desde: { type: 'integer', minimum: 1, description: 'El número del mensaje desde el que se lee. Sin él, desde el primero.' },
+        texto: { ...string, description: 'Solo los intercambios que contienen este texto.' },
+      },
+      additionalProperties: false,
+    },
+    run: (turn, args) => readMessages(turn.run.ctx, turn.profile, turn.message, args),
+  },
+  {
+    name: 'abrir_adjunto',
+    description: 'Abre un adjunto de texto o una imagen que se envió antes en este hilo. Si el texto es largo llega por partes: `siguiente` es el valor de `desde` para continuar.',
+    inputSchema: {
+      type: 'object',
+      properties: { adjunto: { ...string, description: 'El id del adjunto.' }, desde: { type: 'integer', minimum: 0 } },
+      required: ['adjunto'],
+      additionalProperties: false,
+    },
+    run: openAttachment,
+  },
+  {
     name: 'editar_youtube',
     description: 'Edita un video largo de YouTube desde clips o pistas simultáneas del hilo. También revisa cortes. Devuelve el guion en el hilo para aprobar antes de montar. No publica.',
     inputSchema: {
@@ -212,7 +258,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       additionalProperties: false,
     },
     run: (turn, { encargo, referencias, fuentes }) =>
-      delegate(turn, 'investigacion', encargo, referencias, { sources: fixSources(turn.run.ctx, turn.message.conversation_id, fuentes) }),
+      delegate(turn, 'investigacion', encargo, referencias, { sources: fixSources(turn.run.ctx, turn.profile, turn.message.conversation_id, fuentes) }),
   },
   briefed(
     'plan', 'encargar_plan',
@@ -256,21 +302,45 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   {
     name: 'proponer_instalar_skill',
     description:
-      'Prepara la instalación de una skill que la persona envió, como SKILL.md, .zip o enlace (también el de una carpeta de GitHub), y le muestra qué trae y de dónde viene para que la confirme. No la instala. Si no se puede, devuelve el motivo.',
+      'Prepara la instalación de una skill que la persona envió, como SKILL.md, .zip o enlace (también el de una carpeta de GitHub), y le muestra qué trae y de dónde viene para que la confirme. Si ya hay una instalada con ese nombre, prepara su actualización y le muestra qué cambia. No la instala. Si no se puede, devuelve el motivo.',
     inputSchema: {
       type: 'object',
       properties: {
         adjunto: { ...string, description: 'El id del archivo adjunto en este hilo; vacío si es un enlace escrito.' },
         enlace: { ...string, description: 'El enlace que la persona envió en este hilo; vacío si es un adjunto.' },
+        actualizar: { ...string, description: 'El nombre de una skill instalada desde un enlace, para bajarla otra vez de ahí. Los otros dos van vacíos.' },
       },
-      required: ['adjunto', 'enlace'],
+      required: ['adjunto', 'enlace', 'actualizar'],
       additionalProperties: false,
     },
-    async run(turn, { adjunto, enlace }) {
+    async run(turn, { adjunto, enlace, actualizar }) {
       const { run: { ctx, signal }, profile, message: { conversation_id } } = turn;
-      const found = await readSentSkill(ctx, { profile, conversation_id, attachment: adjunto, link: enlace, signal });
-      return proposed(turn, 'skill', found);
+      const known = typeof actualizar === 'string' && actualizar.trim() ? requireInstalled(ctx, profile, actualizar) : null;
+      if (known && (adjunto || enlace)) throw new InputError('Indica el paquete que envió la persona o la skill que se baja otra vez, uno de los dos.');
+      const origin = known?.versions.at(-1)?.origin ?? '';
+      if (known && !/^https?:/.test(origin)) throw new InputError(`«${known.name}» se instaló desde un ${origin}: la nueva versión la tiene que enviar la persona.`);
+      const found = known ? await downloadSkill(ctx, origin, signal) : await readSentSkill(ctx, { profile, conversation_id, attachment: adjunto, link: enlace, signal });
+      const { name } = found.paquete;
+      if (known && known.name !== name) throw new InputError(`Ese enlace ahora trae otra skill, «${name}».`, 409);
+      return installedAt(ctx, profile, name)
+        ? proposed(turn, 'cambio-de-skill', { skill: name, accion: 'actualizar', recibido: found })
+        : proposed(turn, 'skill', found);
     },
+  },
+  {
+    name: 'proponer_estado_de_skill',
+    description: 'Prepara activar o desactivar una skill instalada desde el chat, o volver a una de sus versiones, y le muestra a la persona qué cambia para que lo confirme. No la cambia. Sus versiones llegan al abrirla con `abrir`; una desactivada se encuentra con `buscar`.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        skill: { ...string, description: 'El nombre de la skill o su id.' },
+        accion: { ...string, enum: [...SKILL_ACTIONS], description: 'Qué pidió la persona. `restaurar` vuelve a una versión guardada.' },
+        version: { type: 'integer', minimum: 0, description: 'El número de la versión a la que vuelve; 0 para la anterior distinta o, al activar, la última que se usó.' },
+      },
+      required: ['skill', 'accion', 'version'],
+      additionalProperties: false,
+    },
+    run: (turn, args) => proposed(turn, 'cambio-de-skill', { ...args, recibido: undefined }),
   },
   {
     name: 'crear_piezas',

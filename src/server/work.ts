@@ -7,7 +7,8 @@ import { assignmentNow } from './activity.ts';
 import * as assignments from './assignments.ts';
 import { unchecked } from './claude-version.ts';
 import type { Context } from './context.ts';
-import { type Assignment, cardPiece, type ConversationSummary, dayStart, durationKey, InputError, type Item, type Job, type Pending, type Work, type WorkBoard, type WorkDetail } from './domain.ts';
+import { cardPiece } from './destinations.ts';
+import { type Assignment, type ConversationSummary, dayStart, durationKey, InputError, type Item, type Job, type Pending, type Work, type WorkBoard, type WorkDetail } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { reviewable } from './proposals.ts';
 import { LANES, laneOf, MAX_ATTEMPTS } from './queue.ts';
@@ -83,7 +84,7 @@ function workOf(ctx: Context, profile: string, subject: Subject, told = tell(ctx
     seconds: job.status === 'queued' ? null : secondsOf(ctx, job),
     ahead: status === 'en-espera' ? aheadOf(ctx, profile, job) : null,
     retry: status === 'reintento' ? { at: job.run_after, attempt: job.attempts + 1, of: MAX_ATTEMPTS } : null,
-    piece: item?.profile_id === profile ? cardPiece(item) : null,
+    piece: item?.profile_id === profile ? cardPiece(ctx, item) : null,
   };
 }
 

@@ -17,6 +17,8 @@ export const PLAIN_VALUE = /^(?:"[^"\\]*"|'[^']*'|(?![-?:]\s|[,[\]{}#&*!|>'"%@`]
 
 /** Un día en milisegundos. */
 export const DAY_MS = 86_400_000;
+/** Más allá de esto una pieza aprobada ya no se publica: su fecha venció. */
+export const STALE_MS = DAY_MS;
 
 /** `reel`: el video que graba la persona; `motion`: el video animado que producen los agentes sin grabación. */
 export const FORMATS = ['post', 'carrusel', 'reel', 'motion', 'story', 'texto'] as const;
@@ -603,6 +605,8 @@ export type AgentRun = {
   version: string;
   session: (typeof SESSION_STARTS)[number];
   reason: string;
+  /** Cuántos caracteres de lo guardado volvieron al rehacer la sesión. */
+  recovered: number;
   ok: boolean;
   retries: number;
   cost_usd: number;
@@ -1218,8 +1222,24 @@ export const channelId = (channel: ChannelKey): ChannelId => `${channel.profile_
 export type ChannelCopy = { channel: string; copy: string; first_comment: string; figures?: Figure[] };
 
 /** Estados de una publicación, independientes del estado de la pieza. */
-export const PUBLICATION_STATUSES = ['programada', 'publicando', 'publicada', 'esperando-reconexion', 'error'] as const;
+/** `por-comprobar`: se le pidió a la red y no se supo si salió. No se repite hasta averiguarlo. */
+export const PUBLICATION_STATUSES = ['programada', 'publicando', 'publicada', 'esperando-reconexion', 'por-comprobar', 'error'] as const;
 export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
+/** Lo que hace falta para averiguar en la red si salió un envío cuya respuesta no llegó. */
+export type Submission = {
+  /** Cuándo empezó o, si ya se le pidió a la red que lo publicara, cuándo se le pidió. */
+  at: string;
+  /** A qué cuenta. */
+  account: string;
+  /** Si ya se le pidió a la red que lo publicara: antes de eso no pudo salir. */
+  sent: boolean;
+  /** Con qué lo reconoce la red, si le dio un identificador antes de publicarlo. */
+  ref: string | null;
+  /** Cuántas veces se comprobó. */
+  checks: number;
+  /** La red no deja comprobarlo con esa cuenta: lo dice la persona. */
+  unreadable?: true;
+};
 /** El envío de una pieza a un canal (el perfil en la red), con su propio copy, primer comentario y estado. */
 export type Publication = {
   item_id: string;
@@ -1231,6 +1251,10 @@ export type Publication = {
   permalink: string | null;
   error: string | null;
   attempts: number;
+  /** Con qué la identifica su red, una vez publicada. */
+  external_id: string | null;
+  /** El último envío; null si nunca se envió. */
+  submission: Submission | null;
   /** La salida aprobada que envía: se fija al aprobar y se conserva en reintentos y reconexiones. `null` hasta entonces. */
   assets: string[] | null;
   /** Cuál de las versiones guardadas del texto es `copy`; null si el canal todavía no tiene texto. */
@@ -1244,6 +1268,13 @@ export type Publication = {
   created_at: string;
   updated_at: string;
 };
+
+/** Si ya está en la red, está saliendo o pudo haber salido: no se cambia, no se quita y no se manda otra vez. */
+export const isSent = ({ status }: Pick<Publication, 'status'>): boolean => status === 'publicada' || status === 'publicando' || status === 'por-comprobar';
+/** Terminó sin salir, o sin saberse si salió: falta resolverlo. */
+export const isUnresolved = ({ status }: Pick<Publication, 'status'>): boolean => status === 'error' || status === 'por-comprobar';
+/** Lo que se dice de un destino que no se puede tocar porque salió, o porque pudo salir. */
+export const sentNotice = ({ status }: Pick<Publication, 'status'>): string => (status === 'por-comprobar' ? 'todavía no se sabe si salió' : 'ya salió');
 
 /** El formato con que sale la pieza por una publicación. */
 export const formatIn = (item: Pick<Item, 'format'>, publication: Pick<Publication, 'format'>): Format => publication.format ?? item.format;
@@ -1316,7 +1347,13 @@ export type Output = Pick<Item, 'title' | 'format' | 'iteration' | 'assets' | 's
 /** Dónde quedó publicada una pieza en un canal. */
 export type PublishedLink = { item_id: string; permalink: string };
 
-/** Un canal activo de la pieza tal como lo muestra la parrilla: de quién es, su cuenta y cómo va su publicación. */
+/**
+ * Lo que la persona puede hacer con un destino que no salió: `reintentar` lo manda otra vez, `programar` le pone otra fecha
+ * porque la suya venció, `reconectar` renueva su cuenta, `comprobar` pregunta a la red si salió y `decidir` se lo pregunta a
+ * la persona, cuando la red no lo dice.
+ */
+export type Recovery = 'reintentar' | 'programar' | 'reconectar' | 'comprobar' | 'decidir';
+/** Un canal activo de la pieza: de quién es, su cuenta, cómo va su publicación y cómo recuperarla. Es el mismo en el hilo, el detalle y la parrilla. */
 export type ItemChannel = {
   profile_id: string;
   profile_name: string;
@@ -1324,6 +1361,10 @@ export type ItemChannel = {
   username: string;
   avatar: string;
   status: PublicationStatus;
+  permalink: string | null;
+  /** Por qué no salió; null si salió o todavía no le toca. */
+  reason: string | null;
+  recovery: Recovery | null;
 };
 
 /** Filtro de la parrilla: un perfil (sus piezas y las que salen en sus canales), una red, o un canal (ambos). */
@@ -2252,7 +2293,13 @@ export type ProviderSession = { id: string; context: string; spent_usd: number }
  * La sesión de un hilo y cómo quedó tras su última respuesta. `pieces`: la huella de cada pieza que ya conoce. `tokens`:
  * cuánto ocupa. `warm_until`: hasta cuándo la conserva en caché el proveedor.
  */
-export type ThreadSession = ProviderSession & { pieces: Record<string, string>; tokens: number; warm_until: string };
+export type ThreadSession = ProviderSession & {
+  pieces: Record<string, string>;
+  tokens: number;
+  warm_until: string;
+  /** Las piezas, los recursos y los adjuntos del hilo que la sesión pudo leer. Sin él si es de antes de guardarlo. */
+  sources?: string[];
+};
 export type Conversation = {
   id: string;
   profile_id: string;
@@ -2271,9 +2318,22 @@ export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_a
   proposal: boolean;
 };
 /** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
+/** Una pieza en el registro del hilo. `version`, la que se citó al decidir; `current`, la vigente. */
+export type ThreadPiece = { id: string; title: string; version: number; current: number };
+type ThreadEntry = { id: string; /** El mensaje de la persona donde se dijo. */ message: number; kind: string; title: string; piece: ThreadPiece | null };
+/** Lo decidido en un hilo que ya no cabe entero en una sesión. Se calcula de los mensajes, los encargos y las propuestas; no se guarda. */
+export type ThreadRecord = {
+  /** `confirmed`: si la persona confirmó algo desde ese mensaje. Si no, el objetivo es una suposición. */
+  goal: { message: number; text: string; confirmed: boolean } | null;
+  decisions: (ThreadEntry & { outcome: string | null })[];
+  pending: ThreadEntry[];
+  cited: { message: number; title: string; ref: Reference }[];
+};
 export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
   /** Cuántos mensajes hay antes de los que trae. */
   earlier: number;
+  /** null mientras el hilo cabe entero en una sesión. */
+  record: ThreadRecord | null;
   messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs' | 'attachments'> & {
     refs: (Reference & { title: string | null })[];
     attachments: AttachmentView[];
@@ -2357,6 +2417,11 @@ export type Assignment = {
 /** Una acción con consecuencias que el coordinador prepara y solo corre si la persona la confirma. */
 /** Una skill que se puede instalar desde el chat: documentos de texto, con su SKILL.md primero. */
 export type SkillPackage = { name: string; description: string; files: { path: string; text: string }[] };
+/**
+ * Lo que trae la skill de una tarjeta, para leerlo en el centro. Si cambia una instalada, `before` es cómo está cada archivo
+ * ahora: null si es nuevo. `text` es null en uno que se quita.
+ */
+export type SkillContents = { name: string; description: string; files: { path: string; text: string | null; before?: string | null }[] };
 
 /** Algo que la persona elige en la tarjeta antes de confirmar; `value` es lo que llega elegido. */
 export type Choices = { label: string; value: string; options: { value: string; label: string }[] };
@@ -2381,13 +2446,14 @@ export type ActionProposal = {
   error: string | null;
   outcome: string | null;
   item_id: string | null;
+  /** El recurso visual que guardó al confirmarse; null si no guardó ninguno, o si es de antes de anotarlo. */
+  resource_id: string | null;
   confirmed_by: string | null;
   confirmed_at: string | null;
   created_at: string;
 };
 /** `version`, 0 mientras no se ha producido. `image`: su imagen o su video, el primero si son varios. */
-export type CardPiece = { id: string; title: string; status: Status; version: number; image: string | null };
-export const cardPiece = ({ id, title, status, iteration, assets }: Item): CardPiece => ({ id, title, status, version: iteration, image: assets[0] ?? null });
+export type CardPiece = { id: string; title: string; status: Status; version: number; image: string | null; channels: ItemChannel[] };
 /** Una investigación o un plan como lo muestra el hilo, con la agenda y las piezas de ahora. */
 export type PlanView = Pick<Plan, 'hypotheses'> & {
   /** Los días que cubre, como los lee una persona; vacío en una investigación. */

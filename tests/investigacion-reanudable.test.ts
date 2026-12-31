@@ -1,7 +1,6 @@
 /** Una investigación con una lista fija de fuentes (#293): cada lectura queda guardada, se retoma lo pendiente y el gasto se acumula. */
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -63,16 +62,16 @@ async function scene({ sources = [UNO, DOS, TRES], read, text = PEDIDO }: { sour
   };
   const { body: thread } = await api('POST', 'squai/conversations', { text, key: crypto.randomUUID(), refs: [] });
   await ctx.queue.work('chat');
-  const say = async (words: string, next: typeof call) => {
+  const say = async (words: string, next: typeof call, refs: object[] = []) => {
     call = next;
-    await api('POST', `squai/conversations/${thread.id}/messages`, { text: words, key: crypto.randomUUID(), refs: [] });
+    await api('POST', `squai/conversations/${thread.id}/messages`, { text: words, key: crypto.randomUUID(), refs });
     await ctx.queue.work('chat');
   };
   const cards = async () => ((await api('GET', `squai/conversations/${thread.id}`)).body as ConversationView).messages.flatMap((message) => message.cards) as Assignment[];
   const [first] = await cards();
   const work = `squai/work/encargo-${first?.id}`;
   return {
-    path, thread: thread.id as string, reads, planner, tool, api, say, cards, work, clock: base.clock,
+    thread: thread.id as string, reads, planner, tool, api, say, cards, work, clock: base.clock,
     get ctx() { return ctx; },
     restart() { ctx = boot(ctx); },
     step: () => ctx.queue.work('encargo'),
@@ -264,15 +263,20 @@ test('una aclaración conserva lo leído, y lo de un perfil no existe para otro'
   assert.deepEqual([(await s.api('GET', work)).status, (await s.api('POST', `${work}/retry`)).status], [404, 404]);
 });
 
-test('antes de retomar comprueba que el enlace siga en el hilo: lo leído de uno que ya no está tampoco se usa', async () => {
-  const s = await scene();
-  await s.step();
-  const db = new DatabaseSync(s.path);
-  db.prepare('UPDATE conversation_messages SET text = ?').run(`Compara ${DOS} y ${TRES}`);
-  db.close();
+test('antes de retomar comprueba que el enlace siga autorizado: lo leído de uno que se retiró tampoco se usa', async () => {
+  const s = await scene({ sources: [] });
   await s.drain();
-  assert.deepEqual([states(await s.detail()), s.reads], [['inaccesible', 'leida', 'leida'], [UNO, DOS, TRES]]);
-  assert.doesNotMatch(s.planner.asked[0].prompt, /Texto de https:\/\/uno/);
+  const CUATRO = 'https://cuatro.test/d';
+  const piece = s.ctx.store.createItem({ title: 'Pieza', format: 'post', profile_id: 'squai' }).id;
+  await s.say(`Suma ${CUATRO}`, ['encargar_investigacion', { encargo: 'Otra', referencias: [], fuentes: [CUATRO, UNO] }], [{ kind: 'pieza', id: piece }]);
+  await s.step();
+  // El mensaje que trajo ese enlace citaba una pieza que ya no existe.
+  s.ctx.store.deleteItem(piece);
+  await s.drain();
+  const [, second] = await s.cards();
+  const { sources } = ((await s.api('GET', `squai/work/encargo-${second.id}`)).body as WorkDetail).research!;
+  assert.deepEqual([s.reads, sources.map(({ status, title }) => [status, title])], [[CUATRO, UNO], [['inaccesible', ''], ['leida', 'Título de uno.test']]]);
+  assert.doesNotMatch(s.planner.asked[1].prompt, /Texto de https:\/\/cuatro/);
 });
 
 test('sin una lista, la investigación sigue su recorrido: una sola consulta con acceso a la web', async () => {

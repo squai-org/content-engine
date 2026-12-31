@@ -9,41 +9,10 @@ import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { instalarSkills } from '../src/server/workspace-updates/212-instalar-skills.ts';
 import { createStore } from '../src/server/db.ts';
 import { insumosFolder } from '../src/server/insumos.ts';
-import { type Call, scene } from './chat-support.ts';
+import { install, LINK, NAME, packed, skills } from './skill-support.ts';
 import { skillFile, zip } from './skill-zip.ts';
 
-const NAME = 'guion-corto';
-const OFFERED = new RegExp(`<skill nombre="${NAME}">\\nCómo se escribe un guion corto\\.`);
-const LINK = 'https://github.com/acme/skills/tree/main/skills/guion';
-const PACKAGE = () => zip({ 'guion-corto/SKILL.md': skillFile(), 'guion-corto/referencias/ejemplos.md': 'EJEMPLO-UNO' });
-const install = (adjunto = '', enlace = ''): Call => ['proponer_instalar_skill', { adjunto, enlace }];
-
-async function skills() {
-  const base = await scene();
-  const downloads: string[] = [];
-  base.ctx.downloadFile = async (url) => {
-    downloads.push(url);
-    return zip({ 'skills-main/README.md': 'Repo.', 'skills-main/skills/guion/SKILL.md': skillFile() });
-  };
-  const attach = async (name: string, bytes: Buffer | string) => {
-    const id = crypto.randomUUID();
-    const sent = await base.call('PUT', `/profiles/squai/attachments/${id}?name=${encodeURIComponent(name)}`, undefined, Buffer.from(bytes));
-    assert.equal(sent.status, 201, JSON.stringify(sent.body));
-    return { id, use: 'referencia' };
-  };
-  const propose = async (name = 'guion.zip', bytes: Buffer | string = PACKAGE()) => {
-    const file = await attach(name, bytes);
-    return base.say('Instala esta skill', install(file.id), [file]);
-  };
-  /** Los prompts de lo que se le encargue desde ahora para una pieza nueva de ese perfil. */
-  const nextJob = async (profile: string) => {
-    const from = base.inputs.length;
-    await base.piece(`Pieza de ${profile} ${from}`, profile);
-    return base.inputs.slice(from).map(({ prompt }) => prompt).join('\n');
-  };
-  const installed = (profile: string | null) => base.ctx.workspace.files(profile).read('skills', NAME);
-  return { ...base, downloads, attach, propose, nextJob, installed };
-}
+const OFFERED = new RegExp(`<skill nombre="${NAME}(?:-instalada)?">\\nCómo se escribe un guion corto\\.`);
 
 test('desde un archivo: muestra origen, contenido y alcance, se confirma una sola vez y la usa el encargo siguiente', async () => {
   const { ctx, call, cards, propose, nextJob, installed } = await skills();
@@ -90,7 +59,7 @@ test('descartarla no instala nada', async () => {
 });
 
 test('un paquete inválido, un enlace que no envió la persona o un nombre ocupado no llegan a tarjeta', async () => {
-  const { results, cards, say, propose, agree, attach, downloads, installed } = await skills();
+  const { ctx, results, cards, say, propose, agree, attach, downloads, installed } = await skills();
   for (const [name, bytes, reason] of [
     ['codigo.zip', zip({ 'SKILL.md': skillFile(), 'correr.sh': 'rm -rf /' }), /sin código/],
     ['permisos.md', skillFile(NAME, 'allowed-tools: Bash\n'), /pide «allowed-tools»/],
@@ -105,10 +74,15 @@ test('un paquete inválido, un enlace que no envió la persona o un nombre ocupa
   assert.deepEqual(downloads, []);
   assert.equal(installed('squai'), null);
 
-  const file = await attach('guion.zip', PACKAGE());
+  const file = await attach('guion.zip', packed());
   await agree('Instala esta skill', install(file.id), [file]);
   assert.deepEqual(await cards(await propose()), []);
-  assert.match(results.at(-1) ?? '', /Ya hay una skill «guion-corto»/);
+  assert.match(results.at(-1) ?? '', /igual a la versión 1 de «guion-corto»/);
+  // Una que no se instaló desde el chat no se reemplaza con un paquete.
+  mkdirSync(join(ctx.workspace.root, '.claude/skills/propia'), { recursive: true });
+  writeFileSync(join(ctx.workspace.root, '.claude/skills/propia/SKILL.md'), skillFile('propia'));
+  assert.deepEqual(await cards(await propose('otra.zip', zip({ 'SKILL.md': skillFile('propia') }))), []);
+  assert.match(results.at(-1) ?? '', /Ya hay una skill «propia»/);
 });
 
 test('una pieza que ya empezó conserva sus insumos, y la instalada queda con su procedencia', async () => {
