@@ -1,0 +1,23 @@
+name: Capturas temporales
+on:
+  push:
+    branches: [claude/tarjeta-de-cambios-capturas]
+permissions:
+  contents: read
+jobs:
+  capturas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npx playwright-core install --with-deps --only-shell chromium
+      - run: CE_CAPTURAS="$RUNNER_TEMP/capturas" node --test tests/marca-por-chat-navegador.test.ts tests/archivos-por-chat-navegador.test.ts tests/componentes-por-chat-navegador.test.ts tests/plan-de-campana-navegador.test.ts
+        continue-on-error: true
+      - run: |
+          pip install -q pillow
+          python3 .github/hojas.py "$RUNNER_TEMP/capturas"
