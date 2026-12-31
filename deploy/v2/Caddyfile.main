@@ -1,0 +1,10 @@
+contenido.squai.io {
+	encode zstd gzip
+	request_body {
+		max_size 2GB
+	}
+	redir /v2 / 302
+	redir /v2/ / 302
+	respond /v2/* 404
+	reverse_proxy 127.0.0.1:8788
+}

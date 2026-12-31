@@ -11,7 +11,7 @@ import { Boton } from './Boton.tsx';
 import { CajaTarea } from './CajaTarea.tsx';
 import { cardsOf, Composer } from './Chat.tsx';
 import { Esqueleto } from './Esqueleto.tsx';
-import { Cuadro, dayAndTime, FORMAT_ICON, Meta, MetaDePieza } from './Ficha.tsx';
+import { Cuadro, dayAndTime, EstadoDePieza, FORMAT_ICON, Meta, MetaDePieza } from './Ficha.tsx';
 import { Fuentes } from './Fuentes.tsx';
 import { Icono, IconoEstado, type IconoName } from './Icono.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
@@ -59,7 +59,8 @@ const materialOf = (item: ItemView) => (takesBackdrop(item) ? 'Tu foto' : takesV
 function pendingLine({ item, reason }: Pending): string {
   if (item.status === 'error') return item.error ?? reason;
   if (item.status === 'esperando-material') return materialOf(item);
-  return item.status === 'revision' && !item.final_file ? '' : item.status === 'preproduccion' ? '' : reason;
+  if (item.status === 'preproduccion') return item.allowed.approve ? '' : 'Sin guion';
+  return item.status === 'revision' && !item.final_file ? '' : reason;
 }
 
 /** Con qué ícono se ve un trabajo que no es una pieza. */
@@ -90,7 +91,7 @@ type RowProps = {
 };
 
 /** Una fila: su imagen o el ícono de lo que es, su nombre, sus datos y qué pasa con ella. */
-function Fila({ image = null, icon, title, meta, line, tone, running, end, current, onOpen }: RowProps) {
+export function Fila({ image = null, icon, title, meta, line, tone, running, end, current, onOpen }: RowProps) {
   const inside = (
     <>
       <Cuadro image={image} icon={icon} />
@@ -318,7 +319,7 @@ function Programadas({ items, profile, piece: openedPiece, timezone, onPiece }: 
     };
   }, []);
   const next = items
-    .filter((item) => item.profile_id === profile && item.status === 'aprobada' && item.scheduled_at)
+    .filter((item) => item.profile_id === profile && (item.status === 'aprobada' || item.status === 'publicando') && item.scheduled_at)
     .sort((a, b) => (a.scheduled_at as string).localeCompare(b.scheduled_at as string));
   if (!next.length && !routines.length) return <Vacio icon="reloj" title="No hay nada programado">Lo que apruebes con fecha aparece aquí hasta que salga.</Vacio>;
   return (
@@ -330,7 +331,7 @@ function Programadas({ items, profile, piece: openedPiece, timezone, onPiece }: 
           icon={FORMAT_ICON[item.format]}
           title={item.title}
           meta={<MetaDePieza item={item} timezone={timezone} />}
-          end={<Reloj />}
+          end={item.status === 'publicando' ? <EstadoDePieza item={item} /> : <Reloj />}
           current={openedPiece === item.id}
           onOpen={() => onPiece(item.id)}
         />

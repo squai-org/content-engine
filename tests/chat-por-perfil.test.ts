@@ -99,6 +99,13 @@ test('los pendientes son las piezas del perfil que esperan a la persona', async 
     (await api('GET', `${profile}/pending`)).body.map(({ reason, item }: { reason: string; item: { title: string } }) => [item.title, reason]);
   assert.deepEqual(await titles('squai'), [['Secreto de Squai', 'Revisar la versión']]);
   assert.deepEqual(await titles('ana'), [['Diario de Ana', 'Resolver el error']]);
+
+  // En preproducción y sin guion espera solo si nadie lo está escribiendo.
+  const bare = ctx.store.createItem({ title: 'Se quedó sin guion', format: 'post', profile_id: 'ana' });
+  ctx.store.setStatus(bare.id, 'preproduccion', null);
+  assert.deepEqual((await titles('ana')).at(-1), ['Se quedó sin guion', 'Escribir el guion']);
+  ctx.store.enqueue('plan', 'planner', bare.id);
+  assert.equal((await titles('ana')).length, 1);
 });
 
 test('el chat responde mientras una producción sigue corriendo, y health lo cuenta como ocupado', async () => {

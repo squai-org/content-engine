@@ -1,0 +1,27 @@
+/* Mide lo que dice: la ayuda sale sobre el nombre, no al pasar por el resto de la fila. */
+.sq-etiqueta-ayuda {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-4);
+  width: fit-content;
+}
+
+.sq-etiqueta-ayuda > svg {
+  flex: none;
+  color: var(--texto-3);
+}
+
+@media (pointer: coarse) {
+  /* Safari solo avisa del toque en lo que parece tocable. Alrededor crece hasta 44 px, sin mover nada ni tapar el campo. */
+  .sq-etiqueta-ayuda {
+    position: relative;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .sq-etiqueta-ayuda::after {
+    position: absolute;
+    inset: calc(-1 * var(--espacio-16)) calc(-1 * var(--espacio-12)) calc(-1 * var(--espacio-8));
+    content: '';
+  }
+}

@@ -148,31 +148,17 @@ function Teja({ item, timezone, owned, onOpen }: TejaProps) {
   );
 }
 
-/** Cuántas piezas se suman cada vez que se llega al final. */
-export const TANDA = 24;
-
 type Props = Omit<TejaProps, 'item'> & {
   items: ItemView[];
-  /** Cuántas se dibujan: las demás aparecen al bajar. */
+  /** Cuántas se dibujan. */
   shown: number;
-  onMore: () => void;
 };
 
 /** Las piezas creadas, en grande: primero lo que está por salir y luego lo publicado, de lo más reciente a lo más viejo. */
-export function Galeria({ items, shown, onMore, ...tile }: Props) {
-  const end = useRef<HTMLDivElement>(null);
+export function Galeria({ items, shown, ...tile }: Props) {
   const published = items.filter(({ status }) => status === 'publicada').sort((a, b) => (dateOf(b) ?? '').localeCompare(dateOf(a) ?? ''));
   // Lo que todavía no tiene fecha va después de lo que ya la tiene.
   const ahead = items.filter(({ status }) => status !== 'publicada').sort((a, b) => (dateOf(a) ?? '9').localeCompare(dateOf(b) ?? '9') || b.updated_at.localeCompare(a.updated_at));
-  const more = items.length > shown;
-
-  useEffect(() => {
-    if (!more || !end.current) return;
-    // Se adelanta una pantalla dentro de lo que se desplaza.
-    const watch = new IntersectionObserver((seen) => seen.some(({ isIntersecting }) => isIntersecting) && onMore(), { root: end.current.closest('.sq-consulta-lado'), rootMargin: '800px 0px' });
-    watch.observe(end.current);
-    return () => watch.disconnect();
-  }, [more, shown]);
 
   return (
     <>
@@ -191,7 +177,6 @@ export function Galeria({ items, shown, onMore, ...tile }: Props) {
             </section>
           ),
       )}
-      {more && <div ref={end} />}
     </>
   );
 }

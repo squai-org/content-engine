@@ -23,7 +23,7 @@ Preconditions:
 
 - `launch --agentes-falsos`, because the bare workspace has no templates.
 
-- **Template and request.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/plantillas.json`. It ends with `OK 8 pasos`.
+- **Template and request.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/plantillas.json`. It ends with `OK 9 pasos`.
 - **Whole journey.** `CE_CAPTURAS=<folder> node --test tests/galeria-navegador.test.ts tests/retiro-de-mantenimiento-navegador.test.ts` runs on an isolated instance and leaves screenshots.
 - **Changes from the chat.** `node --test tests/archivos-por-chat.test.ts tests/gestion-de-recursos.test.ts tests/recursos-y-sonidos-por-chat.test.ts tests/media-autorizada.test.ts`.
 - **Second view.** `GET api/library?scope=squai` lists every entry, with the pending learnings first, and `GET api/files/bases/icp.md/versions?profile=squai` the versions of a file.

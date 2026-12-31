@@ -2,7 +2,7 @@
   display: inline-flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--espacio-4);
+  gap: var(--espacio-8);
   min-width: 0;
 }
 
@@ -42,14 +42,14 @@
   color: var(--deshabilitado);
 }
 
-.sq-hora-ayuda {
+.sq-hora-aviso {
   display: flex;
   flex-direction: column;
   color: var(--texto-2);
   font: 400 12px/16px var(--font-texto);
 }
 
-.sq-hora-ayuda:empty {
+.sq-hora-aviso:empty {
   display: none;
 }
 
@@ -83,7 +83,7 @@
 .sq-hora-escribir {
   display: flex;
   flex-direction: column;
-  gap: var(--espacio-4);
+  gap: var(--espacio-8);
   color: var(--texto-2);
 }
 
@@ -119,14 +119,11 @@
   box-shadow: none;
 }
 
+/* Conserva su renglón vacío: mientras se escribe, lo de abajo no salta. */
 .sq-hora-nota {
+  min-height: 16px;
   margin: 0;
-  color: var(--texto-2);
   font: 400 12px/16px var(--font-texto);
-}
-
-.sq-hora-nota.sq-hora-error {
-  color: var(--error);
 }
 
 .sq-hora-columnas {

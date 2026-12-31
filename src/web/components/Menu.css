@@ -154,11 +154,6 @@
   padding-top: var(--espacio-4);
 }
 
-.sq-menu-pie > .sq-icono-boton[aria-current] {
-  background: var(--relleno-2);
-  color: var(--texto-1);
-}
-
 .sq-menu-rail > .sq-menu-pie {
   flex-direction: column;
 }

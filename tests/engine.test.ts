@@ -15,7 +15,6 @@ import {
   type Slide,
   unrequestedSlideChanges,
   localClock,
-  performanceOf,
   textProblems,
 } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
@@ -281,8 +280,11 @@ test('api: estado, conexión y analítica de instagram', async () => {
   instagram.connected = true;
   assert.equal(await status(), 1);
   assert.deepEqual(await (await app.request('/api/insights?refresh=1&profile=squai', { headers })).json(), {
-    ...instagram.stats,
-    performance: performanceOf([], [], [], ctx.now(), ctx.store.getPlanning('squai')),
+    readAt: 0,
+    followers: 1200,
+    posts: [],
+    stale: null,
+    warning: '', unanswered: false,
   });
   const [channel] = (await (await app.request('/api/profiles/squai/channels', { headers })).json()) as {
     connected: boolean;
@@ -307,14 +309,14 @@ test('health avisa si hay una ejecución corriendo', async () => {
   );
   const app = createApp(ctx);
   const health = async () => (await app.request('/api/health')).json();
-  assert.deepEqual(await health(), { ok: true, busy: false });
+  assert.deepEqual(await health(), { ok: true, busy: false, base: '/', commit: 'testsha' });
   lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   const work = ctx.queue.work();
   await running;
-  assert.deepEqual(await health(), { ok: true, busy: true });
+  assert.deepEqual(await health(), { ok: true, busy: true, base: '/', commit: 'testsha' });
   release();
   await work;
-  assert.deepEqual(await health(), { ok: true, busy: false });
+  assert.deepEqual(await health(), { ok: true, busy: false, base: '/', commit: 'testsha' });
 });
 
 test('api exige sesión y protege rutas de archivos', async () => {

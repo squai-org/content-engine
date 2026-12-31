@@ -1,8 +1,8 @@
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
 import type { Logger } from './logger.ts';
-import { type Account, type Channel, InputError, type Insights, isVideo, isVideoFormat, type MediaInsight } from './domain.ts';
-import { ChannelDisconnected, type Found, type NetworkClient, NoAnswer, type PublishRequest, type Published, type Sent, since } from './networks.ts';
+import { type Account, ANALYTICS_DAYS, type Channel, DAY_MS, InputError, type Insights, isVideo, isVideoFormat, type MediaInsight, type MetricCounts } from './domain.ts';
+import { ChannelDisconnected, type Found, Gone, type NetworkClient, NoAnswer, type Posted, type PublishRequest, type Published, type Sent, since } from './networks.ts';
 
 /** Qué falta para conectar cuentas mientras el servidor no tenga la app de la red. */
 const SETUP = 'Define IG_APP_ID, IG_APP_SECRET e IG_CONFIG_ID en el servidor y reinícialo para conectar Instagram.';
@@ -17,14 +17,32 @@ const GRANTS = [
 const POLL_MS = 5000;
 const MAX_POLLS = 60;
 const MEDIA_LIMIT = 12;
+/** Hasta cuántas publicaciones se piden para leer las del período de Analítica, y de cuántas se leen las cifras a la vez. */
+const PERIOD_LIMIT = 100;
+const AT_ONCE = 6;
 const METRIC_SETS = ['reach,saved,shares,views', 'reach,saved'];
+/** De una story Meta no cuenta los guardados: pedirlos hace fallar la consulta. */
+const STORY_SETS = ['reach,shares,views'];
 const MEDIA_FIELDS =
   'id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count';
 
+/** La publicación no existe o esa cuenta no la puede ver. */
+const NOT_FOUND = 100;
+/** Le falta un permiso, como en los códigos del 200 al 299, o la story todavía no tiene los espectadores que Meta exige. */
+const NOT_YET = 10;
 /** Fallos de Meta y no de lo que se le pidió: puede haberlo hecho igual. */
 const PLATFORM_FAILURES = [-2, -1, 1, 2];
 
 type Payload = Record<string, unknown>;
+/** Meta rechazó lo que se le pidió, con su código. */
+class Rejected extends Error {
+  readonly code: number | undefined;
+
+  constructor(message: string, code?: number) {
+    super(message);
+    this.code = code;
+  }
+}
 type Deps = { config: Config; store: Store; now: () => Date; log: Logger; fetch?: typeof fetch };
 
 /** Instagram sobre la Graph API de Meta. Cada llamada usa la cuenta y el token del canal que recibe. */
@@ -51,7 +69,7 @@ export function graphInstagram(deps: Deps): NetworkClient {
       if (typeof error === 'object' && error.code === 190) throw new ChannelDisconnected(`Instagram: ${text}`);
       const theirs = typeof error === 'object' && (error.is_transient || PLATFORM_FAILURES.includes(error.code ?? NaN));
       if (response.status >= 500 || theirs) throw new NoAnswer(`Instagram: ${text}`);
-      throw new Error(`Instagram: ${text}`);
+      throw new Rejected(`Instagram: ${text}`, typeof error === 'object' ? error.code : undefined);
     }
     return body;
   }
@@ -147,9 +165,9 @@ export function graphInstagram(deps: Deps): NetworkClient {
     return sent.ref ? { state: 'salio', id: null, permalink: null } : { state: 'ilegible' };
   }
 
-  async function metrics(channel: Channel, id: string): Promise<Record<string, number>> {
+  async function metrics(channel: Channel, id: string, sets = METRIC_SETS): Promise<Record<string, number>> {
     let failure = new Error('sin permiso');
-    for (const metric of METRIC_SETS) {
+    for (const metric of sets) {
       try {
         const body = await api(channel, `${id}/insights`, { metric });
         const entries = (body.data as { name: string; values?: { value: number }[] }[]) ?? [];
@@ -163,28 +181,36 @@ export function graphInstagram(deps: Deps): NetworkClient {
     throw failure;
   }
 
-  async function insights(channel: Channel): Promise<Insights> {
+  async function insights(channel: Channel, previous?: Insights | null): Promise<Insights> {
     const userId = channel.accountId;
     const profile = await api(channel, userId, { fields: 'username,followers_count,media_count' });
-    const list = await api(channel, `${userId}/media`, { fields: MEDIA_FIELDS, limit: String(MEDIA_LIMIT) });
-    let warning = '';
-    const media: MediaInsight[] = [];
-    for (const entry of (list.data as Payload[] | undefined) ?? []) {
-      const extra = await metrics(channel, String(entry.id)).catch((error: Error) => {
+    const list = await api(channel, `${userId}/media`, { fields: MEDIA_FIELDS, limit: String(PERIOD_LIMIT) });
+    const since = now().getTime() - ANALYTICS_DAYS * DAY_MS;
+    // Las del período y, si son pocas, las últimas aunque sean anteriores.
+    const entries = ((list.data as Payload[] | undefined) ?? []).filter((entry, index) => index < MEDIA_LIMIT || Date.parse(String(entry.timestamp)) >= since);
+    const before = new Map(previous?.media.map((media) => [media.id, media]));
+    let forbidden = false;
+    let unanswered = false;
+    const read = async (entry: Payload): Promise<MediaInsight> => {
+      const extra: Partial<Pick<MediaInsight, 'reach' | 'saved' | 'shares' | 'views'>> = await metrics(channel, String(entry.id)).catch((error: Error) => {
         if (error instanceof ChannelDisconnected) throw error;
         const piece = store.listPermalinks().find((link) => link.permalink === entry.permalink);
         log.error('instagram.metricas', `No se leyeron las métricas de ${entry.id}: ${error.message}`, {
           ...(piece ? { item_id: piece.item_id } : {}),
           details: { media: String(entry.id) },
         });
-        warning =
-          'Meta no entregó alcance ni guardados. Agrega el permiso instagram_manage_insights a la configuración de inicio de sesión y reconecta.';
-        return {} as Record<string, number>;
+        // Sin respuesta quedan las cifras de la lectura anterior. Cualquier otro rechazo es de permisos.
+        if (error instanceof NoAnswer) {
+          unanswered = true;
+          return before.get(String(entry.id)) ?? {};
+        }
+        forbidden = true;
+        return {};
       });
       const unreported: NonNullable<MediaInsight['unreported']> = [];
       if (entry.like_count == null) unreported.push('likes');
       if (entry.comments_count == null) unreported.push('comments');
-      media.push({
+      return {
         id: String(entry.id),
         caption: String(entry.caption ?? ''),
         type: String(entry.media_product_type ?? entry.media_type ?? ''),
@@ -198,16 +224,59 @@ export function graphInstagram(deps: Deps): NetworkClient {
         saved: extra.saved ?? null,
         shares: extra.shares ?? null,
         views: extra.views ?? null,
-      });
-    }
+      };
+    };
+    const media: MediaInsight[] = [];
+    for (let at = 0; at < entries.length; at += AT_ONCE) media.push(...(await Promise.all(entries.slice(at, at + AT_ONCE).map(read))));
     return {
       fetchedAt: now().getTime(),
       username: String(profile.username ?? ''),
       followers: Number(profile.followers_count ?? 0),
       mediaCount: Number(profile.media_count ?? 0),
       media,
-      warning,
+      ...(unanswered ? { unanswered: 'parte' as const } : {}),
+      warning: forbidden
+        ? 'Meta no entregó alcance ni guardados. Agrega el permiso instagram_manage_insights a la configuración de inicio de sesión y reconecta.'
+        : unanswered ? 'Instagram no entregó todas las cifras.' : '',
     };
+  }
+
+  /** El identificador de una publicación de antes de guardarlo, por su enlace. */
+  async function idOf(channel: Channel, permalink: string): Promise<string> {
+    let after: string | undefined;
+    do {
+      const list = await api(channel, `${channel.accountId}/media`, { fields: 'id,permalink', limit: String(PERIOD_LIMIT), ...(after && { after }) });
+      const found = ((list.data as Payload[] | undefined) ?? []).find((entry) => entry.permalink === permalink);
+      if (found) return String(found.id);
+      const { cursors, next } = (list.paging ?? {}) as { cursors?: { after?: string }; next?: string };
+      after = next && cursors?.after;
+    } while (after);
+    throw new Gone('Instagram no lista esa publicación.');
+  }
+
+  async function measure(channel: Channel, { external_id, permalink, format }: Posted): Promise<MetricCounts | null> {
+    // Se supo que salió, pero no cuál es.
+    if (!external_id && !permalink) return null;
+    const id = external_id ?? (await idOf(channel, permalink as string));
+    const gone = (error: Error) => {
+      if (error instanceof Rejected && error.code === NOT_FOUND) throw new Gone(error.message);
+      throw error;
+    };
+    const story = format === 'story';
+    const counts = story ? {} : await api(channel, id, { fields: 'like_count,comments_count' }).catch(gone);
+    const given = await metrics(channel, id, story ? STORY_SETS : METRIC_SETS).catch((error: Error): Record<string, number> => {
+      const code = error instanceof Rejected ? error.code : undefined;
+      // Las cifras de una story se acaban al día.
+      if (story && code === NOT_FOUND) throw new Gone(error.message);
+      if (code === NOT_FOUND || code === NOT_YET || (code !== undefined && code >= 200 && code < 300)) return {};
+      throw error;
+    });
+    const number = (value: unknown) => (typeof value === 'number' ? value : null);
+    const all = {
+      likes: number(counts.like_count), comments: number(counts.comments_count),
+      reach: given.reach ?? null, saved: given.saved ?? null, shares: given.shares ?? null, views: given.views ?? null,
+    };
+    return Object.values(all).some((value) => value !== null) ? all : null;
   }
 
   return {
@@ -270,5 +339,6 @@ export function graphInstagram(deps: Deps): NetworkClient {
     publish,
     find,
     insights,
+    measure,
   };
 }

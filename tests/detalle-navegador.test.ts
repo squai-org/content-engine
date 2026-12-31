@@ -81,7 +81,8 @@ test('cada formato en cada estado dice cómo está y ofrece solo lo que se puede
     const piece = detail(page, title);
     await piece.getByText(says, { exact: true }).first().waitFor();
     await step(`${title}: lo que se puede hacer`, actions, does(page, title));
-    await step(`${title}: su fecha y sus canales`, [true, format === 'texto' || format === 'story' ? 1 : 2], async () => [
+    // Lo que ya salió en todas partes no tiene canales que elegir.
+    await step(`${title}: su fecha y sus canales`, [true, says === 'Publicada' ? 0 : format === 'texto' || format === 'story' ? 1 : 2], async () => [
       await piece.getByText(says === 'Publicada' ? 'Se publicó el' : 'Se publica el', { exact: true }).isVisible(),
       await piece.getByRole('region', { name: 'Canales' }).getByRole('switch').count(),
     ]);
@@ -109,16 +110,19 @@ test('se abre desde Calendario, Producción y un enlace, y al cerrarla se vuelve
   };
 
   await page.goto(`${url}/?vista=calendario&perfil=squai`);
-  await page.getByRole('button', { name: /Carrusel por aprobar/ }).first().click();
+  // Ese día hay ocho: en la celda se ven dos, y las demás al abrir el día entero.
+  await page.getByRole('button', { name: /^6 más el / }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Carrusel por aprobar/ }).click();
   await closes('calendario');
 
   await page.goto(`${url}/?vista=principal&perfil=squai`);
   await page.getByRole('complementary', { name: 'Producción', exact: true }).getByRole('button', { name: /^Carrusel por aprobar/ }).click();
   await closes('principal');
 
+  // Un enlace a Revisión, que ya no existe, abre Producción.
   await page.goto(`${url}/?vista=revision&perfil=squai`);
-  await page.locator('button.card', { hasText: title }).click();
-  await closes('revision');
+  await page.getByRole('complementary', { name: 'Producción', exact: true }).getByRole('button', { name: /^Carrusel por aprobar/ }).click();
+  await closes('principal');
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${url}/?vista=principal&perfil=squai&pieza=${id(title)}`);

@@ -6,6 +6,7 @@ export type Config = {
   port: number;
   host: string;
   publicUrl: string;
+  deploymentPaused: boolean;
   adminPassword: string;
   sessionSecret: string;
   timezone: string;
@@ -118,6 +119,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port,
     host: env.HOST ?? '127.0.0.1',
     publicUrl: (env.PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/$/, ''),
+    deploymentPaused: env.DEPLOY_PAUSED === '1',
     adminPassword,
     sessionSecret,
     timezone,

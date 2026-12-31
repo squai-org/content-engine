@@ -9,16 +9,19 @@ import type { CabeceraProps } from '../components/Cabecera.tsx';
 import { Carga } from '../components/Carga.tsx';
 import { Consulta } from '../components/Consulta.tsx';
 import { networksOf } from '../components/Ficha.tsx';
-import { created, filtered, Filtrar, type Filtros, Galeria, SIN_FILTROS, TANDA } from '../components/Galeria.tsx';
+import { created, filtered, Filtrar, type Filtros, Galeria, SIN_FILTROS } from '../components/Galeria.tsx';
 import { Icono, type IconoName } from '../components/Icono.tsx';
 import { Mensaje } from '../components/Mensaje.tsx';
 import { Numero } from '../components/Numero.tsx';
 import { plain } from '../components/Selector.tsx';
 import { Vacio } from '../components/Vacio.tsx';
+import { VerMas } from '../components/VerMas.tsx';
 import { GENERAL, type Seccion } from '../place.ts';
 
 const LABEL: Record<Seccion, string> = { piezas: 'Piezas', marca: 'Marca', recursos: 'Recursos', skills: 'Skills', memoria: 'Memoria', rutinas: 'Rutinas' };
 const SECTIONS: Seccion[] = ['piezas', ...LIBRARY_SECTIONS];
+/** Cuántas cosas se ven de entrada, y cuántas más trae cada «Ver más». */
+const TANDA = 10;
 /** La marca y la memoria son de cada perfil. */
 const OF_PROFILE: Seccion[] = ['marca', 'memoria'];
 
@@ -100,6 +103,7 @@ export function Library({ scope, profiles, section, onSection, header, items, it
 
   const choose = (of: Seccion) => {
     setOpen(null);
+    setShown(TANDA);
     if (words.length) setNarrowed(narrowed === of ? null : of);
     else onSection(of);
   };
@@ -107,7 +111,10 @@ export function Library({ scope, profiles, section, onSection, header, items, it
   const show = (id: string | null) => {
     setOpen(id);
     const of = entries?.find((entry) => entry.id === id)?.section;
-    if (!of || of === view) return;
+    if (!of) return;
+    // Su fila se ve al lado, aunque no sea de las primeras.
+    setShown(Math.max(of === view ? shown : TANDA, inSection(of).findIndex((entry) => entry.id === id) + 1));
+    if (of === view) return;
     if (words.length) setNarrowed(of);
     else onSection(of);
   };
@@ -151,11 +158,30 @@ export function Library({ scope, profiles, section, onSection, header, items, it
     if (linked) show(linked.id);
   }, [file, loaded]);
 
+  /** Donde empieza lo que se acaba de sumar: el foco sigue ahí, porque el enlace puede haberse ido. */
+  const added = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (added.current === null) return;
+    body.current?.querySelectorAll<HTMLElement>('.sq-teja, .sq-consulta-fila')[added.current]?.focus({ preventScroll: true });
+    added.current = null;
+  }, [shown]);
+  const more = (total: number) =>
+    total > shown && (
+      <VerMas
+        onClick={() => {
+          added.current = shown;
+          setShown(shown + TANDA);
+        }}
+      >
+        Ver más
+      </VerMas>
+    );
+
   const openPiece = (item: string) => {
     keep({ query, narrowed, open, filters, shown, top: body.current?.querySelector('.sq-consulta-lado')?.scrollTop ?? 0, item });
     onPiece(item);
   };
-  const gallery = (some: ItemView[]) => <Galeria items={some} shown={shown} onMore={() => setShown((now) => now + TANDA)} timezone={timezone} owned={general} onOpen={openPiece} />;
+  const gallery = (some: ItemView[]) => <Galeria items={some} shown={shown} timezone={timezone} owned={general} onOpen={openPiece} />;
   // Una rutina es siempre de un perfil.
   const add = view && !current && entries && !(general && view === 'rutinas') ? ADD[view] : undefined;
 
@@ -204,7 +230,10 @@ export function Library({ scope, profiles, section, onSection, header, items, it
     if (view === 'piezas') {
       return (
         <div className="sq-consulta">
-          <div className="sq-consulta-lado">{gallery(some)}</div>
+          <div className="sq-consulta-lado">
+            {gallery(some)}
+            {more(some.length)}
+          </div>
         </div>
       );
     }
@@ -212,9 +241,10 @@ export function Library({ scope, profiles, section, onSection, header, items, it
     const groups = pending.length
       ? [{ title: 'Por aprobar', entries: pending }, { title: 'En uso', entries: inSection('memoria').filter((entry) => !pending.includes(entry)) }].filter((group) => group.entries.length)
       : listed.map((of) => ({ title: LABEL[of], entries: inSection(of) }));
+    const above = view === null ? some.length : 0;
     return (
-      <Consulta entries={entries ?? []} groups={groups} titled={view === null || pending.length > 0} open={current} onOpen={show} name={name} scope={scope} items={items} timezone={timezone} onPiece={openPiece} onAsk={onAsk} onChanged={reload}>
-        {view === null && some.length > 0 && gallery(some)}
+      <Consulta entries={entries ?? []} groups={groups} shown={shown - above} more={more(above + groups.reduce((total, group) => total + group.entries.length, 0))} titled={view === null || pending.length > 0} open={current} onOpen={show} name={name} scope={scope} items={items} timezone={timezone} onPiece={openPiece} onAsk={onAsk} onChanged={reload}>
+        {above > 0 && gallery(some)}
       </Consulta>
     );
   }
