@@ -1,0 +1,34 @@
+.sq-vacio {
+  display: grid;
+  justify-items: center;
+  gap: var(--espacio-8);
+  width: 100%;
+  max-width: 304px;
+  margin: auto;
+  padding: var(--espacio-24) 0;
+  color: var(--texto-2);
+  text-align: center;
+}
+
+.sq-vacio-icono {
+  display: grid;
+  place-items: center;
+  width: 80px;
+  height: 80px;
+  margin-bottom: var(--espacio-8);
+  border-radius: var(--radio-capsula);
+  background: var(--acento-tonal);
+  color: var(--acento-texto);
+}
+
+.sq-vacio :is(h3, p) {
+  margin: 0;
+}
+
+.sq-vacio > h3 {
+  color: var(--texto-1);
+}
+
+.sq-vacio > .sq-boton {
+  margin-top: var(--espacio-8);
+}

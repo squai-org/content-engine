@@ -1,32 +1,24 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type Activity, api, type ConversationView, instant } from '../api.ts';
 import type { useDraft } from '../drafts.ts';
-import { joinCards, writingNotes } from '../publicaciones.ts';
+import { joinCards, type ThreadCard, writingNotes } from '../publicaciones.ts';
 import { Markdown } from '../ui.tsx';
 import { Actividad, Escribiendo } from './Actividad.tsx';
 import { AttachButton, DraftAttachments, SentAttachments, useAttachments } from './Adjuntos.tsx';
-import { Boton } from './Boton.tsx';
 import { Dictado } from './Dictado.tsx';
 import { Icono } from './Icono.tsx';
 import { DraftMentions, MentionMenu, useMentions } from './Menciones.tsx';
+import { Mensaje } from './Mensaje.tsx';
 import { Publicacion } from './Publicacion.tsx';
 import { type OpenPiece, type OpenSkill, Tarjeta } from './Tarjetas.tsx';
 import './Chat.css';
 
 /** Un problema que se queda a la vista hasta resolverse, con su salida. */
-export function Fallo({ children, action, onAction }: { children: ReactNode; action?: string; onAction?: () => void }) {
-  return (
-    <div className="sq-chat-fallo" role="alert">
-      <Icono name="alerta" size={20} />
-      <p className="cuerpo">{children}</p>
-      {action && (
-        <Boton tone="texto" onClick={onAction}>
-          {action}
-        </Boton>
-      )}
-    </div>
-  );
-}
+export const Fallo = ({ children, action, onAction }: { children: ReactNode; action?: string; onAction?: () => void }) => (
+  <Mensaje tone="error" action={action && onAction ? { label: action, onAct: onAction } : undefined}>
+    {children}
+  </Mensaje>
+);
 
 type SurfaceProps = {
   header?: ReactNode;
@@ -138,10 +130,14 @@ type ComposerProps = {
   onSent: (thread: ConversationView) => void;
   /** Cada vez que cambia, se pone a escribir aquí. */
   focus?: number;
+  /** Cómo se nombra la caja; mientras está vacía también lo dice. */
+  label?: string;
+  /** La pieza de la que se escribe: va citada aunque no se haya señalado nada de ella. */
+  about?: { id: string; title: string };
 };
 
 /** Una sola superficie para lo citado, el texto y los botones. */
-export function Composer({ profile, thread, query = '', draft: { draft, change, clear }, onStop, onSent, focus }: ComposerProps) {
+export function Composer({ profile, thread, query = '', draft: { draft, change, clear }, onStop, onSent, focus, label, about }: ComposerProps) {
   const box = useRef<HTMLFormElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const live = useRef(true);
@@ -172,7 +168,9 @@ export function Composer({ profile, thread, query = '', draft: { draft, change, 
     setError('');
     try {
       const base = `/profiles/${profile}/conversations`;
-      const body = { text: draft.text, key: draft.key, refs: mentions.toSend(), attachments: files.toSend() };
+      const refs = mentions.toSend();
+      const cited = about && !refs.some(({ id }) => id === about.id) ? [{ kind: 'pieza', id: about.id }, ...refs] : refs;
+      const body = { text: draft.text, key: draft.key, refs: cited, attachments: files.toSend() };
       const sent = await api<ConversationView>(thread ? `${base}/${thread}/messages${query}` : base, 'POST', body);
       clear();
       // Si la persona ya se fue a otro perfil o vista, el envío no la trae de vuelta.
@@ -219,8 +217,8 @@ export function Composer({ profile, thread, query = '', draft: { draft, change, 
         className="sq-chat-texto"
         rows={1}
         maxLength={8000}
-        aria-label="Mensaje"
-        placeholder={files.dragging ? 'Suelta para adjuntar' : 'Escribe un mensaje'}
+        aria-label={label ?? 'Mensaje'}
+        placeholder={files.dragging ? 'Suelta para adjuntar' : (label ?? 'Escribe un mensaje')}
         value={draft.text}
         readOnly={sending || mentions.pasting}
         onChange={(event) => change({ text: event.target.value })}
@@ -252,18 +250,33 @@ export function Composer({ profile, thread, query = '', draft: { draft, change, 
   );
 }
 
-type MessagesProps = {
-  thread: ConversationView;
-  /** Cómo va la respuesta del último mensaje, más al día que el hilo; sin ella vale la que trae él. */
-  live: Activity | null;
-  /** La tarea que está abierta en el panel. */
+type CardsProps = {
+  cards: ThreadCard[];
+  profile: string;
+  /** El trabajo que está abierto en el panel. */
   work: string | null;
   onWork: (id: string) => void;
   onOpen: OpenPiece;
   onSkill: OpenSkill;
-  onRetry: (message: number) => void;
   /** Algo cambió desde una tarjeta: el hilo se vuelve a pedir. */
   onChanged: () => void;
+};
+
+/** Las tarjetas de un mensaje. Es una función y no un componente: en el hilo van al lado de los mensajes, sin nada en medio. */
+export const cardsOf = ({ cards, profile, work, onWork, onOpen, onSkill, onChanged }: CardsProps) =>
+  cards.map((card) =>
+    card.type === 'publicacion' ? (
+      <Publicacion key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
+    ) : (
+      <Tarjeta key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onSkill={onSkill} onDone={onChanged} />
+    ),
+  );
+
+type MessagesProps = Omit<CardsProps, 'cards' | 'profile'> & {
+  thread: ConversationView;
+  /** Cómo va la respuesta del último mensaje, más al día que el hilo; sin ella vale la que trae él. */
+  live: Activity | null;
+  onRetry: (message: number) => void;
 };
 
 /** Los mensajes de un hilo. Solo el último se puede reintentar. */
@@ -273,10 +286,11 @@ export function Messages({ thread: { profile_id: profile, messages }, live, work
   const notes = writingNotes(messages);
   return (
     <div role="log" aria-label="Mensajes" className="sq-chat-mensajes">
-      {messages.map((message) => {
+      {/* Mensajes y tarjetas son hermanos: al llegar la respuesta, la tarjeta que iba con la pregunta queda después de ella sin volver a crearse. */}
+      {messages.flatMap((message) => {
         const waiting = message.status === 'pendiente';
         const activity = (waiting && message === last && live) || message.activity;
-        return (
+        return [
           <div key={message.id} className="sq-chat-turno">
             <div className={`sq-chat-mensaje sq-chat-de-${message.author}`} data-message={message.id} tabIndex={-1}>
               {message.author === 'rutina' ? <span className="etiqueta">Tocó la rutina</span> : <span className="sq-chat-oculto">{message.author === 'persona' ? 'Tú:' : 'Coordinador:'}</span>}
@@ -309,20 +323,14 @@ export function Messages({ thread: { profile_id: profile, messages }, live, work
             </div>
             {activity && <Actividad activity={activity} status={message.status} notes={notes.get(message.id)} />}
             {waiting && activity && <Escribiendo text={activity.text} />}
-            {cards.get(message.id)?.map((card) =>
-              card.type === 'publicacion' ? (
-                <Publicacion key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
-              ) : (
-                <Tarjeta key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onSkill={onSkill} onDone={onChanged} />
-              ),
-            )}
-            {message.status === 'fallido' && (
-              <Fallo action={message === last ? 'Reintentar' : undefined} onAction={() => onRetry(message.id)}>
-                {message.error}
-              </Fallo>
-            )}
-          </div>
-        );
+          </div>,
+          ...cardsOf({ cards: cards.get(message.id) ?? [], profile, work, onWork, onOpen, onSkill, onChanged }),
+          message.status === 'fallido' && (
+            <Fallo key={`fallo-${message.id}`} action={message === last ? 'Reintentar' : undefined} onAction={() => onRetry(message.id)}>
+              {message.error}
+            </Fallo>
+          ),
+        ];
       })}
     </div>
   );

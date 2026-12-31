@@ -164,22 +164,28 @@ function captureTemplates(ctx: CaptureContext, item: Item, kept: Record<string, 
   return { ...(Object.keys(templates).length && { templates }), texts: added.map(({ html }) => html) };
 }
 
+/** Fija en `resources` los recursos que citan `texts` y todavía no están; devuelve los que no se pudieron leer. */
+function fijarCitados(live: ReturnType<Workspace['profile']>, folder: ReturnType<typeof insumosFolder>, resources: Record<string, InsumoRecurso>, texts: string[]): string[] {
+  const missing: string[] = [];
+  for (const key of resourceRefs(texts.join('\n'))) {
+    if (resources[key]) continue;
+    try {
+      const { resource: { retired: _, ...resource }, bytes } = live.resources.read(key);
+      resources[key] = { resource, sha256: folder.put(bytes), listed: false };
+    } catch {
+      missing.push(key);
+    }
+  }
+  return missing;
+}
+
 /** Suma a unos insumos ya fijados los recursos y las plantillas que la pieza cita y no tienen. Lo demás queda como estaba. */
 function extendInsumos(ctx: CaptureContext, item: Item, hash: string): { hash: string; missing: string[] } {
   const folder = insumosFolder(ctx.config, item.id);
   const insumos = readInsumos(folder, hash);
   const live = ctx.workspace.profile(item.profile_id);
-  const missing: string[] = [];
   const { templates, texts } = captureTemplates(ctx, item, insumos.templates);
-  for (const key of resourceRefs([JSON.stringify([item.spec, item.message, item.annotations]), ...texts].join('\n'))) {
-    if (insumos.resources[key]) continue;
-    try {
-      const { resource: { retired: _, ...resource }, bytes } = live.resources.read(key);
-      insumos.resources[key] = { resource, sha256: folder.put(bytes), listed: false };
-    } catch {
-      missing.push(key);
-    }
-  }
+  const missing = fijarCitados(live, folder, insumos.resources, [JSON.stringify([item.spec, item.message, item.annotations]), ...texts]);
   return { hash: folder.put(JSON.stringify({ ...insumos, ...(templates && { templates }) })), missing };
 }
 
@@ -215,13 +221,18 @@ export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string;
  * Unos insumos con las instrucciones de ahora: los agentes, las skills y el manifiesto que dice quién recibe cuáles. La
  * marca, las plantillas y los recursos siguen siendo los que se aprobaron.
  */
-export function renewInstructions(ctx: CaptureContext, item: Item & { insumos: string }): string {
+export function renewInstructions(ctx: CaptureContext, item: Item & { insumos: string }): { hash: string; missing: string[]; rejected: string[] } {
   const folder = insumosFolder(ctx.config, item.id);
   const insumos = readInsumos(folder, item.insumos);
-  const { files, profile_skills, skill_files } = ctx.workspace.profile(item.profile_id).snapshot((content) => folder.put(content));
+  const live = ctx.workspace.profile(item.profile_id);
+  const { files, profile_skills, skill_files, rejected } = live.snapshot((content) => folder.put(content));
   const instructs = ([file]: [string, string]) => /^(?:agents|skills|manifiesto)\//.test(file);
   const kept = Object.entries(insumos.files).filter((entry) => !instructs(entry));
-  return folder.put(JSON.stringify({ ...insumos, files: Object.fromEntries([...kept, ...Object.entries(files).filter(instructs)]), profile_skills, skill_files }));
+  const renewed = Object.entries(files).filter(instructs);
+  // Los recursos ya fijados quedan como estaban: se suman los que citan las instrucciones nuevas.
+  const missing = fijarCitados(live, folder, insumos.resources, renewed.map(([, hash]) => folder.get(hash)?.toString('utf8') ?? ''));
+  const hash = folder.put(JSON.stringify({ ...insumos, files: Object.fromEntries([...kept, ...renewed]), profile_skills, skill_files }));
+  return { hash, missing, rejected };
 }
 
 /** Lo que alcanza para leer una pieza: el workspace y, si la pieza tiene insumos, la carpeta de datos con su almacén. */
@@ -263,12 +274,6 @@ export function citedTemplate(ctx: PiezaContext, item: PiezaRef, cite: TemplateC
   return (hash && blob(hash)?.toString('utf8')) || null;
 }
 
-/** Las skills fijadas sin sus auxiliares, de las que hoy sí tienen. */
-function sinInventario(ctx: PiezaContext, profile: string, fixed: string[]): string[] {
-  const current = ctx.workspace.profile(profile);
-  return fixed.filter((key) => key.startsWith('skills/') && current.skillFiles(key.slice(7)).files.length).map((key) => `${key} (sus auxiliares no se conservaron)`);
-}
-
 /** Lo que falta en el almacén de los insumos de la pieza, nombrado para avisarlo: nunca se sustituye por lo actual. */
 export function ausentes(ctx: PiezaContext, item: PiezaRef): string[] {
   if (!item.insumos) return [];
@@ -278,7 +283,6 @@ export function ausentes(ctx: PiezaContext, item: PiezaRef): string[] {
     ...Object.entries(insumos.files).filter(([, hash]) => gone(hash)).map(([file]) => file),
     ...Object.entries(insumos.skill_files ?? {}).flatMap(([name, files]) =>
       Object.entries(files).filter(([, entry]) => gone(entry.sha256)).map(([path]) => `skills/${name}/${path}`)),
-    ...(insumos.skill_files ? [] : sinInventario(ctx, item.profile_id, Object.keys(insumos.files))),
     ...Object.entries(insumos.resources).filter(([, entry]) => gone(entry.sha256)).map(([key]) => `recurso:${key}`),
   ];
 }

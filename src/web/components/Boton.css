@@ -61,3 +61,14 @@
   background: var(--relleno-1);
   color: var(--error);
 }
+
+/* Con ícono: a la izquierda del texto y en su color. */
+.sq-boton > svg {
+  flex: none;
+  margin-left: calc(-1 * var(--espacio-4));
+}
+
+.sq-boton-pequeno {
+  height: 32px;
+  padding: 0 var(--espacio-12);
+}

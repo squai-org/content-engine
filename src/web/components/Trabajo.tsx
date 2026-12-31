@@ -40,22 +40,19 @@ export function Miniatura({ image }: { image: string | null }) {
 
 type CardProps = {
   work: Work;
-  /** Cómo se nombra la tarjeta para quien no la ve. */
-  label?: string;
   opened: boolean;
   onOpen: (id: string) => void;
 };
 
-/** Lo que alguien está haciendo, en una línea. Abre su tarea en el panel de la derecha. */
-export function TarjetaDeTrabajo({ work, label, opened, onOpen }: CardProps) {
+/** Lo que alguien está haciendo, en una línea, dentro del marco de su tarjeta. Se abre por dentro en el panel de la derecha. */
+export function TarjetaDeTrabajo({ work, opened, onOpen }: CardProps) {
   const [word, tone] = WORK_STATUS[work.status];
-  const title = workTitle(work);
   return (
-    <section className="sq-curso-marco" aria-label={label ?? title}>
+    <>
       <button type="button" className={`sq-curso${opened ? ' sq-curso-abierta' : ''}`} aria-expanded={opened} onClick={() => onOpen(work.id)}>
         <Miniatura image={work.piece?.image ?? null} />
         <span className="sq-fila-texto">
-          <span className="sq-fila-titulo etiqueta">{title}</span>
+          <span className="sq-fila-titulo etiqueta">{workTitle(work)}</span>
           <span className="sq-fila-linea cuerpo">
             <span className={`sq-tono-${tone}`}>{word}</span>
             <span aria-hidden="true"> · </span>
@@ -67,6 +64,6 @@ export function TarjetaDeTrabajo({ work, label, opened, onOpen }: CardProps) {
       </button>
       {/* Dentro de un botón un lector no anuncia los cambios. */}
       <span className="sq-chat-oculto" role="status">{workLine(work)}</span>
-    </section>
+    </>
   );
 }

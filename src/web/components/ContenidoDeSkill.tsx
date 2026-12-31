@@ -21,7 +21,13 @@ export function ContenidoDeSkill({ profile, proposal, name, onClose }: Props) {
     <PanelCentral title={`Skill «${name}»`} what="el contenido" onClose={onClose} actions={failure && <Boton onClick={load}>Reintentar</Boton>}>
       {skill ? (
         // Es texto ajeno: se muestra tal cual, sin interpretarlo.
-        <Acordeon sections={skill.files.map(({ path, text }) => ({ key: path, title: path, content: <p className="sq-contenido-texto">{text}</p> }))} />
+        <div>
+          {skill.files.map(({ path, text }) => (
+            <Acordeon key={path} title={path}>
+              <p className="sq-contenido-texto cuerpo-grande">{text}</p>
+            </Acordeon>
+          ))}
+        </div>
       ) : (
         <p className={`cuerpo ${failure ? 'sq-contenido-error' : 'sq-contenido-espera'}`} role={failure ? 'alert' : 'status'}>
           {failure || 'Abriendo los archivos de la skill…'}

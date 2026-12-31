@@ -1,0 +1,13 @@
+.sq-ayuda {
+  position: fixed;
+  inset: auto;
+  max-width: 200px;
+  min-height: 24px;
+  margin: 0;
+  padding: var(--espacio-4) var(--espacio-8);
+  border: 0;
+  border-radius: var(--radio-4);
+  background: var(--texto-1);
+  color: var(--fondo-base);
+  pointer-events: none;
+}

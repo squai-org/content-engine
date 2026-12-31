@@ -130,6 +130,10 @@ export type StagedRecording = {
   discard(): void;
 };
 
+const UPLOAD = 'upload-';
+/** Si es un archivo terminado que subió la persona, y no uno que hizo la app. */
+export const isUpload = (asset: string): boolean => basename(asset).startsWith(UPLOAD);
+
 /**
  * The media of every pieza under `<dataDir>/media`. An asset is a path relative to that folder
  * (`<id>/v2.mp4`); this module is the only one that knows the layout and the file names.
@@ -213,7 +217,7 @@ export function mediaFolder(config: { dataDir: string }) {
 
     upload(id: string, extension: string, bytes: Buffer): string {
       folderOf(id);
-      const asset = `${id}/upload-${Date.now()}${extension}`;
+      const asset = `${id}/${UPLOAD}${Date.now()}${extension}`;
       writeFileSync(path(asset), bytes);
       return asset;
     },
@@ -221,7 +225,7 @@ export function mediaFolder(config: { dataDir: string }) {
     /** Como `upload`, moviendo un archivo ya verificado en disco en vez de cargarlo en memoria. */
     adopt(id: string, extension: string, file: string): string {
       folderOf(id);
-      const asset = `${id}/upload-${Date.now()}${extension}`;
+      const asset = `${id}/${UPLOAD}${Date.now()}${extension}`;
       renameSync(file, path(asset));
       return asset;
     },

@@ -12,7 +12,7 @@ type Props = {
   onStop?: () => void;
 };
 
-/** La caja de una tarea: la del chat, sin adjuntos ni citas. Si el envío falla, lo escrito se queda. */
+/** La caja de un trabajo: la del chat, sin adjuntos ni citas. Si el envío falla, lo escrito se queda. */
 export function CajaTarea({ label, onSend, onStop }: Props) {
   const area = useRef<HTMLTextAreaElement>(null);
   /** Reintentar el mismo texto no lo envía dos veces. */
@@ -68,11 +68,11 @@ export function CajaTarea({ label, onSend, onStop }: Props) {
         }}
       />
       {stops ? (
-        <button type="button" className="sq-caja-boton sq-caja-detener" aria-label="Detener" title="Detener" onClick={onStop}>
+        <button type="button" className="sq-caja-boton sq-caja-detener" aria-label="Detener" data-ayuda="Detener" onClick={onStop}>
           <Icono name="detener" />
         </button>
       ) : (
-        <button type="submit" className="sq-caja-boton" aria-label="Enviar a la tarea" title="Enviar" disabled={!text.trim() || busy}>
+        <button type="submit" className="sq-caja-boton" aria-label="Enviar" data-ayuda="Enviar" disabled={!text.trim() || busy}>
           <Icono name="enviar" size={20} />
         </button>
       )}

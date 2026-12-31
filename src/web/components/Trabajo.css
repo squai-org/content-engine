@@ -34,8 +34,7 @@
 }
 
 .sq-curso:hover,
-.sq-curso-abierta,
-.sq-curso[aria-current] {
+.sq-curso-abierta {
   background: var(--relleno-2);
 }
 
@@ -96,7 +95,6 @@
 }
 
 /* Con el foco del teclado el fondo se invierte: todo lo de dentro toma su color. */
-.sq-curso:focus-visible :is(span, svg),
-.sq-fila:focus-visible :is(span, svg) {
+.sq-curso:focus-visible :is(span, svg) {
   color: inherit;
 }

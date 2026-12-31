@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { BotonIcono } from './BotonIcono.tsx';
 import './PanelLateral.css';
 
@@ -22,6 +22,19 @@ type Props = {
 export function PanelLateral({ title, badge, filters, footer, onClose, onBack, follow, children }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const opener = useRef(document.activeElement);
+  useLayoutEffect(
+    () => () => {
+      // Al cerrarlo, el foco vuelve a lo que lo abrió o, si ya no está, a lo que se ve en el centro. De un trabajo a otro no se mueve.
+      requestAnimationFrame(() => {
+        for (const target of [opener.current, document.querySelector('dialog.sq-central')]) {
+          if (document.activeElement !== document.body || document.querySelector('.sq-panel')) return;
+          if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+        }
+      });
+    },
+    [],
+  );
   useEffect(() => {
     const node = content.current;
     if (node && follow !== undefined && stick.current) node.scrollTop = node.scrollHeight;

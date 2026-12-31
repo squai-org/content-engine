@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { skillFile, zip } from './skill-zip.ts';
 import { proposal, useTool } from './support.ts';
-import { answered, capture, openApp, options, step } from './web-support.ts';
+import { capture, openApp, options, step } from './web-support.ts';
 
 const LINK = 'https://github.com/acme/skills/tree/main/guion';
 
@@ -23,7 +23,6 @@ test('Revisar con el teclado una skill de un enlace, leer su contenido e instala
   await page.getByRole('button', { name: 'Enviar' }).click();
   await page.getByRole('log', { name: 'Mensajes' }).getByText(`Instala ${LINK}`, { exact: true }).waitFor();
   await ctx.queue.work('chat');
-  await answered(page);
 
   const card = page.getByRole('region', { name: 'Instalar la skill «guion-corto»' });
   await step('la tarjeta dice de dónde viene, qué trae y para quién queda', true, async () => {

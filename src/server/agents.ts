@@ -26,6 +26,8 @@ import {
   writtenNotes,
   type EditorialNote,
   FIGURES_EVENT,
+  UNPINNED_EVENT,
+  unpinnedWarning,
   FORMATS,
   formatsFor,
   materialChoice,
@@ -843,8 +845,8 @@ function resourceServers({ ctx, job, profile }: Run): McpServer[] {
  * `instructions`, las del agente si las de la pieza aprobada no son las de ahora, y `identity`, la huella del conjunto.
  * De una pieza aprobada, una skill General que el agente precarga y cambió (texto o auxiliares) va con su versión fijada.
  */
-function runSkills({ ctx, job, profile }: Run, agent: string, key?: string): { instructions: string | null; folder: SkillFolder | null; identity: string } {
-  if (!profile) return { instructions: null, folder: null, identity: '' };
+function runSkills({ ctx, job, profile }: Run, agent: string, key?: string): { instructions: string | null; folder: SkillFolder | null; identity: string; unpinned: string[] } {
+  if (!profile) return { instructions: null, folder: null, identity: '', unpinned: [] };
   const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
   const pinned = item?.profile_id === profile;
   const [files, current] = [pinned ? owner(ctx, item) : ctx.workspace.profile(profile), ctx.workspace.files(null)];
@@ -864,14 +866,18 @@ function runSkills({ ctx, job, profile }: Run, agent: string, key?: string): { i
   const skills = [...offeredByContext, ...preloaded.filter(({ name }) => !offeredByContext.some((other) => other.name === name))];
   const { offered, folder } = offerSkills(ctx, profile, skills);
   const identity = skillsIdentity(skills);
-  if (kept === null) return { instructions: null, folder, identity };
-  if (!preloaded.length) return { instructions: kept === current.read('agents', file) ? null : kept, folder, identity };
+  // Las que usa la pieza y se aprobaron sin conservar auxiliares, con los que hay hoy.
+  const unpinned = kept === null || files.pinsSkillFiles() ? [] : [...new Set([...offeredByContext.map(({ name }) => name), ...agentDefinition(kept).skills])]
+    .filter((name) => files.list('skills').includes(name))
+    .map((name) => `${name} (${files.skillFiles(name).files.map(({ path }) => path).join(', ') || 'hoy ninguno'})`);
+  if (kept === null) return { instructions: null, folder, identity, unpinned };
+  if (!preloaded.length) return { instructions: kept === current.read('agents', file) ? null : kept, folder, identity, unpinned };
   const texts = preloaded.map(({ name, markdown }) => {
     // Las rutas que el texto da a su carpeta apuntan a la copia fijada.
     const copy = posix.dirname(offered[skills.findIndex((each) => each.name === name)].path.replaceAll('\\', '/'));
     return { name, text: body(markdown).replaceAll(`${SKILLS}/${name}/`, `${copy}/`) };
   });
-  return { instructions: withSkillTexts(kept, texts), folder, identity };
+  return { instructions: withSkillTexts(kept, texts), folder, identity, unpinned };
 }
 
 /**
@@ -902,6 +908,7 @@ export async function ask<T>(
   const offered = runSkills(run, agent, skillsKey);
   const instructions = definition ?? offered.instructions;
   const skills = noTools ? null : offered.folder;
+  if (!noTools) warnUnpinned(run, offered.unpinned);
   const settings = { ...(definition ? agentSettings(definition).settings : run.ctx.workspace.agentSettings(agent)), ...limits };
   const started = Date.now();
   let trace: AgentTrace | null = null;
@@ -988,11 +995,13 @@ type PieceSession = <T>(message: SessionMessage, schema: object, options?: AskOp
 function pieceSession(run: PieceRun, item: Pick<Item, 'id'>, agent: string, context: string, name = agent): PieceSession {
   const { sessions } = run.ctx.store;
   const owner = { item_id: item.id, profile_id: run.profile, agent: name };
-  const { instructions, identity } = runSkills(run, agent);
-  const definition = instructions ?? run.ctx.workspace.files(null).read('agents', `${agent}.md`) ?? '';
-  const fingerprint = createHash('sha256').update(`${definition}\n${context}\n${run.ctx.store.memory.epoch(run.profile)}${identity && `\n${identity}`}`).digest('hex');
+  const epoch = run.ctx.store.memory.epoch(run.profile);
   let told: string | null = null;
   return async <T>({ request, news }: SessionMessage, schema: object, options: AskOptions = {}) => {
+    // Con la misma clave que elige las skills de este turno: la huella es la de las que de verdad se ofrecen.
+    const { instructions, identity } = runSkills(run, agent, options.skillsKey);
+    const definition = instructions ?? run.ctx.workspace.files(null).read('agents', `${agent}.md`) ?? '';
+    const fingerprint = createHash('sha256').update(`${definition}\n${context}\n${epoch}${identity && `\n${identity}`}`).digest('hex');
     const turn = async (parts: (string | null | undefined)[], resume: ProviderSession | null, rebuilt?: string) => {
       const answer = await ask<T>(run, parts.filter(Boolean).join('\n\n'), schema, {
         ...options,
@@ -1554,6 +1563,13 @@ function approvedProposal(ctx: PromptContext, item: Item, spec: Spec): Proposal 
   };
 }
 
+/** Deja a la vista en la pieza qué auxiliares usa que no son los de cuando se aprobó; una vez mientras sean los mismos. */
+function warnUnpinned({ ctx, job }: Run, unpinned: string[]): void {
+  if (!job.item_id || !unpinned.length) return;
+  const detail = `Esta pieza se aprobó sin conservar los archivos auxiliares de sus skills: usa los de ahora, no los de cuando se aprobó, en ${unpinned.join('; ')}. Para fijarlos, renueva las instrucciones de la pieza.`;
+  if (unpinnedWarning(ctx.store.listEvents(job.item_id)) !== detail) ctx.store.addEvent(job.item_id, UNPINNED_EVENT, detail);
+}
+
 function warnInsumos(ctx: Context, item: Item): void {
   const missing = ausentes(ctx, item);
   if (missing.length) ctx.store.addEvent(item.id, 'aviso', `Faltan en los insumos aprobados: ${missing.join(', ')}. No se sustituyen por la versión actual; para tomar la de ahora, renueva las instrucciones de la pieza.`);
@@ -1585,7 +1601,10 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
   const folder = compositionFolder(ctx.config);
   const delivered = folder.delivery(item.id, iteration);
   const backdrop = durationKey(source) === null && version.replay ? leerReproduccion(ctx, source, version.replay).backdrop : undefined;
-  if (durationKey(source) === null && delivered) {
+  const own = lifecycle.ownFiles(ctx, version);
+  if (own) {
+    updated = await record(async () => own);
+  } else if (durationKey(source) === null && delivered) {
     folder.restore(item.id, iteration);
     updated = await record(async (files) => {
       const { assets, report } = await drawSlides(run, folder.work(item.id), { ...measureOf(ctx, source, iteration), instagram: false }, spec.slides.length, files);

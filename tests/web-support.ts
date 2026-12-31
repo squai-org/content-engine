@@ -4,11 +4,11 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { after, before, type TestContext } from 'node:test';
 import { serve } from '@hono/node-server';
 import { type Browser, type BrowserContextOptions, chromium, type Locator, type Page } from 'playwright-core';
-import { build } from 'vite';
+import { buildWeb } from './build-web.ts';
 import { createApp } from '../src/server/app.ts';
 import type { Context } from '../src/server/context.ts';
 import * as profiles from '../src/server/profiles.ts';
@@ -22,7 +22,7 @@ let browser: Browser;
 before(async () => {
   if (!shell) return;
   webDir = mkdtempSync(join(tmpdir(), 'ce-web-'));
-  await build({ configFile: resolve('vite.config.ts'), logLevel: 'error', build: { outDir: webDir, emptyOutDir: true } });
+  await buildWeb(webDir);
   browser = await chromium.launch({ executablePath: shell });
 });
 after(async () => {
@@ -62,12 +62,6 @@ export async function step<T>(name: string, expected: T, observe: () => Promise<
   } while (Date.now() < limit);
   assert.fail(`Paso: ${name}\nEsperado: ${JSON.stringify(expected)}\nObservado: ${JSON.stringify(observed)}`);
 }
-
-/**
- * Espera a que el hilo ya tenga la respuesta. Hasta entonces la tarjeta va con la pregunta, y al llegar pasa a la respuesta:
- * tocarla en medio falla porque ese elemento ya no está. «Enviar» solo se ve cuando no hay una respuesta en curso.
- */
-export const answered = (page: Page) => page.getByRole('button', { name: 'Enviar', exact: true }).waitFor();
 
 /**
  * Una pieza se abre en el centro, en el lugar del hilo. Las pruebas que hablan de ella y la miran la cierran para escribir y

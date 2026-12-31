@@ -240,7 +240,7 @@ test('una pieza nueva propone el perfil activo, y cambiar el tema no toca el bor
   await page.getByRole('option', { name: 'Ana Ruiz' }).click();
   await page.getByRole('button', { name: 'Nueva idea' }).click();
   await page.getByRole('dialog').getByRole('textbox').first().fill('Mi borrador');
-  await step('el dueño propuesto es Ana', 'ana-ruiz', async () => page.getByRole('dialog').getByLabel('Perfil dueño').inputValue());
+  await step('el dueño propuesto es Ana, con su canal', 'true', async () => page.getByRole('dialog').getByRole('switch', { name: 'Ana Ruiz en Instagram' }).getAttribute('aria-checked'));
   await page.emulateMedia({ colorScheme: 'dark' });
   await step('la app pasa a oscuro', 'oscuro y oscuro', look(page));
   await step('el borrador sigue igual', 'Mi borrador', async () => page.getByRole('dialog').getByRole('textbox').first().inputValue());

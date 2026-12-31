@@ -1,16 +1,17 @@
 // Los auxiliares de una skill quedan fijados por su contenido con los insumos de la pieza: reanudarla abre los mismos.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import type { Insumos, ItemView } from '../src/server/domain.ts';
+import { type Insumos, type ItemView, resourceKey, unpinnedWarning } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { login, offeredSkill, proposal, reelProposal, setup, VIDEO_HTML } from './support.ts';
 
 const GENERAL = '.claude/skills/ganchos';
 const OWN = 'bases/perfiles/squai/skills/humor-squai';
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const skill = (name: string, body: string) => `---\nname: ${name}\ndescription: Una skill.\n---\n\n${body}\n`;
 
 function world() {
@@ -138,21 +139,99 @@ test('un auxiliar fijado que falta o no coincide con su huella se avisa, no se c
   assert.ok(readdirSync(renewed.store).includes(hash));
 });
 
-test('unos insumos sin inventario no toman los auxiliares de ahora y lo avisan', async () => {
-  const env = world();
-  const { id } = lifecycle.create(env.ctx, { title: 'Una idea', format: 'motion' });
-  await env.ctx.queue.work();
-  lifecycle.approve(env.ctx, id);
-  // Como quedaron antes de fijar auxiliares: el mismo documento sin `skill_files`.
+/** Deja los insumos de la pieza como quedaban antes de fijar auxiliares: el mismo documento sin `skill_files`. */
+async function sinInventario(env: ReturnType<typeof world>, id: string) {
   const { skill_files: _, ...old } = insumosOf(env, id).insumos;
   const { insumosFolder } = await import('../src/server/insumos.ts');
   env.ctx.store.updateItem(id, { insumos: insumosFolder(env.ctx.config, id).put(JSON.stringify(old)) });
+}
+
+async function approved(env: ReturnType<typeof world>) {
+  const { id } = lifecycle.create(env.ctx, { title: 'Una idea', format: 'motion' });
+  await env.ctx.queue.work();
+  lifecycle.approve(env.ctx, id);
+  return id;
+}
+
+const warning = (env: ReturnType<typeof world>, id: string) => unpinnedWarning(env.ctx.store.listEvents(id));
+
+test('unos insumos sin inventario usan los auxiliares de ahora y avisan cuáles, solo de las skills que la pieza usa', async () => {
+  const env = world();
+  env.put('.claude/skills/sin-uso/SKILL.md', skill('sin-uso', 'Nadie la pide.'));
+  env.put('.claude/skills/sin-uso/a.md', 'A');
+  env.put(`${OWN}/SKILL.md`, skill('humor-squai', 'CUERPO-DEL-PERFIL'));
+  const id = await approved(env);
+  await sinInventario(env, id);
+  env.put(`${OWN}/references/chistes.md`, 'CHISTES-NUEVOS');
+  // Los que tenía al aprobarse ya no están: igual se avisa.
+  rmSync(join(env.ctx.workspace.root, GENERAL, 'references'), { recursive: true });
   env.inputs.length = 0;
   await env.ctx.queue.work();
   const composing = env.inputs.find(({ writable }) => writable) as ExecutorInput;
-  assert.equal(auxiliary(composing, 'humor-squai', 'references/chistes.md'), null);
-  assert.equal(auxiliary(composing, 'ganchos-aprobada', 'references/lista.md'), null);
-  assert.match(events(env, id), /skills\/humor-squai/);
+  assert.equal(auxiliary(composing, 'humor-squai', 'references/chistes.md'), 'CHISTES-NUEVOS');
+  const said = warning(env, id) ?? '';
+  assert.match(said, /de ahora/);
+  assert.match(said, /humor-squai \(references\/chistes\.md\)/);
+  assert.match(said, /ganchos \(hoy ninguno\)/);
+  assert.doesNotMatch(said, /sin-uso/);
+  assert.equal(env.ctx.store.listEvents(id).filter(({ detail }) => detail === said).length, 1);
+
+  // Renovar fija los de ahora: el aviso deja de regir.
+  await env.ctx.queue.work();
+  lifecycle.renewSkills(env.ctx, id);
+  assert.equal(warning(env, id), null);
+});
+
+test('renovar fija también los recursos que citan las instrucciones nuevas y dice lo que no pudo tomar', async () => {
+  const env = world();
+  const id = await approved(env);
+  const [added] = env.ctx.workspace.profile('squai').resources.save([{ kind: 'logo', name: 'nuevo', mime: 'image/png', bytes: PNG }]);
+  env.put(`${OWN}/SKILL.md`, skill('humor-squai', `Usa recurso:${resourceKey(added)} y recurso:0000-v1.`));
+  env.put(`${OWN}/instalar.exe`, 'MZ');
+  await env.ctx.queue.work();
+  lifecycle.renewSkills(env.ctx, id);
+  assert.ok(insumosOf(env, id).insumos.resources[resourceKey(added)], 'el recurso citado quedó fijado');
+  assert.match(events(env, id), /recurso:0000-v1/);
+  assert.match(events(env, id), /humor-squai\/instalar\.exe/);
+});
+
+test('cambiar solo un auxiliar de la skill de otra cuenta abre otra sesión para su texto', async () => {
+  const guests: ExecutorInput[] = [];
+  const env = setup(async (input) => {
+    if (input.writable) writeFileSync(join(input.writable, 'index.html'), VIDEO_HTML);
+    if (input.prompt.includes('Escribe el copy con que esta pieza')) {
+      guests.push(input);
+      input.onSession?.(input.session?.resume ?? `sesion-${guests.length}`);
+      throw new Error('Claude devolvió un error.');
+    }
+    if (input.agent === 'productor' && 'propuesta' in ((input.schema as { properties: object }).properties)) return reelProposal;
+    return input.writable ? { copies: reelProposal.copies, revision: 'ok', learning: '', learning_scope: 'formato' } : structuredClone(proposal);
+  });
+  const { ctx } = env;
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(join(ctx.workspace.root, path)), { recursive: true });
+    writeFileSync(join(ctx.workspace.root, path), text);
+  };
+  put(`${GENERAL}/SKILL.md`, skill('ganchos', 'Lee references/lista.md.'));
+  put(`${GENERAL}/references/lista.md`, 'LISTA');
+  put('contexto/manifiesto.md', '## productor\n\n- texto: ganchos\n');
+  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  ctx.store.saveChannel('ana', 'linkedin', { accountId: '2', username: 'ana.funda', avatar: '', token: 'tok-ana', expiresAt: null });
+  const { id } = lifecycle.create(ctx, { title: 'Video', format: 'motion' }, [{ profile_id: 'squai', network: 'instagram' }, { profile_id: 'ana', network: 'linkedin' }]);
+  await ctx.queue.work();
+  lifecycle.approve(ctx, id);
+  await ctx.queue.work();
+  assert.ok(guests.length, 'se pidió el copy de la otra cuenta');
+  const correct = async () => {
+    const before = guests.length;
+    lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [{ target: 'ana/linkedin', text: 'Más corto' }] });
+    await ctx.queue.work();
+    assert.ok(guests.length > before, 'se volvió a pedir su copy');
+    return guests[before].session?.resume;
+  };
+  assert.ok(await correct(), 'sin cambios continúa la sesión que quedó a medias');
+  put(`${GENERAL}/references/lista.md`, 'LISTA-NUEVA');
+  assert.equal(await correct(), null);
 });
 
 test('una skill General precargada por el agente tampoco lee el auxiliar de ahora', async () => {

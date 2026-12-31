@@ -828,6 +828,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     return {
       profileSkill,
+      /** Si los auxiliares son los de cuando se aprobó la pieza. En el workspace son siempre los de ahora. */
+      pinsSkillFiles: () => true,
       /** Los auxiliares de una skill, de la misma carpeta que su texto. */
       skillFiles(name: string): SkillAttachments {
         return attachments(root, dirname(fileFor('skills', name)));
@@ -900,17 +902,25 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     const frozen = (): never => {
       throw new InputError('Los insumos aprobados de una pieza no se editan.', 409);
     };
+    /** Los de ahora para unos insumos que no los conservaron: los de la misma skill, del perfil o General. */
+    function unpinned(name: string): SkillAttachments {
+      const own = insumos.profile_skills.includes(name);
+      const live = files(own ? insumos.profile : null);
+      const fixed = insumos.files[`skills/${name}`] !== undefined;
+      return fixed && (!own || live.profileSkill(name)) ? live.skillFiles(name) : { dir: '', files: [], rejected: [] };
+    }
     return {
       profileSkill: (name) => insumos.profile_skills.includes(name),
-      skillFiles: (name) => ({
+      pinsSkillFiles: () => insumos.skill_files !== undefined,
+      skillFiles: (name) => insumos.skill_files === undefined ? unpinned(name) : {
         dir: '',
         // El que falta o no coincide con su huella no está: nunca se completa con el de ahora.
-        files: Object.entries(insumos.skill_files?.[name] ?? {}).flatMap(([path, { sha256 }]) => {
+        files: Object.entries(insumos.skill_files[name] ?? {}).flatMap(([path, { sha256 }]) => {
           const content = blob(sha256);
           return content ? [{ path, content }] : [];
         }),
         rejected: [],
-      }),
+      },
       official: () => null,
       installed: () => false,
       installSkill: frozen,

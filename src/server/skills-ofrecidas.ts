@@ -59,14 +59,12 @@ export function skillsIdentity(skills: AgentSkill[]): string {
 /** Deja `skills` a mano de un encargo de `profile`. Sin carpeta de datos (el set de regresión) solo se nombran las del workspace. */
 export function offerSkills(ctx: { workspace: Workspace; config: { dataDir?: string } }, profile: string, skills: AgentSkill[]): { offered: OfferedSkill[]; folder: SkillFolder | null } {
   const general = ctx.workspace.files(null);
-  const current = ctx.workspace.files(profile);
   const copied: Copied[] = [];
   const off: string[] = [];
   const listed = skills.map(({ name, description, markdown, own, auxiliaries }) => {
     const shared = general.read('skills', name);
-    // Las del workspace solo sirven si todo el conjunto, texto y auxiliares, es el de este encargo.
-    const unchanged = (own ? current : general).read('skills', name) === markdown && sameAttachments((own ? current : general).skillFiles(name).files, auxiliaries);
-    if (!own && unchanged) return { name, description, path: `${SKILLS}/${name}/SKILL.md` };
+    // La del workspace solo sirve si todo el conjunto, texto y auxiliares, es el de este encargo.
+    if (!own && shared === markdown && sameAttachments(general.skillFiles(name).files, auxiliaries)) return { name, description, path: `${SKILLS}/${name}/SKILL.md` };
     const dir = `${own ? `${profileDir(profile)}/skills` : SKILLS}/${name}`;
     if (!ctx.config.dataDir) return { name, description, path: `${dir}/SKILL.md` };
     // Con dos skills del mismo nombre, Claude Code se queda con la del workspace: la de este encargo lleva otro.

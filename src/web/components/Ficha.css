@@ -1,0 +1,43 @@
+.sq-cuadro {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 60px;
+  overflow: hidden;
+  border-radius: var(--radio-8);
+  background: var(--relleno-2);
+  color: var(--texto-2);
+}
+
+.sq-cuadro > :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.sq-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espacio-2) var(--espacio-8);
+  min-width: 0;
+  color: var(--texto-2);
+}
+
+.sq-meta-tipo,
+.sq-meta-redes {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espacio-4);
+}
+
+.sq-meta-tipo {
+  color: var(--texto-1);
+}
+
+.sq-meta-redes > span {
+  display: inline-grid;
+}

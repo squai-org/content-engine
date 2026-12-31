@@ -47,11 +47,11 @@ export function saveTheme(theme: Theme) {
 export const savedProfile = () => read(PROFILE) ?? SQUAI.id;
 export const saveProfile = (id: string) => save(PROFILE, id);
 
-/** Si la persona cerró el panel Tareas: sigue cerrado hasta que lo abra. */
+/** Si la persona cerró el panel Producción: sigue cerrado hasta que lo abra. */
 export const tasksClosed = () => read(TASKS) === 'cerrado';
 export const saveTasksClosed = (closed: boolean) => save(TASKS, closed ? 'cerrado' : 'abierto');
 
-/** El ancho que la persona le dio al panel Tareas; null si nunca lo cambió. */
+/** El ancho que la persona le dio al panel Producción; null si nunca lo cambió. */
 export const tasksWidth = () => Number(read(TASKS_WIDTH)) || null;
 export const saveTasksWidth = (width: number | null) => save(TASKS_WIDTH, width === null ? '' : String(width));
 

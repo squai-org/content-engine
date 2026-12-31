@@ -1,0 +1,32 @@
+/* Un dato y su control en la misma línea. */
+.sq-renglon {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-12);
+  min-height: 44px;
+  color: var(--texto-1);
+  font: 400 14px/20px var(--font-texto);
+}
+
+.sq-renglon > svg {
+  flex: none;
+  color: var(--texto-2);
+}
+
+.sq-renglon > span:first-of-type {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sq-renglon .nota {
+  color: var(--texto-2);
+}
+
+.sq-renglones {
+  display: grid;
+  padding: var(--espacio-4) var(--espacio-16);
+  border-radius: var(--radio-16);
+  background: var(--relleno-3);
+}
