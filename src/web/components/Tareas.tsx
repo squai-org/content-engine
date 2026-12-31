@@ -400,14 +400,15 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, pulse,
   const { thread, setThread, waiting: answering, reload } = useThread(pieceId ? base + LAST : null, pulse);
   const said = pieceId && thread ? exchangesAbout(thread.messages, pieceId) : [];
   const cards = thread ? joinCards(thread.messages) : null;
-  /** Lo que se propuso al responder y espera una decisión. Lo que ya está en marcha se ve en el avance. */
+  /** Lo que se propuso al responder y espera una decisión. Lo que ya está en marcha se ve en el avance, y una skill se instala desde su hilo. */
   const proposed = (messages: (Message | null)[]) =>
     cardsOf({
-      cards: messages.flatMap((message) => (message && cards?.get(message.id)) || []).filter((card) => !('progress' in card && card.progress)),
+      cards: messages.flatMap((message) => (message && cards?.get(message.id)) || []).filter((card) => !('progress' in card && card.progress) && !(card.type === 'propuesta' && card.summary.skill)),
       profile,
       work: id,
       onWork: onSelect,
       onOpen: onPiece,
+      onSkill: () => {},
       onChanged: () => {
         reload();
         onChanged();

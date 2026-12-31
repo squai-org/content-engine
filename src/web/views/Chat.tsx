@@ -3,6 +3,7 @@ import { type Activity, api, appBase, type ConversationView } from '../api.ts';
 import { Boton } from '../components/Boton.tsx';
 import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
 import { BotonIcono } from '../components/BotonIcono.tsx';
+import { ContenidoDeSkill } from '../components/ContenidoDeSkill.tsx';
 import { Esqueleto } from '../components/Esqueleto.tsx';
 import type { OpenPiece } from '../components/Tarjetas.tsx';
 import { Vacio } from '../components/Vacio.tsx';
@@ -79,6 +80,8 @@ export function Chat({ profile, thread: id, main, message: target, header, chang
   const activity = live ?? last?.activity;
   const pulse = pulseOf(thread);
   useEffect(() => onPulse(pulse), [pulse]);
+  /** La skill propuesta cuyo contenido se está leyendo. Lo que se abra en el centro va en su lugar. */
+  const [skill, setSkill] = useState<{ proposal: string; name: string } | null>(null);
 
   async function act(action: 'retry' | 'stop', message: number) {
     try {
@@ -123,7 +126,7 @@ export function Chat({ profile, thread: id, main, message: target, header, chang
           </Boton>
         </div>
       )}
-      {thread && <Messages thread={thread} live={live} work={work ?? null} onWork={onWork} onOpen={onOpen} onRetry={(message) => act('retry', message)} onChanged={reload} />}
+      {thread && <Messages thread={thread} live={live} work={work ?? null} onWork={onWork} onOpen={onOpen} onSkill={(proposal, name) => setSkill({ proposal, name })} onRetry={(message) => act('retry', message)} onChanged={reload} />}
       {thread && !thread.messages.length && (
         <Vacio icon="chat" title="Sin mensajes">
           Pide una pieza, una idea o un cambio, o pregunta por lo que está pendiente en este perfil.
@@ -136,7 +139,7 @@ export function Chat({ profile, thread: id, main, message: target, header, chang
         </Vacio>
       )}
     </ChatSurface>
-    {center({ thread, pulse, reload })}
+    {center({ thread, pulse, reload }) || (skill && <ContenidoDeSkill profile={profile} {...skill} onClose={() => setSkill(null)} />)}
     </>
   );
 }

@@ -36,6 +36,7 @@
 .sq-acordeon-titulo > span:first-child {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .sq-acordeon-dato {

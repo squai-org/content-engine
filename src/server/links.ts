@@ -92,7 +92,16 @@ export function youtubeVideo({ hostname, pathname, searchParams }: URL): string 
 
 type Answer = { redirect: string } | { type: string; body: Buffer };
 
-function get(url: URL, allowed: (address: string) => boolean, signal: AbortSignal): Promise<Answer> {
+/** Qué respuesta se acepta: hasta cuántos bytes y, según su tipo, por qué no (null si sirve). */
+type Wanted = { bytes: number; tooBig: string; refuses: (type: string) => string | null };
+
+const PAGE: Wanted = {
+  bytes: PAGE_BYTES,
+  tooBig: 'La página es demasiado grande para leerla.',
+  refuses: (type) => (/^(?:text\/|application\/(?:xhtml\+xml|json|xml))/.test(type) ? null : (UNREADABLE[type.split(';')[0].trim()] ?? 'No es una página de texto. Adjúntala como archivo si quieres usarla.')),
+};
+
+function get(url: URL, allowed: (address: string) => boolean, signal: AbortSignal, wanted: Wanted = PAGE): Promise<Answer> {
   const host = url.hostname.replace(/^\[|\]$/g, '');
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new InputError('Ese enlace no se puede abrir.');
   // Con una IP en la dirección, Node no resuelve ningún nombre.
@@ -115,13 +124,14 @@ function get(url: URL, allowed: (address: string) => boolean, signal: AbortSigna
       }
       if (statusCode !== 200) return refuse(STATUS[statusCode] ?? `La página respondió con un error (${statusCode}).`);
       const type = String(headers['content-type'] ?? 'text/html').toLowerCase();
-      if (!/^(?:text\/|application\/(?:xhtml\+xml|json|xml))/.test(type)) return refuse(UNREADABLE[type.split(';')[0].trim()] ?? 'No es una página de texto. Adjúntala como archivo si quieres usarla.');
+      const refused = wanted.refuses(type);
+      if (refused) return refuse(refused);
       const chunks: Buffer[] = [];
       let size = 0;
       const collect = (source: Readable) =>
         source.on('data', (chunk: Buffer) => {
           size += chunk.length;
-          if (size > PAGE_BYTES) return refuse('La página es demasiado grande para leerla.');
+          if (size > wanted.bytes) return refuse(wanted.tooBig);
           chunks.push(chunk);
         });
       const done = (error?: Error | null) => (error ? reject(error) : resolve({ type, body: Buffer.concat(chunks) }));
@@ -150,31 +160,59 @@ async function youtubeCard(id: string, source: string, allowed: (address: string
   return { url, title, text: `Video de YouTube.\nTítulo: ${title}\nCanal: ${author_name}\nEsta ficha no incluye lo que se ve ni lo que se dice en el video.` };
 }
 
+/** Pide la dirección y sigue sus saltos; cada uno pasa las mismas comprobaciones. */
+async function follow(url: URL, allowed: (address: string) => boolean, signal: AbortSignal, wanted: Wanted = PAGE): Promise<{ url: URL; type: string; body: Buffer }> {
+  let next = url;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const answer = await get(next, allowed, signal, wanted);
+    if (!('redirect' in answer)) return { url: next, ...answer };
+    next = new URL(answer.redirect, next);
+  }
+  throw new InputError('El enlace redirige demasiadas veces.');
+}
+
 /** `allowed`: a qué direcciones se puede conectar; en producción, solo a las públicas. */
 export function pageReader(allowed: (address: string) => boolean = publicAddress, youtube = YOUTUBE_CARD): PageReader {
   return async (address, signal) => {
     const limit = AbortSignal.timeout(PAGE_TIMEOUT_MS);
-    let url = new URL(address);
+    const url = new URL(address);
     try {
       const video = youtubeVideo(url);
       if (video) return await youtubeCard(video, youtube, allowed, signal ? AbortSignal.any([signal, limit]) : limit);
-      for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-        const answer = await get(url, allowed, signal ? AbortSignal.any([signal, limit]) : limit);
-        if ('redirect' in answer) {
-          url = new URL(answer.redirect, url);
-          continue;
-        }
-        const { type, body } = answer;
-        const charset = /charset="?([\w-]+)/.exec(type)?.[1] ?? /<meta[^>]+charset="?([\w-]+)/i.exec(body.subarray(0, 2048).toString('latin1'))?.[1] ?? 'utf-8';
-        const text = decoder(charset).decode(body);
-        const page = /html/.test(type) || /^\s*<(?:!doctype html|html)/i.test(text) ? pageText(text) : { title: '', text: text.trim() };
-        if (!page.text) throw new InputError('La página no trae texto que se pueda leer sin un navegador.');
-        return { url: url.href, ...page };
-      }
-      throw new InputError('El enlace redirige demasiadas veces.');
+      const { url: final, type, body } = await follow(url, allowed, signal ? AbortSignal.any([signal, limit]) : limit);
+      const charset = /charset="?([\w-]+)/.exec(type)?.[1] ?? /<meta[^>]+charset="?([\w-]+)/i.exec(body.subarray(0, 2048).toString('latin1'))?.[1] ?? 'utf-8';
+      const text = decoder(charset).decode(body);
+      const page = /html/.test(type) || /^\s*<(?:!doctype html|html)/i.test(text) ? pageText(text) : { title: '', text: text.trim() };
+      if (!page.text) throw new InputError('La página no trae texto que se pueda leer sin un navegador.');
+      return { url: final.href, ...page };
     } catch (error) {
       if (error instanceof InputError || signal?.aborted) throw error;
       throw new InputError(limit.aborted ? 'La página tardó demasiado en responder.' : 'No se pudo abrir la página.');
+    }
+  };
+}
+
+/** Baja un archivo que la persona señaló con un enlace. Lanza `InputError` con el motivo si no se puede. */
+export type FileDownloader = (url: string, signal?: AbortSignal) => Promise<Buffer>;
+
+const FILE_BYTES = 20 * 1024 * 1024;
+const FILE_TIMEOUT_MS = 60_000;
+
+/** Las mismas defensas que al leer una página: solo direcciones públicas, también en cada salto. */
+export function fileDownloader(allowed: (address: string) => boolean = publicAddress, bytes = FILE_BYTES): FileDownloader {
+  const wanted: Wanted = {
+    bytes,
+    tooBig: 'El archivo del enlace es demasiado grande.',
+    refuses: (type) => (/^text\/html|^application\/xhtml/.test(type) ? 'Ese enlace lleva a una página, no a un archivo. Envía el enlace directo al SKILL.md o al .zip, o el de su carpeta en GitHub.' : null),
+  };
+  return async (address, signal) => {
+    const limit = AbortSignal.timeout(FILE_TIMEOUT_MS);
+    try {
+      return (await follow(new URL(address), allowed, signal ? AbortSignal.any([signal, limit]) : limit, wanted)).body;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (error instanceof InputError) throw new InputError(error.message.replace(/^La página/, 'El archivo'), error.code);
+      throw new InputError(limit.aborted ? 'El archivo tardó demasiado en bajar.' : 'No se pudo bajar el archivo.');
     }
   };
 }

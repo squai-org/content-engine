@@ -10,7 +10,7 @@ import { Icono } from './Icono.tsx';
 import { DraftMentions, MentionMenu, useMentions } from './Menciones.tsx';
 import { Mensaje } from './Mensaje.tsx';
 import { Publicacion } from './Publicacion.tsx';
-import { type OpenPiece, Tarjeta } from './Tarjetas.tsx';
+import { type OpenPiece, type OpenSkill, Tarjeta } from './Tarjetas.tsx';
 import './Chat.css';
 
 /** Un problema que se queda a la vista hasta resolverse, con su salida. */
@@ -257,17 +257,18 @@ type CardsProps = {
   work: string | null;
   onWork: (id: string) => void;
   onOpen: OpenPiece;
+  onSkill: OpenSkill;
   /** Algo cambió desde una tarjeta: el hilo se vuelve a pedir. */
   onChanged: () => void;
 };
 
 /** Las tarjetas de un mensaje. Es una función y no un componente: en el hilo van al lado de los mensajes, sin nada en medio. */
-export const cardsOf = ({ cards, profile, work, onWork, onOpen, onChanged }: CardsProps) =>
+export const cardsOf = ({ cards, profile, work, onWork, onOpen, onSkill, onChanged }: CardsProps) =>
   cards.map((card) =>
     card.type === 'publicacion' ? (
       <Publicacion key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
     ) : (
-      <Tarjeta key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onDone={onChanged} />
+      <Tarjeta key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onSkill={onSkill} onDone={onChanged} />
     ),
   );
 
@@ -279,7 +280,7 @@ type MessagesProps = Omit<CardsProps, 'cards' | 'profile'> & {
 };
 
 /** Los mensajes de un hilo. Solo el último se puede reintentar. */
-export function Messages({ thread: { profile_id: profile, messages }, live, work, onWork, onOpen, onRetry, onChanged }: MessagesProps) {
+export function Messages({ thread: { profile_id: profile, messages }, live, work, onWork, onOpen, onSkill, onRetry, onChanged }: MessagesProps) {
   const last = messages.at(-1);
   const cards = joinCards(messages);
   const notes = writingNotes(messages);
@@ -323,7 +324,7 @@ export function Messages({ thread: { profile_id: profile, messages }, live, work
             {activity && <Actividad activity={activity} status={message.status} notes={notes.get(message.id)} />}
             {waiting && activity && <Escribiendo text={activity.text} />}
           </div>,
-          ...cardsOf({ cards: cards.get(message.id) ?? [], profile, work, onWork, onOpen, onChanged }),
+          ...cardsOf({ cards: cards.get(message.id) ?? [], profile, work, onWork, onOpen, onSkill, onChanged }),
           message.status === 'fallido' && (
             <Fallo key={`fallo-${message.id}`} action={message === last ? 'Reintentar' : undefined} onAction={() => onRetry(message.id)}>
               {message.error}

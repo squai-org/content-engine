@@ -18,7 +18,7 @@ import {
   SQUAI,
 } from '../src/server/domain.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest } from '../src/server/networks.ts';
-import type { PageReader } from '../src/server/links.ts';
+import type { FileDownloader, PageReader } from '../src/server/links.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
@@ -179,6 +179,7 @@ export function setup(
     photos?: Photos;
     soundSource?: SoundSource;
     readPage?: PageReader;
+    downloadFile?: FileDownloader;
     frames?: MediaTools['frames'];
     seconds?: MediaTools['seconds'];
     still?: MediaTools['still'];
@@ -262,6 +263,7 @@ export function setup(
     photos: ports.photos ?? (async () => PHOTO),
     soundSource: ports.soundSource ?? (async () => { throw new Error('Sin fuente de sonidos.'); }),
     readPage: ports.readPage ?? (async () => { throw new InputError('No se pudo abrir la página.'); }),
+    downloadFile: ports.downloadFile ?? (async () => { throw new InputError('No se pudo bajar el archivo.'); }),
     media: {
       opensImage: async () => true,
       imageSize: async () => ({ width: 1080, height: 1350 }),

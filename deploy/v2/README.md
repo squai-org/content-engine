@@ -4,10 +4,24 @@ El entorno de [#237](https://github.com/squai-org/content-engine/issues/237) ya 
 
 ## Entregar un cambio
 
-1. Los PR ejecutan las pruebas. Al integrar en `v2`, CI repite las comprobaciones y verifica el bundle servido bajo el prefijo en Chromium. El entorno GitHub `v2` solo admite esa rama.
-2. Cada dos minutos la VM consulta la punta de `v2`. Requiere CI verde para un push del mismo SHA en el repositorio original. Si llegan varios cambios antes del despliegue se toma la última punta validada. Una rama distinta, un PR, un resultado fallido o una tarea activa mantienen la versión instalada.
-3. El usuario de compilación prepara la versión en una carpeta nueva. El despliegue espera las publicaciones cercanas, respalda los datos y cambia solo el servicio de V2. No necesita llaves de producción en el job de V2. Los scripts y unidades instalados en la VM se actualizan por separado tras revisarlos. Los cambios del producto se despliegan automáticamente.
-4. Verificar [salud de V2](https://contenido.squai.io/v2/api/health) con `ok`, `base` y `commit`. Comparar con `git ls-remote origin refs/heads/v2`. El CI en verde habilita el despliegue. El SHA público confirma que terminó.
+1. En los PR a `v2` y al integrar, CI reparte las pruebas entre cuatro runners. También comprueba tipos, compila la raíz y prueba el bundle de V2 en Chromium. El control obligatorio `check` reúne los resultados.
+2. Un minuto después de cada intento, la VM consulta la punta de `v2`. Requiere CI verde para un push del mismo SHA en el repositorio original. Si llegan varios cambios se toma la última punta validada. Una rama distinta, un PR, un resultado fallido o una tarea activa mantienen la versión instalada.
+3. El usuario de compilación prepara la versión en una carpeta nueva. Si coincide el manifiesto de Playwright, copia los navegadores instalados antes de comprobar la instalación. El despliegue espera las publicaciones cercanas, respalda los datos y cambia solo el servicio de V2.
+4. **Despliegue V2** confirma el entorno GitHub `v2` cuando CI pasa y la [salud pública](https://contenido.squai.io/v2/api/health) devuelve `ok: true`, `base: "/v2"` y el `commit` del push. Corre por separado para que la VM pueda ver CI terminado. Solo lee GitHub y la salud pública, sin llaves de producción. Recargar las pestañas abiertas para cargar el bundle nuevo.
+
+El entorno GitHub `v2` solo admite esa rama. Si se reintenta CI tras un fallo, volver a ejecutar también **Despliegue V2** para ese mismo push si sigue en la punta. El verificador deja de esperar a los 30 minutos. El temporizador de la VM sigue activo. Comparar el SHA público con `git ls-remote origin refs/heads/v2` y consultar el diario si no coinciden.
+
+## Actualizar la instalación de la VM
+
+Los cambios del producto se despliegan automáticamente. Los scripts y las unidades de la VM se instalan por separado tras revisarlos. Para aplicar el nuevo intervalo y reutilizar Chromium, ejecutar desde una copia revisada, sin un despliegue en curso.
+
+```sh
+sudo install -o root -g root -m 755 deploy/v2/build.sh /usr/local/libexec/content-engine-v2/build.sh
+sudo install -o root -g root -m 644 deploy/v2/content-engine-v2-deploy.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart content-engine-v2-deploy.timer
+systemctl list-timers content-engine-v2-deploy.timer
+```
 
 ## Verificar sin publicar
 

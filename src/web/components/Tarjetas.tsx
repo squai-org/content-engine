@@ -49,6 +49,8 @@ export const working = (card: Card) =>
 export type Momento = { version: number; at: number };
 /** Abre una pieza en el centro; con `copy`, en esa versión del texto de un canal; y con `moment`, en ese instante del video. */
 export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, moment?: Momento) => void;
+/** Abre en el centro lo que trae la skill que una propuesta quiere instalar. */
+export type OpenSkill = (proposal: string, name: string) => void;
 
 /** Lo que se decide desde una tarjeta: mientras se guarda, sus botones esperan; si falla, dice por qué. */
 export function useAct(onDone: () => void) {
@@ -152,13 +154,14 @@ type Props = {
   /** Abre un trabajo en el panel. */
   onWork: (id: string) => void;
   onOpen: OpenPiece;
+  onSkill: OpenSkill;
   onDone: () => void;
 };
 
 const assignmentTitle = ({ piece, kind, specialist }: Assignment) => piece?.title ?? (specialist ? `Encargo a «${specialist}»` : ASSIGNMENT_NAME[kind] ?? 'Encargo');
 
 /** Una tarjeta del hilo. Solo existen estas y la de una publicación (`Publicacion.tsx`): lo que escribe el agente llega como texto, nunca como interfaz. */
-export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }: Props) {
+export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onSkill, onDone }: Props) {
   if (card.type === 'conexion') return <Conexion card={card} profile={profile} onDone={onDone} />;
   if (card.type === 'resultados') return <Resultados card={card} onOpen={onOpen} />;
   const label = card.type === 'propuesta' ? card.summary.title : card.type === 'preproduccion' ? preproductionLabel(card) : assignmentTitle(card);
@@ -171,14 +174,14 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
       ) : card.type === 'preproduccion' ? (
         <Preproduccion card={card} profile={profile} onOpen={onOpen} onDone={onDone} />
       ) : (
-        <Contenido card={card} profile={profile} onOpen={onOpen} onDone={onDone} />
+        <Contenido card={card} profile={profile} onOpen={onOpen} onSkill={onSkill} onDone={onDone} />
       )}
     </Marco>
   );
 }
 
 /** Lo que se lee y se decide en una propuesta o un encargo cuando nadie está trabajando en él. */
-function Contenido({ card, profile, onOpen, onDone }: Pick<Props, 'profile' | 'onOpen' | 'onDone'> & { card: Proposal | Assignment }) {
+function Contenido({ card, profile, onOpen, onSkill, onDone }: Pick<Props, 'profile' | 'onOpen' | 'onSkill' | 'onDone'> & { card: Proposal | Assignment }) {
   const [marked, setMarked] = useState<number[]>([]);
   const [choice, setChoice] = useState<string | null>(null);
   const [rhythm, setRhythm] = useState<Rhythm | null>(null);
@@ -202,6 +205,13 @@ function Contenido({ card, profile, onOpen, onDone }: Pick<Props, 'profile' | 'o
     return (
       <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
         {!done && <Recorte text={said} start={start} />}
+        {summary.skill && (
+          <span className="sq-recorte-mas">
+            <Boton tone="texto" onClick={() => onSkill(id, summary.skill!.name)}>
+              Ver contenido
+            </Boton>
+          </span>
+        )}
         {kind === 'montaje' && outcome && <p className="nota">{outcome}</p>}
         {work?.notices.map((notice) => <Recorte key={notice} text={notice} />)}
         {done && <p className="nota">{stage(piece)}</p>}

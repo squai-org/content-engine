@@ -1,0 +1,54 @@
+name: Despliegue V2
+
+on:
+  push:
+    branches: [v2]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: content-engine-v2-${{ github.run_attempt > 1 && github.run_id || 'push' }}
+  cancel-in-progress: true
+
+# La VM exige que CI haya terminado. Esperarla dentro de CI bloquearía el despliegue.
+jobs:
+  confirmar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: v2
+      url: https://contenido.squai.io/v2/
+    steps:
+      - name: Esperar CI y confirmar la versión pública del mismo push
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          api="$repo/actions/workflows/ci.yml/runs"
+          url=https://contenido.squai.io/v2/api/health
+          while true; do
+            head=$(gh api "$repo/git/ref/heads/v2" --jq '.object.sha') || { sleep 15; continue; }
+            if [[ $head != "$GITHUB_SHA" ]]; then
+              echo "::error::Este push fue sustituido por $head"
+              exit 1
+            fi
+            result=$(gh api "$api?branch=v2&event=push&head_sha=$GITHUB_SHA&per_page=1" \
+              --jq '.workflow_runs[0].conclusion // "pending"') || { sleep 15; continue; }
+            case "$result" in
+              success)
+                if curl -fsS --max-time 8 -H 'Cache-Control: no-cache' "$url" |
+                  jq -e --arg sha "$GITHUB_SHA" '.ok == true and .base == "/v2" and .commit == $sha' >/dev/null
+                then
+                  echo "V2 activa en $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi
+                echo "Esperando que V2 sirva $GITHUB_SHA"
+                ;;
+              pending) echo "Esperando CI de $GITHUB_SHA" ;;
+              *) echo "::error::CI terminó con $result para $GITHUB_SHA"; exit 1 ;;
+            esac
+            sleep 15
+          done

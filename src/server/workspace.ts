@@ -31,6 +31,7 @@ import {
   type ProfileIdentity,
   profileDir,
   isResourceKey,
+  PLAIN_VALUE,
   SAFE_TOOLS,
   SISTEMA_DE_VIDEO,
   SQUAI,
@@ -325,9 +326,6 @@ export function permissionLines(kind: keyof typeof FREE_FIELDS, markdown: string
   return lines.filter((line) => line.trim() && !free.test(line)).join('\n');
 }
 
-/** Un valor de una línea que YAML lee tal cual: entre comillas completas, o sin nada que signifique otra cosa. */
-const PLAIN_VALUE = /^(?:"[^"\\]*"|'[^']*'|(?![-?:]\s|[,[\]{}#&*!|>'"%@`])(?:(?!:(?:\s|$)|\s#|---).)+)$/;
-
 /**
  * Por qué un cambio dejaría sin servir a un agente o a una skill que servía, o le daría permisos. Claude Code no carga
  * un archivo con el encabezado mal formado, y cada ejecución de ese agente fallaría.
@@ -356,6 +354,8 @@ const NAME = /^(?:[a-z0-9][a-z0-9-]*(\.[a-z]+)?|DESIGN\.md)$/;
  * carpeta): una skill con ella es de solo lectura en Biblioteca.
  */
 export const OFFICIAL_SKILL_FILE = 'PROCEDENCIA.json';
+/** La procedencia de una skill que la persona instaló desde el chat. Con ella se ofrece a los agentes sin nombrarla en el manifiesto. */
+export const INSTALLED_SKILL_FILE = 'INSTALADA.json';
 export type OfficialSkill = { origin: string; version: string; revision: string; license: string };
 
 /** La base de antes de los aprendizajes; en el manifiesto marca dónde van los aprobados que aplican. */
@@ -705,6 +705,28 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return existsSync(path) ? readJson<OfficialSkill | null>(path, null) : null;
     }
 
+    /** Si es una skill que se instaló desde el chat. */
+    function installed(name: string): boolean {
+      return NAME.test(name) && !name.includes('.') && existsSync(join(root, skillDir(name), name, INSTALLED_SKILL_FILE));
+    }
+
+    /**
+     * Instala una skill en el perfil o, sin él, en las Generales. El primer archivo es su SKILL.md y se escribe al final:
+     * sin él la skill no existe, así que una instalación cortada no se ofrece.
+     */
+    function installSkill(name: string, [main, ...rest]: { path: string; text: string }[], provenance: object): void {
+      if (!NAME.test(name) || name.includes('.')) throw new InputError('Nombre inválido.');
+      const folder = `${profileSkills ?? SKILLS}/${name}`;
+      if (existsSync(join(root, folder, 'SKILL.md'))) throw new InputError(`Ya existe la skill «${name}».`, 409);
+      // Lo que quedó de una que se quitó, o de una instalación cortada, no es de esta.
+      rmSync(join(root, folder), { recursive: true, force: true });
+      for (const { path, text } of [...rest, { path: INSTALLED_SKILL_FILE, text: `${JSON.stringify(provenance, null, 2)}\n` }]) {
+        mkdirSync(dirname(join(root, folder, path)), { recursive: true });
+        writeFileSync(join(root, folder, path), text);
+      }
+      writeVersioned(root, `${folder}/SKILL.md`, main.text, 'chat', versioning);
+    }
+
     function editable(kind: Kind, name: string): void {
       if (official(kind, name)) throw new InputError('Las skills oficiales de HyperFrames son de solo lectura: se actualizan con el workspace.', 403);
     }
@@ -774,6 +796,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     return {
       profileSkill,
+      installed,
+      installSkill,
       list,
       read,
       check,
@@ -843,6 +867,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     return {
       profileSkill: (name) => insumos.profile_skills.includes(name),
       official: () => null,
+      installed: () => false,
+      installSkill: frozen,
       retired: () => [],
       scope: (kind, name) => PROFILE_KINDS.includes(kind) || (kind === 'skills' && insumos.profile_skills.includes(name)) ? 'perfil' : 'general',
       list: (kind) =>
@@ -915,6 +941,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     const resources = frozen
       ? frozenLibrary(frozen.insumos.resources, frozen.blob)
       : profileResources(root, id, versioning.now);
+
+    /** Lo instalado se mira en el workspace; una pieza con insumos solo recibe las que ya estaban cuando se fijaron. */
+    const live = files(id);
 
     /** Un archivo común del workspace: con insumos, la copia de la pieza; si no, null y se lee el del workspace. */
     const common = (rel: string): string | null => frozen?.shared(rel) ?? null;
@@ -1053,14 +1082,17 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
        * agente sin sección en el manifiesto recibe la inicial.
        * `aprendizajes.md` no se lee del archivo: en su lugar van `learnings`, los aprobados que aplican.
        * De cada base va su texto; de cada skill, además, la descripción con la que se ofrece.
+       * Las skills que la persona instaló van detrás, para todos: se ofrecen con su descripción y se abren si sirven. Con
+       * `installed: false` no van, para quien recibe el texto entero de cada skill.
        */
-      agentContext(agent: string, keys: string | string[] = [], learnings: string[] = []): { bases: Named[]; skills: AgentSkill[] } {
+      agentContext(agent: string, keys: string | string[] = [], learnings: string[] = [], { installed = true } = {}): { bases: Named[]; skills: AgentSkill[] } {
         const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? DEFAULT_MANIFEST[agent] ?? {};
         // Claude Code busca las skills del frontmatter en `.claude/skills`: las del perfil ya no están ahí, así que
         // se ofrecen con las del manifiesto.
         const definition = NAME.test(agent) ? (read('agents', `${agent}.md`) ?? '') : '';
         const preloaded = frontmatterList(definition, 'skills').filter((name) => NAME.test(name) && profileSkill(name));
-        const names = [...new Set([...(section.todos ?? []), ...[keys].flat().flatMap((key) => section[key] ?? []), ...preloaded])];
+        const own = installed ? list('skills').filter((name) => live.installed(name)) : [];
+        const names = [...new Set([...(section.todos ?? []), ...[keys].flat().flatMap((key) => section[key] ?? []), ...preloaded, ...own])];
         const valid = (kind: Kind, name: string) => NAME.test(name) && (kind === 'skills') !== name.endsWith('.md');
         const base = (name: string): Named[] => {
           if (name === LEARNINGS) {

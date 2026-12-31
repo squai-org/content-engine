@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Writing } from './agents.ts';
 import type { Context } from './context.ts';
 import type { Store } from './db.ts';
-import { type Activity, type ActivityStep, HELPER_TOOL, type Job } from './domain.ts';
+import { type Activity, type ActivityStep, HELPER_TOOL, type Job, type Network, NETWORK_LABEL } from './domain.ts';
 import type { Tool } from './mcp.ts';
 import { ownPiece } from './pieces.ts';
 
@@ -136,8 +136,9 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_plantilla: () => prepares('guardar una plantilla'),
   proponer_contexto_de_plantilla: () => prepares('el contexto de una plantilla'),
   proponer_especialista: ({ nombre }) => prepares(text(nombre) ? `el alta del especialista ${quote(nombre)}` : 'el alta de un especialista'),
+  proponer_instalar_skill: () => prepares('la instalación de una skill'),
   proponer_alta_perfil: ({ nombre }) => prepares(`el alta de ${text(nombre) ? quote(nombre) : 'un perfil'}`),
-  mostrar_conexion: () => acts('Revisando', 'Mostró', 'la conexión con Instagram'),
+  mostrar_conexion: ({ red }) => acts('Revisando', 'Mostró', `la conexión con ${NETWORK_LABEL[red as Network] ?? 'la red'}`),
   proponer_version: ({ pieza }, title) => prepares(`volver a otra versión del texto de ${title(pieza)}`),
   proponer_version_visual: ({ pieza }, title) => prepares(`volver a otra versión de ${title(pieza)}`),
   // Las del CLI que tiene quien recibe un encargo.
