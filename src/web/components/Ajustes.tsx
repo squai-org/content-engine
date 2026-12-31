@@ -39,7 +39,7 @@ const BUSCABLES: { name: string; section: SettingsSection; own?: boolean; row?: 
   { name: 'Informe semanal', section: 'automatizacion', row: 'Escribir el informe' },
   ...['Planear la semana', 'Escribir el informe', 'Día y hora', 'Agente', 'Ejecutar ahora', 'Producir propuesta', 'Aprobar preproducción', 'Aplicar ajustes'].map((name) => ({ name, section: 'automatizacion' as const })),
   ...['App de Meta', 'URL de redirección', 'Client ID', 'Client Secret', PERMISOS].map((name) => ({ name, section: 'credenciales' as const })),
-  ...['Producción', 'Espacio en disco', 'Encendido', 'Copiar registros', 'Actualizaciones de los documentos'].map((name) => ({ name, section: 'servidor' as const })),
+  ...['Procesador, últimas 24 horas', 'Memoria', 'Espacio en disco', 'Tráfico de salida del mes', 'Producción', 'Encendido', 'Copiar registros', 'Actualizaciones de los documentos'].map((name) => ({ name, section: 'servidor' as const })),
 ];
 
 const THEMES: { value: Theme; label: string; icon: IconoName }[] = [
@@ -208,7 +208,7 @@ export function Ajustes({ size, status, profile, section: asked, open, onPlace, 
     perfiles: profiles,
     automatizacion: () => <AjustesAutomatizacion timezone={status.timezone} onChanged={onChanged} />,
     credenciales: () => <AjustesCredenciales onSaved={reload} />,
-    servidor: () => <AjustesServidor />,
+    servidor: () => <AjustesServidor timezone={status.timezone} />,
   };
 
   const note = (
