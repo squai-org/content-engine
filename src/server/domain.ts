@@ -2328,6 +2328,9 @@ export type ActionProposal = {
   item_id: string | null;
   confirmed_by: string | null;
   confirmed_at: string | null;
+  /** Con qué se deshace lo que hizo; null si no se puede o si ya se deshizo. */
+  undo: unknown;
+  undone_at: string | null;
   created_at: string;
 };
 /** `version`, 0 mientras no se ha producido. `image`: su imagen o su video, el primero si son varios. */
@@ -2514,6 +2517,8 @@ export type Card =
     })
   | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & {
       type: 'propuesta';
+      /** Si ya se hizo y todavía se puede deshacer desde la tarjeta. */
+      undoable: boolean;
       piece: CardPiece | null;
       /** El texto de su salida o de la pieza que hizo, para revisarla en el visor. */
       copy: CopyRef | null;

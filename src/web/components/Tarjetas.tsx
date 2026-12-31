@@ -201,7 +201,9 @@ function Contenido({ card, profile, onOpen, onSkill, onDone }: Pick<Props, 'prof
             { path: `${path}/confirm`, label: summary.confirm, tone: 'principal', ...(chosen && { body: { choice: when ? { days: when.days, time: when.time } : chosen } }), disabled: when && (!when.days.length || !when.time) },
             { path: `${path}/discard`, label: 'Descartar', tone: 'neutro' },
           ]
-        : [];
+        : card.undoable
+          ? [{ path: `${path}/undo`, label: 'Deshacer', tone: 'neutro' }]
+          : [];
     return (
       <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
         {!done && <Recorte text={said} start={start} />}

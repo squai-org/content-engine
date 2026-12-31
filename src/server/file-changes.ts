@@ -19,6 +19,8 @@ import { agentSettings, definitionProblem, type File, fileKey, isKind, MANIFEST,
 /** Un cambio: volver a la versión `restaurar`, quitar la nota (`borrar`) o poner `instruccion` donde estaba `anterior` o al final de `seccion`. */
 type Edit = File & { seccion: string; anterior: string; instruccion: string; restaurar: number | null; borrar?: boolean };
 type Payload = { profile: string; scope: string; edits: Edit[] };
+/** Lo que guardó un cambio confirmado: por archivo, la versión que dejó y la que había (null si no existía). */
+type Undo = { profile: string; files: (File & { saved: number; before: number | null })[] };
 
 const unix = (content: string) => content.replaceAll('\r\n', '\n');
 const text = (value: unknown) => (typeof value === 'string' ? unix(value).trim() : '');
@@ -260,6 +262,15 @@ function reach(name: string, changes: Change[], general: File[]): string[] {
   return [`Afecta a todos los perfiles, no solo a ${name}${which}. Se aplicará desde el siguiente encargo de cada uno.`, keptText(changes)];
 }
 
+/** Con qué se vuelve a lo que había antes de un cambio ya guardado; null si el historial no conserva esas versiones. */
+function undoOf(ctx: Context, profile: string, changes: (Change & { own: boolean })[]): Undo | null {
+  const files = changes.flatMap(({ kind, name, own, before }) => {
+    const [saved, previous] = filesOf(ctx, profile, { kind, name, own }).versions(kind, name);
+    return saved && (before === null || previous) ? [{ kind, name, own, saved: saved.id, before: before === null ? null : previous.id }] : [];
+  });
+  return files.length === changes.length ? { profile, files } : null;
+}
+
 /** Cambiar o restaurar archivos. Rige desde el siguiente encargo; lo que ya está en marcha conserva sus insumos. */
 export const changeFiles: ActionKind<Payload> = {
   prepare(ctx, profile, { alcance, conflicto, cambios }) {
@@ -314,12 +325,36 @@ export const changeFiles: ActionKind<Payload> = {
     }
     const general = generalOf(ctx, profile, changes).length > 0;
     lifecycle.keepInputs(ctx, general ? null : profile);
+    // Un componente propio que se retira deja a la vista el General de su nombre: su historial se busca en su carpeta.
+    const saved = changes.map((change) => ({ ...change, own: change.kind === 'componentes' && filesOf(ctx, profile, change).scope(change.kind, change.name) === 'perfil' }));
     for (const change of changes) {
       const { kind, name, after, edits: [{ restaurar, borrar }] } = change;
       const files = filesOf(ctx, profile, change);
       if (borrar) files.retire(kind, name, 'chat');
       else files.write(kind, name, after, restaurar ? 'restauracion' : 'chat');
     }
-    return `${done}\nYa rige para ${general ? 'todos los perfiles' : nameOf(ctx, profile)} desde el siguiente encargo.`;
+    return {
+      outcome: `${done}\nYa rige para ${general ? 'todos los perfiles' : nameOf(ctx, profile)} desde el siguiente encargo.`,
+      undo: undoOf(ctx, profile, saved.filter(({ before, after }) => before !== after)),
+    };
+  },
+  undo(ctx, undo) {
+    const { profile, files } = undo as Undo;
+    const all = files.map((file) => ({ ...file, at: filesOf(ctx, profile, file) }));
+    // Se comprueban todos antes de tocar ninguno.
+    const back = all.map(({ at, saved, before, ...file }) => {
+      const { kind, name } = file;
+      const [last] = at.versions(kind, name);
+      const kept = last && at.version(kind, name, last.id);
+      const now = last?.deleted && file.own ? null : at.read(kind, name);
+      if (last?.id !== saved || now !== (kept?.deleted ? null : kept?.content)) throw new InputError(`${titleOf(file)} cambió después. Deshaz primero lo último que cambió, o pide en el chat la versión que quieres.`, 409);
+      return { at, kind, name, content: before === null ? null : savedText(at, file, before) };
+    });
+    lifecycle.keepInputs(ctx, generalOf(ctx, profile, files).length ? null : profile);
+    for (const { at, kind, name, content } of back) {
+      if (content === null) at.retire(kind, name, 'restauracion');
+      else at.write(kind, name, content, 'restauracion');
+    }
+    return `Se deshizo el cambio en ${listed(files)}. Rige desde el siguiente encargo.`;
   },
 };
