@@ -2392,6 +2392,32 @@ export type Plan = {
   hypotheses: string[];
   ideas: PlanIdea[];
 };
+/** Una página de la lista que fijó una investigación. `origin`: la envió la persona o ya era fuente en el hilo. */
+export type ResearchSource = {
+  url: string;
+  origin: 'persona' | 'hilo';
+  status: 'pendiente' | 'leida' | 'inaccesible';
+  title: string;
+  /** Solo se guardó el comienzo de su texto. */
+  cut: boolean;
+  /** Por qué no se pudo leer. */
+  reason: string;
+};
+/** Lo que una investigación con lista puede gastar en total y lo que lleva. El costo es el que estima Claude Code, no una factura. */
+export type ResearchBudget = {
+  limit_usd: number;
+  spent_usd: number;
+  /** Reservado para llamadas que siguen abiertas o que no dijeron cuánto gastaron. */
+  held_usd: number;
+  left_usd: number;
+  /** Lo que la última llamada gastó de más. */
+  over_usd: number;
+  limit_seconds: number;
+  seconds: number;
+  limit_attempts: number;
+  attempts: number;
+};
+export type ResearchView = { sources: ResearchSource[]; budget: ResearchBudget };
 /** Un trabajo que el coordinador delegó en un especialista desde un mensaje. Su ejecución está en la cola. */
 export type Assignment = {
   id: string;
@@ -2593,6 +2619,8 @@ export type WorkDetail = Work & {
   brief: string | null;
   /** Lo que ya hizo, en palabras de la persona. */
   steps: ActivityStep[];
+  /** Sus fuentes y su saldo, si es una investigación con una lista fija. */
+  research: ResearchView | null;
   /** Quienes ayudaron, en el orden en que se les pidió. */
   helpers: WorkHelper[];
   error: string | null;

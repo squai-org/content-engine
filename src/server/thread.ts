@@ -62,6 +62,9 @@ function allowed(ctx: Context, profile: string, history: Message[]): Message[] {
   return history.filter((message) => !gone(message) && !(message.author !== 'persona' && repeated(message.text)));
 }
 
+/** Los mensajes de un hilo sin los que tratan de algo retirado. */
+export const messagesIn = (ctx: Context, profile: string, id: string): Message[] => allowed(ctx, profile, ctx.store.conversations.messages(id));
+
 /** Cada pregunta, de la persona o de una rutina, con su respuesta: se conservan o se omiten juntas. */
 function exchangesOf(messages: Message[]): Message[][] {
   const all: Message[][] = [];
@@ -330,10 +333,10 @@ export function readMessages(ctx: Context, profile: string, { conversation_id, i
 
 /** Los adjuntos del hilo que no se retiraron: lo que una sesión suya pudo leer de ellos. */
 export const attachmentsIn = (ctx: Context, profile: string, id: string): string[] =>
-  allowed(ctx, profile, ctx.store.conversations.messages(id)).flatMap(({ attachments }) => attachments.map((sent) => sent.id));
+  messagesIn(ctx, profile, id).flatMap(({ attachments }) => attachments.map((sent) => sent.id));
 
 /** Un adjunto que el agente puede volver a leer: de este hilo, ya respondido o del mensaje actual, y sin nada retirado. */
 export function sentInThread(ctx: Context, profile: string, { conversation_id, id }: Message, attachment: string): boolean {
-  return allowed(ctx, profile, ctx.store.conversations.messages(conversation_id))
+  return messagesIn(ctx, profile, conversation_id)
     .some((message) => (message.id === id || answered(message)) && message.attachments.some((sent) => sent.id === attachment));
 }
