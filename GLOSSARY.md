@@ -80,7 +80,7 @@ Los segundos que debería durar una pieza de video, dentro del rango de su forma
 _Avoid_: largo, duración (a secas, para la meta)
 
 **Esperando material**:
-El estado de un reel o una story de video con la preproducción aprobada que todavía no tiene su video grabado (o de una story de foto que todavía no tiene su foto, o de un motion con voz que todavía no tiene su voz en off). La parrilla y el **visor** muestran el guion aprobado para leer al grabar. Nada se encola mientras espera; al subir el video la producción se encola sola sobre lo aprobado. Desde aquí la pieza puede volver a preproducción para corregir el guion.
+El estado de un reel o una story de video con la preproducción aprobada que todavía no tiene su video grabado (o de una story de foto que todavía no tiene su foto, o de un motion con voz que todavía no tiene su voz en off). El **visor** muestra el guion aprobado para leer al grabar. Nada se encola mientras espera; al subir el video la producción se encola sola sobre lo aprobado. Desde aquí la pieza puede volver a preproducción para corregir el guion.
 _Avoid_: pendiente de video, sin material
 
 **Motion**:

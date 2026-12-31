@@ -179,7 +179,7 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
   await shot(page, '227-03b-programadas');
 
   await page.goto(`${url}/?vista=calendario&perfil=squai`);
-  const seen = page.getByRole('button', { name: 'Qué delegar. Programada, mié 31 mar, 23:59', exact: true });
+  const seen = page.getByRole('button', { name: /^Qué delegar\. Programada, mié 31 mar, 23:59\. / });
   await step('el Calendario la muestra el 31 a las 23:59', true, async () => /^31\b/.test(await page.locator('.sq-dia').filter({ has: seen }).innerText()));
 
   // Ahora, en el teléfono y en oscuro.

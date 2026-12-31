@@ -95,22 +95,23 @@
   flex-wrap: wrap;
 }
 
-.sq-tarjeta-dia > .sq-icono-boton {
+.sq-tarjeta-dia > .sq-icono-boton,
+.sq-tarjeta-dia > .sq-icono-boton:hover:not(:disabled) {
   position: absolute;
   top: var(--espacio-4);
   right: var(--espacio-4);
   background: var(--fondo-base);
   color: var(--texto-1);
+}
+
+.sq-tarjeta-dia:not(:hover) > .sq-icono-boton:not(:focus-visible) {
   opacity: 0;
 }
 
-.sq-tarjeta-dia > .sq-icono-boton:focus-visible {
+.sq-tarjeta-dia > .sq-icono-boton:focus-visible,
+.sq-tarjeta-dia > .sq-icono-boton:focus-visible:hover:not(:disabled) {
   background: var(--texto-1);
   color: var(--fondo-base);
-}
-
-:is(.sq-tarjeta-dia:hover > .sq-icono-boton, .sq-tarjeta-dia > .sq-icono-boton:focus-visible) {
-  opacity: 1;
 }
 
 /* Las que no caben en su celda. Es texto: un botón ocuparía el sitio de una pieza. */
@@ -157,7 +158,7 @@
 }
 
 @media (hover: none) {
-  .sq-tarjeta-dia > .sq-icono-boton {
+  .sq-tarjeta-dia:not(:hover) > .sq-icono-boton:not(:focus-visible) {
     opacity: 1;
   }
 }

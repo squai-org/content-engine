@@ -1,6 +1,6 @@
 /** Las piezas del Calendario: en miniatura en un mes, en grande en una semana y en renglones donde no hay ancho. */
-import { type DragEvent, type ReactNode, useId, useRef } from 'react';
-import { type ItemView, localClock } from '../api.ts';
+import { type DragEvent, useId, useRef } from 'react';
+import { FORMAT_LABEL, type ItemView, localClock, NETWORK_LABEL } from '../api.ts';
 import './Agenda.css';
 import { BotonIcono } from './BotonIcono.tsx';
 import { Cuadro, dayAndTime, EstadoDePieza, FORMAT_ICON, MetaDePieza, NETWORK_ICON, networksOf, stateOf } from './Ficha.tsx';
@@ -23,11 +23,18 @@ export const dropped = (event: DragEvent) => event.dataTransfer.getData(DRAGGED)
 
 const timeOf = (item: ItemView, timezone: string) => (item.scheduled_at ? localClock(new Date(item.scheduled_at), timezone).time : '');
 
+const LIST = new Intl.ListFormat('es');
+/** Todo lo que la imagen no dice: qué es, cómo va, cuándo sale, en qué redes y de quién es. */
+function spoken({ item, timezone }: Pick<Pieza, 'item' | 'timezone'>): string {
+  const networks = LIST.format(networksOf(item).map((network) => NETWORK_LABEL[network]));
+  return `${item.title}. ${stateOf(item)[0]}, ${item.scheduled_at ? dayAndTime(item.scheduled_at, timezone) : 'sin fecha'}. ${[FORMAT_LABEL[item.format], networks && `en ${networks}`, `de ${item.owner}`].filter(Boolean).join(' ')}`;
+}
+
 /** Lo que tienen en común la miniatura y la tarjeta: se abren al pulsarlas y se arrastran a otro día. */
 const held = ({ item, timezone, onOpen }: Pieza) => ({
   type: 'button' as const,
   draggable: item.allowed.date,
-  'aria-label': `${item.title}. ${stateOf(item)[0]}, ${item.scheduled_at ? dayAndTime(item.scheduled_at, timezone) : 'sin fecha'}`,
+  'aria-label': spoken({ item, timezone }),
   onClick: () => onOpen(item),
   onDragStart: (event: DragEvent) => event.dataTransfer.setData(DRAGGED, item.id),
 });
@@ -41,7 +48,7 @@ const Hora = ({ item, timezone }: Pick<Pieza, 'item' | 'timezone'>) => (
 
 /** Una pieza en la celda de un mes, o en la tira de las que no tienen fecha. */
 export const Mini = (piece: Pieza) => (
-  <button {...held(piece)} className="sq-pieza" data-ayuda={piece.item.title}>
+  <button {...held(piece)} className="sq-pieza" data-ayuda={[piece.item.title, stateOf(piece.item)[0], piece.owned && piece.item.owner].filter(Boolean).join(' · ')}>
     <Cuadro image={piece.item.assets[0] ?? null} icon={FORMAT_ICON[piece.item.format]} />
     <span className="sq-pieza-datos">
       {piece.item.scheduled_at && <Hora {...piece} />}
@@ -75,8 +82,8 @@ export function Tarjeta({ onMove, ...piece }: Pieza & { onMove: (item: ItemView)
   );
 }
 
-/** Una pieza en un renglón, como en Producción. Con `onMove` se puede cambiar su fecha ahí mismo. */
-export function Renglon({ onMove, item, timezone, owned, onOpen }: Pieza & { onMove?: (item: ItemView) => void }) {
+/** Una pieza en un renglón, como en Producción, con el botón de cambiar su fecha. */
+export function Renglon({ onMove, item, timezone, owned, onOpen }: Pieza & { onMove: (item: ItemView) => void }) {
   return (
     <div className="sq-fila-con-boton">
       <Fila
@@ -88,7 +95,7 @@ export function Renglon({ onMove, item, timezone, owned, onOpen }: Pieza & { onM
         end={<EstadoDePieza item={item} />}
         onOpen={() => onOpen(item)}
       />
-      {onMove && <Mover item={item} onMove={onMove} />}
+      <Mover item={item} onMove={onMove} />
     </div>
   );
 }
@@ -97,15 +104,23 @@ const WIDTH = 340;
 const ROW = 80;
 
 /** Las que no caben en su celda: abre el día entero. */
-export function Resto({ count, day, items, onOpen, ...row }: { count: number; day: string; items: ItemView[] } & Omit<Pieza, 'item'>): ReactNode {
+export function Resto({ count, day, items, onMove, ...row }: { count: number; day: string; items: ItemView[]; onMove: (item: ItemView) => void } & Omit<Pieza, 'item'>) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  /** El diálogo se abre con el foco de vuelta en su celda, y al cerrarlo sigue ahí. */
+  const move = (item: ItemView) => {
+    popup.current?.hidePopover();
+    button.current?.focus({ preventScroll: true });
+    onMove(item);
+  };
   return (
     <>
       <button ref={button} type="button" className="sq-dia-mas nota" aria-label={`${count} más el ${day}`} popoverTarget={id}>
         {count} más
       </button>
       <div
+        ref={popup}
         id={id}
         popover="auto"
         role="dialog"
@@ -115,7 +130,7 @@ export function Resto({ count, day, items, onOpen, ...row }: { count: number; da
       >
         <h2 className="etiqueta">{day}</h2>
         {items.map((item) => (
-          <Renglon key={item.id} {...row} item={item} onOpen={onOpen} />
+          <Renglon key={item.id} {...row} item={item} onMove={move} />
         ))}
       </div>
     </>

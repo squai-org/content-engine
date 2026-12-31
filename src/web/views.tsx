@@ -46,9 +46,10 @@ export type Shell = {
   go: (place: Place) => void;
   /** Cambia el día, el modo o el filtro de la vista abierta. */
   adjust: (change: Partial<Place>) => void;
-  /** Pone otro perfil como activo. */
-  chooseProfile: (id: string) => void;
+  /** `null` mientras cargan; si no se pudo, por qué. */
   profiles: Profile[] | null;
+  profilesError: string;
+  loadProfiles: () => Promise<void>;
   /** Abre el menú, y Producción, donde no están a la vista. */
   onMenu: CabeceraProps['onMenu'];
   tasks: CabeceraProps['tasks'];
@@ -162,7 +163,7 @@ export const VIEWS: Record<View, ViewSpec> = {
   calendario: {
     label: 'Calendario',
     ownHeader: true,
-    render: ({ items, itemsLoaded, itemsError, status, profile, profiles, place, adjust, go, openPiece, refresh, chooseProfile, onMenu, tasks }) => (
+    render: ({ items, itemsLoaded, itemsError, status, profile, profiles, place, adjust, go, openPiece, refresh, profilesError, loadProfiles, onMenu, tasks }) => (
       <Calendar
         items={items}
         loaded={itemsLoaded}
@@ -173,7 +174,8 @@ export const VIEWS: Record<View, ViewSpec> = {
         onCreate={(at, owner) => openPiece({ item: NEW_PIECE, profile: owner, at })}
         onChanged={refresh}
         profiles={profiles}
-        onProfile={chooseProfile}
+        profilesError={profilesError}
+        onLoadProfiles={loadProfiles}
         onReconnect={(owner) => go({ view: 'perfiles', profile: owner })}
         onMenu={onMenu}
         tasks={tasks}

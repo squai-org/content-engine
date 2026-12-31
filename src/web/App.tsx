@@ -91,8 +91,8 @@ export function App() {
   const [settings, setSettings] = useState(false);
   const size = useTamano();
   const layout = useDisposicion(size, place.piece !== undefined);
-  // En Estudio y en el chat manda el perfil de la URL: un enlace o volver atrás también cambian el activo.
-  const linked = place.view === 'principal' || place.view === 'chat' ? place.profile : undefined;
+  // En Estudio, en el chat y en el Calendario manda el perfil de la URL: un enlace o volver atrás también cambian el activo.
+  const linked = ['principal', 'chat', 'calendario'].includes(place.view) ? place.profile : undefined;
   const wanted = linked && profiles?.some(({ id }) => id === linked) ? linked : storedProfile;
   useEffect(() => {
     if (wanted === storedProfile) return;
@@ -319,7 +319,8 @@ export function App() {
     place,
     go,
     profiles,
-    chooseProfile,
+    profilesError,
+    loadProfiles,
     onMenu,
     tasks,
     header,

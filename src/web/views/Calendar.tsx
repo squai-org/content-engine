@@ -17,23 +17,21 @@ import { byDay, cell, dayKey, daysOf, inOrder, type Mode, spokenDay, step, title
 import { dropped, Mini, Renglon, Resto, Tarjeta } from '../components/Agenda.tsx';
 import { Boton } from '../components/Boton.tsx';
 import { BotonIcono } from '../components/BotonIcono.tsx';
-import type { CabeceraProps } from '../components/Cabecera.tsx';
+import { BotonProduccion, type CabeceraProps } from '../components/Cabecera.tsx';
 import { Carga } from '../components/Carga.tsx';
 import { useVideoUpload, VideoProgress } from '../components/CargaVideo.tsx';
 import { Cuadro, FORMAT_ICON, NETWORK_ICON } from '../components/Ficha.tsx';
 import { Icono } from '../components/Icono.tsx';
 import { MenuAcciones } from '../components/MenuAcciones.tsx';
 import { Mensaje } from '../components/Mensaje.tsx';
-import { Numero } from '../components/Numero.tsx';
 import { Giro } from '../components/Progreso.tsx';
 import { Reprogramar } from '../components/Reprogramar.tsx';
 import { Segmentado } from '../components/Segmentado.tsx';
-import { Vacio } from '../components/Vacio.tsx';
-import type { Place } from '../place.ts';
+import { LIST, type Place } from '../place.ts';
 import { useVideoLimit } from '../video-upload.ts';
 import './Calendar.css';
 
-type Props = Pick<CabeceraProps, 'profiles' | 'onMenu' | 'tasks'> & {
+type Props = Pick<CabeceraProps, 'profiles' | 'profilesError' | 'onLoadProfiles' | 'onMenu' | 'tasks'> & {
   items: ItemView[];
   /** Las piezas ya llegaron; si no, por qué. */
   loaded: boolean;
@@ -46,8 +44,6 @@ type Props = Pick<CabeceraProps, 'profiles' | 'onMenu' | 'tasks'> & {
   /** `profile` es el dueño que se propone, cuando no es el activo. */
   onCreate: (scheduledAt: string | null, profile?: string) => void;
   onChanged: () => void;
-  /** Se filtró por un perfil: pasa a ser el activo. */
-  onProfile: (id: string) => void;
   /** Va a conectar otra vez las cuentas de un perfil. */
   onReconnect: (profile: string) => void;
   /** El día, el modo y el perfil consultados, que viven en la URL para poder volver a ellos. */
@@ -87,17 +83,16 @@ function useAncho() {
 function waitingFor(items: ItemView[]): { text: string; profile: string } | null {
   const waiting = items.flatMap((item) => item.active_channels).filter((channel) => channel.status === 'esperando-reconexion');
   if (!waiting.length) return null;
-  const accounts = new Set(waiting.map(channelId)).size;
-  const [{ profile_id, profile_name, network }] = waiting;
-  const what = accounts === 1 ? `${NETWORK_LABEL[network]} de ${profile_name}` : `${accounts} cuentas`;
+  const accounts = new Map(waiting.map((channel) => [channelId(channel), `${NETWORK_LABEL[channel.network]} de ${channel.profile_name}`]));
+  const what = new Intl.ListFormat('es').format(accounts.values());
   return {
     text: waiting.length === 1 ? `1 publicación espera a que reconectes ${what}. A las 24 horas pasa a error.` : `${waiting.length} publicaciones esperan a que reconectes ${what}. A las 24 horas pasan a error.`,
-    profile: profile_id,
+    profile: waiting[0].profile_id,
   };
 }
 
 /** Todo lo que sale y cuándo, por mes o por semana. Trae su propia cabecera: el filtro junta los perfiles. */
-export function Calendar({ items, loaded, error, owner, timezone, profiles, onMenu, tasks, onOpen, onCreate, onChanged, onProfile, onReconnect, place, onPlace }: Props) {
+export function Calendar({ items, loaded, error, owner, timezone, profiles, profilesError, onLoadProfiles, onMenu, tasks, onOpen, onCreate, onChanged, onReconnect, place, onPlace }: Props) {
   const mode: Mode = place.week ? 'semana' : 'mes';
   const cursor = place.day ? cell(place.day) : today(timezone);
   const chosen = dayKey(cursor);
@@ -116,8 +111,10 @@ export function Calendar({ items, loaded, error, owner, timezone, profiles, onMe
   useEffect(() => {
     if (!agenda) return;
     let live = true;
-    const read = (slots: Planning['slots'], error: string) => live && setPlanning({ of: agenda, slots, error });
-    api<Planning>(`/profiles/${agenda}/planning`).then(({ slots }) => read(slots, '')).catch((failure: Error) => read([], failure.message));
+    api<Planning>(`/profiles/${agenda}/planning`)
+      .then(({ slots }) => live && setPlanning({ of: agenda, slots, error: '' }))
+      // Los huecos que ya se veían siguen valiendo.
+      .catch((failure: Error) => live && setPlanning((before) => ({ of: agenda, slots: before.of === agenda ? before.slots : [], error: failure.message })));
     return () => {
       live = false;
     };
@@ -152,8 +149,7 @@ export function Calendar({ items, loaded, error, owner, timezone, profiles, onMe
   const taken = items.filter((item) => inGrid(item, { profile: agenda })).flatMap((item) => item.scheduled_at ?? []);
   const free = freeSlotsByDay(slots, taken, new Date(), timezone);
   const days = useMemo(() => daysOf(mode, cell(chosen)), [mode, chosen]);
-  const settled = !agenda || planning.of === agenda;
-  const empty = loaded && settled && !days.some((day) => dated.has(dayKey(day)) || free.has(dayKey(day)));
+  const empty = loaded && (!agenda || planning.of === agenda) && !days.some((day) => dated.has(dayKey(day)) || free.has(dayKey(day)));
   const waiting = waitingFor(items);
 
   const open = (item: ItemView) => onOpen(item.id, item.profile_id);
@@ -210,13 +206,12 @@ export function Calendar({ items, loaded, error, owner, timezone, profiles, onMe
     ].map(([id, name]) => [id, name] as const),
   );
   const filter = [profile ? (known.get(profile) ?? 'Un perfil') : network ? '' : 'Todos los perfiles', network && NETWORK_LABEL[network]].filter(Boolean).join(' en ');
-  const elige = (id: string) => {
-    onPlace({ profile: id || undefined });
-    if (id) onProfile(id);
-  };
+  // El perfil elegido pasa a ser el activo: el trabajo que se miraba por dentro en Producción puede no ser suyo.
+  const elige = (id: string) => onPlace({ profile: id || undefined, work: place.work && LIST });
   const crear = (
     <MenuAcciones
       label="Crear"
+      note={!profile && known.size > 1 && known.has(owner) ? `Queda en el perfil ${known.get(owner)}.` : undefined}
       trigger={(props) => (
         <span className="sq-agenda-crear">
           <Boton tone="principal" aria-label="Crear" {...props}>
@@ -250,26 +245,30 @@ export function Calendar({ items, loaded, error, owner, timezone, profiles, onMe
       {narrow && hoy}
       <MenuAcciones
         label="Filtrar"
-        note={mode === 'semana' && !profile ? 'Con un perfil elegido se ven sus huecos libres.' : undefined}
-        trigger={(props) => (
-          <button {...props} type="button" className="sq-selector" aria-label={`Filtrar: ${filter}`}>
+        note={profilesError || (mode === 'semana' && !profile ? 'Con un perfil elegido se ven sus huecos libres.' : undefined)}
+        trigger={({ onClick, ...props }) => (
+          <button
+            {...props}
+            type="button"
+            className="sq-selector"
+            aria-label={`Filtrar: ${filter}`}
+            onClick={(event) => {
+              onClick?.(event);
+              if (profilesError) void onLoadProfiles();
+            }}
+          >
             <span className="sq-selector-valor">{filter}</span>
             <span className="sq-selector-flecha">
               <Icono name="abajo" />
             </span>
           </button>
         )}
-        actions={[
-          [['', 'Todos los perfiles'], ...known].map(([id, label]) => ({ label, checked: id === profile, onAct: () => elige(id) })),
-          [{ label: 'Todas las redes', checked: !network, onAct: () => setNetwork('') }, ...NETWORKS.map((id) => ({ label: NETWORK_LABEL[id], icon: NETWORK_ICON[id], checked: id === network, onAct: () => setNetwork(id) }))],
+        groups={[
+          { label: 'Perfil', actions: [['', 'Todos los perfiles'], ...known].map(([id, label]) => ({ label, checked: id === profile, onAct: () => elige(id) })) },
+          { label: 'Red', actions: [{ label: 'Todas las redes', checked: !network, onAct: () => setNetwork('') }, ...NETWORKS.map((id) => ({ label: NETWORK_LABEL[id], icon: NETWORK_ICON[id], checked: id === network, onAct: () => setNetwork(id) }))] },
         ]}
       />
-      {tasks && (
-        <Boton onClick={tasks.onOpen}>
-          Producción
-          <Numero count={tasks.waiting} />
-        </Boton>
-      )}
+      {tasks && <BotonProduccion {...tasks} />}
     </>
   );
 
@@ -310,7 +309,7 @@ export function Calendar({ items, loaded, error, owner, timezone, profiles, onMe
           <div key={key} className="sq-dia" data-fuera={outside(day)} {...landing(key)}>
             <div className="sq-dia-titulo">
               {numeral(day)}
-              {here.length > FIT && <Resto {...piece} count={here.length - FIT} day={spokenDay(day)} items={here} />}
+              {here.length > FIT && <Resto {...piece} onMove={move} count={here.length - FIT} day={spokenDay(day)} items={here} />}
               {nuevo(day)}
             </div>
             {here.length > 0 && (
@@ -360,7 +359,7 @@ export function Calendar({ items, loaded, error, owner, timezone, profiles, onMe
           <Renglon key={item.id} {...piece} item={item} onMove={move} />
         ))}
         {gaps.length > 0 && <div className="sq-agenda-huecos">{gaps.map(hueco)}</div>}
-        {loaded && mode === 'mes' && !here.length && <p className="cuerpo">Sin piezas</p>}
+        {loaded && !here.length && !gaps.length && <p className="cuerpo">Sin piezas</p>}
       </section>
     );
   };
@@ -389,19 +388,13 @@ export function Calendar({ items, loaded, error, owner, timezone, profiles, onMe
           );
         })}
       </div>
-      {loaded && !empty && dayList(cursor)}
+      {loaded && dayList(cursor)}
     </>
   );
 
-  const nothing = empty && (
-    <div className="sq-agenda-vacia">
-      <Vacio
-        icon="calendario"
-        title={mode === 'mes' ? `No hay piezas en ${cursor.toLocaleDateString('es', { month: 'long' })}` : 'No hay piezas esta semana'}
-        action={<Boton onClick={() => onCreate(null)}>Nueva idea</Boton>}
-      />
-    </div>
-  );
+  const span = mode === 'mes' ? `en ${cursor.toLocaleDateString('es', { month: 'long' })}` : 'esta semana';
+  // En la forma compacta cada día ya dice que no tiene nada.
+  const nothing = empty && !compact && <p className="sq-agenda-vacia etiqueta">{profile || network ? `Nada ${span} con este filtro` : `No hay piezas ${span}`}</p>;
   const file = (send: (file: File) => void) => (event: { target: HTMLInputElement }) => {
     const [picked] = event.target.files ?? [];
     if (picked) send(picked);

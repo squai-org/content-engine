@@ -14,41 +14,32 @@ export const dayAndTime = (iso: string, timeZone: string) =>
   new Intl.DateTimeFormat('es', { timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)).replace(', ', ' ');
 const dayOnly = (iso: string, timeZone: string) => new Intl.DateTimeFormat('es', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso)).replace(', ', ' ');
 
-const STATE: Record<Status, [string, Tono]> = {
-  idea: ['Idea', 'neutra'],
-  preproduccion: ['Guion por aprobar', 'advertencia'],
-  'esperando-material': ['Falta material', 'advertencia'],
-  produciendo: ['En curso', 'acento'],
-  revision: ['Por aprobar', 'advertencia'],
-  ajustes: ['Cambios por aplicar', 'advertencia'],
-  aprobada: ['Programada', 'programada'],
-  publicando: ['Publicando', 'acento'],
-  publicada: ['Publicada', 'exito'],
-  error: ['Con error', 'error'],
-};
-const STATE_ICON: Record<Status, ReactNode> = {
-  idea: <Icono name="idea" />,
-  preproduccion: <Icono name="guion" />,
-  'esperando-material': <Icono name="subir" />,
-  produciendo: <Giro />,
-  revision: <Icono name="ojo" />,
-  ajustes: <Icono name="repetir" />,
-  aprobada: <Icono name="reloj" />,
-  publicando: <Giro />,
-  publicada: <IconoEstado name="exito" />,
-  error: <IconoEstado name="advertencia" />,
+/** Cada estado: su palabra, su tono y su ícono. */
+const STATE: Record<Status, [string, Tono, ReactNode]> = {
+  idea: ['Idea', 'neutra', <Icono name="idea" />],
+  preproduccion: ['Guion por aprobar', 'advertencia', <Icono name="guion" />],
+  'esperando-material': ['Falta material', 'advertencia', <Icono name="subir" />],
+  produciendo: ['En curso', 'acento', <Giro />],
+  revision: ['Por aprobar', 'advertencia', <Icono name="ojo" />],
+  ajustes: ['Cambios por aplicar', 'advertencia', <Icono name="repetir" />],
+  aprobada: ['Programada', 'programada', <Icono name="reloj" />],
+  publicando: ['Publicando', 'acento', <Giro />],
+  publicada: ['Publicada', 'exito', <IconoEstado name="exito" />],
+  error: ['Con error', 'error', <IconoEstado name="advertencia" />],
 };
 
-/** Cómo va una pieza, en palabras y con su tono. */
-export const stateOf = ({ status, active_channels }: Pick<ItemView, 'status' | 'active_channels'>): [string, Tono] => deliveryBadge(status, active_channels) ?? STATE[status];
+/** Cómo va una pieza. Lo que falta saber de su envío va antes que su estado. */
+export function stateOf({ status, active_channels }: Pick<ItemView, 'status' | 'active_channels'>): [string, Tono, ReactNode] {
+  const delivery = deliveryBadge(status, active_channels);
+  return delivery ? [...delivery, <IconoEstado name="advertencia" />] : STATE[status];
+}
 
 /** Cómo va una pieza, en un ícono. */
 export function EstadoDePieza({ item }: { item: Pick<ItemView, 'status' | 'active_channels'> }) {
-  const [word, tone] = stateOf(item);
-  const delivery = deliveryBadge(item.status, item.active_channels);
+  const [word, tone, icon] = stateOf(item);
   return (
     <span className={`sq-estado sq-tono-${tone}`}>
-      {delivery ? <IconoEstado name="advertencia" /> : STATE_ICON[item.status]}
+      {icon}
       <span className="sq-chat-oculto">{word}</span>
     </span>
   );

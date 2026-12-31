@@ -35,7 +35,7 @@ const search = (page: Page) => async () => new URL(page.url()).search;
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Reprogramar' });
 const reschedule = (page: Page) => button(page, 'Reprogramar Cierre de marzo');
 const slot = (page: Page) => button(page, 'Crear en el hueco del viernes 2 de abril a las 07:00');
-const piece = (page: Page) => button(page, /^Cierre de marzo\. Por aprobar, mié 31 mar, 0?9:00$/);
+const piece = (page: Page) => button(page, /^Cierre de marzo\. Por aprobar, mié 31 mar, 0?9:00\. /);
 const visible = (locator: ReturnType<typeof button>) => async () => locator.isVisible();
 const fits = (page: Page) => async () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 const focused = (page: Page) => async () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? null);
@@ -141,11 +141,11 @@ test('el mes: lo que no cabe en un día se abre, el filtro de red, la cuenta por
   const rest = button(page, '1 más el miércoles 31 de marzo');
   await rest.click();
   const day = page.getByRole('dialog', { name: 'miércoles 31 de marzo' });
-  await step('el día entero tiene las tres', 3, () => day.getByRole('button').count());
+  await step('el día entero tiene las tres, y cada una se puede mover', [3, 3], async () => [await day.locator('.sq-fila').count(), await day.getByRole('button', { name: /^Reprogramar / }).count()]);
   await capture(page, 'agenda-mes-dia');
   await page.keyboard.press('Escape');
   await step('Escape lo cierra y el foco vuelve', [false, '1 más el miércoles 31 de marzo'], async () => [await day.isVisible(), await focused(page)()]);
-  await step('lo que no tiene fecha va aparte', true, visible(page.getByRole('region', { name: 'Sin fecha' }).getByRole('button', { name: /^Suelta\. Idea, sin fecha$/ })));
+  await step('lo que no tiene fecha va aparte', true, visible(page.getByRole('region', { name: 'Sin fecha' }).getByRole('button', { name: /^Suelta\. Idea, sin fecha\. Post en LinkedIn de Squai$/ })));
   await capture(page, 'agenda-mes-claro');
 
   await button(page, 'Filtrar: Todos los perfiles').click();
@@ -155,6 +155,13 @@ test('el mes: lo que no cabe en un día se abre, el filtro de red, la cuenta por
 
   await button(page, 'Crear el jueves 1 de abril').click();
   await step('la idea nueva lleva ese día', '01/04/2027', () => page.getByRole('dialog', { name: 'Nueva idea' }).getByRole('textbox', { name: 'Se publica el' }).inputValue());
+  await page.goBack();
+
+  // Un mes vacío lo dice en una línea que no tapa los días: debajo se sigue creando.
+  for (let month = 0; month < 2; month += 1) await button(page, 'Mes siguiente').click();
+  await step('un mes sin piezas lo dice', true, () => page.getByText('No hay piezas en mayo', { exact: true }).isVisible());
+  await button(page, 'Crear el jueves 13 de mayo').click();
+  await step('y se crea en un día de en medio', '13/05/2027', () => page.getByRole('dialog', { name: 'Nueva idea' }).getByRole('textbox', { name: 'Se publica el' }).inputValue());
   await page.goBack();
 
   await step('la cuenta por reconectar se avisa una vez', true, async () => /1 publicación espera a que reconectes LinkedIn de Squai/.test((await page.getByRole('status').allInnerTexts()).join()));
@@ -170,9 +177,8 @@ test('en el teléfono el mes elige un día y sus piezas salen debajo', options, 
   await step('el día queda en la URL', true, async () => (await search(page)()).includes('dia=2027-03-31'));
   await step('la página no se desborda a lo ancho', true, fits(page));
   await capture(page, 'agenda-mes-movil');
-  // Abril todavía enseña el 31 de marzo en su primera semana.
-  for (let month = 0; month < 2; month += 1) await button(page, 'Mes siguiente').tap();
-  await step('un mes sin piezas lo dice', true, visible(page.getByRole('heading', { name: 'No hay piezas en mayo' })));
+  await button(page, 'Mes siguiente').tap();
+  await step('un día sin piezas lo dice, y deja crear en él', [true, true], async () => [await page.getByText('Sin piezas', { exact: true }).isVisible(), await button(page, 'Crear el jueves 1 de abril').isVisible()]);
   await capture(page, 'agenda-vacia-movil');
 });
 

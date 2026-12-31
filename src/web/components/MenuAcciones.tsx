@@ -1,4 +1,4 @@
-import { type ComponentProps, type KeyboardEvent, type ReactNode, type ToggleEvent, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, type KeyboardEvent, type ReactNode, type ToggleEvent, useEffect, useId, useRef, useState } from 'react';
 import { BotonIcono } from './BotonIcono.tsx';
 import { Icono, type IconoName } from './Icono.tsx';
 import './MenuAcciones.css';
@@ -14,10 +14,14 @@ export type Accion = {
   checked?: boolean;
 };
 
+/** Opciones que van juntas, con el nombre de lo que se elige. */
+export type Grupo = { label: string; actions: Accion[] };
+
 type Props = {
   /** Qué abre, para quien no lo ve. */
   label: string;
-  actions: Accion[] | Accion[][];
+  actions?: Accion[];
+  groups?: Grupo[];
   /** Algo que saber antes de elegir. */
   note?: string;
   /** El botón que lo abre, si no es el de tres puntos. */
@@ -26,23 +30,24 @@ type Props = {
 
 const WIDTH = 280;
 
-/** Menú del kit: acciones, u opciones de las que se elige una. Cada lista va en su grupo, y lo que borra en el último. */
-export function MenuAcciones({ label, actions, note, trigger }: Props) {
+/** Menú del kit: acciones, con lo que borra en su propio grupo al final, u opciones por grupos. */
+export function MenuAcciones({ label, actions = [], groups: named = [], note, trigger }: Props) {
+  const id = useId();
   const anchor = useRef<HTMLSpanElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const opener = () => anchor.current?.querySelector('button');
   const items = () => [...(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
-  const all = actions.flat();
-  const lists = Array.isArray(actions[0]) ? (actions as Accion[][]) : [all];
-  const groups = [...lists.map((list) => list.filter(({ destructive }) => !destructive)), all.filter(({ destructive }) => destructive)].filter(({ length }) => length);
-  const place = () => menu.current && anchor.current && fit(menu.current, anchor.current, { width: WIDTH, room: all.length * 48 + groups.length * 16 });
+  const own = [actions.filter(({ destructive }) => !destructive), actions.filter(({ destructive }) => destructive)].map((actions) => ({ label: undefined, actions }));
+  const groups = [...named, ...own].filter(({ actions }) => actions.length);
+  const count = groups.flatMap(({ actions }) => actions).length;
+  const place = () => menu.current && anchor.current && fit(menu.current, anchor.current, { width: WIDTH, room: count * 48 + groups.length * 16 + (note ? 48 : 0) });
 
   useEffect(() => {
     if (!open) return;
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [open, all.length]);
+  }, [open, count]);
 
   const toggled = ({ newState }: ToggleEvent<HTMLDivElement>) => {
     setOpen(newState === 'open');
@@ -71,10 +76,10 @@ export function MenuAcciones({ label, actions, note, trigger }: Props) {
   return (
     <span ref={anchor} className="sq-menu-acciones">
       {trigger ? trigger(props) : <BotonIcono icon="puntos" label={label} {...props} />}
-      <div ref={menu} popover="auto" role="menu" aria-label={label} className="sq-acciones" onBeforeToggle={(event) => event.newState === 'open' && place()} onToggle={toggled} onKeyDown={keys}>
-        {groups.map((group) => (
-          <div key={group[0].label} role="group" className="sq-acciones-grupo">
-            {group.map(({ label, icon, destructive, disabled, checked, onAct }) => (
+      <div ref={menu} popover="auto" role="menu" aria-label={label} aria-describedby={note && id} className="sq-acciones" onBeforeToggle={(event) => event.newState === 'open' && place()} onToggle={toggled} onKeyDown={keys}>
+        {groups.map(({ label: name, actions }) => (
+          <div key={name ?? actions[0].label} role="group" aria-label={name} className="sq-acciones-grupo">
+            {actions.map(({ label, icon, destructive, disabled, checked, onAct }) => (
               <button
                 key={label}
                 type="button"
@@ -96,7 +101,7 @@ export function MenuAcciones({ label, actions, note, trigger }: Props) {
             ))}
           </div>
         ))}
-        {note && <p className="sq-acciones-grupo sq-acciones-nota nota">{note}</p>}
+        {note && <p id={id} className="sq-acciones-grupo sq-acciones-nota nota">{note}</p>}
       </div>
     </span>
   );

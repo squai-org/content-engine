@@ -23,6 +23,14 @@ export type CabeceraProps = {
   tasks?: { waiting: number; onOpen: () => void };
 };
 
+/** Abre Producción, con cuántas cosas esperan a la persona. */
+export const BotonProduccion = ({ waiting, onOpen }: NonNullable<CabeceraProps['tasks']>) => (
+  <Boton onClick={onOpen}>
+    Producción
+    <Numero count={waiting} />
+  </Boton>
+);
+
 /** Arriba del centro: dónde se está, con qué perfil, y cómo volver a lo que está cerrado. */
 export function Cabecera({ title, before, profile, profiles, profilesError, onLoadProfiles, onProfile, onMenu, tasks }: CabeceraProps) {
   return (
@@ -38,12 +46,7 @@ export function Cabecera({ title, before, profile, profiles, profilesError, onLo
         onLoad={onLoadProfiles}
         onChange={onProfile}
       />
-      {tasks && (
-        <Boton onClick={tasks.onOpen}>
-          Producción
-          <Numero count={tasks.waiting} />
-        </Boton>
-      )}
+      {tasks && <BotonProduccion {...tasks} />}
     </header>
   );
 }

@@ -58,7 +58,8 @@ const materialOf = (item: ItemView) => (takesBackdrop(item) ? 'Tu foto' : takesV
 function pendingLine({ item, reason }: Pending): string {
   if (item.status === 'error') return item.error ?? reason;
   if (item.status === 'esperando-material') return materialOf(item);
-  return item.status === 'revision' && !item.final_file ? '' : item.status === 'preproduccion' ? '' : reason;
+  if (item.status === 'preproduccion') return item.allowed.approve ? '' : 'Sin guion';
+  return item.status === 'revision' && !item.final_file ? '' : reason;
 }
 
 /** Con qué ícono se ve un trabajo que no es una pieza. */
