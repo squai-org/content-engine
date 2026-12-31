@@ -96,10 +96,15 @@ test('los insumos inventarían cada auxiliar por huella, origen y versión, sin 
   symlinkSync(outside, join(env.ctx.workspace.root, OWN, 'enlace'), 'junction');
   env.put(`${OWN}/instalar.exe`, 'MZ');
   env.put(`${OWN}/copia.md`, 'CHISTES-APROBADOS');
+  // Los documentos sin extensión que admite instalar una skill también acompañan.
+  env.put(`${OWN}/README`, 'LÉEME');
+  env.put(`${OWN}/COPYING`, 'LICENCIA');
+  // La procedencia de una skill instalada no es un auxiliar.
+  env.put(`${OWN}/INSTALADA.json`, '{}');
   const { id, input } = await produced(env);
   const { insumos } = insumosOf(env, id);
   const inventory = insumos.skill_files?.['humor-squai'] ?? {};
-  assert.deepEqual(Object.keys(inventory).sort(), ['copia.md', 'references/chistes.md']);
+  assert.deepEqual(Object.keys(inventory).sort(), ['COPYING', 'README', 'copia.md', 'references/chistes.md']);
   assert.equal(inventory['copia.md'].sha256, inventory['references/chistes.md'].sha256);
   assert.equal(inventory['copia.md'].origin, 'perfil');
   assert.equal(insumos.skill_files?.ganchos['references/lista.md'].origin, 'general');

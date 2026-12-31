@@ -358,8 +358,8 @@ function changedText({ lines, prints }: Pieces, known: Record<string, string>): 
   // Las que ya no caben en la lista no se siguen avisando: que no se dé por vigente lo que se sabía de ellas.
   const out = Object.keys(prints).filter((id) => known[id] && !prints[id]);
   return [
-    ...(changed.length ? ['Cada línea reemplaza lo que sabías de esa pieza. Lo que hayas abierto de ella puede haber cambiado: ábrela otra vez si necesitas su contenido.', ...changed] : []),
-    ...(out.length ? [`Ya no caben en la lista: ${out.join(', ')}. Siguen en el perfil; ábrelas antes de decir cómo están.`] : []),
+    ...(changed.length ? ['Cada línea reemplaza lo que sabías de esa pieza. Lo que hayas abierto de ella puede haber cambiado.', ...changed] : []),
+    ...(out.length ? [`Ya no caben en la lista: ${out.join(', ')}. Siguen en el perfil; de ellas no llega su estado de ahora.`] : []),
   ].join('\n');
 }
 

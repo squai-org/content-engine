@@ -1,0 +1,12 @@
+.sq-contenido-texto {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.sq-contenido-espera {
+  color: var(--texto-2);
+}
+
+.sq-contenido-error {
+  color: var(--error);
+}

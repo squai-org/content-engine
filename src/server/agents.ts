@@ -2329,7 +2329,8 @@ async function freshLook(run: PieceRun, item: Item, agent: string, images: (fold
     const media = (await images(folder)).map((path, index) => ({ label: `Imagen ${index + 1}`, mime: 'image/jpeg', data: readFileSync(path).toString('base64') }));
     const files = owner(ctx, item);
     const { bases } = files.agentContext(agent, contextKeys(item), []);
-    const { skills } = files.agentContext(CRITIC, contextKeys(item), []);
+    // El crítico recibe el texto de sus skills: las instaladas se abren a demanda y él no abre nada.
+    const { skills } = files.agentContext(CRITIC, contextKeys(item), [], { installed: false });
     const listed = ({ observaciones }: { observaciones?: unknown }) => (Array.isArray(observaciones) ? observaciones.map(String).filter((note) => note.trim()) : []);
     const notes = listed(await helped(run, CRITIC, 'Mirar la pieza terminada sin saber cómo se hizo y decir qué volvería a revisar.', (helper) => ask<{ observaciones?: unknown }>(run, joined([
       'Mira esta pieza terminada. Las imágenes adjuntas son la pieza, en orden.',
