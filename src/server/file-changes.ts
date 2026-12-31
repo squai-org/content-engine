@@ -279,15 +279,15 @@ function changedFiles(ctx: Context, profile: string, changes: Change[]): Changed
 }
 
 /** A quién alcanza el cambio, en corto. El título ya dice de qué perfil es. */
-function reachNotes(ctx: Context, changes: Change[], general: File[]): string[] {
-  if (ofMemory(changes)) return ['Rige desde el siguiente encargo, también en las piezas en curso.'];
+function reachNote(ctx: Context, changes: Change[], general: File[]): string {
+  if (ofMemory(changes)) return 'Rige desde el siguiente encargo, también en las piezas en curso.';
   const which = general.length && general.length < changes.length ? `${listed(general)}: afecta a todos los perfiles.` : general.length ? 'Afecta a todos los perfiles.' : '';
   const uncovered = changes.filter((change) => isComponent(change) && change.edits[0].borrar && ctx.workspace.files(null).read(change.kind, change.name) !== null);
   return [
     ...(which ? [which] : []),
     ...(uncovered.length ? ['Volverá a regir el General del mismo nombre.'] : []),
     liveSettings(changes) ? 'Los ajustes del agente rigen también en las piezas en curso.' : 'Las piezas en curso no cambian.',
-  ];
+  ].join(' ');
 }
 
 /** Lo que cambió una propuesta ya decidida que se guardó sin `change`: se arma con lo que se le pidió. */
@@ -352,7 +352,7 @@ export const changeFiles: ActionKind<Payload> = {
     });
     const clash = conflict ? [`Choca con la guía: ${conflict}`] : [];
     const whole = reach(name, changes, general);
-    const change = changeCard(changedFiles(ctx, profile, changes), [...clash, ...reachNotes(ctx, changes, general)], [...clash, ...whole, ...(payload.scope ? [`Alcance: ${payload.scope}`] : [])]);
+    const change = changeCard(changedFiles(ctx, profile, changes), [...clash, reachNote(ctx, changes, general)], [...clash, ...whole, ...(payload.scope ? [`Alcance: ${payload.scope}`] : [])]);
     return {
       payload,
       target: files.map(fileKey).sort().join(','),
