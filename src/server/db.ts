@@ -24,6 +24,7 @@ import {
   type LogLevel,
   type LogQuery,
   isConnected,
+  type MetricCounts,
   type Network,
   type NewItem,
   type Planning,
@@ -177,6 +178,14 @@ CREATE TABLE IF NOT EXISTS publications (
   attempts INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
+  PRIMARY KEY (item_id, profile_id, network)
+);
+CREATE TABLE IF NOT EXISTS publication_results (
+  item_id TEXT NOT NULL,
+  profile_id TEXT NOT NULL,
+  network TEXT NOT NULL,
+  metrics TEXT NOT NULL,
+  read_at INTEGER NOT NULL,
   PRIMARY KEY (item_id, profile_id, network)
 );
 CREATE TABLE IF NOT EXISTS logs (
@@ -956,6 +965,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('DELETE FROM item_versions WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM item_events WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM publications WHERE item_id = ?').run(id);
+      db.prepare('DELETE FROM publication_results WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM copy_versions WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM copy_reports WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM output_evidence WHERE item_id = ?').run(id);
@@ -1025,9 +1035,20 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       ).run(itemId, profile, network, text.copy ?? '', text.first_comment ?? '', at, at);
     },
 
+    /** Las últimas cifras que la red dio de esa publicación. */
+    publicationResults({ item_id, profile_id, network }: Pick<Publication, 'item_id' | 'profile_id' | 'network'>): { metrics: MetricCounts; readAt: number } | null {
+      const row = db.prepare('SELECT metrics, read_at FROM publication_results WHERE item_id = ? AND profile_id = ? AND network = ?').get(item_id, profile_id, network) as Row | undefined;
+      return row ? { metrics: JSON.parse(String(row.metrics)) as MetricCounts, readAt: Number(row.read_at) } : null;
+    },
+
+    savePublicationResults({ item_id, profile_id, network }: Pick<Publication, 'item_id' | 'profile_id' | 'network'>, metrics: MetricCounts, readAt: number): void {
+      db.prepare('INSERT OR REPLACE INTO publication_results (item_id, profile_id, network, metrics, read_at) VALUES (?, ?, ?, ?, ?)').run(item_id, profile_id, network, JSON.stringify(metrics), readAt);
+    },
+
     /** Desactiva la pieza en el canal: su publicación se borra. */
     removePublication(itemId: string, profile: string, network: Network): void {
       db.prepare('DELETE FROM publications WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
+      db.prepare('DELETE FROM publication_results WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
       db.prepare('DELETE FROM copy_versions WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
       db.prepare('DELETE FROM copy_reports WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
     },

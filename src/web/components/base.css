@@ -1,3 +1,8 @@
+/* Lo que oscurece una imagen debajo de un texto claro, igual en los dos temas. */
+:root {
+  --sq-sobre-imagen: #101018d9;
+}
+
 /*
  * Foco con teclado del kit (`components/bundle.css`), solo para los controles nuevos: los que tienen una clase `sq-` como
  * primera clase. Al retirar `styles.css`, se cambia por el archivo del kit.

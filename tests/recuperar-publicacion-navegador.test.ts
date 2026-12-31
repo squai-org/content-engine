@@ -175,6 +175,6 @@ test('la cuenta perdió el acceso: se autoriza desde el detalle, se vuelve a la 
   await step('la fila dice que la cuenta está conectada', 'Squai en LinkedIn Espera reconexión La cuenta ya está conectada.', async () => (await inDetail())[1]);
   await publish();
   await step('sale una vez en cada cuenta, con el archivo aprobado', ONCE, received);
-  await step('y la fila lo dice', 'Squai en LinkedIn Publicada Ver en LinkedIn', async () => (await inDetail())[1]);
+  await step('y el detalle ya no tiene canales por resolver', [true, []], async () => [await panel.getByText('Publicada', { exact: true }).isVisible(), await inDetail()]);
   assert.equal(ctx.store.getItem(piece)?.status, 'publicada');
 });

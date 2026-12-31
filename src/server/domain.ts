@@ -1028,6 +1028,18 @@ export type AccountResults = {
   unanswered: boolean;
 };
 
+/** Lo que devuelve GET …/publications/:profile/:network/results: lo acumulado de una publicación de una pieza. */
+export type PublicationResults = {
+  /** Null mientras la red no haya dado ninguna cifra. */
+  metrics: MetricCounts | null;
+  readAt: number | null;
+  /**
+   * Por qué no son de ahora, si es que hay: la red no contestó, la cuenta en que salió no está conectada, o la red ya no
+   * muestra la publicación.
+   */
+  trouble: 'red' | 'cuenta' | 'retirada' | null;
+};
+
 /** Las listas editoriales que cada perfil tuvo hasta #236. Solo las conoce la migración que las retira (editorial.ts). */
 export type Taxonomy = {
   pillars: string[];
@@ -1190,11 +1202,11 @@ export function logLine(entry: LogEntry): string {
     .join(' | ');
 }
 
-export type ServerSample = { at: number; cpu: number; memory: number };
+/** El uso promedio del procesador en los 15 minutos que empiezan en `at`. */
+export type ServerSample = { at: number; cpu: number };
 
-/** Lo que devuelve GET /api/server: el uso de la máquina frente a la capa gratuita. */
+/** Lo que devuelve GET /api/server: lo que se mide en la máquina. El procesador, de 0 a 1; lo demás, en bytes. */
 export type ServerSnapshot = {
-  limits: { ocpu: number; memoryGb: number; storageGb: number; egressTb: number };
   cpu: { used: number; cores: number; load: number };
   memory: { used: number; total: number };
   disk: { total: number; used: number; media: number; workspace: number; database: number };
@@ -1202,6 +1214,7 @@ export type ServerSnapshot = {
   uptime: number;
   jobsToday: number;
   warnings: string[];
+  /** Las últimas 24 horas. Faltan los tramos en que la app estuvo apagada. */
   history: ServerSample[];
 };
 
@@ -1300,6 +1313,8 @@ export type Publication = {
   withdrawn: boolean;
   /** La cuenta para la que se aprobó; null si no había ninguna conectada o se aprobó antes de guardarla. */
   approved_account: string | null;
+  /** La cuenta en que salió; null si todavía no sale o salió en Instagram antes de guardarla. */
+  published_account: string | null;
   created_at: string;
   updated_at: string;
 };
