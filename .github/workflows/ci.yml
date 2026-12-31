@@ -9,7 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || (github.ref == 'refs/heads/v2' && github.ref) || github.run_id }}
+  # Reintentar una ejecución antigua nunca debe cancelar la validación de la punta.
+  group: ci-${{ (github.run_attempt > 1 || github.ref == 'refs/heads/main') && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/v2' }}
 
 jobs:
@@ -55,9 +56,11 @@ jobs:
           done
       - name: npm test
         shell: bash
+        env:
+          NODE_OPTIONS: --test-reporter=tap --test-shard=${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           set -o pipefail
-          node --test --test-reporter=tap --test-shard=${{ matrix.shard }}/${{ strategy.job-total }} "tests/*.test.ts" 2>&1 | tee test-output.txt
+          npm test 2>&1 | tee test-output.txt
           # Que ninguna prueba se salte por falta de navegador, FFmpeg o Claude Code: aquí están instalados.
           if grep -E '# SKIP .*(FFmpeg|headless shell|playwright|claude)' test-output.txt; then
             echo '::error::Pruebas omitidas por falta de navegador, FFmpeg o Claude Code.'
