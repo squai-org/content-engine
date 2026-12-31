@@ -18,7 +18,7 @@ El chat, los pendientes, el trabajo en marcha y el detalle de una pieza compart�
 - **Lo que no se usa a diario se abre desde Ajustes**, también el tema. Sus vistas no cambian.
 - **En una ventana mediana** el menú va en íconos y Tareas encima. **En el teléfono** hay una columna con pestañas abajo, y lo demás se abre en un cajón.
 
-El UI Kit no define el aro de estado de una tarea, las carpetas de chats ni el borde que se arrastra: se aprobaron con el mockup de esta composición. El resto son sus componentes, tokens e íconos.
+El UI Kit no define el aro de estado de una tarea, las carpetas de chats ni el borde que se arrastra: se aprobaron con el mockup de esta composición. Tampoco define un color para lo programado: es el morado del calendario, con el ícono de reloj del kit. El resto son sus componentes, tokens e íconos.
 
 ## Alternativas
 

@@ -10,8 +10,9 @@ import { Preproduccion, preproductionLabel } from './Preproduccion.tsx';
 import { Progreso } from './Progreso.tsx';
 import { Resultados } from './Resultados.tsx';
 import { ASSIGNMENT_NAME } from '../trabajo.ts';
+import { statements } from '../writing.ts';
 import { Eleccion, Selector } from './Selector.tsx';
-import { Recorte, statements } from './Recorte.tsx';
+import { Recorte } from './Recorte.tsx';
 import { Miniatura, TarjetaDeTrabajo } from './Trabajo.tsx';
 import './Tarjetas.css';
 
