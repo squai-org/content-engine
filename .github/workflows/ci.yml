@@ -8,8 +8,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # Reintentar una ejecución antigua nunca debe cancelar la validación de la punta.
+  group: ci-${{ (github.run_attempt > 1 || github.ref == 'refs/heads/main') && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/v2' }}
+
 jobs:
-  check:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ms-playwright
@@ -19,46 +28,22 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit --no-fund
       # Las pruebas de navegador, render y mezcla se saltan sin el headless shell de Playwright ni FFmpeg.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - uses: actions/cache@v4
         with:
           path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/playwright-core/browsers.json') }}
       - run: npx playwright-core install --with-deps --only-shell chromium
       # La misma versión que instala el servidor, contra una API falsa: sin credenciales ni gasto.
       - run: npm install -g "@anthropic-ai/claude-code@$(cat deploy/claude-code.version)"
       - run: npm run typecheck
-      - name: npm test
-        shell: bash
-        run: |
-          set -o pipefail
-          npm test 2>&1 | tee test-output.txt
-          # Que ninguna prueba se salte por falta de navegador, FFmpeg o Claude Code: aquí están instalados.
-          if grep -E '# SKIP .*(FFmpeg|headless shell|playwright|claude)' test-output.txt; then
-            echo '::error::Pruebas omitidas por falta de navegador, FFmpeg o Claude Code.'
-            exit 1
-          fi
+        if: matrix.shard == 1
       - run: npm run build
-
-  # El servidor valida el SHA y el resultado de este workflow antes de actualizar v2.
-  # El runner no recibe llaves SSH ni una copia de los datos de ninguna instalación.
-  v2:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
-    needs: check
-    environment: v2
-    concurrency: content-engine-v2
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npx playwright-core install --with-deps --only-shell chromium
+        if: matrix.shard == 1
       - name: Verificar el build bajo /v2
+        if: matrix.shard == 2 && (github.ref == 'refs/heads/v2' || github.base_ref == 'v2')
         env:
           PUBLIC_URL: https://contenido.squai.io/v2
         run: |
@@ -69,3 +54,25 @@ jobs:
           for script in deploy/v2/*.sh; do
             if test -f "$script"; then bash -n "$script"; fi
           done
+      - name: npm test
+        shell: bash
+        env:
+          NODE_OPTIONS: --test-reporter=tap --test-shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee test-output.txt
+          # Que ninguna prueba se salte por falta de navegador, FFmpeg o Claude Code: aquí están instalados.
+          if grep -E '# SKIP .*(FFmpeg|headless shell|playwright|claude)' test-output.txt; then
+            echo '::error::Pruebas omitidas por falta de navegador, FFmpeg o Claude Code.'
+            exit 1
+          fi
+
+  # Mantener el check requerido aunque falle o se cancele una partición.
+  # El servidor valida el SHA y el resultado de este workflow antes de actualizar v2.
+  # El runner no recibe llaves SSH ni una copia de los datos de ninguna instalación.
+  check:
+    needs: tests
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.tests.result }}" = success
