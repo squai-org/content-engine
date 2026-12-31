@@ -32,8 +32,6 @@ jobs:
       - run: npm run typecheck
       - name: npm test
         shell: bash
-        env:
-          CE_CAPTURAS: ${{ runner.temp }}/capturas
         run: |
           set -o pipefail
           npm test 2>&1 | tee test-output.txt
@@ -42,11 +40,6 @@ jobs:
             echo '::error::Pruebas omitidas por falta de navegador, FFmpeg o Claude Code.'
             exit 1
           fi
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: capturas
-          path: ${{ runner.temp }}/capturas
       - run: npm run build
 
   # El servidor valida el SHA y el resultado de este workflow antes de actualizar v2.
