@@ -9,6 +9,9 @@ test('la URL dice la vista, el perfil y el hilo, bajo la ruta pública', () => {
   assert.equal(placeHref({ view: 'servidor' }, '/'), '/?vista=servidor');
   // Un enlace a la vista Cola, que ya no existe, lleva a donde están sus ejecuciones.
   assert.deepEqual(parsePlace('?vista=cola'), { view: 'servidor', profile: undefined, thread: undefined });
+  // Revisión tampoco existe: lo que listaba se ve en Producción.
+  assert.deepEqual(parsePlace('?vista=revision&perfil=squai'), { view: 'principal', profile: 'squai', thread: undefined, work: 'lista' });
+  assert.deepEqual(parsePlace('?vista=revision&perfil=squai&pieza=p-1'), { view: 'principal', profile: 'squai', thread: undefined, piece: 'p-1', work: 'lista' });
 });
 
 test('sin vista o con una que no existe se abre Estudio', () => {

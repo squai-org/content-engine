@@ -9,7 +9,7 @@ import { Esqueleto } from './components/Esqueleto.tsx';
 import { Cajon, Menu, type MenuProps, Pestanas } from './components/Menu.tsx';
 import { type Cita, Tareas, waitingIn } from './components/Tareas.tsx';
 import { useDisposicion, useTamano } from './disposicion.ts';
-import { NEW_PIECE, parsePlace, type Place, placeHref, settled, type View } from './place.ts';
+import { LIST, NEW_PIECE, parsePlace, type Place, placeHref, settled, type View } from './place.ts';
 import { savedProfile, saveProfile } from './preferences.ts';
 import { useBoard } from './trabajo.ts';
 import { Icon } from './ui.tsx';
@@ -55,8 +55,6 @@ function Login({ onDone }: { onDone: () => void }) {
 
 /** Lo que cada paso del historial recuerda: de qué vista se vino, cuántos pasos después y qué abrió. */
 type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' };
-/** Lo que se ve en Producción cuando no se mira un trabajo por dentro. */
-const LIST = 'lista';
 
 export function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
@@ -283,6 +281,8 @@ export function App() {
     refresh();
     setChanges((count) => count + 1);
   };
+  const onMenu = size === 'telefono' ? () => setDrawer(true) : undefined;
+  const tasks = size === 'telefono' || listed ? undefined : { waiting: waitingHere, onOpen: () => showTasks() };
   const header = (own: Pick<CabeceraProps, 'title' | 'before'>) => (
     <Cabecera
       {...own}
@@ -291,8 +291,8 @@ export function App() {
       profilesError={profilesError}
       onLoadProfiles={loadProfiles}
       onProfile={chooseProfile}
-      onMenu={size === 'telefono' ? () => setDrawer(true) : undefined}
-      tasks={size === 'telefono' || listed ? undefined : { waiting: waitingHere, onOpen: () => showTasks() }}
+      onMenu={onMenu}
+      tasks={tasks}
     />
   );
   const menu: MenuProps = {
@@ -318,6 +318,10 @@ export function App() {
     itemsError,
     place,
     go,
+    profiles,
+    chooseProfile,
+    onMenu,
+    tasks,
     header,
     back,
     changes,
@@ -374,12 +378,12 @@ export function App() {
         tabs={<Pestanas place={place} waiting={waitingHere} tasks={place.work !== undefined} onView={choose} onTasks={() => showTasks()} />}
       >
         {status.paused && <p className="banner error flush">{status.paused}</p>}
-        {!chatting && header({})}
+        {!VIEWS[place.view].ownHeader && header({})}
         {VIEWS[place.view].render(shell)}
       </Disposicion>
       {drawer && <Cajon {...menu} onClose={() => setDrawer(false)} />}
       {settings && (
-        <Ajustes size={size} status={status} profiles={profiles} review={items.filter((item) => item.status === 'revision').length} onView={choose} onClose={() => setSettings(false)} />
+        <Ajustes size={size} status={status} profiles={profiles} onView={choose} onClose={() => setSettings(false)} />
       )}
       <Ayuda />
     </>

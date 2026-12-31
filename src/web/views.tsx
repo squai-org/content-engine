@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { type AppStatus, type CopyRef, type FileLink, type ItemView, principalOf } from './api.ts';
+import { type AppStatus, type CopyRef, type FileLink, type ItemView, principalOf, type Profile } from './api.ts';
 import type { CabeceraProps } from './components/Cabecera.tsx';
 import { NuevaIdea } from './components/NuevaIdea.tsx';
 import type { Cita } from './components/Tareas.tsx';
@@ -16,7 +16,6 @@ import { Learnings } from './views/Learnings.tsx';
 import { GENERAL, Library } from './views/Library.tsx';
 import type { LogsScope } from './views/Logs.tsx';
 import { Profiles } from './views/Profiles.tsx';
-import { Review } from './views/Review.tsx';
 import { Server } from './views/Server.tsx';
 import { Settings } from './views/Settings.tsx';
 
@@ -47,6 +46,12 @@ export type Shell = {
   go: (place: Place) => void;
   /** Cambia el día, el modo o el filtro de la vista abierta. */
   adjust: (change: Partial<Place>) => void;
+  /** Pone otro perfil como activo. */
+  chooseProfile: (id: string) => void;
+  profiles: Profile[] | null;
+  /** Abre el menú, y Producción, donde no están a la vista. */
+  onMenu: CabeceraProps['onMenu'];
+  tasks: CabeceraProps['tasks'];
   /** La cabecera de una vista que lleva la suya. */
   header: (own: Pick<CabeceraProps, 'title' | 'before'>) => ReactNode;
   /** A dónde devuelve la flecha, si se vino del Calendario a buscar un mensaje. */
@@ -83,6 +88,8 @@ export type Shell = {
 
 type ViewSpec = {
   label: string;
+  /** Dibuja su cabecera ella misma. */
+  ownHeader?: boolean;
   render: (shell: Shell) => ReactNode;
 };
 
@@ -144,15 +151,18 @@ function chat(shell: Shell, main: boolean) {
 export const VIEWS: Record<View, ViewSpec> = {
   principal: {
     label: 'Estudio',
+    ownHeader: true,
     render: (shell) => chat(shell, true),
   },
   chat: {
     label: 'Chat',
+    ownHeader: true,
     render: (shell) => chat(shell, false),
   },
   calendario: {
     label: 'Calendario',
-    render: ({ items, itemsLoaded, itemsError, status, profile, place, adjust, openPiece, refresh }) => (
+    ownHeader: true,
+    render: ({ items, itemsLoaded, itemsError, status, profile, profiles, place, adjust, go, openPiece, refresh, chooseProfile, onMenu, tasks }) => (
       <Calendar
         items={items}
         loaded={itemsLoaded}
@@ -162,15 +172,14 @@ export const VIEWS: Record<View, ViewSpec> = {
         onOpen={(item, owner) => openPiece({ item, profile: owner })}
         onCreate={(at, owner) => openPiece({ item: NEW_PIECE, profile: owner, at })}
         onChanged={refresh}
+        profiles={profiles}
+        onProfile={chooseProfile}
+        onReconnect={(owner) => go({ view: 'perfiles', profile: owner })}
+        onMenu={onMenu}
+        tasks={tasks}
         place={place}
         onPlace={adjust}
       />
-    ),
-  },
-  revision: {
-    label: 'Revisión',
-    render: ({ items, itemsLoaded, itemsError, refresh, status, openPiece }) => (
-      <Review items={items} loaded={itemsLoaded} error={itemsError} onRetry={refresh} timezone={status.timezone} onOpen={(item) => openPiece({ item })} />
     ),
   },
   aprendizajes: {

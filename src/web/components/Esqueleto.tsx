@@ -2,9 +2,9 @@ import './Esqueleto.css';
 
 /**
  * La forma de lo que viene: `filas` con miniatura, una `lista` de renglones, `tarjetas`, un `texto`, los `campos` de un
- * formulario, una `pieza` o un `chip` de la agenda.
+ * formulario o una `pieza`. El Calendario dibuja la suya, sobre su parrilla.
  */
-export type Forma = 'filas' | 'lista' | 'tarjetas' | 'texto' | 'campos' | 'pieza' | 'chip';
+export type Forma = 'filas' | 'lista' | 'tarjetas' | 'texto' | 'campos' | 'pieza';
 
 type Props = {
   /** Lo dice para quien no lo ve. */
@@ -16,7 +16,7 @@ type Props = {
 /** Esqueleto del kit: reserva la forma de lo que viene. */
 export const Esqueleto = ({ label, rows = 3, shape = 'filas' }: Props) => (
   <div className={`sq-esqueleto sq-esqueleto-${shape}`} role="status" aria-busy="true" aria-label={label}>
-    {shape === 'pieza' || shape === 'chip' ? (
+    {shape === 'pieza' ? (
       <i />
     ) : (
       Array.from({ length: rows }, (_, row) => (

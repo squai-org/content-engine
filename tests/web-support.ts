@@ -108,7 +108,7 @@ export async function openApp(
   await page.goto(`${url}/?vista=calendario`);
   await page.getByPlaceholder('Contraseña').fill('clave');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await page.getByRole('button', { name: /^Perfil:/ }).waitFor();
+  await page.getByRole('button', { name: 'Crear', exact: true }).waitFor();
   return { page, session, url, ctx };
 }
 

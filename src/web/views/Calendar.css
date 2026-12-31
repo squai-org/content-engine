@@ -1,42 +1,506 @@
-/* Lo que la semana añade a la parrilla: la agenda con huecos, pendientes y mover. */
-.grid.semana .day > .sq-agenda-accion {
-  flex-shrink: 0;
-  width: 100%;
-  justify-content: center;
-}
-
-.sq-agenda-pendientes {
+/* El Calendario: una cabecera, lo que espera, y la parrilla. Todo lo de debajo de la cabecera se desplaza junto. */
+.sq-agenda {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--espacio-4) var(--espacio-8);
-  padding: 0 var(--espacio-8) var(--espacio-8);
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
-.sq-agenda-pendientes > span,
-.sq-agenda-nota {
+.sq-agenda-cabecera {
+  display: grid;
+  flex: none;
+  gap: var(--espacio-4);
+  padding: var(--espacio-12) var(--espacio-16) var(--espacio-8) var(--espacio-24);
+}
+
+.sq-agenda-linea {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-4);
+  min-width: 0;
+}
+
+.sq-agenda-linea > h1 {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 var(--espacio-4) 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sq-agenda-linea > .sq-segmentado {
+  flex: none;
+  margin-right: var(--espacio-4);
+}
+
+/* Si falta sitio, el filtro se corta antes que el título. */
+.sq-agenda-linea > .sq-menu-acciones {
+  flex: 0 100 auto;
+  min-width: 0;
+}
+
+.sq-agenda-crear .sq-boton > svg:only-child {
+  margin-left: 0;
+}
+
+.sq-agenda-linea > .sq-boton,
+.sq-agenda-linea > .sq-menu-acciones:has(.sq-agenda-crear) {
+  flex: none;
+}
+
+.sq-agenda-linea .sq-selector {
+  max-width: 220px;
+}
+
+.sq-agenda-linea > .sq-menu-acciones:last-child:not(:first-child) {
+  margin-left: var(--espacio-4);
+}
+
+.sq-agenda-hueco {
+  flex: 1;
+}
+
+/* En la segunda línea, Producción queda al final. */
+.sq-agenda-controles > .sq-boton-neutro {
+  margin-left: auto;
+}
+
+.sq-agenda-cuerpo {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 var(--espacio-16) var(--espacio-16);
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--relleno-1) transparent;
+}
+
+.sq-agenda-avisos {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-8);
+}
+
+.sq-agenda-avisos:not(:empty) {
+  padding-bottom: var(--espacio-8);
+}
+
+.sq-agenda-subida {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-8);
+  padding: 0 var(--espacio-8);
   color: var(--texto-2);
 }
 
-.sq-agenda-nota {
-  margin: 0;
-  padding: 0 var(--espacio-8) var(--espacio-8);
+/* Las que no tienen fecha: se arrastran a un día. */
+.sq-agenda-sin-fecha {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--espacio-4);
+  padding: 0 0 var(--espacio-8) var(--espacio-8);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-/* En una ventana estrecha la semana es una lista de días. */
-@media (max-width: 900px) {
-  .sq-agenda-semana .weekdays {
+.sq-agenda-sin-fecha > h2 {
+  flex: none;
+  margin-right: var(--espacio-8);
+}
+
+.sq-agenda-sin-fecha > h2 > span {
+  color: var(--texto-2);
+  font-weight: 400;
+}
+
+.sq-agenda-sin-fecha > .sq-pieza {
+  flex: none;
+  align-items: center;
+  max-width: 240px;
+  padding: var(--espacio-4) var(--espacio-12) var(--espacio-4) var(--espacio-4);
+  border-radius: var(--radio-12);
+}
+
+.sq-agenda-sin-fecha > .sq-pieza:hover:not(:focus-visible) {
+  background: var(--relleno-3);
+}
+
+.sq-agenda-sin-fecha .sq-cuadro {
+  width: 32px;
+  height: 40px;
+}
+
+.sq-agenda-sin-fecha .sq-pieza-titulo {
+  max-height: 32px;
+  -webkit-line-clamp: 2;
+}
+
+/* La parrilla. */
+.sq-agenda-dias,
+.sq-agenda-mes,
+.sq-agenda-semana {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--espacio-4);
+}
+
+.sq-agenda-dias {
+  flex: none;
+  padding-bottom: var(--espacio-4);
+  color: var(--texto-2);
+}
+
+.sq-agenda-dias > span {
+  padding-left: var(--espacio-8);
+}
+
+.sq-agenda-mes {
+  flex: 1 0 auto;
+  grid-auto-rows: minmax(132px, 1fr);
+}
+
+.sq-dia,
+.sq-columna {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--radio-12);
+  background: var(--relleno-3);
+}
+
+.sq-dia {
+  gap: var(--espacio-4);
+  padding: var(--espacio-4) var(--espacio-8) var(--espacio-8);
+  container: sq-dia / size;
+}
+
+.sq-dia[data-fuera] {
+  background: none;
+}
+
+.sq-dia[data-fuera] .sq-dia-numero {
+  color: var(--texto-3);
+}
+
+:is(.sq-dia, .sq-columna)[data-suelta] {
+  background: var(--acento-tonal);
+}
+
+.sq-dia-titulo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 24px;
+  color: var(--texto-2);
+  font: 400 14px/20px var(--font-texto);
+}
+
+.sq-dia-numero {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 var(--espacio-4);
+  border-radius: var(--radio-capsula);
+  color: var(--texto-1);
+  font: 400 14px/20px var(--font-texto);
+  font-variant-numeric: tabular-nums;
+}
+
+.sq-dia > .sq-dia-titulo > .sq-dia-numero {
+  margin-left: calc(-1 * var(--espacio-4));
+}
+
+.sq-dia .sq-dia-numero[aria-current],
+.sq-columna .sq-dia-numero[aria-current] {
+  background: var(--acento-tonal);
+  color: var(--acento-texto);
+  font-weight: 600;
+}
+
+.sq-dia-crear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 calc(-1 * var(--espacio-4)) 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-2);
+}
+
+.sq-dia-crear:hover:not(:focus-visible) {
+  background: var(--relleno-2);
+}
+
+.sq-dia-mas ~ .sq-dia-crear {
+  margin-left: 0;
+}
+
+/* Crear en un día aparece al pasar por él, o siempre donde no hay cursor. */
+@media (hover: hover) {
+  :is(.sq-dia, .sq-columna):not(:hover) .sq-dia-crear:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+
+.sq-dia-piezas {
+  display: flex;
+  flex: 1;
+  gap: var(--espacio-4);
+  min-height: 0;
+}
+
+/* Sola usa la celda entera; con otra, cada una la mitad. Debajo siempre queda su hora. */
+.sq-dia-piezas .sq-cuadro {
+  width: auto;
+  height: min(100cqh - 47px, (100cqw - 4px) * 0.625, 150px);
+  aspect-ratio: 4 / 5;
+}
+
+.sq-dia-piezas:not([data-sola]) > .sq-pieza {
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sq-dia-piezas:not([data-sola]) .sq-pieza-titulo {
+  display: none;
+}
+
+.sq-dia-piezas[data-sola] > .sq-pieza {
+  flex: 1;
+}
+
+.sq-dia-piezas[data-sola] .sq-cuadro {
+  height: min(100cqh - 47px, 100cqw * 1.25, 150px);
+}
+
+/* Donde el título ya no se lee, la hora va debajo de la imagen. */
+@container sq-dia (max-width: 125px) {
+  .sq-dia-piezas[data-sola] > .sq-pieza {
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .sq-dia-piezas[data-sola] .sq-pieza-titulo {
     display: none;
   }
+}
 
-  .grid.semana {
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: max-content;
-    overflow-y: auto;
+/* Dos horas seguidas ya no caben: quedan sus estados. */
+@container sq-dia (max-width: 103px) {
+  .sq-dia-piezas:not([data-sola]) time {
+    display: none;
+  }
+}
+
+/* La semana. */
+.sq-agenda-semana {
+  flex: 1 0 auto;
+}
+
+.sq-columna {
+  gap: var(--espacio-12);
+  padding: var(--espacio-4) var(--espacio-8) var(--espacio-12);
+  container: sq-columna / inline-size;
+}
+
+.sq-hueco {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--espacio-4);
+  width: 100%;
+  height: 36px;
+  padding: 0 var(--espacio-8);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radio-12);
+  background: var(--acento-tonal);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--acento-texto);
+  white-space: nowrap;
+}
+
+.sq-hueco > svg {
+  flex: none;
+}
+
+@container sq-columna (max-width: 115px) {
+  .sq-hueco-libre {
+    display: none;
+  }
+}
+
+/* Lo que se ve mientras cargan las piezas, con su forma. */
+.sq-dia-piezas,
+.sq-agenda-espera {
+  width: 100%;
+}
+
+.sq-agenda-mes .sq-agenda-espera > i {
+  width: auto;
+  height: min(100cqh - 47px, (100cqw - 4px) * 0.625, 150px);
+  aspect-ratio: 4 / 5;
+  justify-self: start;
+  border-radius: var(--radio-8);
+}
+
+.sq-agenda-semana .sq-agenda-espera > i:first-child {
+  height: auto;
+  aspect-ratio: 4 / 5;
+  border-radius: var(--radio-12);
+}
+
+.sq-agenda-semana .sq-agenda-espera > i:nth-child(2) {
+  width: 50%;
+}
+
+/* Sin piezas, el aviso va en medio de la parrilla: los días siguen a la vista para crear en ellos. */
+.sq-agenda-vacia {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(320px, 100% - 32px);
+  translate: -50% -50%;
+  border-radius: var(--radio-28);
+  background: var(--material-ventana);
+  -webkit-backdrop-filter: blur(var(--desenfoque-material));
+  backdrop-filter: blur(var(--desenfoque-material));
+}
+
+/* Sin ancho para siete columnas con piezas: el mes sirve para elegir un día, y la semana es una lista. */
+.sq-agenda-compacta > .sq-agenda-cabecera {
+  padding: var(--espacio-12) var(--espacio-12) var(--espacio-8);
+}
+
+.sq-agenda-compacta > .sq-agenda-cabecera h1 {
+  margin-left: var(--espacio-4);
+}
+
+.sq-agenda-compacta > .sq-agenda-cuerpo {
+  padding: 0 var(--espacio-8) var(--espacio-16);
+}
+
+.sq-agenda-compacta .sq-agenda-dias > span {
+  padding: 0;
+  text-align: center;
+}
+
+.sq-agenda-compacta :is(.sq-agenda-dias, .sq-agenda-mes) {
+  gap: var(--espacio-2);
+}
+
+.sq-agenda-compacta .sq-agenda-mes {
+  flex: none;
+  grid-auto-rows: 74px;
+}
+
+.sq-agenda-compacta .sq-dia {
+  position: relative;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--espacio-2);
+  width: 100%;
+  height: 100%;
+  padding: var(--espacio-2);
+  border: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  container: none;
+}
+
+.sq-agenda-compacta .sq-dia[aria-pressed='true']:not(:focus-visible) {
+  background: var(--acento-tonal);
+}
+
+.sq-agenda-compacta .sq-dia:focus-visible .sq-dia-numero {
+  background: none;
+  color: inherit;
+}
+
+.sq-agenda-compacta .sq-dia > .sq-cuadro,
+.sq-agenda-compacta .sq-agenda-mes .sq-agenda-espera > i {
+  width: 35px;
+  height: 44px;
+  aspect-ratio: auto;
+  justify-self: center;
+}
+
+.sq-dia-otras {
+  position: absolute;
+  top: var(--espacio-4);
+  right: var(--espacio-4);
+  color: var(--texto-2);
+}
+
+.sq-agenda-dia {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: var(--espacio-16);
+}
+
+.sq-agenda-dia-titulo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  padding: 0 var(--espacio-8);
+}
+
+.sq-agenda-dia-titulo > h2::first-letter {
+  text-transform: uppercase;
+}
+
+.sq-agenda-dia-titulo > .sq-dia-crear {
+  width: 32px;
+  height: 32px;
+  margin-right: 0;
+}
+
+.sq-agenda-dia > :is(p, .sq-agenda-espera) {
+  padding: var(--espacio-8);
+  color: var(--texto-2);
+}
+
+.sq-agenda-huecos {
+  display: grid;
+  gap: var(--espacio-4);
+  padding: var(--espacio-4) var(--espacio-8);
+}
+
+.sq-agenda-compacta .sq-agenda-vacia {
+  position: static;
+  width: 100%;
+  translate: none;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (pointer: coarse) {
+  .sq-agenda-dia-titulo > .sq-dia-crear,
+  .sq-hueco {
+    height: 44px;
   }
 
-  .grid.semana .day {
-    overflow: visible;
-    min-height: max-content;
+  .sq-agenda-dia-titulo > .sq-dia-crear {
+    width: 44px;
   }
 }

@@ -16,7 +16,8 @@ test('una pieza se crea con solo el tema, y corregirla conserva lo que ya no se 
   const form = page.getByRole('dialog', { name: 'Nueva idea' });
   const create = async (title: string) => {
     await page.goto(`${url}/?vista=calendario`);
-    await page.getByRole('button', { name: 'Nueva idea' }).click();
+    await page.getByRole('button', { name: 'Crear', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Nueva idea' }).click();
     await form.getByRole('textbox', { name: 'Idea', exact: true }).fill(title);
     await step('solo pide el tema, el mensaje y la fecha', ['Idea', 'Mensaje', 'Se publica el'], async () => form.getByRole('textbox').evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).labels?.[0]?.textContent ?? field.getAttribute('aria-label') ?? '')));
     const [response] = await Promise.all([
@@ -42,8 +43,8 @@ test('una pieza se crea con solo el tema, y corregirla conserva lo que ya no se 
 
   ctx.store.updateItem(id, { hook: 'Una bodega que se cuenta sola' });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${url}/?vista=revision`);
-  await page.locator('button.card', { hasText: 'La bodega' }).click();
+  await page.goto(`${url}/?vista=calendario`);
+  await page.getByRole('region', { name: 'Sin fecha' }).getByRole('button', { name: /^La bodega\./ }).click();
   const message = page.getByRole('dialog', { name: 'La bodega' }).getByRole('textbox', { name: 'Mensaje', exact: true });
   await message.fill('Nadie cuenta dos veces.');
   await message.blur();

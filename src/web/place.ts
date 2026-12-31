@@ -5,7 +5,6 @@ const VIEW_IDS = [
   'principal',
   'chat',
   'calendario',
-  'revision',
   'aprendizajes',
   'analitica',
   'perfiles',
@@ -19,6 +18,9 @@ export type View = (typeof VIEW_IDS)[number];
 /** Lo que va en el lugar del id de una pieza mientras se escribe una idea nueva. */
 export const NEW_PIECE = 'nueva';
 
+/** Lo que va en el lugar del id de un trabajo cuando se mira la lista de Producción entera. */
+export const LIST = 'lista';
+
 /** Dónde está el usuario. Es lo que guarda la URL: recargar, compartir el enlace o volver atrás llevan al mismo sitio. */
 export type Place = {
   view: View;
@@ -29,7 +31,7 @@ export type Place = {
   message?: number;
   /** La pieza abierta en el centro, en el lugar de la vista, o `NEW_PIECE`. */
   piece?: string;
-  /** El trabajo que se mira en Producción, el panel de la derecha: su id, o `lista`. */
+  /** El trabajo que se mira en Producción, el panel de la derecha: su id, o `LIST`. */
   work?: string;
   /** El día consultado en el Calendario (YYYY-MM-DD), y si se mira por semana en vez de por mes. */
   day?: string;
@@ -52,12 +54,15 @@ const isDay = (value: string) => {
 
 export function parsePlace(search: string): Place {
   const params = new URLSearchParams(search);
-  const asked = params.get('vista') === 'cola' ? 'servidor' : params.get('vista'); // La Cola tuvo su vista: sus ejecuciones están en Servidor.
+  const linked = params.get('vista');
+  // Dos vistas que ya no están: las ejecuciones de la Cola se ven en Servidor, y lo que listaba Revisión, en Producción.
+  const reviewing = linked === 'revision';
+  const asked = linked === 'cola' ? 'servidor' : linked;
   // De vuelta de conectar una cuenta, el servidor manda `?conexion=...&profile=...`.
   if (params.has('conexion')) return { view: 'perfiles', profile: id(params.get('profile')) ?? SQUAI.id, thread: undefined };
   const message = Number(params.get('mensaje'));
   const piece = id(params.get('pieza'));
-  const work = id(params.get('trabajo'));
+  const work = id(params.get('trabajo')) ?? (reviewing ? LIST : undefined);
   const day = params.get('dia') ?? '';
   return settled({
     view: VIEW_IDS.find((view) => view === asked) ?? 'principal',

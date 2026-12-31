@@ -1,4 +1,3 @@
-import { appBase } from './api.ts';
 import {
   type ReactNode,
   useEffect,
@@ -6,7 +5,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { isVideo, isVideoFormat, type ItemView } from './api.ts';
 
 const ICONS: Record<string, string> = {
   home: 'M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z',
@@ -119,22 +117,6 @@ export function Segmented<T extends string>({
         </button>
       ))}
     </div>
-  );
-}
-
-export function Thumb({ item, className = 'thumb' }: { item: ItemView; className?: string }) {
-  const [asset] = item.assets;
-  if (!asset) {
-    return (
-      <span className={`${className} blank`}>
-        <Icon name={isVideoFormat(item.format) ? 'video' : 'image'} size={14} />
-      </span>
-    );
-  }
-  return isVideo(asset) ? (
-    <video className={className} src={`${appBase}media/${asset}#t=2.5`} muted preload="metadata" />
-  ) : (
-    <img className={className} src={`${appBase}media/${asset}`} alt="" loading="lazy" />
   );
 }
 

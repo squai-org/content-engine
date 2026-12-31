@@ -19,8 +19,6 @@ type Props = {
   size: Tamano;
   status: AppStatus;
   profiles: Profile[] | null;
-  /** Cuántas piezas están en revisión. */
-  review: number;
   /** Abre una vista en el centro. */
   onView: (view: View) => void;
   onClose: () => void;
@@ -60,7 +58,7 @@ function Apariencia() {
 }
 
 /** Los ajustes de la app (`VentanaAjustes` del kit): se elige a la izquierda y se ve a la derecha. Lo que necesita más sitio se abre en el centro. */
-export function Ajustes({ size, status, profiles, review, onView, onClose }: Props) {
+export function Ajustes({ size, status, profiles, onView, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const phone = size === 'telefono';
   /** En el teléfono se ve primero la lista. */
@@ -83,7 +81,6 @@ export function Ajustes({ size, status, profiles, review, onView, onClose }: Pro
         </>
       ),
     },
-    { name: 'Revisión', view: 'revision', body: <Dato name="Piezas en revisión">{review}</Dato> },
     { name: 'Aprendizajes', view: 'aprendizajes', body: <p className="cuerpo">Lo que se aprendió de tus correcciones y de los resultados, para aceptarlo o quitarlo.</p> },
     { name: 'Analítica', view: 'analitica', body: <p className="cuerpo">Las cifras de lo publicado en cada cuenta.</p> },
     { name: 'Automatización', view: 'automatizacion', body: <p className="cuerpo">Lo que se hace solo cuando cambia una pieza o llega un día de la semana.</p> },

@@ -14,7 +14,6 @@ export type {
   ChannelOption,
   FileVersion,
   Format,
-  GridFilter,
   Hook,
   InsightsView,
   ItemChannel,

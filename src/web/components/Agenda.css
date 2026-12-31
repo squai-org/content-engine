@@ -1,0 +1,163 @@
+/* Una pieza en la parrilla. Lo que se pulsa es la pieza entera, sin forma de botón. */
+.sq-pieza {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--espacio-8);
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-8);
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-1);
+  font: 400 12px/16px var(--font-texto);
+  text-align: left;
+  white-space: normal;
+  touch-action: manipulation;
+}
+
+.sq-pieza[draggable='true'] {
+  cursor: grab;
+}
+
+.sq-pieza[draggable='true']:active {
+  cursor: grabbing;
+}
+
+.sq-pieza:hover > .sq-cuadro {
+  filter: brightness(1.08);
+}
+
+.sq-pieza-datos {
+  display: grid;
+  flex: 1;
+  gap: var(--espacio-2);
+  min-width: 0;
+}
+
+.sq-pieza-hora,
+.sq-pieza-destino {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-4);
+  min-width: 0;
+  color: var(--texto-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sq-pieza-titulo {
+  display: -webkit-box;
+  max-height: 48px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.sq-pieza:focus-visible :is(.sq-pieza-hora, .sq-pieza-destino) {
+  color: inherit;
+}
+
+/* En la columna de un día, de una semana. */
+.sq-tarjeta-dia {
+  position: relative;
+}
+
+.sq-pieza-grande {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
+.sq-pieza-grande > .sq-cuadro {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  border-radius: var(--radio-12);
+}
+
+/* Sin imagen no hay nada que ver en grande. */
+.sq-pieza-grande > .sq-cuadro-sin {
+  height: 72px;
+  aspect-ratio: auto;
+}
+
+.sq-pieza-grande > .sq-pieza-titulo {
+  max-height: 60px;
+}
+
+.sq-pieza-destino {
+  flex-wrap: wrap;
+}
+
+.sq-tarjeta-dia > .sq-icono-boton {
+  position: absolute;
+  top: var(--espacio-4);
+  right: var(--espacio-4);
+  background: var(--fondo-base);
+  color: var(--texto-1);
+  opacity: 0;
+}
+
+.sq-tarjeta-dia > .sq-icono-boton:focus-visible {
+  background: var(--texto-1);
+  color: var(--fondo-base);
+}
+
+:is(.sq-tarjeta-dia:hover > .sq-icono-boton, .sq-tarjeta-dia > .sq-icono-boton:focus-visible) {
+  opacity: 1;
+}
+
+/* Las que no caben en su celda. Es texto: un botón ocuparía el sitio de una pieza. */
+.sq-dia-mas {
+  height: 24px;
+  margin-left: auto;
+  padding: 0 var(--espacio-4);
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-2);
+}
+
+.sq-dia-mas:hover {
+  color: var(--texto-1);
+  text-decoration: underline;
+}
+
+.sq-dia-entero {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: var(--espacio-8);
+  border: 0;
+  border-radius: var(--radio-16);
+  background: var(--vidrio);
+  -webkit-backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+  backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+  color: var(--texto-1);
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+
+.sq-dia-entero > h2 {
+  margin: 0;
+  padding: var(--espacio-4) var(--espacio-8) var(--espacio-8);
+}
+
+.sq-dia-entero > h2::first-letter {
+  text-transform: uppercase;
+}
+
+@media (hover: none) {
+  .sq-tarjeta-dia > .sq-icono-boton {
+    opacity: 1;
+  }
+}

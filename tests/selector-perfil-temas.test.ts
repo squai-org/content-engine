@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
-import { capture, openApp as open, options, step } from './web-support.ts';
+import { capture, openApp, options, step } from './web-support.ts';
+
+/** La app en Estudio, donde el perfil activo se ve y se cambia arriba. */
+async function open(...how: Parameters<typeof openApp>) {
+  const app = await openApp(...how);
+  await app.page.goto(app.url);
+  await app.page.getByRole('button', { name: /^Perfil:/ }).waitFor();
+  return app;
+}
 
 const trigger = (page: Page, label: 'Perfil') => page.getByRole('button', { name: new RegExp(`^${label}:`) });
 const chosen = (page: Page, label: 'Perfil') => async () => trigger(page, label).getAttribute('aria-label');
@@ -238,7 +246,9 @@ test('una pieza nueva propone el perfil activo, y cambiar el tema no toca el bor
   ctx.store.saveChannel('ana-ruiz', 'instagram', { accountId: '9', username: 'ana', avatar: '', token: 't', expiresAt: Date.parse('2099-01-01') });
   await trigger(page, 'Perfil').click();
   await page.getByRole('option', { name: 'Ana Ruiz' }).click();
-  await page.getByRole('button', { name: 'Nueva idea' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Calendario' }).click();
+  await page.getByRole('button', { name: 'Crear', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Nueva idea' }).click();
   await page.getByRole('dialog').getByRole('textbox').first().fill('Mi borrador');
   await step('el dueño propuesto es Ana, con su canal', 'true', async () => page.getByRole('dialog').getByRole('switch', { name: 'Ana Ruiz en Instagram' }).getAttribute('aria-checked'));
   await page.emulateMedia({ colorScheme: 'dark' });
