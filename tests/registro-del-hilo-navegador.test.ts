@@ -23,7 +23,7 @@ test('desde el registro se llega al mensaje y a la pieza con el teclado, tambié
       else conversations.open('squai', 'Estudio', asked, enqueue, id);
       const { message } = conversations.turn(job)!;
       for (const pieza of pieces) await propose(ctx, { profile_id: 'squai', conversation_id: id, message_id: message.id }, 'producir', { pieza });
-      conversations.answer(message, 'r'.repeat(3000), [], null);
+      conversations.answer(message, 'respuesta '.repeat(160), [], null);
       ctx.store.finishJob(job);
       clock.advance(1000);
     };

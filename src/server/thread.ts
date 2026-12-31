@@ -1,7 +1,7 @@
 /**
  * Lo que un hilo devuelve al coordinador cuando su sesión se pierde: los intercambios recientes que caben, cómo va lo que
  * encargó y, si no cabe entero, el registro de lo decidido. Nada de esto se guarda: sale cada vez de los mensajes, los
- * encargos y las propuestas, así que lo que se corrige o se retira deja de estar. Ver ADR 0034.
+ * encargos y las propuestas, así que lo que se corrige o se retira deja de estar. Ver ADR 0036.
  */
 import * as assignments from './assignments.ts';
 import { attachmentLabel, deliver, pointerOf, weightOf } from './attachments.ts';
