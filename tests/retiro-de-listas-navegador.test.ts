@@ -46,7 +46,7 @@ test('un perfil muestra su planificación y no sus listas, y cada cambio se guar
   await titles.fill('12');
   await titles.press('Enter');
   await step('Enter guarda', 12, async () => planning().recent_titles);
-  await step('y lo dice en su campo', true, () => main.locator('.sq-campo').filter({ has: titles }).getByText('Guardado').isVisible());
+  await step('y lo dice en su campo', true, () => main.locator('.sq-campo').filter({ has: page.getByRole('spinbutton', { name: 'Títulos recientes' }) }).getByText('Guardado').isVisible());
 
   // Un valor inválido se explica en su campo y no se guarda.
   await titles.fill('0');
@@ -193,7 +193,6 @@ test('dos marcas recorren alta, encargo, campaña, corrección, aprendizaje y re
     if (input.writable) writeSlides(input.writable, [slide]);
     return { ...proposal, slides: [slide], copies: copies('Contar a mano sale caro.', `${input.profile}/instagram`), rules: [], figures: [], revision: 'Lista.', no_se_pudo: '' };
   };
-  agents.productor = produced;
   const titles = (profile: string) => ctx.store.listItems().filter(({ profile_id }) => profile_id === profile).map(({ title }) => title).sort();
   const region = (name: string) => page.getByRole('region', { name }).last();
   const say = async (text: string, tool: string, args: Record<string, unknown>) => {
@@ -235,6 +234,7 @@ test('dos marcas recorren alta, encargo, campaña, corrección, aprendizaje y re
     await step(`${name}: solo tiene lo suyo`, [`Campaña de ${name}`, `Idea de ${name}`, `Publicada de ${name}`], async () => titles(id));
 
     // Corrección, confirmada en su tarjeta.
+    agents.productor = produced;
     const piece = ctx.store.listItems().find(({ title }) => title === `Idea de ${name}`)!;
     ctx.store.updateItem(piece.id, { service: 'Taller' });
     lifecycle.requestRun(ctx, 'produce', piece.id);
@@ -242,7 +242,8 @@ test('dos marcas recorren alta, encargo, campaña, corrección, aprendizaje y re
     lifecycle.approve(ctx, piece.id);
     await ctx.queue.work();
     assert.equal(ctx.store.getItem(piece.id)?.status, 'revision', ctx.store.getItem(piece.id)?.error ?? '');
-    agents.revisor = (input) => ({ ...produced(input), learning: `Nombra el barrio de ${name}.`, learning_scope: 'servicio' });
+    // Un ajuste pedido en el chat lo aplica quien la produjo.
+    agents.productor = (input) => ({ ...produced(input), learning: `Nombra el barrio de ${name}.`, learning_scope: 'servicio' });
     await say('Hazla más corta', 'proponer_ajuste', { pieza: piece.id, indicacion: 'Más corta', laminas: [], instantes: [], version: 0, guion: '' });
     await region(`Ajustar «Idea de ${name}»`).getByRole('button', { name: 'Ajustar la pieza' }).click();
     await step(`${name}: el ajuste se encola`, 'ajustes', async () => ctx.store.getItem(piece.id)!.status);
