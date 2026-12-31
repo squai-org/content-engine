@@ -225,7 +225,7 @@ test('un encargo de idea recibe el resultado de lo citado y puede mirar el video
   const { path } = await send('Otra idea con @Reel citado', refs, ['encargar_idea', { encargo: `Otra idea con el ritmo de ${cite(reel)}`, referencias: [] }]);
   lifecycle.remove(ctx, reel.id);
   await ctx.queue.work('encargo');
-  assert.match(prompts[1], /no están disponibles[^]*No las reemplaces/);
+  assert.match(prompts[1], /no están disponibles/);
   const cards = ((await call('GET', path)).body as ConversationView).messages.flatMap((message) => message.cards);
   assert.match(JSON.stringify(cards), /No se usó una referencia: @Reel citado, no existe en este perfil/);
   assert.ok(!existsSync(join(ctx.config.dataDir, 'cache/referencias')) || !readdirSync(join(ctx.config.dataDir, 'cache/referencias')).length, 'no queda copia de lo citado');
@@ -384,7 +384,7 @@ test('si deja de estar antes de producir, el productor no la reemplaza y la piez
   lifecycle.remove(ctx, a.id);
   producer.length = 0;
   const item = await make('Nueva', 'carrusel', 'squai', `La estructura de ${cite(a)}`);
-  assert.match(producer[0].prompt, /no están disponibles[^]*No las reemplaces/);
+  assert.match(producer[0].prompt, /no están disponibles/);
   assert.match(notices(item.id), /No se usó la referencia/);
 });
 

@@ -209,7 +209,7 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   await shot(page, '222-06-telefono-claro');
   await panel.getByRole('button', { name: 'Pedir un cambio' }).tap();
-  await step('tocar «Pedir un cambio» pone su chat encima, listo para escribir', [true, true], async () => [await side.isVisible(), await about.evaluate((node) => node === document.activeElement)]);
+  await step('tocar «Pedir un cambio» pone su chat encima, listo para escribir, y la pieza no se transparenta debajo', [true, true, false], async () => [await side.isVisible(), await about.evaluate((node) => node === document.activeElement), await image.isVisible()]);
 
   await step('todo quedó en una sola pieza: ni reel, ni story de video', [['story', 'foto', '']], async () => items().map(({ format, story_material, music_id }) => [format, story_material, music_id ?? '']));
   await step('y su archivo es una imagen', true, async () => piece().assets.length === 1 && /\.(?:jpe?g|png)$/.test(piece().assets[0]));
