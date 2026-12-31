@@ -620,6 +620,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(ROUTINES_SCHEMA);
   db.exec(CONNECTIONS_SCHEMA);
   db.exec(COPY_SCHEMA);
+  addColumn(db, 'copy_versions', 'figures', 'TEXT');
   db.exec(MEMORY_SCHEMA);
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
   const legacy = hasColumn(db, 'items', 'copy');
@@ -944,6 +945,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('DELETE FROM item_events WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM publications WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM copy_versions WHERE item_id = ?').run(id);
+      db.prepare('DELETE FROM copy_reports WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM piece_sessions WHERE item_id = ?').run(id);
       db.prepare(`UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE item_id = ? AND status = 'queued'`).run(
         now(),
@@ -1014,6 +1016,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     removePublication(itemId: string, profile: string, network: Network): void {
       db.prepare('DELETE FROM publications WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
       db.prepare('DELETE FROM copy_versions WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
+      db.prepare('DELETE FROM copy_reports WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
     },
 
     updatePublication(itemId: string, profile: string, network: Network, patch: PublicationPatch, publishedAccount?: string): Publication {
