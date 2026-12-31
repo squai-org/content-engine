@@ -6,8 +6,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import type { ItemChannel, ItemView } from '../src/server/domain.ts';
+import type { ConversationView, ItemChannel, ItemView } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import { nextStep } from '../src/web/envios.ts';
+import { joinCards, type PublicationCard, standing } from '../src/web/publicaciones.ts';
 import { JPG, scene as thread, to } from './archivo-terminado-escena.ts';
 import { linkedinAccount, login } from './support.ts';
 
@@ -34,6 +36,13 @@ async function scene(more: string[] = []) {
     assert.deepEqual(inThread, inDetail, 'el hilo y el detalle dicen lo mismo');
     return Object.fromEntries(inDetail.map(({ profile_id, network, status, permalink, reason, recovery }: ItemChannel) => [profile_id === 'squai' ? network : `${profile_id}/${network}`, { status, permalink, reason, recovery }]));
   };
+  /** Lo que muestra la única tarjeta de la publicación: en qué va y el botón con que se recupera. */
+  const card = async () => {
+    const { messages } = (await api('GET', `profiles/squai/conversations/${env.thread()}`)) as ConversationView;
+    const [shown, ...others] = [...joinCards(messages).values()].flat() as PublicationCard[];
+    assert.deepEqual([shown.type, others], ['publicacion', []]);
+    return [standing(shown, clock.current.toISOString()).badge[0], nextStep(shown.piece?.channels ?? [])?.label ?? null];
+  };
   const path = (network: string) => `items/${pieza}/publications/squai/${network}`;
   /** Qué recibió cada cuenta: sus bytes y su texto, una vez por envío. */
   const received = () => {
@@ -45,7 +54,7 @@ async function scene(more: string[] = []) {
     await tick();
   };
   return {
-    ...env, pieza, detail, seen, received, later, path,
+    ...env, pieza, detail, seen, card, received, later, path,
     retry: (network: string) => call('POST', `${path(network)}/retry`),
     check: (network: string) => call('POST', `${path(network)}/check`),
     outcome: (network: string, sent: boolean) => call('POST', `${path(network)}/outcome`, { sent }),
@@ -188,6 +197,29 @@ test('cancelar: se quita el destino que falló; el que pudo haber salido no se p
   assert.deepEqual(await seen(), { instagram: { ...OUT, permalink: INSTAGRAM } });
   assert.deepEqual(received(), { ...ONCE, linkedin: [] });
   assert.equal((await detail()).status, 'publicada');
+});
+
+test('la tarjeta del hilo dice en qué va el envío y ofrece un solo paso a la vez', async () => {
+  const { tick, card, retry, instagram, linkedin } = await scene();
+  assert.deepEqual(await card(), ['Programada', null]);
+  linkedin.revoked.push('squai');
+  instagram.failure = 'Instagram: la imagen no se pudo leer.';
+  await tick();
+  assert.deepEqual(await card(), ['Error', 'Reconectar LinkedIn']);
+  instagram.failure = null;
+  await retry('instagram');
+  await tick();
+  assert.deepEqual(await card(), ['Espera reconexión', 'Reconectar LinkedIn']);
+});
+
+test('lo que no se sabe si salió se dice así en la tarjeta, con cómo averiguarlo', async () => {
+  const { tick, card, check, linkedin } = await scene();
+  linkedin.cut.squai = 'no-salio';
+  linkedin.readable = false;
+  await tick();
+  assert.deepEqual(await card(), ['Por comprobar', 'Comprobar LinkedIn']);
+  await check('linkedin');
+  assert.deepEqual(await card(), ['Por comprobar', 'Indicar si salió en LinkedIn']);
 });
 
 test('un envío vencido no se reintenta: hay que programarlo otra vez', async () => {

@@ -6,6 +6,7 @@
  */
 import { type Card, type CardPublication, type ConversationView, NETWORK_LABEL, type Status, STATUS_LABEL } from './api.ts';
 import type { Tono } from './components/Insignia.tsx';
+import { deliveryBadge } from './envios.ts';
 
 export type Assignment = Extract<Card, { type: 'encargo' }>;
 export type Proposal = Extract<Card, { type: 'propuesta' }>;
@@ -142,7 +143,7 @@ export function standing({ piece, held, at, assignments, proposal }: Publication
     const broke = failed.some(({ status }) => status === 'fallido');
     return { step: 'reintentar', badge: broke ? ['Falló', 'error'] : ['Detenida', 'neutra'], lines: distinct(failed.flatMap(({ error }) => error ?? [])), over: failed };
   }
-  const ofPiece: Standing = { ...quiet, step: 'abrir', badge: held && piece.status === 'aprobada' ? ['Por aprobar', 'advertencia'] : [STATUS_LABEL[piece.status], OF_PIECE[piece.status] ?? 'neutra'] };
+  const ofPiece: Standing = { ...quiet, step: 'abrir', badge: held && piece.status === 'aprobada' ? ['Por aprobar', 'advertencia'] : (deliveryBadge(piece.status, piece.channels) ?? [STATUS_LABEL[piece.status], OF_PIECE[piece.status] ?? 'neutra']) };
   // Lo último fue escribir un texto y todavía no se puede confirmar: su nota dice qué falta.
   if (assignments.length) return { ...ofPiece, lines: distinct(assignments.flatMap(({ note }) => note || [])) };
   if (proposal?.status === 'propuesta') return { ...quiet, step: 'confirmar', badge: ['Por confirmar', 'advertencia'], lines: proposal.error ? [proposal.error] : [] };

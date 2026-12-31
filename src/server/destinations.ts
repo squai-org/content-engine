@@ -31,14 +31,14 @@ export function recoveryOf(ctx: Deps, item: Item, { status, submission, profile_
 }
 
 /** Por qué no salió y qué falta para que salga. */
-function reasonOf(ctx: Deps, { status, error, profile_id, network }: Publication, recovery: Recovery | null): string | null {
+function reasonOf(ctx: Deps, { status, error, submission, profile_id, network }: Publication, recovery: Recovery | null): string | null {
   const name = NETWORK_LABEL[network];
   const lines: Partial<Record<Publication['status'], string[]>> = {
     error: [error ?? ''],
-    'esperando-reconexion': [recovery ? 'La cuenta está desconectada. Sale al reconectarla.' : 'La cuenta ya está conectada: sale enseguida.'],
+    'esperando-reconexion': [recovery ? 'La cuenta está desconectada. Sale al reconectarla.' : 'La cuenta ya está conectada.'],
     'por-comprobar': [
       error ?? '',
-      recovery === 'comprobar' ? `Pudo haber salido: se comprueba en ${name} antes de reintentar.`
+      recovery === 'comprobar' ? (submission?.checks ? `Pudo haber salido y todavía no aparece. Se sigue comprobando en ${name}.` : `Pudo haber salido: se comprueba en ${name} antes de reintentar.`)
         : recovery === 'reconectar' ? 'Pudo haber salido. Para comprobarlo hay que reconectar la cuenta.'
           : `Pudo haber salido y aquí no se puede comprobar. Mírala en la cuenta de ${name}.`,
     ],
