@@ -2352,6 +2352,11 @@ export type Assignment = {
 /** Una acción con consecuencias que el coordinador prepara y solo corre si la persona la confirma. */
 /** Una skill que se puede instalar desde el chat: documentos de texto, con su SKILL.md primero. */
 export type SkillPackage = { name: string; description: string; files: { path: string; text: string }[] };
+/**
+ * Lo que trae la skill de una tarjeta, para leerlo en el centro. Si cambia una instalada, `before` es cómo está cada archivo
+ * ahora: null si es nuevo. `text` es null en uno que se quita.
+ */
+export type SkillContents = { name: string; description: string; files: { path: string; text: string | null; before?: string | null }[] };
 
 /** Algo que la persona elige en la tarjeta antes de confirmar; `value` es lo que llega elegido. */
 export type Choices = { label: string; value: string; options: { value: string; label: string }[] };
