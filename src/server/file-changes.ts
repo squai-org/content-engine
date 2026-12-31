@@ -13,12 +13,14 @@ import { contentProblem, isNoteName, MAX_NOTES } from './memory-notes.ts';
 import { designProblem, formatsOf, sampleLinks, sheetOf, templateId } from './plantillas.ts';
 import type { ActionKind } from './proposals.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
-import { fileTitle } from './routes/library.ts';
-import { agentSettings, definitionProblem, type File, fileKey, isKind, MANIFEST, manifestProblem, READ_ONLY, savedText, templateMeta } from './workspace.ts';
+import { aboutComponent, fileTitle, isOwnBase } from './routes/library.ts';
+import { agentSettings, definitionProblem, type File, fileKey, isKind, MANIFEST, manifestProblem, READ_ONLY, RESEARCH_INDEX, RETIRABLE, savedText, templateMeta } from './workspace.ts';
 
-/** Un cambio: volver a la versión `restaurar`, quitar la nota (`borrar`) o poner `instruccion` donde estaba `anterior` o al final de `seccion`. */
+/** Un cambio: volver a la versión `restaurar`, quitar el archivo (`borrar`) o poner `instruccion` donde estaba `anterior` o al final de `seccion`. */
 type Edit = File & { seccion: string; anterior: string; instruccion: string; restaurar: number | null; borrar?: boolean };
 type Payload = { profile: string; scope: string; edits: Edit[] };
+/** Lo que guardó un cambio confirmado: por archivo, la versión que dejó y la que había (null si no existía). */
+type Undo = { profile: string; files: (File & { saved: number; before: number | null })[] };
 
 const unix = (content: string) => content.replaceAll('\r\n', '\n');
 const text = (value: unknown) => (typeof value === 'string' ? unix(value).trim() : '');
@@ -37,6 +39,9 @@ function fileOf(id: unknown): File {
   return { kind, name, ...(view === 'retirado' && { own: true }) };
 }
 
+/** Lo que se puede quitar de un perfil. El índice del research lo arma el servidor. */
+const retirable = ({ kind, name }: File) => RETIRABLE.includes(kind) && !isOwnBase(kind, name) && !isBrandFile(kind, name) && !(kind === 'research' && name === RESEARCH_INDEX);
+
 function readEdit(value: unknown): Edit {
   const { archivo, seccion, anterior, instruccion, restaurar, borrar } = (value ?? {}) as Record<string, unknown>;
   const edit = { ...fileOf(archivo), seccion: text(seccion), anterior: text(anterior), instruccion: text(instruccion), restaurar: Number(restaurar) || null, ...(borrar === true && { borrar }) };
@@ -45,7 +50,7 @@ function readEdit(value: unknown): Edit {
   if (readOnly) throw new InputError(readOnly, 403);
   if (edit.kind === 'memoria' && !isNoteName(edit.name)) throw new InputError('Ese id no es de una nota: una nota es `memoria/<tema>.md`, en minúsculas y con guiones.');
   if (edit.borrar) {
-    if (edit.kind !== 'memoria' && edit.kind !== 'componentes') throw new InputError('Solo se borran las notas de la memoria y se retiran componentes. Lo demás se cambia o se restaura.');
+    if (edit.kind !== 'memoria' && !retirable(edit)) throw new InputError('Se borran las notas de la memoria, y se retiran los documentos que se agregaron al perfil, sus fichas, research, plantillas y componentes. Lo demás se cambia o se restaura.');
     if (edit.anterior || edit.instruccion || edit.restaurar) throw new InputError('Borra el archivo o cambia su texto: son dos cambios distintos.');
     return edit;
   }
@@ -129,8 +134,9 @@ function draft(ctx: Context, profile: string, edits: Edit[]): Change[] {
   return changes;
 }
 
-/** Un archivo que no existe solo se crea entre los documentos del perfil: un agente o una skill no se dan de alta así. */
+/** Un archivo que no existe se recupera de su historial o se crea entre los documentos del perfil: un agente o una skill no se dan de alta así. */
 function creatable(ctx: Context, profile: string, edit: Edit): void {
+  if (edit.restaurar && filesOf(ctx, profile, edit).versions(edit.kind, edit.name).length) return;
   if (edit.kind === 'especialistas') throw new InputError('Ese especialista no existe en este perfil. Uno nuevo se da de alta con `proponer_especialista`.', 404);
   if (edit.anterior || edit.borrar || filesOf(ctx, profile, edit).scope(edit.kind, edit.name) === 'general') throw new InputError(`No existe «${titleOf(edit)}» en este perfil.`, 404);
   if (edit.kind === 'memoria' && filesOf(ctx, profile).list('memoria').length >= MAX_NOTES) throw new InputError(`La memoria ya tiene ${MAX_NOTES} notas: suma esto a una de ellas o borra otra.`);
@@ -182,8 +188,6 @@ export function fragments(before: string, after: string): [before: string, after
 const isTemplate = ({ kind, name, after }: Change) => kind === 'templates' && name.endsWith('.html') && formatsOf(after).length > 0;
 
 const isComponent = ({ kind }: File) => kind === 'componentes';
-/** La descripción de un componente: el comentario de su cabecera. */
-const aboutComponent = (content: string) => /<!--([\s\S]*?)-->/.exec(content)?.[1].trim() ?? '';
 
 /** De un componente, de dónde viene y qué número de versión quedará. Su código no se muestra: se ve en la vista previa. */
 function componentText(ctx: Context, profile: string, change: Change): string[] {
@@ -228,6 +232,7 @@ function changesText(ctx: Context, { profile, scope }: Payload, changes: Change[
       const back = restaurar ? [`Vuelve a la versión ${restaurar}.`] : [];
       return [title, ...back, ...componentText(ctx, profile, change)];
     }
+    if (borrar && kind !== 'memoria') return [title, 'Deja de usarse. Se conserva en el historial y se puede recuperar.'];
     if (borrar) return [title, ...pair(before ?? '', '')];
     if (!restaurar) return [title, ...edits.flatMap(({ anterior, instruccion, seccion }) => pair(anterior, instruccion, seccion))];
     const at = versions(kind, name).find(({ id }) => id === restaurar)?.at;
@@ -261,6 +266,20 @@ function reach(name: string, changes: Change[], general: File[]): string[] {
   return [`Afecta a todos los perfiles, no solo a ${name}${which}. Se aplicará desde el siguiente encargo de cada uno.`, keptText(changes)];
 }
 
+/** El índice del research nombra los que hay: se rehace si cambió alguno. */
+function indexResearch(ctx: Context, profile: string, files: File[]): void {
+  if (files.some(({ kind }) => kind === 'research')) ctx.workspace.profile(profile).writeResearchIndex('chat');
+}
+
+/** Con qué se vuelve a lo que había antes de un cambio ya guardado; null si el historial no conserva esas versiones. */
+function undoOf(ctx: Context, profile: string, changes: (Change & { own: boolean })[]): Undo | null {
+  const files = changes.flatMap(({ kind, name, own, before }) => {
+    const [saved, previous] = filesOf(ctx, profile, { kind, name, own }).versions(kind, name);
+    return saved && (before === null || previous) ? [{ kind, name, own, saved: saved.id, before: before === null ? null : previous.id }] : [];
+  });
+  return files.length === changes.length ? { profile, files } : null;
+}
+
 /** Cambiar o restaurar archivos. Rige desde el siguiente encargo; lo que ya está en marcha conserva sus insumos. */
 export const changeFiles: ActionKind<Payload> = {
   prepare(ctx, profile, { alcance, conflicto, cambios }) {
@@ -278,7 +297,7 @@ export const changeFiles: ActionKind<Payload> = {
     const template = changes.length === 1 && isTemplate(first) ? templateId(first.name) : null;
     const what = template ? `la plantilla «${sheetOf(template, first.before ?? first.after).name}»` : files.length > 2 ? `${files.length} archivos` : listed(files);
     const erased = payload.edits.every(({ borrar }) => borrar);
-    const retired = erased && changes.every(isComponent);
+    const retired = erased && !ofMemory(changes);
     const components = changes.filter(isComponent).map((change) => {
       const { kind, name, before, after, edits: [{ borrar }] } = change;
       return {
@@ -315,12 +334,41 @@ export const changeFiles: ActionKind<Payload> = {
     }
     const general = generalOf(ctx, profile, changes).length > 0;
     lifecycle.keepInputs(ctx, general ? null : profile);
+    // Un componente propio que se retira deja a la vista el General de su nombre: su historial se busca en su carpeta.
+    const saved = changes.map((change) => ({ ...change, own: change.kind === 'componentes' && filesOf(ctx, profile, change).scope(change.kind, change.name) === 'perfil' }));
     for (const change of changes) {
       const { kind, name, after, edits: [{ restaurar, borrar }] } = change;
       const files = filesOf(ctx, profile, change);
       if (borrar) files.retire(kind, name, 'chat');
       else files.write(kind, name, after, restaurar ? 'restauracion' : 'chat');
     }
-    return `${done}\nYa rige para ${general ? 'todos los perfiles' : nameOf(ctx, profile)} desde el siguiente encargo.`;
+    indexResearch(ctx, profile, changes);
+    return {
+      outcome: `${done}\nYa rige para ${general ? 'todos los perfiles' : nameOf(ctx, profile)} desde el siguiente encargo.`,
+      undo: undoOf(ctx, profile, saved.filter(({ before, after }) => before !== after)),
+    };
+  },
+  undo(ctx, undo) {
+    const { profile, files } = undo as Undo;
+    const all = files.map((file) => ({ ...file, at: filesOf(ctx, profile, file) }));
+    // Se comprueban todos antes de tocar ninguno.
+    const back = all.map(({ at, saved, before, ...file }) => {
+      const { kind, name } = file;
+      const [last] = at.versions(kind, name);
+      const kept = at.version(kind, name, saved);
+      const now = last?.deleted && file.own ? null : at.read(kind, name);
+      // Se compara el texto, no el número: al deshacer lo último, lo de antes vuelve a ser lo que este cambio dejó.
+      if (!kept || now !== (kept.deleted ? null : kept.content)) throw new InputError(`${titleOf(file)} cambió después. Deshaz primero lo último que cambió, o pide en el chat la versión que quieres.`, 409);
+      const content = before === null ? null : savedText(at, file, before);
+      if (content !== null) at.check(kind, name, content);
+      return { at, kind, name, content };
+    });
+    lifecycle.keepInputs(ctx, generalOf(ctx, profile, files).length ? null : profile);
+    for (const { at, kind, name, content } of back) {
+      if (content === null) at.retire(kind, name, 'restauracion');
+      else at.write(kind, name, content, 'restauracion');
+    }
+    indexResearch(ctx, profile, back);
+    return `Se deshizo el cambio en ${listed(files)}. Rige desde el siguiente encargo.`;
   },
 };

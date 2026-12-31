@@ -27,10 +27,9 @@ async function scenario(answers: Answer[], idea: Answer = {}) {
     });
     const { id } = (await created.json()) as { id: string };
     await ctx.queue.work();
-    return (await (await app.request(`/api/items/${id}`, { headers })).json()) as {
-      status: string;
-      events: ItemEvent[];
-    };
+    const { status } = (await (await app.request(`/api/items/${id}`, { headers })).json()) as { status: string };
+    // Lo que quedó anotado: con la revisión del copy apagada, como viene, la API no lo entrega.
+    return { status, events: ctx.store.listEvents(id) };
   };
   return { ctx, clock, app, headers, prompts, produce };
 }
@@ -92,19 +91,14 @@ test('si la cifra persiste, la pieza llega a revisión con el evento de cifras s
 });
 
 test('pasan sin reintento una cifra de la ficha, una de las bases y una de una lámina respaldada', async () => {
-  const { app, headers, prompts, produce } = await scenario([
+  const { ctx, prompts, produce } = await scenario([
     {
       figures: [cite('15 personas', 'servicios/grow.md'), cite('2 veces', 'datos.md'), cite('40 %', 'datos.md')],
       copy: 'Grupos de hasta 15 personas, 2 veces por semana.',
       slides: [proposal.slides[0], { ...proposal.slides[1], body: 'Sube un 40 % la adopción.', source: 'Informe McKinsey 2025' }, ...proposal.slides.slice(2)],
     },
   ]);
-  const saved = await app.request('/api/files/bases/datos.md?profile=squai', {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ content: '# Datos\n\nLas sesiones son 2 veces por semana. Adopción del 40 %.' }),
-  });
-  assert.equal(saved.status, 200);
+  ctx.workspace.profile('squai').write('bases', 'datos.md', '# Datos\n\nLas sesiones son 2 veces por semana. Adopción del 40 %.', 'chat');
   const item = await produce();
   assert.equal(prompts.length, 1);
   assert.equal(item.status, 'revision');

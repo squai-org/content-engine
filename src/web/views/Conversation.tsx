@@ -148,6 +148,7 @@ function RunDetail({ run }: { run: AgentRun }) {
       <pre>
         {[
           ...(run.reason ? [run.reason] : []),
+          ...(run.recovered ? [`Volvieron ${tokens(run.recovered)} caracteres de lo guardado.`] : []),
           ...(run.retries ? [`Reintentos de Claude: ${run.retries}`] : []),
           ...run.calls.map(({ at_ms, input, cache_read, cache_write, helper }) =>
             `${duration(at_ms)}${helper ? ' · quien ayuda' : ''} · ${tokens(input)} nuevos · ${tokens(cache_read)} de caché · ${tokens(cache_write)} a caché`),
@@ -163,6 +164,8 @@ export function useConversation(jobId: string | null) {
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [error, setError] = useState('');
+  /** Cambia al reintentar: la ejecución se vuelve a pedir desde el principio. */
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     setJob(null);
@@ -193,9 +196,9 @@ export function useConversation(jobId: string | null) {
       live = false;
       clearTimeout(timer);
     };
-  }, [jobId]);
+  }, [jobId, round]);
 
-  return { job, events, runs, error };
+  return { job, events, runs, error, retry: () => setRound((current) => current + 1) };
 }
 
 export function Conversation({ job, events, runs }: { job: Job; events: JobEvent[]; runs: AgentRun[] }) {

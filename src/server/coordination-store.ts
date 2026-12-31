@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ActionProposal, Assignment, Item, Job, Plan } from './domain.ts';
+import { transaction as inTransaction } from './transaction.ts';
 
 /** Lo que el coordinador hace en un hilo además de responder: encargos a especialistas y acciones por confirmar. */
 export const COORDINATION_SCHEMA = `
@@ -72,22 +73,11 @@ const parsed = (value: unknown) => (value ? JSON.parse(String(value)) : null);
 const toAssignment = (row: Row) =>
   ({ ...row, refs: parsed(row.refs), target: parsed(row.target), plan: parsed(row.plan), used: parsed(row.used) }) as unknown as Assignment;
 const toProposal = (row: Row) =>
-  ({ ...row, payload: JSON.parse(String(row.payload)), summary: JSON.parse(String(row.summary)) }) as unknown as ActionProposal;
+  ({ ...row, payload: JSON.parse(String(row.payload)), summary: JSON.parse(String(row.summary)), undo: parsed(row.undo) }) as unknown as ActionProposal;
 
 export function createCoordination(db: DatabaseSync, now: () => string) {
-  function transaction<T>(run: () => T): T {
-    // Lo que se guarda al terminar un encargo ya va en su transacción.
-    if (db.isTransaction) return run();
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = run();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-  }
+  // Lo que se guarda al terminar un encargo ya va en su transacción.
+  const transaction = <T>(run: () => T): T => inTransaction(db, run);
   const assignments = (where: string, ...values: (string | number)[]) =>
     (db.prepare(`SELECT * FROM assignments WHERE ${where} ORDER BY rowid`).all(...values) as Row[]).map(toAssignment);
   const proposals = (where: string, ...values: (string | number)[]) =>
@@ -132,14 +122,14 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
       return new Set(rows.flatMap(row => row.script ? [row.id, row.script] : [row.id]));
     },
 
-    /** El encargo y su ejecución se guardan juntos o no se guardan. */
-    assign(input: NewAssignment, enqueue: () => Job): Assignment {
+    /** El encargo, su ejecución y lo que `enqueue` guarde de él van juntos o no se guardan. */
+    assign(input: NewAssignment, enqueue: (id: string) => Job): Assignment {
       return transaction(() => {
         const id = randomUUID();
         db.prepare(
           `INSERT INTO assignments (id, profile_id, conversation_id, message_id, kind, brief, refs, target, specialist, status, job_id, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)`,
-        ).run(id, input.profile_id, input.conversation_id, input.message_id, input.kind, input.brief, JSON.stringify(input.refs), input.target && JSON.stringify(input.target), input.specialist ?? null, enqueue().id, now());
+        ).run(id, input.profile_id, input.conversation_id, input.message_id, input.kind, input.brief, JSON.stringify(input.refs), input.target && JSON.stringify(input.target), input.specialist ?? null, enqueue(id).id, now());
         return assignments('id = ?', id)[0];
       });
     },
@@ -207,6 +197,11 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
     /** La propuesta, solo si es de ese perfil. */
     proposal: (profile: string, id: string): ActionProposal | null => proposals('id = ? AND profile_id = ?', id, profile)[0] ?? null,
     proposals: (conversation: string): ActionProposal[] => proposals('conversation_id = ?', conversation),
+    /** Lo que la persona confirmó en cualquier hilo del perfil, en el orden en que lo hizo. */
+    confirmed(profile: string): ActionProposal[] {
+      const at = ({ confirmed_at, created_at }: ActionProposal) => confirmed_at ?? created_at;
+      return proposals("profile_id = ? AND status = 'confirmada'", profile).sort((a, b) => at(a).localeCompare(at(b)));
+    },
     /** Cuándo se confirmó lo siguiente que se pidió sobre la misma pieza, o null. */
     nextConfirmed({ item_id, confirmed_at }: ActionProposal): string | null {
       const row = db.prepare("SELECT MIN(confirmed_at) AS at FROM action_proposals WHERE item_id = ? AND confirmed_at > ? AND status IN ('confirmando', 'confirmada', 'fallida')").get(item_id, confirmed_at) as { at: string | null };
@@ -239,9 +234,14 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
       return changes === 1;
     },
 
-    /** Pasa de un estado a otro; no cambia nada si ya no está en `from`. `item_id`: la pieza que creó. */
-    settle(id: string, from: ActionProposal['status'], to: ActionProposal['status'], { error = null, outcome = null, item_id = null }: Partial<Pick<ActionProposal, 'error' | 'outcome' | 'item_id'>> = {}): void {
-      db.prepare('UPDATE action_proposals SET status = ?, error = ?, outcome = ?, item_id = COALESCE(?, item_id) WHERE id = ? AND status = ?').run(to, error, outcome, item_id, id, from);
+    /** Pasa de un estado a otro; no cambia nada si ya no está en `from`. `item_id` y `resource_id`: la pieza que creó y el recurso que guardó. `undo`: con qué se deshace. */
+    settle(id: string, from: ActionProposal['status'], to: ActionProposal['status'], { error = null, outcome = null, item_id = null, resource_id = null, undo = null }: Partial<Pick<ActionProposal, 'error' | 'outcome' | 'item_id' | 'resource_id' | 'undo'>> = {}): void {
+      db.prepare('UPDATE action_proposals SET status = ?, error = ?, outcome = ?, item_id = COALESCE(?, item_id), resource_id = ?, undo = ? WHERE id = ? AND status = ?').run(to, error, outcome, item_id, resource_id, undo === null ? null : JSON.stringify(undo), id, from);
+    },
+
+    /** Anota que lo confirmado se deshizo: ya no se puede deshacer otra vez. */
+    undone(id: string, outcome: string): void {
+      db.prepare('UPDATE action_proposals SET undo = NULL, undone_at = ?, outcome = ? WHERE id = ?').run(now(), outcome, id);
     },
 
     /** Al arrancar: de lo que se estaba ejecutando no se sabe si terminó, así que no se repite solo. */

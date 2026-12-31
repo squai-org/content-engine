@@ -8,7 +8,7 @@ import { createApp } from '../src/server/app.ts';
 import { type ConversationView, type ItemView, type Output, zonedToUtc } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { coordinadorQuePrograma } from '../src/server/workspace-updates/227-coordinador-que-programa.ts';
-import { linkedinAccount, login, proposal, reach, setup, useTool } from './support.ts';
+import { linkedinAccount, login, proposal, reach, setup, useTool, seeing } from './support.ts';
 
 const ZONE = 'America/Bogota';
 const at = (date: string, time: string) => zonedToUtc(date, time, ZONE).toISOString();
@@ -38,7 +38,7 @@ async function scene() {
   };
   const { id } = await reach(ctx, 'revision', { title: 'Qué delegar', format: 'carrusel' });
   await api('PUT', `items/${id}/publications/squai/linkedin`);
-  await api('PATCH', `items/${id}/publications/squai/linkedin`, { copy: 'Texto de LinkedIn', first_comment: 'La fuente' });
+  await api('PATCH', `items/${id}/publications/squai/linkedin`, seeing(ctx, id, 'squai/linkedin', { copy: 'Texto de LinkedIn', first_comment: 'La fuente' }));
   const output = (): Promise<Output> => api('GET', `items/${id}/output`);
   const schedule = (body: unknown, status = 200) => api('POST', `items/${id}/schedule`, body, status);
   const piece = (): Promise<ItemView> => api('GET', `items/${id}`);
@@ -121,8 +121,8 @@ test('si cambió lo que se vio, no se confirma: se muestra lo de ahora y se deci
   const world = await scene();
   const { id, api, ctx, output, schedule, agenda } = world;
   const changes: [string, () => unknown][] = [
-    ['el texto de un canal', () => api('PATCH', `items/${id}/publications/squai/linkedin`, { copy: 'Otro texto' })],
-    ['el primer comentario', () => api('PATCH', `items/${id}/publications/squai/linkedin`, { first_comment: 'Otra fuente' })],
+    ['el texto de un canal', () => api('PATCH', `items/${id}/publications/squai/linkedin`, seeing(ctx, id, 'squai/linkedin', { copy: 'Otro texto' }))],
+    ['el primer comentario', () => api('PATCH', `items/${id}/publications/squai/linkedin`, seeing(ctx, id, 'squai/linkedin', { first_comment: 'Otra fuente' }))],
     ['la versión de la pieza', () => ctx.store.updateItem(id, { iteration: 2, assets: [`${id}/v2-1.png`] })],
     ['la cuenta conectada', () => ctx.store.saveChannel('squai', 'linkedin', { ...linkedinAccount(ctx.now()), accountId: 'otra' })],
     ['los destinos', () => api('DELETE', `items/${id}/publications/squai/linkedin`)],
@@ -158,13 +158,13 @@ test('una hora que ya pasó no se vuelve un envío inmediato', async () => {
 
 test('no se confirma con un destino sin texto; una story sale sin él', async () => {
   const { output, schedule, api, id, ctx } = await scene();
-  await api('PATCH', `items/${id}/publications/squai/linkedin`, { copy: ' ' });
+  await api('PATCH', `items/${id}/publications/squai/linkedin`, seeing(ctx, id, 'squai/linkedin', { copy: ' ' }));
   const { seen, blocked } = await output();
   assert.match(blocked ?? '', /Falta el copy de Squai en LinkedIn/);
   assert.match((await schedule({ at: 'ahora', seen }, 409)).error, /Falta el copy/);
   await api('DELETE', `items/${id}/publications/squai/linkedin`);
   ctx.store.updateItem(id, { format: 'story' });
-  await api('PATCH', `items/${id}/publications/squai/instagram`, { copy: '' });
+  await api('PATCH', `items/${id}/publications/squai/instagram`, seeing(ctx, id, 'squai/instagram', { copy: '' }));
   assert.equal((await output()).blocked, null);
 });
 
@@ -180,14 +180,14 @@ test('la hora se lee en la zona del servidor también cuando en UTC ya es otro d
 });
 
 test('retirar la aprobación, o cambiar el texto aprobado, frena el envío hasta confirmarlo otra vez', async () => {
-  const { output, schedule, tick, api, id, agenda } = await scene();
+  const { ctx, output, schedule, tick, api, id, agenda } = await scene();
   const when = at('2027-03-30', '09:00');
   await schedule({ at: when, seen: (await output()).seen });
   await api('PATCH', `items/${id}`, { status: 'revision' });
   assert.deepEqual([await agenda(), await tick('2027-03-30', '09:00')], [[], { instagram: [], linkedin: [] }]);
 
   await schedule({ at: at('2027-03-30', '10:00'), seen: (await output()).seen });
-  await api('PATCH', `items/${id}/publications/squai/linkedin`, { copy: 'Corregido' });
+  await api('PATCH', `items/${id}/publications/squai/linkedin`, seeing(ctx, id, 'squai/linkedin', { copy: 'Corregido' }));
   assert.deepEqual(await tick('2027-03-30', '10:00'), { instagram: [COPY], linkedin: [] });
   // Lo que falta se confirma con su texto nuevo; lo que ya salió no aparece ni se repite.
   const rest = await output();
@@ -197,11 +197,11 @@ test('retirar la aprobación, o cambiar el texto aprobado, frena el envío hasta
 });
 
 test('un canal que se suma después de confirmar no sale hasta aprobarlo', async () => {
-  const { output, schedule, tick, api, id } = await scene();
+  const { ctx, output, schedule, tick, api, id } = await scene();
   await api('DELETE', `items/${id}/publications/squai/linkedin`);
   await schedule({ at: at('2027-03-30', '09:00'), seen: (await output()).seen });
   await api('PUT', `items/${id}/publications/squai/linkedin`);
-  await api('PATCH', `items/${id}/publications/squai/linkedin`, { copy: 'Sumado después' });
+  await api('PATCH', `items/${id}/publications/squai/linkedin`, seeing(ctx, id, 'squai/linkedin', { copy: 'Sumado después' }));
   assert.deepEqual(await tick('2027-03-30', '09:00'), { instagram: [COPY], linkedin: [] });
   await schedule({ at: 'ahora', seen: (await output()).seen });
   assert.deepEqual(await tick(), { instagram: [COPY], linkedin: ['Sumado después'] });
@@ -247,7 +247,7 @@ test('reintentar un destino que falló no lo manda a otra cuenta', async () => {
 test('mientras se publica no se confirma nada nuevo: se dice que está saliendo', async () => {
   const { output, schedule, api, id, ctx, instagram, tick } = await scene();
   await schedule({ at: at('2027-03-30', '09:00'), seen: (await output()).seen });
-  await api('PATCH', `items/${id}/publications/squai/linkedin`, { copy: 'Corregido' });
+  await api('PATCH', `items/${id}/publications/squai/linkedin`, seeing(ctx, id, 'squai/linkedin', { copy: 'Corregido' }));
   let release!: () => void;
   const uploading = new Promise<void>((resolve) => { release = resolve; });
   const publish = instagram.publish;
@@ -316,9 +316,9 @@ test('«publícala ahora» sale al confirmarla, y descartarla no publica', async
 });
 
 test('la tarjeta caduca si la pieza cambió, y no programa si su hora ya pasó', async () => {
-  const { propose, decide, agenda, api, id, clock } = await scene();
+  const { ctx, propose, decide, agenda, api, id, clock } = await scene();
   const [old] = (await propose('2027-03-30 09:00')).cards as Proposed[];
-  await api('PATCH', `items/${id}/publications/squai/linkedin`, { copy: 'Otro texto' });
+  await api('PATCH', `items/${id}/publications/squai/linkedin`, seeing(ctx, id, 'squai/linkedin', { copy: 'Otro texto' }));
   assert.match((await decide(old, 'confirm', 409)).error, /Cambió desde que se preparó/);
   const [late] = (await propose('2027-03-30 09:00')).cards as Proposed[];
   clock.set(at('2027-03-30', '09:01'));
@@ -343,7 +343,7 @@ test('sin fecha se usa la que la pieza ya tiene; si no sirve, el coordinador rec
 
 test('lo que no se puede confirmar no llega a ser una tarjeta', async () => {
   const { propose, api, id, ctx } = await scene();
-  await api('PATCH', `items/${id}/publications/squai/linkedin`, { copy: '' });
+  await api('PATCH', `items/${id}/publications/squai/linkedin`, seeing(ctx, id, 'squai/linkedin', { copy: '' }));
   const missing = await propose('ahora');
   assert.match(missing.text, /Falta el copy de Squai en LinkedIn/);
   ctx.store.setStatus(id, 'ajustes', null);

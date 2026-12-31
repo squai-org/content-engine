@@ -25,7 +25,7 @@ Van en el frontmatter de cada archivo de `.claude/agents` y se cambian ahí o pi
 | `maxBudgetUsd`; sin él, `AGENT_MAX_BUDGET_USD` | `src/server/claude.ts` · `maxBudgetUsd` | Costo |
 | Sin memoria propia en el archivo del agente | `src/server/workspace.ts` · `La memoria es de cada perfil` | Seguridad: un agente trabaja para varios perfiles |
 
-Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» continúa desde ahí: la carpeta, los borradores y la conversación. La planificación de la semana y los encargos del chat no son de una pieza y empiezan de nuevo.
+Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» continúa desde ahí: la carpeta, los borradores y la conversación. La planificación de la semana y los encargos del chat no son de una pieza y empiezan de nuevo. Una investigación con lista de fuentes sí conserva lo que ya leyó.
 
 ## Permisos
 
@@ -105,10 +105,12 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Las últimas 8 piezas, con 240 caracteres por parte (`EXCERPT`) | `src/server/recientes.ts` · `RECENT_PIECES` | Costo: las demás se buscan |
 | 12.000 caracteres al abrir un documento o un enlace desde el chat | `src/server/catalog.ts` · `OPEN_CHARS` | Costo: sigue en la página siguiente |
 | 3 MB, 20 segundos (`PAGE_TIMEOUT_MS`) y 5 redirecciones (`MAX_REDIRECTS`) por enlace | `src/server/links.ts` · `PAGE_BYTES` | Técnico: una página que no termina detiene la respuesta |
-| Las ideas de un plan, hasta el tope por planificación del perfil (`max_pieces`) | `src/server/plans.ts` · `max_pieces` | Costo: se cambia en Automatización |
+| Las ideas de un plan, hasta el tope por planificación del perfil (`max_pieces`) | `src/server/plans.ts` · `max_pieces` | Costo: se cambia en Ajustes, en cada perfil |
 | 3,5 MB por imagen y 20.000 caracteres por SVG | `src/server/resource-tools.ts` · `MAX_IMAGE_BYTES` | Técnico: el tope de Claude por imagen |
 | 60.000 tokens para seguir en la sesión del hilo cuando cambian piezas, y solo mientras el proveedor la conserva en caché: 5 minutos (`DEFAULT_CACHE_MINUTES`) si no dice cuánto | `src/server/chat.ts` · `SESSION_TOKENS` | Costo: más grande o ya fuera de caché, releerla cuesta más que rehacerla |
-| 40.000 caracteres del hilo | `src/server/chat.ts` · `HISTORY_CHARS` | Costo: lo anterior está en la sesión o se busca |
+| 40.000 caracteres de lo anterior del hilo al rehacer su sesión, con los adjuntos incluidos: hasta 14.000 de encargos con su detalle (`WORK_CHARS`) y 8.000 del registro del hilo (`RECORD_CHARS`) | `src/server/thread.ts` · `THREAD_CHARS` | Costo: lo demás se lee por referencia |
+| Los 20 encargos y propuestas más recientes del hilo, y 300 caracteres por texto en el registro (`MAX_EXCERPT`) | `src/server/thread.ts` · `MAX_WORK` | Costo: lo demás se lee en su mensaje |
+| De los adjuntos anteriores del hilo se abren los textos y las imágenes; un PDF solo llega con el mensaje que lo adjunta | `src/server/coordinator-tools.ts` · `openAttachment` | Técnico: el resultado de una herramienta lleva texto e imágenes |
 | Un video adjunto llega como fotogramas y transcripción, cuando el coordinador los pide | `src/server/final-file-look.ts` · `watchAttachment` | Técnico: Claude recibe imágenes, texto y PDF, no video ni audio |
 | 3 minutos para transcribir un video dentro de una respuesta del chat | `src/server/final-file-look.ts` · `LISTEN_MS` | Técnico: la respuesta entera dura 5; pasado ese tiempo todavía puede mirarlo |
 | 20 MB y 200.000 caracteres de adjuntos por turno | `src/server/attachments.ts` · `TURN_BYTES` | Técnico |
@@ -124,9 +126,13 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Las métricas se comparan una vez por semana, con 30 publicaciones | `src/server/memory-facts.ts` · `MEASURED_EVERY_MS` | Costo |
 | Tres intentos de una ejecución que falló, con 10 minutos de espera | `src/server/queue.ts` · `RETRY_MINUTES` | Costo |
 | 4.000 caracteres y 10 referencias por encargo | `src/server/assignments.ts` · `MAX_BRIEF` | Costo: lo demás se busca |
-| 8.000 caracteres y 10 referencias por mensaje; 100 piezas, 20 publicadas y 20 trabajos del perfil en el chat | `src/server/chat.ts` · `MAX_TEXT` | Costo: lo demás se busca |
+| 8.000 caracteres y 10 referencias por mensaje; 100 piezas y 20 publicadas del perfil en el chat | `src/server/chat.ts` · `MAX_TEXT` | Costo: lo demás se busca |
 | 400 caracteres por nota de avance | `src/server/activity.ts` · `NOTE_CHARS` | Técnico: una nota es una o dos frases; lo que se pase se corta solo en el hilo |
 | 5 encargos por mensaje del chat, también los que escriben el copy de un archivo terminado | `src/server/assignments.ts` · `MAX_PER_MESSAGE` | Costo |
+| 10 fuentes en una investigación con lista | `src/server/research.ts` · `MAX_SOURCES` | Costo: todas llegan juntas a quien responde |
+| 24.000 caracteres guardados de cada fuente de esa lista | `src/server/research.ts` · `MAX_TEXT` | Costo: todas llegan juntas a quien responde |
+| Esa investigación gasta y dura, sumando lo que se retome, hasta dos ejecuciones completas de su agente | `src/server/research.ts` · `FULL_RUNS` | Costo |
+| Tres repeticiones, además de leer cada fuente y responder una vez | `src/server/research.ts` · `REPEATS` | Costo |
 | 10 recursos por lectura y 1.000 caracteres por descripción | `src/server/resource-reading.ts` · `READING_BATCH` | Costo: la cola también produce piezas |
 
 ## Retirados en el [#249](https://github.com/squai-org/content-engine/issues/249)

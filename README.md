@@ -9,7 +9,7 @@ Planea, produce, revisa y publica contenido de Instagram con agentes de Claude C
 3. Una persona revisa, anota ajustes y aprueba.
 4. El sistema publica en la fecha programada, solo las piezas aprobadas. Ninguna pieza se publica sin aprobación humana.
 
-Cada ejecución de un agente se ve como una conversación, y se puede cancelar o reejecutar: las de una pieza, en el hilo de la pieza; las que esperan o corren y las del planner, en Servidor. Lo que corre para un perfil se sigue junto al chat, en el panel Producción.
+Cada ejecución de un agente se ve como una conversación, y se puede cancelar o reejecutar: las de una pieza, en el hilo de la pieza; las que esperan o corren y las de la semana, en el panel Producción, junto al chat.
 
 ## Requisitos
 
@@ -56,7 +56,7 @@ Para una versión concreta: `content-engine-deploy <sha>`. Si el servicio no res
 
 El despliegue instala ffmpeg si falta y actualiza la unidad de systemd. Al arrancar, el servidor crea en `data/workspace` los archivos mínimos que falten y aplica en orden las actualizaciones numeradas de `src/server/workspace-updates/index.ts`. Cada número se registra una vez en SQLite. Si una actualización falla, el arranque se detiene y el error queda en los logs.
 
-En Archivos, «Actualizaciones del workspace» indica qué cambios manuales se reemplazaron. «Revertir actualización N» o `npm run workspace:revert -- N` con el entorno del servidor restaura todos los archivos afectados en todos los perfiles, incluidos los binarios, incluso si hubo cambios posteriores. Las copias previas en SQLite son independientes de la retención del historial. El siguiente arranque respeta la reversión.
+Ajustes, en Servidor, indica qué cambios manuales reemplazó cada actualización. «Revertir» o `npm run workspace:revert -- N` con el entorno del servidor restaura todos los archivos afectados en todos los perfiles, incluidos los binarios, incluso si hubo cambios posteriores. Las copias previas en SQLite son independientes de la retención del historial. El siguiente arranque respeta la reversión.
 
 ## Operación
 
@@ -71,10 +71,10 @@ En Archivos, «Actualizaciones del workspace» indica qué cambios manuales se r
 La cuenta debe ser Empresa o Creador. Usa Unified Login de Meta; no requiere página de Facebook.
 
 1. En developers.facebook.com crea una app con el caso de uso Instagram API.
-2. En Instagram API, API setup with Unified login, crea una configuración y registra como Redirect URL la que muestra la pestaña Canales de cualquier perfil.
+2. En Instagram API, API setup with Unified login, crea una configuración y registra como Redirect URL la que muestra Ajustes, en Credenciales.
 3. En App roles, Roles, agrega la cuenta como Instagram Tester y acepta la invitación desde Instagram.
 4. En el servidor define `IG_APP_ID` y `IG_APP_SECRET` (App settings, Basic) e `IG_CONFIG_ID` (Configuration ID). Reinicia.
-5. En Perfiles, abre el perfil, ve a la pestaña Canales y pulsa Conectar. También puedes pedirlo en el chat del perfil: al volver de Instagram confirmas la cuenta en el hilo. Cada perfil conecta su propia cuenta.
+5. En Ajustes, abre Perfiles, elige el perfil y pulsa Conectar. También puedes pedirlo en el chat del perfil: al volver de Instagram confirmas la cuenta en el hilo. Cada perfil conecta su propia cuenta.
 
 Si Meta no asigna ninguna cuenta, edita la misma configuración en Facebook Login for Business, Configurations, agrega `business_management` y vuelve a conectar.
 
@@ -97,7 +97,7 @@ Un template es un HTML con dos etiquetas `meta`: `size` (por ejemplo `1080x1350`
 
 El productor compone cada post, carrusel y story de foto como un HTML por lámina en la carpeta de la pieza. Ahí tiene los `tokens.css`, los logos y los recursos del perfil, y sus plantillas como punto de partida: puede usar una, cambiarla o hacer otra composición. Un perfil sin plantillas produce igual. Mira el resultado con el mismo render que se publica y lo corrige antes de entregar. El servidor comprueba que las láminas estén, que se dibujen y que no pidan nada de fuera. La primera puede decir otra medida con `<meta name="size" content="1080x1080">`; si la pieza sale en Instagram, de 4:5 a 1.91:1. Las decisiones están en el [ADR 0009](docs/adr/0009-laminas-compuestas-en-carpeta.md) y el [ADR 0010](docs/adr/0010-la-plantilla-es-un-punto-de-partida.md).
 
-Cómo se componen se cambia en Biblioteca → General → Skills, en `composicion-de-laminas`. Los topes de cada agente (modelo, esfuerzo, turnos, minutos y dólares) están en su archivo, y todos los límites del servidor, con su motivo, en [Los límites de los agentes](docs/limites-de-los-agentes.md).
+Cómo se componen está en la skill `composicion-de-laminas`, que se cambia pidiéndolo en el chat. Los topes de cada agente (modelo, esfuerzo, turnos, minutos y dólares) están en su archivo, y todos los límites del servidor, con su motivo, en [Los límites de los agentes](docs/limites-de-los-agentes.md).
 
 ### Foto de fondo
 
@@ -109,7 +109,7 @@ La persona puede subir su propia foto desde el detalle del post (`POST /api/item
 
 Motion, reel y story de video no usan plantilla. El productor escribe una carpeta de [HyperFrames](https://github.com/heygen-com/hyperframes) para cada pieza y el servidor la renderiza sin red, comprueba la [salida estándar](GLOSSARY.md) y guarda el MP4. Instala `ffprobe` junto a `ffmpeg`. La decisión está en el [ADR 0005](docs/adr/0005-video-con-composicion-nativa.md).
 
-Cómo se ve y suena un video se cambia en Biblioteca, sin desplegar:
+Cómo se ve y suena un video se cambia pidiéndolo en el chat, sin desplegar:
 
 | Qué | Dónde |
 | --- | --- |
@@ -122,7 +122,7 @@ Cómo se ve y suena un video se cambia en Biblioteca, sin desplegar:
 | Marca del perfil, cierre, efectos de sonido y música | `DESIGN.md` del perfil |
 | Duración por formato, zona segura y nivel de la voz | Bloque de valores de `sistema-de-video.md` |
 
-Los nombres de skill de la tabla son los que trae la app: puedes cambiarlos si también cambias la línea del manifiesto. Si solo cambias el nombre de la carpeta, la app encuentra la skill por el `name` de su encabezado. Si una skill se borró, la pieza se detiene y dice cuál recuperar: en Biblioteca → General → Skills, créala con ese nombre, abre su historial y restaura la versión anterior.
+Los nombres de skill de la tabla son los que trae la app: puedes cambiarlos si también cambias la línea del manifiesto. Si solo cambias el nombre de la carpeta, la app encuentra la skill por el `name` de su encabezado. Si se retiró una skill, la pieza se detiene y dice cuál falta: pide en el chat recuperarla.
 
 El guion y la propuesta se aprueban una sola vez, en el hilo donde se pidió el video o en el detalle de la pieza ([ADR 0014](docs/adr/0014-preproduccion-aprobada-en-el-hilo.md)).
 
@@ -138,7 +138,7 @@ La primera transcripción compila whisper.cpp y descarga el modelo (unos 500 MB 
 
 ## Límites de Oracle
 
-La sección Servidor muestra procesador, memoria, disco y tráfico de salida frente a la capa gratuita: 4 OCPU, 24 GB de memoria, 200 GB de almacenamiento y 10 TB de salida al mes. Los agentes corren de uno en uno, el servicio queda limitado a 3,5 núcleos y 20 GB, cada pieza conserva solo los archivos de su última versión y los agentes se pausan si quedan menos de 2 GB libres.
+La capa gratuita da 4 OCPU, 24 GB de memoria, 200 GB de almacenamiento y 10 TB de salida al mes. Ajustes, en Servidor, muestra el espacio libre en disco y avisa si algo se acerca al límite. Los agentes corren de uno en uno, el servicio queda limitado a 3,5 núcleos y 20 GB, cada pieza conserva solo los archivos de su última versión y los agentes se pausan si quedan menos de 2 GB libres.
 
 ## Permisos de Meta
 

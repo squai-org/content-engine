@@ -7,10 +7,11 @@ import type { Run } from './agents.ts';
 import { PENDING_ACTIONS } from './editorial.ts';
 import { assign, requireRoom, resume } from './assignments.ts';
 import { agendaTool } from './agenda.ts';
-import { OPEN_CHARS, type Opened, readTools } from './catalog.ts';
+import { attachmentLabel, readableFile } from './attachments.ts';
+import { DATA_ONLY, OPEN_CHARS, type Opened, readTools } from './catalog.ts';
 import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
-import { type Assignment, FORMATS, InputError, isNetwork, type Message, NETWORKS, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
+import { type Assignment, FORMATS, InputError, isNetwork, type Message, NETWORKS, PROFILE_TYPES, RESOURCE_KINDS, SOUND_KINDS } from './domain.ts';
 import { LEARNING_TOOLS } from './learning-tools.ts';
 import { checkLinks, type Page, sentLink } from './links.ts';
 import { downloadSkill, readSentSkill } from './skill-install.ts';
@@ -21,12 +22,17 @@ import type { Tool, ToolDeclaration } from './mcp.ts';
 import { PLACES, prepareFile, TEXT_MODES } from './final-file-preparation.ts';
 import { watch, watchAttachment } from './final-file-look.ts';
 import { threadVideo, videoAssignments } from './video-analysis.ts';
+import { fixSources, knownLinks } from './research.ts';
+import type { NewSource } from './research-store.ts';
 import { copyToCorrect } from './lifecycle.ts';
 import { requirePiece } from './pieces.ts';
 import { createPieces } from './plans.ts';
 import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
 import { RECORDED_FORMATS } from './recordings.ts';
+import { imageContent } from './resource-tools.ts';
+import { REMOVABLE } from './sound-saving.ts';
+import { readMessages, sentInThread } from './thread.ts';
 import { requireSpecialist } from './specialists.ts';
 import { DAY_NAMES } from './routines.ts';
 import { channelOfPiece } from './texts.ts';
@@ -86,14 +92,30 @@ function requireSentHere({ run: { ctx }, message }: Turn, attachment: unknown, w
   if (id && !ctx.store.conversations.hasAttachment(message.conversation_id, id)) throw new InputError(`${what} no se envió en este hilo. Pide que lo adjunten aquí.`);
 }
 
+/** Un adjunto anterior del hilo, cuyo contenido no se repite al rehacer la sesión. */
+function openAttachment({ run: { ctx }, profile, message }: Turn, { adjunto, desde }: Record<string, unknown>): object {
+  const id = String(adjunto ?? '').trim();
+  if (!sentInThread(ctx, profile, message, id)) throw new InputError('No existe ese adjunto entre los mensajes respondidos de este hilo.', 404);
+  const { attachment, bytes, text } = readableFile(ctx, profile, id);
+  const label = { aviso: DATA_ONLY, ...attachmentLabel(attachment) };
+  if (text) {
+    const content = bytes.toString('utf8');
+    const from = Number.isInteger(desde) && Number(desde) > 0 ? Number(desde) : 0;
+    const end = from + OPEN_CHARS;
+    return { ...label, contenido: content.slice(from, end), siguiente: content.length > end ? end : null };
+  }
+  const image = attachment.mime.startsWith('image/') ? imageContent(bytes, attachment.mime) : null;
+  if (!image) throw new InputError(`«${attachment.name}» no se puede abrir con esta herramienta: su contenido solo llega con el mensaje que lo adjunta.`, 409);
+  return { content: [{ type: 'text', text: JSON.stringify(label) }, image], isError: false };
+}
+
 /** Quien recibe un encargo navega: solo lleva enlaces de la persona o de las fuentes del hilo. */
 function checkBrief({ run: { ctx }, message: { conversation_id } }: Turn, brief: unknown) {
-  const sources = ctx.store.coordination.assignments(conversation_id).flatMap(({ used }) => used.flatMap(({ url }) => url ?? []));
-  checkLinks(ctx.store.conversations.messages(conversation_id), sources, String(brief));
+  checkLinks(ctx.store.conversations.messages(conversation_id), knownLinks(ctx, conversation_id), String(brief));
 }
 
 /** Encarga un trabajo una sola vez por mensaje, con las piezas que citó la persona entre las referencias. */
-function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, { target, specialist }: { target?: Assignment['target']; specialist?: string } = {}) {
+function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, { target, specialist, sources }: { target?: Assignment['target']; specialist?: string; sources?: NewSource[] } = {}) {
   const { ctx } = turn.run;
   const before = once(turn, kind, brief, specialist ?? null);
   if (before) return { encargo: before.id, estado: before.status, pedido: before.brief, ya_existia: true };
@@ -102,7 +124,7 @@ function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, { ta
   // Las piezas que citó la persona van siempre: son su versión de trabajo.
   const cited = turn.message.refs.map(({ kind, id }) => `${kind === 'recurso' ? 'recursos' : 'piezas'}:${id}`);
   const refs = kind === 'guion-youtube' || Object.hasOwn(videoAssignments, kind) ? asked : [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])];
-  const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target, specialist });
+  const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target, specialist, sources });
   return { encargo: id, estado: status };
 }
 
@@ -160,6 +182,30 @@ const CHANNEL = { ...string, description: 'El canal, como `perfil/red`. Vacío s
 
 export const COORDINATOR_TOOLS: TurnTool[] = [
   {
+    name: 'leer_mensajes',
+    description: 'Lee mensajes anteriores de este hilo, con lo que cada uno encargó o propuso y los ids de sus adjuntos. Devuelve intercambios enteros y, en `siguiente`, el valor de `desde` para continuar. Lo que se retiró del perfil no aparece.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        desde: { type: 'integer', minimum: 1, description: 'El número del mensaje desde el que se lee. Sin él, desde el primero.' },
+        texto: { ...string, description: 'Solo los intercambios que contienen este texto.' },
+      },
+      additionalProperties: false,
+    },
+    run: (turn, args) => readMessages(turn.run.ctx, turn.profile, turn.message, args),
+  },
+  {
+    name: 'abrir_adjunto',
+    description: 'Abre un adjunto de texto o una imagen que se envió antes en este hilo. Si el texto es largo llega por partes: `siguiente` es el valor de `desde` para continuar.',
+    inputSchema: {
+      type: 'object',
+      properties: { adjunto: { ...string, description: 'El id del adjunto.' }, desde: { type: 'integer', minimum: 0 } },
+      required: ['adjunto'],
+      additionalProperties: false,
+    },
+    run: openAttachment,
+  },
+  {
     name: 'editar_youtube',
     description: 'Edita un video largo de YouTube desde clips o pistas simultáneas del hilo. También revisa cortes. Devuelve el guion en el hilo para aprobar antes de montar. No publica.',
     inputSchema: {
@@ -199,11 +245,22 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     'Encarga una pieza de texto nueva para el LinkedIn de este perfil. Queda por revisar y aparece sola en el hilo cuando termine. No sirve para cambiar una que ya existe.',
     'Qué quiere la persona, con sus condiciones y lo ya decidido en el hilo. Quien escribe no ve la conversación.',
   ),
-  briefed(
-    'investigacion', 'encargar_investigacion',
-    'Encarga una investigación en los materiales de este perfil y, si hace falta, en la web. Devuelve hallazgos con sus fuentes en el hilo y no crea ninguna pieza.',
-    'Qué quiere saber la persona y para qué, con el alcance que puso y los enlaces que envió. El planner no ve la conversación.',
-  ),
+  {
+    name: 'encargar_investigacion',
+    description: 'Encarga una investigación en los materiales de este perfil y, si hace falta, en la web. Devuelve hallazgos con sus fuentes en el hilo y no crea ninguna pieza.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        encargo: { ...string, description: 'Qué quiere saber la persona y para qué, con el alcance que puso y los enlaces que envió. El planner no ve la conversación.' },
+        referencias: REFERENCES,
+        fuentes: { type: 'array', items: string, description: 'Los enlaces de este hilo que son las únicas páginas de la investigación. El servidor las lee una por una, guarda cada lectura y no abre otras. Vacío si la persona no fijó una lista.' },
+      },
+      required: ['encargo', 'referencias', 'fuentes'],
+      additionalProperties: false,
+    },
+    run: (turn, { encargo, referencias, fuentes }) =>
+      delegate(turn, 'investigacion', encargo, referencias, { sources: fixSources(turn.run.ctx, turn.profile, turn.message.conversation_id, fuentes) }),
+  },
   briefed(
     'plan', 'encargar_plan',
     'Encarga un plan de contenido o una campaña: varias ideas numeradas con su fecha, sus fuentes y los choques con la agenda. No crea piezas: la persona elige.',
@@ -352,7 +409,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       const from = cited.length === 1 ? cited[0] : { ...channelOfPiece(ctx, id, canal), number: Number(version) || null };
       const { publication, base } = copyToCorrect(ctx, id, from.profile_id, from.network, from.number);
       return delegate(turn, 'correccion', pedido, [], { target: {
-        item_id: id, profile_id: from.profile_id, network: from.network, number: base.number, working: publication.copy_version,
+        item_id: id, profile_id: from.profile_id, network: from.network, number: base.number, working: publication.copy_version, revision: publication.revision,
       } });
     },
   },
@@ -661,7 +718,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
               seccion: { ...string, description: 'Al añadir, el título de la sección a la que pertenece; vacío para el final del documento.' },
               instruccion: { ...string, description: 'El texto nuevo; vacío para quitar `anterior`.' },
               restaurar: { type: 'integer', description: 'El número de la versión de `historial` a la que vuelve el archivo entero, con los demás campos vacíos; 0 para cambiar el texto.' },
-              borrar: { type: 'boolean', description: 'true quita entera una nota de la memoria o retira un componente del perfil, con los demás campos vacíos. Solo sirve para notas y componentes.' },
+              borrar: { type: 'boolean', description: 'true quita entera una nota de la memoria o retira un documento agregado, una ficha, un research, una plantilla o un componente del perfil, con los demás campos vacíos. No sirve para los demás archivos.' },
             },
             required: ['archivo', 'anterior', 'seccion', 'instruccion', 'restaurar', 'borrar'],
             additionalProperties: false,
@@ -752,20 +809,68 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   },
   {
     name: 'proponer_recurso',
-    description: 'Prepara guardar en la Biblioteca de este perfil una imagen, forma, ícono, ilustración o fuente adjunta en este chat, para que la persona lo confirme.',
+    description: 'Prepara guardar en la Biblioteca una imagen, forma, ícono, ilustración o fuente adjunta en este chat, o sustituir con ella un recurso que ya existe, para que la persona lo confirme.',
     inputSchema: {
       type: 'object',
       properties: {
         adjunto: { ...string, description: 'El id del adjunto.' },
-        tipo: { ...string, enum: RESOURCE_KINDS.filter((kind) => kind !== 'logo'), description: 'Qué es. `svg` es una forma.' },
+        tipo: { ...string, enum: RESOURCE_KINDS, description: 'Qué es. `svg` es una forma. `logo` solo se guarda en `general`: el de un perfil es de su marca.' },
         descripcion: { ...string, description: 'Lo que la persona contó de él; vacío si no contó nada.' },
+        paquete: { ...string, description: 'El nombre del paquete del que viene; vacío si no viene de uno.' },
+        procedencia: { ...string, description: 'De dónde salió, si la persona lo dijo. Va junto con `condiciones`. Vacías las dos al sustituir, se conservan las del anterior.' },
+        condiciones: { ...string, description: 'La licencia o las condiciones de uso.' },
+        ambito: { ...string, enum: ['perfil', 'general'], description: '`general` lo comparte con todos los perfiles. Al sustituir se conserva el del recurso.' },
+        reemplaza: { ...string, description: 'El id del recurso que sustituye, del mismo tipo; vacío si es uno nuevo.' },
       },
-      required: ['adjunto', 'tipo', 'descripcion'],
+      required: ['adjunto', 'tipo', 'descripcion', 'paquete', 'procedencia', 'condiciones', 'ambito', 'reemplaza'],
       additionalProperties: false,
     },
     run(turn, args) {
       return proposed(turn, 'recurso', args);
     },
+  },
+  {
+    name: 'proponer_estado_de_recurso',
+    description: 'Prepara retirar un recurso visual de la Biblioteca, recuperar uno retirado o volver a una versión de su `historial`, y se lo muestra a la persona para que lo confirme. Los retirados los devuelve `buscar` en `sistema`.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        recurso: { ...string, description: 'El id del recurso, como lo devuelve `buscar`.' },
+        accion: { ...string, enum: ['retirar', 'restaurar'] },
+        version: { type: 'integer', description: 'Al restaurar un recurso vigente, el número de su `historial`; 0 en lo demás.' },
+      },
+      required: ['recurso', 'accion', 'version'],
+      additionalProperties: false,
+    },
+    run: (turn, args) => proposed(turn, 'estado-de-recurso', args),
+  },
+  {
+    name: 'proponer_sonido',
+    description: 'Prepara guardar en los sonidos de la Biblioteca un audio adjunto en este chat o de un enlace de una fuente autorizada, corregir los datos de uno o borrarlo, y se lo muestra a la persona para que lo confirme. Los sonidos son de todos los perfiles. Un dato vacío, o un número en 0, queda como está.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accion: { ...string, enum: ['guardar', 'corregir', 'borrar'] },
+        sonido: { ...string, description: 'Al corregir o borrar, su id como lo devuelve `buscar`; vacío al guardar.' },
+        adjunto: { ...string, description: 'Al guardar, el id del audio adjunto; vacío si llega por enlace.' },
+        enlace: { ...string, description: 'Al guardar, el enlace del audio; vacío si es un adjunto.' },
+        tipo: { ...string, enum: ['', ...SOUND_KINDS], description: 'Al guardar, qué es. Al corregir, solo si cambia.' },
+        titulo: string,
+        descripcion: string,
+        etiquetas: { type: 'array', items: string },
+        animo: string,
+        bpm: { type: 'integer', minimum: 0 },
+        duracion: { type: 'number', minimum: 0, description: 'En segundos.' },
+        autor: string,
+        licencia: string,
+        atribucion: string,
+        origen: { ...string, description: 'El enlace de donde salió.' },
+        quitar: { type: 'array', items: { ...string, enum: REMOVABLE }, description: 'Al corregir, los datos que se borran.' },
+      },
+      required: ['accion', 'sonido', 'adjunto', 'enlace', 'tipo', 'titulo', 'descripcion', 'etiquetas', 'animo', 'bpm', 'duracion', 'autor', 'licencia', 'atribucion', 'origen', 'quitar'],
+      additionalProperties: false,
+    },
+    run: (turn, args) => proposed(turn, 'sonido', args),
   },
   {
     name: 'proponer_plantilla',

@@ -1,45 +1,16 @@
-.sq-informe,
-.sq-informe ul {
+.sq-informe {
   display: grid;
   gap: var(--espacio-12);
-  min-width: 0;
-}
-
-.sq-informe {
-  max-width: 60ch;
-  padding-top: var(--espacio-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
   overflow-wrap: anywhere;
 }
 
-.sq-informe :is(h4, p, ul) {
+.sq-informe p {
   margin: 0;
 }
 
-.sq-informe ul {
-  padding: 0;
-  list-style: none;
-}
-
-.sq-informe li {
-  display: grid;
-  gap: var(--espacio-4);
-}
-
-.sq-informe .sq-informe-estado {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--espacio-8);
-}
-
-.sq-informe :is(h4, .nota),
-.sq-informe-nota {
-  color: var(--texto-2);
-}
-
-.sq-informe summary {
-  width: fit-content;
-  min-height: 44px;
-  align-content: center;
-  cursor: pointer;
+.sq-informe .cuerpo {
+  color: var(--texto-1);
 }

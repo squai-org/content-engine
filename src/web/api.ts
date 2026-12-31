@@ -3,10 +3,7 @@ import { annotationLabel, type AttachmentView, type Format, type ItemView, type 
 
 export type {
   AgentRun,
-  AgentSummary,
   Propuesta,
-  ResourceKind,
-  VisualResource,
   AppView,
   Annotation,
   AnnotationTarget,
@@ -14,7 +11,6 @@ export type {
   ChannelInfo,
   ChannelKey,
   ChannelOption,
-  DiffLine,
   FileVersion,
   Format,
   GridFilter,
@@ -26,20 +22,14 @@ export type {
   ItemView,
   Job,
   JobEvent,
-  Learning,
-  LearningScope,
   LogEntry,
-  LogLevel,
   MediaInsight,
-  Music,
-  SoundLibrary,
   PerformanceDimension,
   RankedPiece,
   Planning,
   PlannerProfiles,
   Network,
   Profile,
-  ProfileIdentity,
   ProfileType,
   Publication,
   PublicationStatus,
@@ -47,21 +37,17 @@ export type {
   ServerSnapshot,
   Slide,
   Status,
-  Usage,
   VersionOrigin,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
-export type { RoutineCard, RoutineView, Activity, ActivityStep, AttachmentUse, AttachmentView, Card, CardPiece, CardPublication, ConversationSummary, CopyRef, ConversationView, Mention, Output, Pending, Work, WorkBoard, WorkDetail, WorkHelper } from '../server/domain.ts';
+export type { RoutineCard, RoutineView, Activity, ActivityStep, AttachmentUse, AttachmentView, Card, CardPiece, CardPublication, ConversationSummary, CopyRef, ConversationView, Mention, Output, Pending, ResearchView, Work, WorkBoard, WorkDetail, WorkHelper } from '../server/domain.ts';
 export { ATTACHMENT_MAX_MB, contextTokens, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
 export {
   accountName,
   principalOf,
-  RESOURCE_KINDS,
-  resourceKey,
   canActivate,
   channelId,
   conversionsSummary,
-  currentFigures,
   DAY_MS,
   DEFAULT_TIME,
   FORMATS,
@@ -88,7 +74,6 @@ export {
   isVideoFormat,
   missingMaterial,
   localClock,
-  LOG_LEVELS,
   logLine,
   MAX_CAPTION,
   NETWORK_LABEL,
@@ -169,9 +154,10 @@ export const ACTION_LABEL: Record<string, string> = {
   memoria: 'Ordenar la memoria',
   video: 'Cortar o convertir un video',
 };
-/** Qué hace una ejecución; una regeneración dice qué parte regenera. */
-export function jobLabel(job: Pick<Job, 'action' | 'target'>): string {
-  return job.target != null ? `Regenerar ${annotationLabel(job.target).toLowerCase()}` : ACTION_LABEL[job.action];
+/** Qué hace una ejecución; al volver a una versión guardada, a cuál. */
+export function jobLabel({ action, target }: Pick<Job, 'action' | 'target'>): string {
+  if (target === null) return ACTION_LABEL[action];
+  return action === 'produce' ? `Volver a la versión ${target}` : `Regenerar ${annotationLabel(target).toLowerCase()}`;
 }
 export const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
@@ -246,12 +232,6 @@ export async function upload(itemId: string, file: File): Promise<ItemView> {
     { method: 'POST', body: file },
   );
   return uploaded(response);
-}
-
-/** Sube un tema de música a la biblioteca de sonidos; queda sin etiquetas hasta que se guardan. */
-export async function uploadMusic(file: File): Promise<void> {
-  const response = await fetch(`${appBase}api/sonidos/musica?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
-  await uploaded(response);
 }
 
 /** Sube el material de la pieza: el video grabado de un reel o la foto de fondo de un post. */

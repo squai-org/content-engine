@@ -12,6 +12,7 @@ import { CajaTarea } from './CajaTarea.tsx';
 import { cardsOf, Composer } from './Chat.tsx';
 import { Esqueleto } from './Esqueleto.tsx';
 import { Cuadro, dayAndTime, FORMAT_ICON, Meta, MetaDePieza } from './Ficha.tsx';
+import { Fuentes } from './Fuentes.tsx';
 import { Icono, IconoEstado, type IconoName } from './Icono.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import { Mensaje } from './Mensaje.tsx';
@@ -390,7 +391,7 @@ const LAST = '?ultimos=60';
 /** Un trabajo por dentro: lo que se encargó, lo que se hizo, lo que se dijo y una caja para escribir. */
 function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, pulse, cited, onCited, thread: hilo, onSelect, onPiece, onChanged, onClose }: Omit<Props, 'selected' | 'failure' | 'onThread' | 'onNew'> & { id: string }) {
   const listed = [...(board?.running ?? []), ...(board?.waiting ?? [])].some((work) => work.id === id);
-  const { value: work, error, set } = useWorkDetail(profile, id, String(listed));
+  const { value: work, error, set, reload: follow } = useWorkDetail(profile, id, String(listed));
   const waiting = board?.pending.filter(waits).find(({ item }) => `pieza-${item.id}` === id);
   const item = items.find((each) => `pieza-${each.id}` === id) ?? waiting?.item;
   const [busy, setBusy] = useState(false);
@@ -423,7 +424,11 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, 
     try {
       const next = await run();
       // Un trabajo de la semana se repite como otro.
-      if (next?.id === id) set(next);
+      if (next?.id === id) {
+        set(next);
+        // Lo terminado deja de consultarse: al volver a correr hay que seguirlo otra vez.
+        follow();
+      }
       else if (next) onSelect(next.id);
     } catch (problem) {
       setFailure((problem as Error).message);
@@ -511,6 +516,7 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, 
       {work?.brief && <Dicho from="persona">{work.brief}</Dicho>}
       {active && pieceRow}
       {work && <Pasos steps={work.steps} active={active} seconds={work.seconds} />}
+      {work?.research && <Fuentes research={work.research} />}
       {work && work.helpers.length > 0 && <Ayudantes helpers={work.helpers} onOpen={setInside} />}
       {work?.messages.map(({ key, about, text, read }) => (
         <Dicho key={key} from="persona" about={about} note={read ? 'Leído' : active ? 'Lo lee al terminar este paso' : 'Terminó antes de leerlo'}>

@@ -29,7 +29,7 @@ La carpeta autónoma de HyperFrames que escribe el productor para un motion, un 
 _Avoid_: plan de gráficos, marco, plantilla de video, boceto
 
 **Seguimiento de una respuesta**:
-Con qué respondió un agente: modelo, esfuerzo, versión de Claude Code, si siguió en su sesión o por qué la rehízo, reintentos, costo y cuánto leyó en cada llamada. Está en su ejecución y, resumido por agente, en Servidor, «Agentes». No guarda textos. Se conserva 30 días. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
+Con qué respondió un agente: modelo, esfuerzo, versión de Claude Code, si siguió en su sesión o por qué la rehízo, reintentos, costo y cuánto leyó en cada llamada. Está en su ejecución. No guarda textos. Se conserva 30 días. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
 _Avoid_: traza, métricas
 
 **Composición de láminas**:
@@ -39,6 +39,10 @@ _Avoid_: pase visual, plantilla llena
 **Sesión de la pieza**:
 La conversación de Claude con la que un agente hizo una pieza. Corregirla o reintentarla continúa esa misma conversación; si se perdió o cambiaron sus instrucciones, empieza otra desde lo guardado. Nunca pasa a otra pieza ni a otro perfil.
 _Avoid_: memoria (son las notas del perfil), hilo (que es lo que ve la persona)
+
+**Registro del hilo**:
+Lo que la persona decidió y lo que espera en un hilo que ya no cabe entero en una sesión: objetivo, decisiones confirmadas, pendientes y citas, cada una con su mensaje, su pieza y su versión. Se calcula de los mensajes, los encargos y las propuestas; no se guarda, así que lo corregido o retirado deja de estar. Lo recibe el coordinador al rehacer la sesión y se abre arriba del hilo. Ver [ADR 0041](docs/adr/0041-registro-del-hilo.md).
+_Avoid_: resumen del hilo (nadie lo redacta), memoria (son las notas del perfil)
 
 **Skill de un paso**:
 La skill con la que el productor hace un paso de un video. Los pasos son `preproduccion` (guion y propuesta), `composicion`, `sonido` y, si hay grabación, `grabacion`; qué skills usa cada uno lo dice su línea en la sección del productor del **manifiesto de contexto**. Una que cambia de nombre se cambia en esa línea; si solo cambió su carpeta, se encuentra por el nombre de su encabezado. Si el manifiesto nombra una que no existe, aprobar, producir o pedir ajustes se detiene con su nombre y cómo recuperarla; no hay otra vía que la sustituya. Un paso con la línea vacía no exige ninguna.
@@ -117,7 +121,7 @@ _Avoid_: automatización (esa encola a un agente concreto), frecuencia (sin deci
 
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render. El orden de la memoria va por el suyo.
-La pestaña Ejecuciones de Servidor muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo. La persona sigue lo suyo en **Producción**.
+Las que esperan o corren y las de la semana, que no pertenecen a ninguna pieza, se ven en **Producción**; las terminadas de una pieza, en ella.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
 **Tarea**:
@@ -141,7 +145,7 @@ Diseño de post o carrusel que el perfil vuelve a usar. Su nombre es una etiquet
 _Avoid_: template (en prosa), diseño, tema
 
 **Edición de una plantilla**:
-Templates abre el archivo HTML del perfil en Diseño y Código. La vista previa usa los estilos del perfil y contenido de muestra. Guardar escribe una versión del archivo y el historial permite recuperar el contenido anterior. Abrir la plantilla deja intactos el archivo y las piezas ya generadas.
+La Biblioteca muestra la plantilla con los estilos del perfil y contenido de muestra, sus formatos y sus versiones. Se cambia, se restaura y se retira en el chat. Las piezas ya generadas no cambian.
 
 **Guía de marca original**:
 El manual, documento o imágenes con que la persona dice cómo es su marca, tal como los entregó en el chat. Rige al confirmarla, para las piezas nuevas de ese perfil, y es la fuente prioritaria: los demás documentos de la **marca del perfil** solo completan lo que no dice. Su índice es `guia-de-marca.md`. Un adjunto que nadie confirmó como guía es solo una referencia. Ver [ADR 0025](docs/adr/0025-guia-de-marca-original.md).
@@ -167,7 +171,7 @@ La foto sobre la que se compone un post con foto o una story de foto. En el post
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:
-Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta desde la pestaña Canales del perfil; Instagram y LinkedIn también se conectan y se reconectan desde un hilo. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. Un superadministrador conecta la página de un perfil de empresa con la Community Management API. Si administra varias páginas, en la pestaña Canales indica una por ID y en el hilo elige entre ellas. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Analítica permite elegir un canal conectado. Los aprendizajes muestran las métricas guardadas de la pieza por canal.
+Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta en Ajustes, en su perfil; Instagram y LinkedIn también se conectan y se reconectan desde un hilo. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. Un superadministrador conecta la página de un perfil de empresa con la Community Management API. Si administra varias páginas, en Ajustes indica una por ID y en el hilo elige entre ellas. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Analítica permite elegir un canal conectado. Los aprendizajes muestran las métricas guardadas de la pieza por canal.
 _Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
 **Conexión en el hilo**:
@@ -175,7 +179,7 @@ La tarjeta del chat donde se conecta o reconecta el Instagram o el LinkedIn de u
 _Avoid_: propuesta (no la ejecuta el servidor: la autoriza la red), login
 
 **Biblioteca**:
-El menú abre en una consulta de solo lectura con seis vistas (Todo, Marca, Recursos, Skills, Memoria y Rutinas) sobre el ámbito elegido; la marca no se edita ahí, los cambios se piden en el chat. De una rutina solo se pausa o se reanuda. Mientras tanto, **Mantenimiento** da el acceso anterior, que reúne Documentos, Fichas, Research, Templates, Skills, Agentes, Manifiesto, Reglas de las redes, Sonidos, Íconos, Ilustraciones, Formas, Fuentes y Logos e imágenes. Arriba se elige el ámbito: **General** (lo que comparten todos los perfiles: skills genéricas, agentes, manifiesto, reglas de las redes, sonidos y recursos visuales generales) o un perfil (sus documentos, fichas, research, templates, skills propias y recursos). Desde un perfil, lo general se ve marcado como tal y en solo lectura; se gestiona desde General. Lo que se crea o sube queda en el ámbito elegido, que se indica antes de guardar, y no cambia el de otro perfil.
+Las piezas creadas y todo lo que usa la IA para producir, para verlo y leerlo. Se abre en **Piezas**, la galería, y tiene además Marca, Recursos, Skills, Memoria y Rutinas, sobre el ámbito elegido: **General** (lo que comparten todos los perfiles: skills genéricas, agentes, manifiesto, reglas de las redes, sonidos y recursos visuales generales) o un perfil (sus documentos, fichas, research, plantillas, skills propias y recursos). En General se ven las piezas de todos, y no hay Marca ni Memoria, que son de cada perfil. Desde un perfil, lo general se ve marcado como tal. El buscador mira en todo a la vez. Nada se edita ahí: cada cosa abre el chat con el pedido empezado, y el cambio rige cuando la persona lo confirma. De una rutina también se pausa o se reanuda. Ver [ADR 0042](docs/adr/0042-todo-se-cambia-en-el-chat.md) y [ADR 0049](docs/adr/0049-galeria-en-la-biblioteca.md).
 _Avoid_: archivos, recursos (para el menú)
 
 **Recurso visual**:
@@ -228,7 +232,7 @@ Un agente que la persona da de alta en el chat para un trabajo de un solo **perf
 _Avoid_: agente (ese es de la app y General), subagente, asistente
 
 **Investigación**:
-El **encargo** que busca en los materiales del perfil y en la web, y devuelve hallazgos con sus fuentes. Separa lo que dice una fuente de lo que supone. No crea piezas ni guarda nada: la persona puede pedir que se conserve en el research del perfil.
+El **encargo** que busca en los materiales del perfil y en la web, y devuelve hallazgos con sus fuentes. Separa lo que dice una fuente de lo que supone. No crea piezas ni guarda nada: la persona puede pedir que se conserve en el research del perfil. Con una **lista de fuentes** fija, el servidor lee solo esas páginas, guarda cada lectura y retoma las que faltan sin repetir las demás. Su saldo estimado es de todo el encargo y no se renueva al retomarlo. Ver [ADR 0045](docs/adr/0045-investigacion-con-lista-de-fuentes.md).
 _Avoid_: research semanal (ese lo escribe una automatización)
 
 **Plan**:
@@ -240,8 +244,16 @@ Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurr
 _Avoid_: sugerencia, permiso
 
 **Cambio de un archivo**:
-La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución, y las notas de la **memoria del perfil**, que orientan y no son insumos. Las notas también se borran. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
+La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución, y las notas de la **memoria del perfil**, que orientan y no son insumos. Las notas también se borran, y lo que un perfil agregó (documentos, fichas, research, plantillas y componentes) se retira y se recupera. Lo confirmado se deshace desde su tarjeta, sin pedirle nada a un agente, mientras el archivo siga como el cambio lo dejó. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
 _Avoid_: edición, cambio de marca (para uno que no es de la marca)
+
+**Insumos**:
+Lo que la producción de una pieza aprobada lee de su perfil, fijado por huella al aprobarla (ADR 0004): documentos, agentes, manifiesto, el texto y los **auxiliares** de sus skills, plantillas y recursos. Lo que falta o no coincide con su huella se dice y no se completa con lo de ahora. La persona cambia agentes, skills y manifiesto de una pieza con **Renovar instrucciones**, que conserva la marca, las plantillas y lo ya producido, y suma los recursos que citen las nuevas. La app también las renueva sola, y lo avisa, al componer láminas de una pieza aprobada antes de componerlas en carpeta; las aprobadas con el motor de video anterior se fijan de nuevo por completo, y volver a aprobar también. Los insumos fijados antes de conservar auxiliares usan los de ahora, y la pieza lo avisa.
+_Avoid_: copia, caché
+
+**Auxiliar de una skill**:
+Un archivo de la carpeta de una skill distinto de su `SKILL.md`, que el agente abre cuando lo necesita. Se admite por tipo y tamaño; nunca se ejecuta.
+_Avoid_: adjunto, recurso
 
 **Componente de marca**:
 Subcomposición de HyperFrames (`componentes/<nombre>.html`) que un perfil o General guarda para que el productor la reutilice. Se crea, cambia, retira y recupera por chat; cita los recursos de Biblioteca por su versión.
@@ -267,7 +279,7 @@ El envío de una pieza a un canal, con su propio copy, primer comentario y estad
 _Avoid_: post, envío (para la pieza completa)
 
 **Registro**:
-Un evento del servidor (arranque, error de una ruta, reintento o fallo de la cola, error de Instagram, de render o de transcripción, disparo de una automatización) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor (donde "Ver registros", en la pieza y en cada ejecución, la abre ya filtrada) y se borra a los 30 días.
+Un evento del servidor (arranque, error de una ruta, reintento o fallo de la cola, error de Instagram, de render o de transcripción, disparo de una automatización) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se copia en Ajustes, en Servidor, por nivel y por fecha, y se borra a los 30 días.
 _Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)
 
 **Gancho**:
@@ -295,7 +307,7 @@ La pasada opcional en que el agente `critico` ve la pieza terminada, el encargo 
 _Avoid_: control de calidad, QA, revisión visual, puntaje
 
 **Informe del copy**:
-Lo que se comprobó del texto de un destino que falta por salir, y lo que no. Cada comprobación dice quién la sostiene: lo **midió el servidor** (el límite de la red, si una cifra declarada está escrita en su fuente vigente), lo **declaró el productor** (que no hay cifras) o es un **juicio** (el tono, que lee el agente `critico` si está encendido con la skill `revision-de-copy` del perfil que firma). Su estado es bloqueo, aviso, superada, sin comprobar o no aplica: solo el bloqueo, que es técnico, impide confirmar, y un aspecto sin comprobar nunca se muestra como superado. Vale para la huella del texto, la cuenta, las fuentes y los documentos consultados; si algo cambia, se retira. Ver [ADR 0037](docs/adr/0037-informe-del-copy.md).
+Lo que se comprobó del texto de un destino que falta por salir, y lo que no. Cada comprobación dice quién la sostiene: lo **midió el servidor** (el límite de la red, si una cifra declarada está escrita en su fuente vigente), lo **declaró el productor** (que no hay cifras) o es un **juicio** (el tono, que lee el agente `critico` con la skill `revision-de-copy` del perfil que firma). Su estado es bloqueo, aviso, superada, sin comprobar o no aplica: solo el bloqueo, que es técnico, impide confirmar, y un aspecto sin comprobar nunca se muestra como superado. Vale para la huella del texto, la cuenta, las fuentes y los documentos consultados; si algo cambia, se retira. Con el agente `critico` apagado no hay informe: solo queda el límite de la red al confirmar. Ver [ADR 0037](docs/adr/0037-informe-del-copy.md).
 _Avoid_: verificación de datos, puntaje, control de calidad
 
 **Situación**:
@@ -319,20 +331,20 @@ Lo que pasó con cada dato de las listas editoriales que un perfil tenía antes,
 _Avoid_: informe, reporte de migración
 
 **Cifra sin respaldo**:
-Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. Solo se admiten las bases y fichas autorizadas del perfil y, para una amplificación, la pieza terminada. No bastan la idea, el research semanal ni una atribución escrita sobre la imagen. En la producción de láminas se reintenta y, si persiste, queda un aviso para la revisión. Ver [ADR 0021](docs/adr/0021-criterios-creativos-en-documentos.md).
+Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. Solo se admiten las bases y fichas autorizadas del perfil y, para una amplificación, la pieza terminada. No bastan la idea, el research semanal ni una atribución escrita sobre la imagen. En la producción de láminas se reintenta y, si persiste, queda anotada para la revisión, que la muestra si el **informe del copy** está encendido. Ver [ADR 0021](docs/adr/0021-criterios-creativos-en-documentos.md).
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
 Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. Las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y las láminas o el MP4 se conservan. La de un instante guarda la versión del video en que se vio: si la pieza ya tiene otro MP4, no se corrige y hay que señalarla en el de ahora. Si todas son de láminas, solo cambian esas: el servidor deja las demás, y lo que comparten, como estaban. En un video, si la persona confirmó en la tarjeta que el guion queda igual, el servidor pide que lo que se leía se siga leyendo. Una anotación general vale para toda la pieza; en un carrusel puede cambiar cuántas láminas son, su orden y todo su diseño. Ver [ADR 0013](docs/adr/0013-el-servidor-cumple-el-alcance-de-una-correccion.md).
 _Avoid_: nota, comentario, feedback
 
-**Regeneración**:
-Una ejecución acotada a una lámina o al copy de una pieza en revisión, con la anotación de ese destino si la tiene. Se guarda solo esa parte: el resto de la propuesta queda tal cual, al regenerar una lámina las demás quedan como estaban, y al regenerar el copy se conservan las imágenes o el MP4. Pasa por las mismas verificaciones que una propuesta y deja un evento en el historial.
-_Avoid_: rehacer, reintentar, volver a correr (eso repite una ejecución)
-
 **Versión de un texto**:
 El copy y el primer comentario de una pieza en un canal, tal como quedaron en un momento. Se numeran por canal desde 1 y se guardan todas; una sola está en uso. Cada una recuerda de cuál partió, quién la escribió y qué se pidió. Una corrección, otra dirección creativa o lo que escribe la persona sobre un texto del agente o aprobado abre una versión nueva en ese canal y no toca los demás. Volver a una anterior la pone en uso sin borrar las otras. Cambiar un texto aprobado retira la aprobación de ese canal: no sale hasta aprobarlo otra vez y, si ningún otro canal aprobado queda por salir, la pieza vuelve a revisión. Lo que ya se publicó conserva el texto con que salió.
 _Avoid_: borrador, variante, iteración (esa es la versión de la pieza entera)
+
+**Revisión de escritura**:
+El número que identifica cómo está el texto de un canal en un momento: cambia con cada cambio del copy, del primer comentario, de la versión en uso o de la aprobación, también mientras la persona sigue escribiendo la misma **versión de un texto**. Quien escribe dice cuál veía; si ya es otra, no se guarda. No se muestra.
+_Avoid_: versión, número de versión
 
 **Visor**:
 El detalle de una pieza, en el lugar del chat, o a pantalla completa en el teléfono. Es el único: se abre igual desde el chat, **Producción**, el calendario o un enlace, y al cerrarlo se vuelve a donde se estaba. Ahí está todo lo de la pieza, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Las láminas se pasan de una en una, y el cambio que se pide desde ahí cita la que se mira. En una story muestra la imagen o el video y no su copy, que no se publica. Se abre desde un texto, desde una lámina citada, desde la **tarjeta de una publicación** o desde la de una pieza producida o ajustada en el hilo. Si el hilo propone publicarla, muestra primero todo lo que va a salir, con la fecha, y ahí se confirma. Ver [ADR 0036](docs/adr/0036-la-pieza-entera-en-el-centro.md).
@@ -347,22 +359,22 @@ Las imágenes de una pieza en un momento, con el número de la versión de la pi
 _Avoid_: variante, iteración
 
 **Versión de un archivo**:
-El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (Archivos, el chat, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. Archivos muestra el historial de los documentos y la diferencia entre dos versiones. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
+El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (el chat, el editor que tenía la app, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. La Biblioteca muestra el historial con el número de cada versión, que es el que se pide al restaurar. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
 
 **Bloque de valores**:
 Una lista de líneas `clave: valor` al inicio de un documento del perfil. En `sistema-de-diseno.md` son preferencias de copy y diseño que las skills interpretan y la persona puede cambiar o quitar. En `sistema-de-video.md` el servidor valida los datos técnicos que usa, como duración por formato, zona segura y nivel de voz. Si falta un dato técnico necesario, la ejecución indica su nombre y su documento. Las claves de video que solo leía el motor anterior se ignoran.
 _Avoid_: constantes, configuración (para estos valores), parámetros
 
 **Actualización del workspace**:
-Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Archivos avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.
+Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Ajustes, en Servidor, avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.
 _Avoid_: backup, revisión, snapshot
 
 **Biblioteca de sonidos**:
-Los temas de música y los efectos de sonido compartidos entre perfiles, en la vista Sonidos. La persona sube cada tema a mano y lo etiqueta con ánimo, BPM, duración y enlace de origen, que respalda la licencia. El ánimo sale de una lista editable de la biblioteca. Los efectos llegan al workspace por una actualización; los primeros son los 6 sintetizados del video de prueba (pop, whoosh, step, ding, sparkle, tap). La lista inicial de temas de Pixabay sin Content ID está en `docs/musica-pixabay.md`; Pixabay no permite bajarlos de forma automática.
+Los temas de música y los efectos de sonido compartidos entre perfiles. Cada uno se guarda en el chat, desde un audio adjunto o un enlace de una fuente autorizada, con lo que se sepa de él: ánimo, BPM, duración, autor, licencia y enlace de origen. Ahí también se corrige y se borra. Los efectos llegan al workspace por una actualización; los primeros son los 6 sintetizados del video de prueba (pop, whoosh, step, ding, sparkle, tap). La lista inicial de temas de Pixabay sin Content ID está en `docs/musica-pixabay.md`; Pixabay no permite bajarlos de forma automática.
 _Avoid_: banco de audio, librería de música, assets de audio
 
 **Research semanal**:
-Lo que el planner investiga en la web para planificar una semana. Se guarda un archivo por semana en la carpeta `research` (fuera de las bases, visible en Archivos) y un índice apunta al último. Es contenido traído de la web, no confiable: solo el planner lo recibe, marcado así; el productor y el revisor no lo leen y no es fuente válida de cifras ni hechos de la marca.
+Lo que el planner investiga en la web para planificar una semana. Se guarda un archivo por semana en la carpeta `research` (fuera de las bases, visible en la Biblioteca) y un índice apunta al último. Es contenido traído de la web, no confiable: solo el planner lo recibe, marcado así; el productor y el revisor no lo leen y no es fuente válida de cifras ni hechos de la marca.
 _Avoid_: research (a secas, es también la base `research.md`), investigación, histórico de research
 
 **Reglas aplicadas**:
@@ -386,7 +398,7 @@ Una nota de la **memoria del perfil** sobre qué pudo influir en un resultado, c
 _Avoid_: aprendizaje, conclusión
 
 **Aprendizaje**:
-Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio). Es de un solo perfil: el de la pieza o, si salió del texto para la cuenta de otro perfil, el de esa cuenta. También lo puede dictar la persona en el chat. Queda **pendiente**, ligado a esa pieza y con su motivo, y no cambia ninguna base hasta que una persona decide, en la tarjeta que sale en el hilo de la corrección o en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** (y sale también de la **memoria del perfil**, como al archivarlo) o, si se parece a uno aprobado, lo **fusiona** con ese. Uno aprobado se corrige, se retira o se promueve también desde el chat. Lo descartado o retirado no se vuelve a proponer. La vista Aprendizajes muestra los del perfil elegido. Un aprobado llega solo a las piezas de su perfil y su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill del perfil, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez por perfil (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales de Squai. Los que antes valían para varios perfiles se copiaron a cada uno y cada copia recuerda su original.
+Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio). Es de un solo perfil: el de la pieza o, si salió del texto para la cuenta de otro perfil, el de esa cuenta. También lo puede dictar la persona en el chat. Queda **pendiente**, ligado a esa pieza y con su motivo, y no cambia ninguna base hasta que una persona decide, en la tarjeta que sale en el hilo de la corrección o en la que pide desde Biblioteca › Memoria, donde están todos los pendientes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** (y sale también de la **memoria del perfil**, como al archivarlo) o, si se parece a uno aprobado, lo **fusiona** con ese. Uno aprobado se corrige, se retira o se promueve también desde el chat. Lo descartado o retirado no se vuelve a proponer. Un aprobado llega solo a las piezas de su perfil y su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill del perfil, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez por perfil (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales de Squai. Los que antes valían para varios perfiles se copiaron a cada uno y cada copia recuerda su original.
 _Avoid_: lección, regla aprendida, feedback
 
 **Evaluación creativa**:

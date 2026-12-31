@@ -86,9 +86,7 @@ test('una pieza nueva se normaliza igual venga de donde venga', () => {
   assert.equal(field({ title: 'x', scheduled_at: 5 }), 'scheduled_at');
 });
 
-test('las vistas largas de un perfil se desplazan dentro de su propio contenedor', () => {
-  const source = readFileSync(join(root, 'src/web/views/Profiles.tsx'), 'utf8');
-  assert.match(source, /<div className="scroll">\s*<Planificacion /, 'Planificación va dentro de .scroll para llegar a su último campo');
+test('los campos de antes del kit dicen cuándo están apagados o mal escritos', () => {
   const styles = readFileSync(join(root, 'src/web/styles.css'), 'utf8');
   assert.match(styles, /\.scroll \{[^}]*overflow-y: auto/);
   assert.match(styles, /:is\(input, select, textarea\):disabled/);

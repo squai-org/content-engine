@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { channelId, composesOnPhoto, type CopyRef, formatIn, isSent, isUnresolved, type Look, NETWORK_LABEL, type Slide, slideLines } from '../../server/domain.ts';
-import { api, appBase, type Card, type ChannelKey, type FileLink, FORMAT_LABEL, inProfile, isBusy, isVideo, isVideoFormat, type ItemChannel, type ItemView, MAX_CAPTION, missingMaterial, spokenDate, type Status, takesBackdrop, upload } from '../api.ts';
+import { channelId, composesOnPhoto, type CopyRef, currentFigures, formatIn, isSent, isUnresolved, type Look, NETWORK_LABEL, type Slide, slideLines } from '../../server/domain.ts';
+import { api, appBase, type Card, type ChannelKey, type FileLink, FORMAT_LABEL, inProfile, isBusy, isVideo, isVideoFormat, type ItemChannel, type ItemView, missingMaterial, spokenDate, type Status, takesBackdrop, upload } from '../api.ts';
 import { attempted, deliveryBadge, RECOVERY_LABEL, recover } from '../envios.ts';
+import { useChanges } from '../cambios.ts';
+import { leftBehind } from '../copy-drafts.ts';
 import { newGuardado } from '../guardado.ts';
 import type { Proposal } from '../publicaciones.ts';
 import { useWorkDetail } from '../trabajo.ts';
@@ -9,7 +11,6 @@ import { useVideoLimit } from '../video-upload.ts';
 import { isVideoFile } from '../../shared/video-upload.ts';
 import { Boton } from './Boton.tsx';
 import { BotonIcono } from './BotonIcono.tsx';
-import { Campo } from './Campo.tsx';
 import { useVideoUpload, VideoProgress } from './CargaVideo.tsx';
 import { Confirmar } from './Confirmar.tsx';
 import { EstadoDeDestino, SalioONo } from './Destinos.tsx';
@@ -25,7 +26,7 @@ import { Medios } from './Medios.tsx';
 import { Mensaje } from './Mensaje.tsx';
 import { type Accion, MenuAcciones } from './MenuAcciones.tsx';
 import { PanelCentral } from './PanelCentral.tsx';
-import { DetallesAvanzados, figuresOf } from './PiezaAvanzado.tsx';
+import { DetallesAvanzados } from './PiezaAvanzado.tsx';
 import { CamposDePieza, type Forma } from './PiezaCampos.tsx';
 import { Guion, GuionEditable } from './PiezaGuion.tsx';
 import { Material, materialOf } from './PiezaMaterial.tsx';
@@ -37,6 +38,7 @@ import { Segmentado } from './Segmentado.tsx';
 import { Selector } from './Selector.tsx';
 import type { Momento } from './Tarjetas.tsx';
 import type { Cita } from './Tareas.tsx';
+import { TextoDeCanal } from './TextoDeCanal.tsx';
 import { type Toma, Tomas } from './Tomas.tsx';
 import { Avance } from './Trabajo.tsx';
 import { Comparacion, Versiones } from './Versiones.tsx';
@@ -165,6 +167,9 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
     };
   }, [load, pulse]);
 
+  // Lo que se cambia en otra ventana se ve sin esperar a la próxima lectura.
+  useChanges(profile, id, () => void load().catch(() => {}));
+
   // Al confirmar o al cambiar de vista desaparece el botón que tenía el foco: sigue en el panel, para el teclado.
   useEffect(() => {
     if (document.activeElement === document.body) document.querySelector<HTMLElement>('dialog.sq-central')?.focus({ preventScroll: true });
@@ -279,7 +284,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const nextFree = () =>
     act(async () => {
       const { at } = await api<{ at: string | null }>(inProfile(`/slots/next?except=${id}`, item.profile_id));
-      if (!at) throw new Error('No hay horarios definidos. Agrégalos en Ajustes, en Automatización.');
+      if (!at) throw new Error('No hay horarios definidos. Agrégalos en Ajustes, en el perfil.');
       await api(`/items/${id}`, 'PATCH', { scheduled_at: at, expected_scheduled_at: item.scheduled_at });
     });
   const toggleChannel = (option: ChannelKey, on: boolean) => {
@@ -340,6 +345,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
     ...(allowed.runs.includes('produce') && !working && status !== 'idea' && status !== 'error'
       ? [{ icon: 'rehacer' as const, label: item.iteration > 0 ? 'Rehacer desde cero' : 'Escribir otro guion', disabled: busy, onAct: produce }]
       : []),
+    ...(allowed.renew && !working ? [{ icon: 'rehacer' as const, label: 'Renovar instrucciones', disabled: busy, onAct: () => act(() => api(`/items/${id}/renew-instructions`, 'POST')) }] : []),
     ...(allowed.moves.includes('preproduccion') ? [{ icon: 'deshacer' as const, label: 'Volver al guion', disabled: busy, onAct: () => change({ status: 'preproduccion' }) }] : []),
     ...(allowed.moves.includes('revision') ? [{ icon: 'deshacer' as const, label: 'Volver a revisión', disabled: busy, onAct: () => change({ status: 'revision' }) }] : []),
     ...(schedulable ? [{ icon: 'publicar' as const, label: 'Publicar ahora…', disabled: busy, onAct: () => show('ahora') }] : []),
@@ -458,7 +464,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
 
   const [word, tone] = working && status !== 'publicando' ? (['En curso', 'acento'] as const) : waited ? ([`Falta ${materialOf(item).name.replace(/^la /, 'tu ')}`, 'advertencia'] as const) : (deliveryBadge(status, item.active_channels) ?? STATE[status]);
   const primary = working ? null : !inUse && !sent ? (
-    <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/versions/${shown.number}/restore`, 'POST', { expected: publication?.copy_version }))}>
+    <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/versions/${shown.number}/restore`, 'POST', { revision: publication?.revision }))}>
       Usar esta versión
     </Boton>
   ) : oldLook ? (
@@ -486,21 +492,29 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
     </Boton>
   );
   const askable = !working && !oldLook && !sent && status !== 'ajustes';
+  const writing = {
+    item: id,
+    guardado,
+    onSaved: ({ publications }: ItemView) => {
+      // El canal queda con su revisión nueva desde ya: lo que se siga escribiendo parte de ella.
+      setItem((current) => current && { ...current, publications });
+      done();
+    },
+    onRejected: () => void load().catch(() => {}),
+  };
   const copyHere = !publication ? null : story ? (
     <>
       {!oldLook && !file && composesOnPhoto(item) && item.assets.length > 0 && <TextoDeStory slides={spec?.slides ?? []} />}
       <p className="sq-visor-detalle nota">La story sale sin texto aparte.</p>
     </>
   ) : inUse && !compared && allowed.content && !sent && (shown || !(status === 'idea' || working)) ? (
-    <>
-      <Campo key={`${here}-copy`} kind="largo" label="Texto" quiet value={publication.copy} max={MAX_CAPTION[publication.network]} placeholder="Este canal todavía no tiene texto" guardado={guardado} onSave={(copy) => api(path, 'PATCH', { copy, first_comment: publication.first_comment }).then(done)} />
+    <TextoDeCanal key={here} {...writing} publication={publication} editable>
       {!publication.copy.trim() && item.iteration > 0 && (
         <div className="sq-visor-mas">
           <Boton onClick={() => ask({ text: `Escribe el texto para ${nameOf(publication)}.` })}>Pedir el texto</Boton>
         </div>
       )}
-      <Campo key={`${here}-comentario`} kind="corto" label="Primer comentario" value={publication.first_comment} placeholder="Sin comentario" guardado={guardado} onSave={(first_comment) => api(path, 'PATCH', { copy: publication.copy, first_comment }).then(done)} />
-    </>
+    </TextoDeCanal>
   ) : shown ? (
     <>
       <section className="sq-visor-texto cuerpo" aria-label="Texto">
@@ -594,7 +608,6 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
           // Lo que falló en un canal se lee con ese canal.
           item.error && !working && !unsent && <Mensaje tone="error">{item.error}</Mensaje>
         )}
-        {figuresOf(item) && !sent && <Mensaje tone="advertencia">Cifras sin respaldo en la ficha del servicio ni en las bases: {figuresOf(item)}. Compruébalas antes de aprobar.</Mensaje>}
         {approvedLook && (
           <Mensaje tone="advertencia" action={{ label: 'Programar…', onAct: () => show('programar'), disabled: busy }}>
             Sale la versión {approvedLook.iteration}, que es la que aprobaste. Para que salga la que ves, apruébala otra vez.
@@ -661,6 +674,11 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
               ) : (
                 <Selector label="Canal" value={here} options={publications.map((entry) => ({ value: channelId(entry), label: nameOf(entry), icon: NETWORK_ICON[entry.network] }))} onChange={chooseChannel} />
               ))}
+            {publications.filter((entry) => entry !== publication && leftBehind(id, entry)).map((entry) => (
+              <Mensaje key={channelId(entry)} tone="advertencia" action={{ label: 'Ver', onAct: () => chooseChannel(channelId(entry)) }}>
+                Quedó un borrador tuyo sin guardar en {nameOf(entry)}.
+              </Mensaje>
+            ))}
             {publication.withdrawn && !sent && publication.status !== 'error' && <Mensaje tone="advertencia">Cambió después de aprobarse. En este canal no sale hasta que lo apruebes otra vez.</Mensaje>}
             {receivedFile && (
               <>
@@ -683,7 +701,8 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
               />
             )}
             {copyHere}
-            {report && <Informe report={report} />}
+            {(!allowed.content || sent) && inUse && !compared && <TextoDeCanal key={`${here}-pendiente`} {...writing} publication={publication} editable={false} />}
+            {!sent && inUse && !oldLook && <Informe reports={[{ report }]} figures={currentFigures(item.events ?? [])} />}
             {(received.length > 0 || (item.format === 'carrusel' && publication.network === 'linkedin' && !oldLook && item.assets.length > 0)) && (
               <p className="sq-visor-enlaces cuerpo">
                 {received.map((asset) => (

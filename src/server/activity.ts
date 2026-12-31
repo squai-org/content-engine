@@ -83,6 +83,16 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
     done: ({ titulo }) => `Leyó ${text(titulo) ? quote(titulo) : 'un material'}`,
     looks: true,
   }),
+  leer_mensajes: ({ texto }) => ({
+    doing: text(texto) ? `Buscando ${quote(texto)} en el hilo` : 'Leyendo mensajes anteriores',
+    done: () => (text(texto) ? `Buscó ${quote(texto)} en el hilo` : 'Leyó mensajes anteriores'),
+    looks: true,
+  }),
+  abrir_adjunto: () => ({
+    doing: 'Abriendo un adjunto del hilo',
+    done: ({ nombre }) => `Leyó ${text(nombre) ? quote(nombre) : 'un adjunto del hilo'}`,
+    looks: true,
+  }),
   ver_agenda: ({ desde, hasta }) => ({
     doing: `Revisando la agenda${days(desde, hasta)}`,
     done: ({ piezas }) => `Revisó la agenda${days(desde, hasta)}${Array.isArray(piezas) ? `: ${count(piezas.length, 'pieza con fecha', 'piezas con fecha')}` : ''}`,
@@ -132,7 +142,9 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_cambio_aprendizaje: () => prepares('un cambio en un aprendizaje'),
   proponer_guia: () => prepares('la guía de marca'),
   proponer_logo: () => prepares('el cambio de logo'),
-  proponer_recurso: () => prepares('guardar un recurso en la Biblioteca'),
+  proponer_recurso: ({ reemplaza }) => prepares(text(reemplaza) ? 'el cambio de un recurso de la Biblioteca' : 'guardar un recurso en la Biblioteca'),
+  proponer_estado_de_recurso: ({ accion }) => prepares(accion === 'retirar' ? 'retirar un recurso de la Biblioteca' : 'recuperar un recurso de la Biblioteca'),
+  proponer_sonido: ({ accion }) => prepares(accion === 'borrar' ? 'borrar un sonido' : accion === 'corregir' ? 'los datos de un sonido' : 'guardar un sonido en la Biblioteca'),
   proponer_plantilla: () => prepares('guardar una plantilla'),
   proponer_contexto_de_plantilla: () => prepares('el contexto de una plantilla'),
   proponer_especialista: ({ nombre }) => prepares(text(nombre) ? `el alta del especialista ${quote(nombre)}` : 'el alta de un especialista'),
@@ -357,6 +369,8 @@ export function toolStory(ctx: Context, profile: string, name: string, body: str
 /** Qué hace ahora quien recibió un encargo, según lo último que registró su ejecución. */
 export function assignmentNow(ctx: Context, profile: string, job: Job): string {
   const last = ctx.store.lastToolEvent(job.id);
+  const source = ctx.store.research.reading(job.id);
+  if (source) return `Leyendo ${new URL(source).hostname}`;
   if (!last) return 'Leyendo el encargo';
   if (last.kind === 'tool_result') return AFTER_LOOKING;
   if (last.name === HELPER_TOOL) return awaiting(last.body);

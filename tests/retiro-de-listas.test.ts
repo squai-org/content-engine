@@ -78,8 +78,9 @@ async function installed() {
   for (const [id, name] of [['acme', 'Acme'], ['beta', 'Beta']]) {
     await api('POST', 'profiles', { name, type: 'empresa' }, 201);
     ctx.store.saveChannel(id, 'instagram', { accountId: id, username: id, avatar: '', token: 'tok', expiresAt: null });
-    await api('PUT', `files/servicios/taller.md?profile=${id}`, { content: `# Taller\n\n- Precio: ${PRICE[id]} dólares.\n` });
-    await api('PUT', `files/templates/historica.html?profile=${id}`, { content: TEMPLATE });
+    const files = ctx.workspace.files(id, true);
+    files.write('servicios', 'taller.md', `# Taller\n\n- Precio: ${PRICE[id]} dólares.\n`, 'archivos');
+    files.write('templates', 'historica.html', TEMPLATE, 'archivos');
     const lista = LISTS[id];
     const published = await produce(id, `Publicada de ${name}`, { pillar: lista.pillars[0], service: 'Taller', hook: lista.hooks[0], cta: lista.ctas[0] });
     await approve(published, '2026-12-28T15:01:00.000Z');
@@ -141,7 +142,7 @@ test('actualizar y arrancar dos veces retira las listas sin perder ni repetir na
     const { content } = await api('GET', `files/bases/estrategia.md?profile=${id}`);
     assert.ok(content.includes(LISTS[id].pillars[0]));
     assert.ok(!content.includes(LISTS[id === 'acme' ? 'beta' : 'acme'].pillars[0]), 'sin lo de la otra marca');
-    assert.deepEqual(await api('GET', `profiles/${id}/services`), ['Taller']);
+    assert.deepEqual((await api('GET', `aprendizajes?profile=${id}`)).services, ['Taller']);
   }
 
   // Lo que ya estaba programado sale a su hora, una sola vez.
@@ -249,8 +250,8 @@ test('ninguna ruta, archivo, pieza ni agente vuelve a usar las listas, ni mientr
   assert.equal((await call('PUT', 'profiles/acme/taxonomy', LISTS.beta)).status, 404);
   for (const kind of ['bases', 'servicios', 'research', 'manifiesto']) {
     const file = `files/${kind}/taxonomia.json`;
-    for (const [method, path, body] of [['GET', file], ['PUT', file, { content: '{}' }], ['DELETE', file], ['GET', `${file}/versions`], ['POST', `${file}/restore`, { id: 1 }]] as const) {
-      assert.ok((await call(method, `${path}?profile=acme`, body)).status >= 400, `${method} ${path}`);
+    for (const [method, path] of [['GET', file], ['GET', `${file}/versions`]] as const) {
+      assert.ok((await call(method, `${path}?profile=acme`)).status >= 400, `${method} ${path}`);
     }
   }
   assert.ok(!(await api<string[]>('GET', 'files/bases?profile=acme')).some((name) => /taxonom/.test(name)));
@@ -281,7 +282,7 @@ test('volver atrás devuelve las listas a su archivo y conserva lo que cambió d
   boot();
   const strategy = 'files/bases/estrategia.md?profile=acme';
   const { content } = await api('GET', strategy);
-  await api('PUT', strategy, { content: `${content}\nAñadido después.\n` });
+  current().workspace.files('acme', true).write('bases', 'estrategia.md', `${content}\nAñadido después.\n`, 'chat');
   const later = await produce('acme', 'Posterior', { service: 'Taller' });
 
   assert.equal((await api<EditorialBalance>('POST', 'profiles/acme/editorial/revert')).state, 'revertido');

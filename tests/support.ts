@@ -9,6 +9,8 @@ import { createStore, type ItemSeed, type Store } from '../src/server/db.ts';
 import {
   carriesMusic,
   type Channel,
+  channelId,
+  type CopyText,
   InputError,
   type SoundSource,
   type Insights,
@@ -212,9 +214,11 @@ export function setup(
     composes?: boolean;
     /** Las actualizaciones de las skills de video que trae el workspace de prueba; vacío, uno sin ellas. */
     updates?: number[];
+    /** Una carpeta de datos que se vuelve a abrir, como la de una instalación: la base queda en su archivo. */
+    dataDir?: string;
   } = {},
 ) {
-  const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
+  const dataDir = ports.dataDir ?? mkdtempSync(join(tmpdir(), 'ce-'));
   const rendered: RenderJob[] = [];
   /** Cada render de la carpeta de un productor, con el HTML de entrada tal como lo entregó. */
   const folderRenders: (FolderRender & { html: string })[] = [];
@@ -238,11 +242,12 @@ export function setup(
     },
   };
   const now = () => new Date(clock.current);
-  const store = createStore(':memory:', now);
+  const store = createStore(ports.dataDir ? join(dataDir, 'content.db') : ':memory:', now);
   const instagram = fakeInstagram(store, now);
   const linkedin = fakeLinkedIn(now);
   const output: string[] = [];
-  const workspace = fixtureWorkspace(join(dataDir, 'workspace'), { now, keep: config.versionsKept });
+  const root = join(dataDir, 'workspace');
+  const workspace = (existsSync(root) ? createWorkspace : fixtureWorkspace)(root, { now, keep: config.versionsKept });
   const ctx = createContext({
     now,
     config,
@@ -353,6 +358,11 @@ export function offeredSkill({ prompt, cwd }: Pick<ExecutorInput, 'prompt' | 'cw
 export function withOpenSkills(input: Pick<ExecutorInput, 'prompt' | 'cwd'>): string {
   const names = [...input.prompt.matchAll(/<skill nombre="([^"]+)">/g)].map((match) => match[1]);
   return [input.prompt, ...names.map((name) => offeredSkill(input, name))].join('\n\n');
+}
+
+/** El texto de un canal como lo manda quien ve lo que hay ahora. */
+export function seeing({ store }: Pick<Context, 'store'>, item: string, channel: string, text: Partial<CopyText>) {
+  return { ...text, revision: store.listPublications(item).find((entry) => channelId(entry) === channel)?.revision ?? 0 };
 }
 
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {

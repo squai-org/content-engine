@@ -8,24 +8,24 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import type { CopyReport, Figure, ItemView, Output, ReviewCheck } from '../src/server/domain.ts';
+import type { CopyReport, CopyText, Figure, ItemView, Output, ReviewCheck } from '../src/server/domain.ts';
 import { captureInsumos } from '../src/server/insumos.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { login, proposal, setup } from './support.ts';
+import { login, proposal, setup, seeing } from './support.ts';
 
 const CRITIC = '.claude/agents/critico.md';
 const SHEET = '# Ficha\n\n- El 40 % de los equipos espera.\n- Son 12 semanas (vigente hasta 2026-07-20).\n\n# Lo que nunca se afirma\n\n- Ahorra el 90 %.\n';
 type Judged = { hallazgos: { regla: string; documento: string; cita: string; motivo: string }[] };
 const calm: Judged = { hallazgos: [] };
 
-type Options = { copy?: string; comment?: string; figures?: Figure[]; guest?: string; judge?: () => unknown; critic?: boolean };
+type Options = { copy?: string; comment?: string; figures?: Figure[]; guest?: string; judge?: () => unknown };
 
 /** Una pieza de Squai en su Instagram, y en el de Ana si `guest` trae su copy. El proveedor y las redes son simulados. */
-async function scene({ copy = 'Esperar cuesta.', comment = '', figures, guest, judge = () => calm, critic = false }: Options = {}) {
+async function scene({ copy = 'Esperar cuesta.', comment = '', figures, guest, judge = () => calm }: Options = {}) {
   const critics: ExecutorInput[] = [];
   const writers: ExecutorInput[] = [];
   const state = { copy, figures };
@@ -51,7 +51,9 @@ async function scene({ copy = 'Esperar cuesta.', comment = '', figures, guest, j
   env.clock.set('2026-07-10T15:00:00Z');
   profiles.create(ctx, { name: 'Ana', type: 'persona' });
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number === 294));
-  writeFileSync(join(ctx.workspace.root, CRITIC), INITIAL_FILES[CRITIC].replace('enabled: false', `enabled: ${critic}`));
+  /** La revisión viene apagada; aquí se enciende. */
+  const turn = (on: boolean) => writeFileSync(join(ctx.workspace.root, CRITIC), INITIAL_FILES[CRITIC].replace('enabled: false', `enabled: ${on}`));
+  turn(true);
   ctx.workspace.files('squai').write('bases', 'ficha.md', SHEET, 'archivos');
   ctx.workspace.files('ana').write('bases', 'ficha.md', '# Ficha\n\nAna acompaña a 7 equipos.\n', 'archivos');
   env.instagram.connected = true;
@@ -74,8 +76,8 @@ async function scene({ copy = 'Esperar cuesta.', comment = '', figures, guest, j
   };
   const output = (id: string): Promise<Output> => api('GET', `items/${id}/output`);
   const report = async (id: string, profile = 'squai') => (await output(id)).destinations.find((entry) => entry.profile_id === profile)!.review as CopyReport;
-  const write = (id: string, text: object) => api('PATCH', `items/${id}/publications/squai/instagram`, text);
-  return { ...env, state, critics, writers, api, create, output, report, write };
+  const write = (id: string, text: Partial<CopyText>) => api('PATCH', `items/${id}/publications/squai/instagram`, seeing(ctx, id, 'squai/instagram', text));
+  return { ...env, state, critics, writers, api, create, output, report, write, turn };
 }
 
 const of = ({ checks }: CopyReport, aspect: ReviewCheck['aspect']) => checks.filter((check) => check.aspect === aspect);
@@ -171,7 +173,6 @@ test('un copy que no cabe se conserva para corregirlo y no se confirma por ningu
 
 test('el tono dudoso se muestra con su regla y no bloquea, no reescribe ni pide otro turno al volver a mirar', async () => {
   const { create, report, output, api, write, critics, writers, ctx } = await scene({
-    critic: true,
     judge: () => ({ hallazgos: [{ regla: 'No promete', documento: 'ficha.md', cita: 'Esperar cuesta.', motivo: 'Suena a venta' }] }),
   });
   const id = await create();
@@ -197,7 +198,7 @@ test('el tono dudoso se muestra con su regla y no bloquea, no reescribe ni pide 
 });
 
 test('un cambio dentro de la misma versión retira el informe', async () => {
-  const { create, report, write, ctx } = await scene({ critic: true });
+  const { create, report, write, ctx } = await scene();
   const id = await create();
   await write(id, { copy: 'Lo escribe la persona.' });
   const number = ctx.store.listPublications(id)[0].copy_version;
@@ -209,24 +210,50 @@ test('un cambio dentro de la misma versión retira el informe', async () => {
   assert.match(of(after, 'cifras')[0].evidence, /9/);
 });
 
-test('sin evaluador, o si no responde, el tono queda sin comprobar y la pieza sigue', async () => {
-  const off = await scene();
-  const [silent] = of(await off.report(await off.create()), 'tono');
-  assert.deepEqual([silent.status, off.critics.length], ['sin-comprobar', 0]);
-  assert.match(silent.evidence, /apagada/);
-  assert.deepEqual((await off.report(off.ctx.store.listItems()[0].id)).documents, [], 'nadie consultó ningún documento');
+test('si el evaluador no responde, el tono queda sin comprobar y la pieza sigue', async () => {
   for (const judge of [() => { throw new Error('sin respuesta'); }, () => ({})]) {
-    const broken = await scene({ critic: true, judge });
+    const broken = await scene({ judge });
     const [failed] = of(await broken.report(await broken.create()), 'tono');
     assert.equal(failed.status, 'sin-comprobar');
     assert.match(failed.evidence, /no respondió/);
   }
-  const fine = await scene({ critic: true });
+  const fine = await scene();
   assert.deepEqual(statuses(await fine.report(await fine.create()), 'tono'), ['superada']);
 });
 
+test('apagada no entrega nada de la revisión ni llama a nadie, el límite sigue impidiendo confirmar y lo guardado vuelve al encenderla', async () => {
+  const { create, report, output, api, write, turn, critics, ctx } = await scene({ copy: 'Ahorra 35 horas y el 90 %.', figures: [{ text: '90 %', source: 'ficha.md' }] });
+  const id = await create();
+  const before = await report(id);
+  assert.deepEqual([statuses(before, 'cifras'), statuses(before, 'tono')], [['aviso', 'sin-comprobar'], ['superada']]);
+  const detail = (): Promise<ItemView> => api('GET', `items/${id}`);
+  const noted = async () => (await detail()).events!.some(({ kind }) => kind === 'cifras');
+  assert.equal(await noted(), true);
+
+  turn(false);
+  assert.equal((await detail()).copy_reports, undefined);
+  assert.equal(await noted(), false);
+  const plain = await output(id);
+  assert.equal(plain.destinations[0].review, undefined);
+  // Lo que no se ve tampoco cambia lo que se confirma.
+  ctx.workspace.files('squai').write('bases', 'ficha.md', `${SHEET}\n- El 90 % vuelve.\n`, 'archivos');
+  assert.equal((await output(id)).seen, plain.seen);
+  ctx.workspace.files('squai').write('bases', 'ficha.md', SHEET, 'archivos');
+  await write(id, { copy: 'a'.repeat(2201) });
+  assert.match((await output(id)).blocked ?? '', /supera el límite/);
+  await write(id, { copy: 'Ahorra 35 horas y el 90 %.' });
+  const now = await output(id);
+  assert.equal(now.blocked, null);
+  await api('POST', `items/${id}/schedule`, { at: new Date(ctx.now().getTime() + 3600_000).toISOString(), seen: now.seen });
+
+  turn(true);
+  assert.deepEqual((await report(id)).checks, before.checks);
+  assert.equal(await noted(), true);
+  assert.equal(critics.length, 1);
+});
+
 test('cada cuenta se revisa con los documentos de su perfil, y su informe no depende del otro texto', async () => {
-  const { create, report, write, critics, ctx } = await scene({ critic: true, guest: 'Ana acompaña a 7 equipos. El 40 % espera.', figures: [{ text: '7 equipos', source: 'ficha.md' }, { text: '40 %', source: 'servicios/otra.md' }] });
+  const { create, report, write, critics, ctx } = await scene({ guest: 'Ana acompaña a 7 equipos. El 40 % espera.', figures: [{ text: '7 equipos', source: 'ficha.md' }, { text: '40 %', source: 'servicios/otra.md' }] });
   const id = await create();
   assert.equal(critics.length, 2);
   const guest = critics.find(({ prompt }) => prompt.includes('Ana acompaña a 7 equipos'))!;
@@ -240,7 +267,6 @@ test('cada cuenta se revisa con los documentos de su perfil, y su informe no dep
 
 test('el informe se compara con los documentos de ahora, aunque la pieza conserve los insumos con que se aprobó', async () => {
   const { create, report, critics, ctx } = await scene({
-    critic: true,
     copy: 'El 40 % espera. Son 300 equipos.',
     figures: [{ text: '40 %', source: 'ficha.md' }, { text: '300 equipos', source: 'ficha.md' }],
   });
@@ -256,7 +282,7 @@ test('el informe se compara con los documentos de ahora, aunque la pieza conserv
 });
 
 test('una pieza aprobada sin criterios de tono usa los que el perfil recibe después', async () => {
-  const { create, report, ctx } = await scene({ critic: true });
+  const { create, report, ctx } = await scene();
   const manifest = join(ctx.workspace.root, 'contexto/manifiesto.md');
   const complete = readFileSync(manifest, 'utf8');
   writeFileSync(manifest, complete.replace('- copy: revision-de-copy', ''));
@@ -272,7 +298,7 @@ test('una pieza aprobada sin criterios de tono usa los que el perfil recibe desp
 test('un hallazgo que no se puede leer deja el tono sin comprobar, y los que sí se leen se muestran', async () => {
   const good = { regla: 'No promete', documento: 'ficha.md', cita: 'Esperar cuesta.', motivo: 'Suena a venta' };
   for (const [hallazgos, expected] of [[['Suena a venta'], ['sin-comprobar']], [[null, []], ['sin-comprobar']], [[good, 'otro'], ['aviso', 'sin-comprobar']]] as const) {
-    const { create, report } = await scene({ critic: true, judge: () => ({ hallazgos }) });
+    const { create, report } = await scene({ judge: () => ({ hallazgos }) });
     const shown = await report(await create());
     assert.deepEqual(statuses(shown, 'tono'), expected);
     assert.match(of(shown, 'tono').at(-1)!.evidence, /no se pud/);
@@ -281,7 +307,6 @@ test('un hallazgo que no se puede leer deja el tono sin comprobar, y los que sí
 
 test('un juicio que llega tarde no se aplica a otro texto ni a otra cuenta', async () => {
   const env = await scene({
-    critic: true,
     judge: () => {
       env.ctx.store.saveChannel('squai', 'instagram', { accountId: 'otra', username: 'otra', avatar: '', token: 'tok', expiresAt: null });
       return calm;
@@ -292,7 +317,7 @@ test('un juicio que llega tarde no se aplica a otro texto ni a otra cuenta', asy
 });
 
 test('una story sale sin copy: su informe dice que no aplica y no llama a nadie', async () => {
-  const { report, critics, ctx } = await scene({ critic: true });
+  const { report, critics, ctx } = await scene();
   const { id } = lifecycle.create(ctx, { title: 'Story', format: 'story' });
   assert.deepEqual([...new Set((await report(id)).checks.map(({ status }) => status))], ['no-aplica']);
   assert.equal(critics.length, 0);

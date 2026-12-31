@@ -102,7 +102,7 @@ test('un paso puede quedar sin skill, y uno que nombra una skill borrada dice cu
   const { body: { id } } = await call('POST', '/api/items', { title: 'Otra', service: 'One', cta: 'Diagnóstico', profile_id: 'squai', format: 'motion' });
   const refused = await call('POST', `/api/items/${id}/run`, { action: 'produce' });
   assert.equal(refused.status, 409);
-  assert.match(refused.body.error, /composicion-hyperframes.*composicion.*Biblioteca.*[Mm]anifiesto/);
+  assert.match(refused.body.error, /composicion-hyperframes.*composicion.*chat.*manifiesto/);
 });
 
 test('desde el chat se puede cambiar la skill de un paso, y una clave desconocida se sigue rechazando', async () => {

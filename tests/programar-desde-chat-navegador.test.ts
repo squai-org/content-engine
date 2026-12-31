@@ -54,7 +54,8 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
   const dialog = page.getByRole('dialog', { name: /^(Aprobar y programar|Cambiar horario)$/ });
   const date = dialog.getByRole('textbox', { name: 'Fecha' });
   const confirm = dialog.getByRole('button', { name: /^(Programar|Publicar ahora)$/ });
-  const status = () => dialog.getByRole('status').first().innerText();
+  /** El título del diálogo dice a qué hora sale. */
+  const status = () => dialog.getByRole('heading').innerText();
   const state = async () => [ctx.store.getItem(id)!.status, ctx.store.getItem(id)!.scheduled_at];
   const ask = async (message: string, cuando: string) => {
     turn = { name: 'proponer_publicacion', args: { pieza: id, cuando } };
@@ -87,18 +88,39 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
     await panel.getByRole('button', { name: 'Programar', exact: true }).isVisible(),
   ]);
   // Desde ahí se elige otra hora, con los controles de la app y el teclado.
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route('**/api/items/*/output', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const asked = page.waitForRequest('**/api/items/*/output');
   await panel.getByRole('button', { name: 'Elegir otra fecha' }).click();
-  await step('sin fecha no se puede confirmar', [true, 'Elige la fecha y la hora.'], async () => [await confirm.isDisabled(), await status()]);
+  await asked;
+  assert.equal(await dialog.count(), 0, 'mientras llega la pieza no asoma una ventana de carga');
+  arrive();
+  await dialog.waitFor();
+  await page.unroute('**/api/items/*/output');
+  await step('sin fecha no se puede confirmar', [true, 'Elige cuándo se publica'], async () => [await confirm.isDisabled(), await status()]);
+  // La vista previa cambia de red, solo entre las que la pieza tiene como destino, y no nombra la zona horaria.
+  const views = dialog.getByRole('group', { name: 'Vista previa por red' });
+  await step('ofrece las dos redes de la pieza', ['Instagram', 'LinkedIn'], async () => (await views.getByRole('button').allInnerTexts()).sort());
+  await views.getByRole('button', { name: 'LinkedIn' }).click();
+  await step('se ve lo que sale en LinkedIn, con su primer comentario', [true, true, 0], async () => [
+    await dialog.getByText('Texto de LinkedIn').isVisible(),
+    await dialog.getByText('La fuente').isVisible(),
+    await dialog.getByText(/America\/Bogota/).count(),
+  ]);
   assert.equal(await page.locator('input[type="time"], input[type="date"], input[type="datetime-local"], select').count(), 0);
   await date.fill('31/03/2027');
   await date.press('Enter');
-  await step('Enter aplica la fecha y no confirma', ['Saldrá el miércoles, 31 de marzo de 2027, 12:00.', 'revision'], async () => [await status(), (await state())[0]]);
+  await step('Enter aplica la fecha y no confirma', ['Se publica el miércoles 31 de marzo a las 12:00', 'revision'], async () => [await status(), (await state())[0]]);
   const hour = dialog.getByRole('button', { name: /^Hora:/ });
   const picker = page.getByRole('dialog', { name: 'Hora', exact: true });
   await hour.click();
   await picker.getByRole('textbox', { name: 'Hora' }).fill('23:59');
   await picker.getByRole('button', { name: 'Aceptar' }).click();
-  await step('se lee en la hora del servidor, no en la del navegador', 'Saldrá el miércoles, 31 de marzo de 2027, 23:59.', status);
+  await step('se lee en la hora del servidor, no en la del navegador', 'Se publica el miércoles 31 de marzo a las 23:59', status);
   await shot(page, '227-02-dialogo-claro');
 
   await date.fill('31/02/2027');

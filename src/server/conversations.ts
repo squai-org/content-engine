@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { createAttachments, type NewAttachment } from './attachments-store.ts';
 import { type Activity, type Conversation, type ConversationSummary, type Job, type Message, principalOf, type Profile, type Reference, type ThreadSession } from './domain.ts';
+import { transaction as inTransaction } from './transaction.ts';
 
 /** Los hilos y sus mensajes: la historia del producto. La sesión del proveedor es una optimización que puede faltar. */
 export const CONVERSATIONS_SCHEMA = `
@@ -41,7 +42,7 @@ export type Question = { key: string; text: string; refs: Reference[]; attachmen
 type Row = Record<string, unknown>;
 
 /** Lo que se guarda aparte de la sesión de un hilo; una de antes de este dato no lo trae. */
-type SessionState = Pick<ThreadSession, 'pieces' | 'tokens' | 'warm_until'>;
+type SessionState = Pick<ThreadSession, 'pieces' | 'tokens' | 'warm_until' | 'sources'>;
 const UNKNOWN: SessionState = { pieces: {}, tokens: 0, warm_until: '' };
 
 function toConversation({ session_id, session_context, session_spent_usd, session_state, ...row }: Row): Conversation {
@@ -62,17 +63,7 @@ export function createConversations(db: DatabaseSync, now: () => string) {
     };
   }
 
-  function transaction<T>(run: () => T): T {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = run();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-  }
+  const transaction = <T>(run: () => T): T => inTransaction(db, run);
 
   function insertQuestion(conversationId: string, { key, text, refs, attachments: sent, author = 'persona' }: Question, job: Job): void {
     const at = now();
@@ -170,7 +161,7 @@ export function createConversations(db: DatabaseSync, now: () => string) {
           session?.id ?? null,
           session?.context ?? null,
           session?.spent_usd ?? 0,
-          session ? JSON.stringify({ pieces: session.pieces, tokens: session.tokens, warm_until: session.warm_until } satisfies SessionState) : null,
+          session ? JSON.stringify({ pieces: session.pieces, tokens: session.tokens, warm_until: session.warm_until, sources: session.sources } satisfies SessionState) : null,
           at,
           message.conversation_id,
         );

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { type AppStatus, type CopyRef, type FileLink, type ItemView, principalOf } from './api.ts';
+import { type AppStatus, type CopyRef, type FileLink, type ItemView, principalOf, type Profile } from './api.ts';
 import type { CabeceraProps } from './components/Cabecera.tsx';
 import { NuevaIdea } from './components/NuevaIdea.tsx';
 import type { Cita } from './components/Tareas.tsx';
@@ -7,18 +7,12 @@ import type { Momento } from './components/Tarjetas.tsx';
 import { Visor } from './components/Visor.tsx';
 import { proposeDraft } from './drafts.ts';
 import { openProposal } from './publicaciones.ts';
-import { NEW_PIECE, type Place, type View } from './place.ts';
+import { GENERAL, NEW_PIECE, type Place, type View } from './place.ts';
 import { Analytics } from './views/Analytics.tsx';
-import { Automation } from './views/Automation.tsx';
 import { Calendar } from './views/Calendar.tsx';
 import { Chat, type Hilo } from './views/Chat.tsx';
-import { Learnings } from './views/Learnings.tsx';
-import { Library, type LibraryTab } from './views/Library.tsx';
-import type { LogsScope } from './views/Logs.tsx';
-import { Profiles } from './views/Profiles.tsx';
+import { Library } from './views/Library.tsx';
 import { Review } from './views/Review.tsx';
-import { Server } from './views/Server.tsx';
-import { Settings } from './views/Settings.tsx';
 
 /** Una pieza que se abre en el centro y qué se viene a ver de ella: la versión del texto de un canal, una lámina, un instante del video o una ejecución. */
 export type Aim = {
@@ -38,14 +32,19 @@ export type Shell = {
   status: AppStatus;
   /** El perfil activo: el elegido arriba del centro, para todo lo que no indique otro. */
   profile: string;
+  /** `null` mientras cargan. */
+  profiles: Profile[] | null;
   items: ItemView[];
+  /** Las piezas ya llegaron; si no, por qué. */
+  itemsLoaded: boolean;
+  itemsError: string;
   place: Place;
   /** Va a otro lugar y lo deja en la URL. Lo que no se indica (perfil, hilo) queda sin elegir. */
   go: (place: Place) => void;
   /** Cambia el día, el modo o el filtro de la vista abierta. */
   adjust: (change: Partial<Place>) => void;
   /** La cabecera de una vista que lleva la suya. */
-  header: (own: Pick<CabeceraProps, 'title' | 'before'>) => ReactNode;
+  header: (own: Pick<CabeceraProps, 'title' | 'before' | 'search' | 'scope'>) => ReactNode;
   /** A dónde devuelve la flecha, si se vino del Calendario a buscar un mensaje. */
   back?: () => void;
   /** Cambia cuando se hizo algo desde Producción o desde una pieza. */
@@ -66,17 +65,9 @@ export type Shell = {
   showFile: (file: FileLink) => void;
   /** Vuelve a pedir las piezas. */
   refresh: () => Promise<void>;
-  /** Vuelve a pedir el estado de la app y las piezas. */
-  boot: () => Promise<void>;
-  showLogs: (scope: LogsScope) => void;
-  /** De vuelta de conectar una cuenta: el perfil que la conectó y el error, si lo hubo. */
-  connection?: { profile: string; notice: string };
-  logs?: LogsScope;
   library: {
     scope: string;
-    tab: LibraryTab;
-    onTab: (tab: LibraryTab) => void;
-    file?: string;
+    file?: FileLink;
   };
 };
 
@@ -139,7 +130,7 @@ function chat(shell: Shell, main: boolean) {
   );
 }
 
-/** El registro de vistas: agregar una es agregar su id en `place.ts`, su entrada aquí y desde dónde se abre: el menú (`Menu.tsx`) o Ajustes (`Ajustes.tsx`). */
+/** El registro de vistas: agregar una es agregar su id en `place.ts`, su entrada aquí y desde dónde se abre, en el menú (`Menu.tsx`). Un ajuste no es una vista: va en su sección de Ajustes (`Ajustes.tsx`). */
 export const VIEWS: Record<View, ViewSpec> = {
   principal: {
     label: 'Estudio',
@@ -151,9 +142,11 @@ export const VIEWS: Record<View, ViewSpec> = {
   },
   calendario: {
     label: 'Calendario',
-    render: ({ items, status, profile, place, adjust, openPiece, refresh }) => (
+    render: ({ items, itemsLoaded, itemsError, status, profile, place, adjust, openPiece, refresh }) => (
       <Calendar
         items={items}
+        loaded={itemsLoaded}
+        error={itemsError}
         owner={profile}
         timezone={status.timezone}
         onOpen={(item, owner) => openPiece({ item, profile: owner })}
@@ -166,51 +159,34 @@ export const VIEWS: Record<View, ViewSpec> = {
   },
   revision: {
     label: 'Revisión',
-    render: ({ items, status, openPiece }) => <Review items={items} timezone={status.timezone} onOpen={(item) => openPiece({ item })} />,
-  },
-  aprendizajes: {
-    label: 'Aprendizajes',
-    render: ({ profile, openPiece }) => <Learnings key={profile} profile={profile} onOpen={(item) => openPiece({ item })} />,
+    render: ({ items, itemsLoaded, itemsError, refresh, status, openPiece }) => (
+      <Review items={items} loaded={itemsLoaded} error={itemsError} onRetry={refresh} timezone={status.timezone} onOpen={(item) => openPiece({ item })} />
+    ),
   },
   analitica: { label: 'Analítica', render: ({ profile }) => <Analytics key={profile} profile={profile} /> },
-  perfiles: {
-    label: 'Perfiles',
-    render: ({ status, place, go, openPiece, boot, connection }) => (
-      <Profiles
-        open={place.profile}
-        onOpen={(profile) => go({ view: 'perfiles', profile })}
-        timezone={status.timezone}
-        onOpenItem={(item) => openPiece({ item, profile: place.profile })}
-        onPlanningSaved={boot}
-        onChannelsChanged={boot}
-        returned={connection}
-      />
-    ),
-  },
   biblioteca: {
     label: 'Biblioteca',
-    render: ({ go, library }) => (
+    render: ({ status, items, itemsLoaded, itemsError, refresh, profiles, place, go, adjust, header, openPiece, library, profile }) => (
       <Library
         scope={library.scope}
-        onScope={(profile) => go({ view: 'biblioteca', profile })}
+        profiles={profiles}
+        section={place.section ?? 'piezas'}
+        onSection={(section) => adjust({ section: section === 'piezas' ? undefined : section })}
+        header={header}
+        items={items}
+        itemsLoaded={itemsLoaded}
+        itemsError={itemsError}
+        onRetryItems={refresh}
+        timezone={status.timezone}
+        onPiece={(item) => openPiece({ item })}
         onAsk={(text) => {
-          proposeDraft(library.scope, text);
-          go({ view: 'chat', profile: library.scope });
+          // Lo general se pide en el chat del perfil activo.
+          const asked = library.scope === GENERAL ? profile : library.scope;
+          proposeDraft(asked, text);
+          go({ view: 'chat', profile: asked });
         }}
-        tab={library.tab}
-        onTab={library.onTab}
-        initial={library.file}
+        file={library.file}
       />
     ),
-  },
-  automatizacion: {
-    label: 'Automatización',
-    render: ({ status, boot }) => <Automation status={status} onSaved={boot} />,
-  },
-  ajustes: { label: 'Credenciales', render: () => <Settings /> },
-  servidor: {
-    label: 'Servidor',
-    // Pedir los registros de una ejecución desde aquí abre su pestaña.
-    render: ({ logs, openPiece, refresh, showLogs }) => <Server key={logs ? JSON.stringify(logs) : ''} logs={logs} onOpenRun={(item, run) => openPiece({ item, run })} onChanged={refresh} onShowLogs={showLogs} />,
   },
 };

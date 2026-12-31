@@ -1,0 +1,27 @@
+/* Ver más o ver menos: un texto junto al título, sin ocupar una fila. */
+.sq-ajustes-mas,
+.sq-ajustes-mas:hover {
+  position: relative;
+  flex: none;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-4);
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--acento-texto);
+}
+
+.sq-ajustes-mas:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* El área que se toca. */
+.sq-ajustes-mas::after {
+  position: absolute;
+  inset: -12px;
+  content: '';
+}

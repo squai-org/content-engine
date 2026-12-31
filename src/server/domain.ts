@@ -63,7 +63,7 @@ export type VisualResource = {
 export type ResourceOrigin = { type: 'subida' } | { type: 'plantilla' } | { type: 'comun'; path: string } | { type: 'restauracion'; version: number };
 /** De quién es un recurso de la Biblioteca: de todos los perfiles (General) o de uno. */
 export type LibraryScope = 'general' | 'perfil';
-/** Las vistas de la Biblioteca además de Todo, en el orden en que se ofrecen. */
+/** Las vistas de la Biblioteca además de las piezas, en el orden en que se ofrecen. */
 export const LIBRARY_SECTIONS = ['marca', 'recursos', 'skills', 'memoria', 'rutinas'] as const;
 export type LibrarySection = (typeof LIBRARY_SECTIONS)[number];
 /** Una entrada de la Biblioteca. `open` dice cómo consultarla; null: todavía no existe. */
@@ -72,14 +72,21 @@ export type LibraryEntry = {
   id: string;
   title: string;
   detail: string;
+  /** Lo demás que se sabe y no se ve en la fila, para encontrarla. */
+  search?: string;
   owner: LibraryScope;
   open:
     | { type: 'file'; kind: string; name: string }
     /** `context`: para qué sirve la plantilla, si alguien lo escribió. */
     | { type: 'template'; name: string; context: string }
-    | { type: 'resource'; url: string }
-    | { type: 'audio'; url: string }
-    | { type: 'text'; text: string }
+    /** `detail`: dónde se piden su procedencia, sus descripciones y sus versiones. */
+    | { type: 'resource'; url: string; detail: string }
+    /** `facts`: lo que se sabe del sonido, como su licencia y su origen. */
+    | { type: 'audio'; url: string; facts: [name: string, value: string][] }
+    /** Un aprendizaje en uso, con su procedencia. Uno promovido ya no se cambia por su cuenta, sino en su documento. */
+    | { type: 'text'; text: string; changeable: boolean }
+    /** Un aprendizaje que espera la decisión de la persona: a qué piezas llega, por qué se propuso y la pieza de donde sale. */
+    | { type: 'pendiente'; scope: string; reason: string; item: string | null }
     /** Un disparador del servidor, igual para todos los perfiles. */
     | { type: 'routine'; hook: Hook }
     | { type: 'rutina'; routine: RoutineView }
@@ -105,7 +112,6 @@ export type BrandSource = keyof typeof BRAND_SOURCES;
 /** El índice de la guía que entregó la persona: nombra sus archivos y dice qué trae. Es lo que se versiona. */
 export const GUIDE = 'guia-de-marca.md' satisfies BrandSource;
 export const isBrandFile = (kind: string, name: string) => Object.hasOwn(BRAND_SOURCES, name) && BRAND_SOURCES[name as BrandSource].kind === kind;
-export const BRAND_IN_CHAT = 'La marca se cambia pidiéndolo en el chat del perfil.';
 /** Los valores vigentes de la identidad visual; `use` dice si los usan las imágenes o el video. */
 export type BrandValues = {
   /** Los archivos de la guía que entregó la persona, tal como llegaron. */
@@ -237,8 +243,6 @@ export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId
  * del video no cambia. Solo los pone el servidor.
  */
 export type Annotation = { target: AnnotationTarget; text: string; at?: number; version?: number; scoped?: true; keepsScript?: true };
-/** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
-export type RegenerationTarget = 'copy' | number;
 
 export type Item = {
   id: string;
@@ -351,6 +355,9 @@ export const FIN_DE_VIDA_MS = 3 * 24 * 60 * 60 * 1000;
  */
 export type InsumoRecurso = { resource: VisualResource; sha256: string; listed: boolean };
 
+/** Un archivo auxiliar de una skill tal como quedó en los insumos: su huella, de quién era y su versión en el historial. */
+export type SkillFile = { sha256: string; origin: 'perfil' | 'general'; version: number | null };
+
 /**
  * Los insumos de producción de una pieza aprobada (ADR 0004): lo que lee la producción del perfil dueño, fijado por
  * huella SHA-256 en la carpeta de insumos de la pieza, que no rota con el historial de edición. Su huella es la de este documento, así
@@ -362,6 +369,11 @@ export type Insumos = {
   files: Record<string, string>;
   /** Las skills de las plantillas del perfil, para distinguirlas de las genéricas de formato. */
   profile_skills: string[];
+  /**
+   * Los auxiliares de cada skill, por nombre de skill y ruta relativa a su carpeta. No existe en los insumos fijados antes
+   * de conservarlos: esos no tienen auxiliares.
+   */
+  skill_files?: Record<string, Record<string, SkillFile>>;
   /** Los recursos de la biblioteca y los que nombran las plantillas, por `<id>-v<n>`. */
   resources: Record<string, InsumoRecurso>;
   /** Las plantillas que cita la pieza, cada una en su versión, por `plantilla:<id>-v<n>`. */
@@ -560,6 +572,18 @@ export function currentFigures(events: ItemEvent[]): string | null {
   return previous?.kind === FIGURES_EVENT ? previous.detail : null;
 }
 
+/** La pieza usa auxiliares de skills que no son los de cuando se aprobó, porque entonces no se conservaban. */
+export const UNPINNED_EVENT = 'auxiliares';
+export const RENEWED_EVENT = 'renovacion';
+export const UNPINNED_WARNING = 'Si la cambias, se usarán las referencias de hoy.';
+
+/** El aviso de auxiliares sin fijar que todavía rige, o null. Aprobar otra vez o renovar las instrucciones lo cierra. `events` va del más nuevo al más viejo. */
+export function unpinnedWarning(events: ItemEvent[]): string | null {
+  const last = events.find(({ kind }) => kind === UNPINNED_EVENT || kind === RENEWED_EVENT || kind === 'aprobacion');
+  // Los avisos guardados antes traen un texto largo: se dice siempre la línea de ahora.
+  return last?.kind === UNPINNED_EVENT ? UNPINNED_WARNING : null;
+}
+
 /** Los eventos de la preproducción: llegar a ella, aprobarla y pasar de etapa. */
 const STAGE_EVENTS = ['preproduccion', 'aprobacion', 'estado'];
 
@@ -605,6 +629,8 @@ export type AgentRun = {
   version: string;
   session: (typeof SESSION_STARTS)[number];
   reason: string;
+  /** Cuántos caracteres de lo guardado volvieron al rehacer la sesión. */
+  recovered: number;
   ok: boolean;
   retries: number;
   cost_usd: number;
@@ -662,10 +688,10 @@ export type Job = Usage & {
   agent: string;
   item_id: string | null;
   /**
-   * En una regeneración (`revise`), la parte que el revisor regenera; en una producción, la versión guardada que se
-   * reproduce; null en cualquier otra ejecución.
+   * En una producción, la versión guardada que se reproduce; null en cualquier otra ejecución. En una corrección (`revise`)
+   * solo lo llevan las guardadas de cuando se regeneraba una parte de la pieza: el copy o una lámina.
    */
-  target: RegenerationTarget | null;
+  target: 'copy' | number | null;
   status: JobStatus;
   attempts: number;
   run_after: string;
@@ -731,13 +757,13 @@ export type Allowed = {
   format: boolean;
   date: boolean;
   footage: boolean;
-  /** Se puede regenerar solo una lámina o el copy. */
-  regenerate: boolean;
   conversions: boolean;
   /** La preproducción está lista para aprobarse. */
   approve: boolean;
   /** La preproducción de una story con su foto se aprueba tal cual: se publica la foto sola, sin producirla. */
   as_is: boolean;
+  /** Las instrucciones fijadas de la pieza se pueden cambiar por las de ahora. */
+  renew: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */
@@ -764,7 +790,7 @@ export type ItemView = Item & {
   publications?: Publication[];
   /** Todas las versiones del texto de sus canales, de la primera a la última. */
   copy_versions?: CopyVersion[];
-  /** Solo en el detalle: el informe del texto en uso de cada destino que falta por salir, por `perfil/red`. */
+  /** Solo en el detalle: el informe del texto en uso de cada destino que falta por salir, por `perfil/red`. Falta con la revisión del copy apagada. */
   copy_reports?: Record<string, CopyReport>;
   /** Solo en el detalle, las versiones de sus láminas, de la primera a la de ahora. */
   looks?: Look[];
@@ -1257,6 +1283,8 @@ export type Publication = {
   assets: string[] | null;
   /** Cuál de las versiones guardadas del texto es `copy`; null si el canal todavía no tiene texto. */
   copy_version: number | null;
+  /** Cambia con cada cambio del texto en uso o de su aprobación, también si sigue en la misma versión. Quien escribe dice cuál veía. */
+  revision: number;
   /** Con qué formato sale por aquí un archivo terminado, si no es el de la pieza. */
   format: Format | null;
   /** Lo que sale por aquí cambió, o se sumó, después de aprobarse la pieza: no sale hasta que se apruebe otra vez. */
@@ -1325,7 +1353,7 @@ export type CopyReport = {
 
 /** Una cuenta donde falta que salga la pieza, con el texto exacto que recibiría. */
 /** `jpg` y `video`: ese destino recibe la copia en JPG, o esa versión del video, y no el archivo original. */
-/** `review` falta en las tarjetas guardadas antes de que existiera el informe. */
+/** `review` falta con la revisión del copy apagada y en las tarjetas guardadas antes de que existiera el informe. */
 export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean; format: Format; review?: CopyReport; jpg?: true; video?: Pick<VideoVersion, 'asset' | 'from' | 'to'> };
 /** Lo que saldría de una pieza si la persona lo confirma: el archivo, su versión y cada cuenta con su texto. */
 export type Output = Pick<Item, 'title' | 'format' | 'iteration' | 'assets' | 'scheduled_at'> & {
@@ -1480,8 +1508,8 @@ export type Music = MusicTrack & { url: string };
 /** De dónde salió un sonido y con qué licencia, tal como lo conserva la pieza que lo publicó. */
 export type SoundCredit = Pick<MusicTrack, 'id' | 'title' | 'author' | 'source' | 'license' | 'attribution'>;
 export type SoundEffect = { name: string; url: string };
-/** La biblioteca de sonidos que ve la vista Sonidos: la lista de ánimos, los temas y los efectos. */
-export type SoundLibrary = { moods: string[]; music: Music[]; effects: SoundEffect[]; imported: Music[] };
+/** Los sonidos de la Biblioteca: los temas, los efectos de fábrica y los importados. */
+export type SoundLibrary = { music: Music[]; effects: SoundEffect[]; imported: Music[] };
 export type WorkspaceUpdateInfo = { number: number; title: string; applied: string; manual: string[]; reverted: string | null };
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
 export type FileVersion = {
@@ -1869,11 +1897,11 @@ export function appliedRules(value: unknown): AppliedRule[] {
   });
 }
 
-/** Un archivo de Archivos: de qué tipo, cómo se llama y de qué perfil es (sin perfil, de squai). */
+/** Un archivo del workspace: de qué tipo, cómo se llama y de qué perfil es (sin perfil, de squai). */
 export type FileLink = { kind: 'bases' | 'servicios' | 'redes'; name: string; profile?: string };
 
 /**
- * La base de una regla aplicada como archivo de Archivos: una base o ficha de servicio de un perfil, o las reglas
+ * La base de una regla aplicada como archivo: una base o ficha de servicio de un perfil, o las reglas
  * de una red. Las rutas de antes de los perfiles (`bases/x.md`) son de squai. null si la ruta no es de esas.
  */
 export function ruleFile(path: string): FileLink | null {
@@ -1962,7 +1990,7 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
 /** Las migraciones históricas conservan la ruta. Las preferencias se leen como parte de la marca. */
 export const SISTEMA_DE_DISENO = { document: 'sistema-de-diseno.md' };
 
-/** Los bloques de valores que se validan al guardar su documento desde Archivos. */
+/** Los bloques de valores que se validan al guardar su documento. */
 export const VALUE_SCHEMAS: readonly ValueSchema[] = [SISTEMA_DE_VIDEO];
 
 export const decimal = (value: number) => String(Math.round(value * 100) / 100).replace('.', ',');
@@ -2171,23 +2199,6 @@ export const spokenSlides = (numbers: number[]): string => `${numbers.length ===
 export const withSlides = (before: Slide[], after: Slide[], numbers: number[]): Slide[] =>
   before.map((slide, index) => (numbers.includes(index + 1) ? (after[index] ?? slide) : slide));
 
-export function isRegenerationTarget(value: unknown): value is RegenerationTarget {
-  return value === 'copy' || (Number.isInteger(value) && (value as number) >= 1);
-}
-
-/**
- * La propuesta actual con solo `target` tomado de la respuesta del revisor: el resto queda tal
- * cual, aunque el revisor lo haya reescrito. Si no devolvió esa lámina, queda la actual.
- */
-export function withRegenerated<T extends { copies: ChannelCopy[]; slides: Slide[] }>(
-  current: T,
-  output: { copies: ChannelCopy[]; slides: Slide[] },
-  target: RegenerationTarget,
-): T {
-  if (target === 'copy') return { ...current, copies: output.copies };
-  return { ...current, slides: withSlides(current.slides, output.slides, [target]) };
-}
-
 // Las preferencias del catálogo de skills de video, retirado por el ADR 0005: las que guardó cada perfil siguen en la
 // base y la actualización 151 las traslada a su DESIGN.md.
 
@@ -2291,7 +2302,13 @@ export type ProviderSession = { id: string; context: string; spent_usd: number }
  * La sesión de un hilo y cómo quedó tras su última respuesta. `pieces`: la huella de cada pieza que ya conoce. `tokens`:
  * cuánto ocupa. `warm_until`: hasta cuándo la conserva en caché el proveedor.
  */
-export type ThreadSession = ProviderSession & { pieces: Record<string, string>; tokens: number; warm_until: string };
+export type ThreadSession = ProviderSession & {
+  pieces: Record<string, string>;
+  tokens: number;
+  warm_until: string;
+  /** Las piezas, los recursos y los adjuntos del hilo que la sesión pudo leer. Sin él si es de antes de guardarlo. */
+  sources?: string[];
+};
 export type Conversation = {
   id: string;
   profile_id: string;
@@ -2310,9 +2327,22 @@ export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_a
   proposal: boolean;
 };
 /** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
+/** Una pieza en el registro del hilo. `version`, la que se citó al decidir; `current`, la vigente. */
+export type ThreadPiece = { id: string; title: string; version: number; current: number };
+type ThreadEntry = { id: string; /** El mensaje de la persona donde se dijo. */ message: number; kind: string; title: string; piece: ThreadPiece | null };
+/** Lo decidido en un hilo que ya no cabe entero en una sesión. Se calcula de los mensajes, los encargos y las propuestas; no se guarda. */
+export type ThreadRecord = {
+  /** `confirmed`: si la persona confirmó algo desde ese mensaje. Si no, el objetivo es una suposición. */
+  goal: { message: number; text: string; confirmed: boolean } | null;
+  decisions: (ThreadEntry & { outcome: string | null })[];
+  pending: ThreadEntry[];
+  cited: { message: number; title: string; ref: Reference }[];
+};
 export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
   /** Cuántos mensajes hay antes de los que trae. */
   earlier: number;
+  /** null mientras el hilo cabe entero en una sesión. */
+  record: ThreadRecord | null;
   messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs' | 'attachments'> & {
     refs: (Reference & { title: string | null })[];
     attachments: AttachmentView[];
@@ -2336,6 +2366,32 @@ export type Plan = {
   hypotheses: string[];
   ideas: PlanIdea[];
 };
+/** Una página de la lista que fijó una investigación. `origin`: la envió la persona o ya era fuente en el hilo. */
+export type ResearchSource = {
+  url: string;
+  origin: 'persona' | 'hilo';
+  status: 'pendiente' | 'leida' | 'inaccesible';
+  title: string;
+  /** Solo se guardó el comienzo de su texto. */
+  cut: boolean;
+  /** Por qué no se pudo leer. */
+  reason: string;
+};
+/** Lo que una investigación con lista puede gastar en total y lo que lleva. El costo es el que estima Claude Code, no una factura. */
+export type ResearchBudget = {
+  limit_usd: number;
+  spent_usd: number;
+  /** Reservado para llamadas que siguen abiertas o que no dijeron cuánto gastaron. */
+  held_usd: number;
+  left_usd: number;
+  /** Lo que la última llamada gastó de más. */
+  over_usd: number;
+  limit_seconds: number;
+  seconds: number;
+  limit_attempts: number;
+  attempts: number;
+};
+export type ResearchView = { sources: ResearchSource[]; budget: ResearchBudget };
 /** Un trabajo que el coordinador delegó en un especialista desde un mensaje. Su ejecución está en la cola. */
 export type Assignment = {
   id: string;
@@ -2350,10 +2406,11 @@ export type Assignment = {
   /** Los materiales del catálogo. En montaje, ids de adjuntos del hilo o la propuesta confirmada. */
   refs: string[];
   /**
-   * El texto que corrige, si corrige uno: la pieza, la versión de la que parte y cuál estaba en uso al pedirlo. Con
+   * El texto que corrige, si corrige uno: la pieza, la versión de la que parte y cuál estaba en uso al pedirlo, con su
+   * revisión; lo que se encargó antes de guardarla no la trae. Con
    * `fields`, los textos que escribe por primera vez para ese canal; entonces no parte de ninguna versión.
    */
-  target: (CopyRef & { item_id: string; working: number | null; fields?: TextField[] }) | null;
+  target: (CopyRef & { item_id: string; working: number | null; revision?: number; fields?: TextField[] }) | null;
   status: 'pendiente' | 'aclaracion' | 'hecho' | 'fallido' | 'cancelado';
   job_id: string;
   /** Lo que el especialista necesita saber para seguir. */
@@ -2399,8 +2456,13 @@ export type ActionProposal = {
   error: string | null;
   outcome: string | null;
   item_id: string | null;
+  /** El recurso visual que guardó al confirmarse; null si no guardó ninguno, o si es de antes de anotarlo. */
+  resource_id: string | null;
   confirmed_by: string | null;
   confirmed_at: string | null;
+  /** Con qué se deshace lo que hizo; null si no se puede o si ya se deshizo. */
+  undo: unknown;
+  undone_at: string | null;
   created_at: string;
 };
 /** `version`, 0 mientras no se ha producido. `image`: su imagen o su video, el primero si son varios. */
@@ -2531,6 +2593,8 @@ export type WorkDetail = Work & {
   brief: string | null;
   /** Lo que ya hizo, en palabras de la persona. */
   steps: ActivityStep[];
+  /** Sus fuentes y su saldo, si es una investigación con una lista fija. */
+  research: ResearchView | null;
   /** Quienes ayudaron, en el orden en que se les pidió. */
   helpers: WorkHelper[];
   error: string | null;
@@ -2586,6 +2650,8 @@ export type Card =
     })
   | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & {
       type: 'propuesta';
+      /** Si ya se hizo y todavía se puede deshacer desde la tarjeta. */
+      undoable: boolean;
       piece: CardPiece | null;
       /** El texto de su salida o de la pieza que hizo, para revisarla en el visor. */
       copy: CopyRef | null;

@@ -10,9 +10,11 @@ tmp=$(mktemp -d "$dest/.daily.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 sqlite3 -readonly "$data/content.db" ".backup '$tmp/content.db'"
 test "$(sqlite3 -readonly "$tmp/content.db" 'pragma quick_check')" = ok
-# `adjuntos` nace con el primer archivo que se adjunta en el chat.
-adjuntos=()
-if [[ -d "$data/adjuntos" ]]; then adjuntos=(adjuntos); fi
-tar -czf "$tmp/archive" -C "$tmp" content.db -C "$data" workspace media marca insumos composiciones "${adjuntos[@]}"
+# Nacen con el primer archivo que se adjunta en el chat y el primer montaje de YouTube, cuyo trabajo a medias no se guarda.
+nuevas=()
+for carpeta in adjuntos montajes; do
+  if [[ -d "$data/$carpeta" ]]; then nuevas+=("$carpeta"); fi
+done
+tar -czf "$tmp/archive" --exclude=montajes/trabajo -C "$tmp" content.db -C "$data" workspace media marca insumos composiciones "${nuevas[@]}"
 mv "$tmp/archive" "$dest/daily-$(date +%F).tar.gz"
 find "$dest" -maxdepth 1 -type f -name 'daily-*.tar.gz' -mtime +13 -delete
