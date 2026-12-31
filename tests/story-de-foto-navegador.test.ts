@@ -14,7 +14,7 @@ import type { Item } from '../src/server/domain.ts';
 import { mediaTools } from '../src/server/engines.ts';
 import { slidesRenderer } from '../src/server/render.ts';
 import { copies, headlessShell, useTool } from './support.ts';
-import { openApp, options, step } from './web-support.ts';
+import { closePiece, fillsPhone, openApp, openPiece, options, step } from './web-support.ts';
 
 const captures = process.env.CE_CAPTURAS;
 if (captures) mkdirSync(captures, { recursive: true });
@@ -160,8 +160,10 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   await card('Ajustar «El equipo»').getByRole('button', { name: 'Ajustar la pieza' }).click();
   await step('el cambio se encola', 'ajustes', async () => piece().status);
   await work();
+  await openPiece(page, id);
   await step('cambia el texto y la foto sigue', [SHORT, true, 2], async () => [await words.innerText(), near((await look(image)).corner, GREEN), piece().iteration]);
 
+  await closePiece(page);
   await send('Ponle esta foto', story({ pieza: id, adjunto: 'equipo.png', encargo: '' }), png('equipo.png', good));
   await step('la misma foto no rehace la story', [true, 0, 2], async () => [
     await feed.getByText('«El equipo» ya tiene esa foto.').isVisible(), await feed.getByRole('region', { name: CAMBIAR }).count(), piece().iteration,
@@ -180,13 +182,16 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   await confirmPhoto(release);
   await step('el cambio de foto se encola', 'ajustes', async () => piece().status);
   await work();
+  await openPiece(page, id);
   await step('entra la foto nueva con el mismo texto', [true, SHORT], async () => [near((await look(image)).corner, CLAY), await words.innerText()]);
   await shot(page, '222-04-foto-nueva-oscuro');
 
+  await closePiece(page);
   await send('Vuelve a la primera', { pieza: id, version: 1 }, undefined, 'proponer_version_visual');
   await card('Volver a la versión 1 de «El equipo»').getByRole('button', { name: 'Usar esta versión' }).click();
   await step('la vuelta se encola', 'produciendo', async () => piece().status);
   await work();
+  await openPiece(page, id);
   await step('vuelven la foto y el texto de la primera, como versión nueva', [true, FIRST, 4], async () => [near((await look(image)).corner, GREEN), await words.innerText(), piece().iteration]);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -194,7 +199,7 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
     const seen = (await image.boundingBox())!;
     return [seen.x >= 0 && seen.x + seen.width <= 390 && Math.abs(seen.width / seen.height - 9 / 16) < 0.01, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)];
   });
-  await step('y el visor recibe el foco', true, () => panel.evaluate((node) => node.matches(':modal') && node.contains(document.activeElement)));
+  await step('ocupa la pantalla y tiene el foco', true, () => fillsPhone(panel));
   await shot(page, '222-05-telefono-oscuro');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   await shot(page, '222-06-telefono-claro');

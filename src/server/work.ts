@@ -5,15 +5,19 @@
  */
 import { assignmentNow } from './activity.ts';
 import * as assignments from './assignments.ts';
+import { unchecked } from './claude-version.ts';
 import type { Context } from './context.ts';
 import { type Assignment, cardPiece, type ConversationSummary, dayStart, durationKey, InputError, type Item, type Job, type Pending, type Work, type WorkBoard, type WorkDetail } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { reviewable } from './proposals.ts';
 import { LANES, laneOf, MAX_ATTEMPTS } from './queue.ts';
-import { helpers, tell } from './work-steps.ts';
+import { say } from './work-messages.ts';
+import { helpers, said, tell } from './work-steps.ts';
 
 /** Lo que hace el servidor para sí mismo, y las respuestas del chat, que se ven en su hilo. */
 const INTERNAL: Job['action'][] = ['chat', 'describe', 'memoria'];
+/** Lo que arma el servidor sin un agente. */
+const SERVER_ONLY: Job['action'][] = ['report', 'video'];
 /** Los trabajos de toda la semana, que no son de un perfil: se ven en todos. */
 const WEEKLY: Partial<Record<Job['action'], string>> = { plan: 'Plan de la semana', report: 'Informe semanal' };
 
@@ -145,13 +149,26 @@ export function detail(ctx: Context, profile: string, id: string): WorkDetail {
     helpers: helpers(ctx, owner, job),
     // El del encargo está dicho para la persona; el de una pieza es el que ya muestra su ventana.
     error: failed ? (assignment?.error ?? item?.error ?? job.error) : null,
-    can: { stop: job.status === 'queued' || job.status === 'running', retry: canRetry(ctx, subject) },
+    messages: said(ctx, job),
+    can: { stop: job.status === 'queued' || job.status === 'running', retry: canRetry(ctx, subject), write: job.status === 'running' && !SERVER_ONLY.includes(job.action) && !unchecked() },
     copy: job.status === 'done' && item && !assignment ? reviewable(ctx, item) : null,
   };
 }
 
 export async function stop(ctx: Context, profile: string, id: string): Promise<WorkDetail> {
   await ctx.queue.cancel(find(ctx, profile, id).job.id);
+  return detail(ctx, profile, id);
+}
+
+/** Le escribe a quien trabaja. `helper`, en el cuerpo, es el subagente que la persona estaba mirando. */
+export function write(ctx: Context, profile: string, id: string, body: unknown): WorkDetail {
+  const { job } = find(ctx, profile, id);
+  const { helper } = (body ?? {}) as Record<string, unknown>;
+  if (SERVER_ONLY.includes(job.action)) throw new InputError('Ese trabajo no lo hace un agente: no se le puede escribir.', 409);
+  if (unchecked()) throw new InputError('La versión de Claude Code instalada no recibe mensajes mientras trabaja.', 409);
+  const about = helper ? helpers(ctx, profile, job).find((each) => each.id === helper) : null;
+  if (helper && !about) throw new InputError('No existe ese subagente.', 404);
+  say(ctx, job, body, about?.title ?? null);
   return detail(ctx, profile, id);
 }
 

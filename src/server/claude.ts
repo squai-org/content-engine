@@ -71,6 +71,8 @@ type StreamLine = {
   memory_paths?: { auto?: string };
   /** En la línea `init`: las herramientas con que arrancó. */
   tools?: string[];
+  /** En una línea `user`: repite algo que entró por stdin, cuando el agente lo lee. */
+  isReplay?: boolean;
 };
 
 /**
@@ -90,6 +92,10 @@ export type ClaudeStream = {
   session(): string | undefined;
   /** Las herramientas con que arrancó Claude; sin definir hasta leer la línea de arranque. */
   tools(): string[] | undefined;
+  /** Cuántos mensajes de los que entraron por stdin ya leyó, contando el pedido. */
+  heard(): number;
+  /** Si ya respondió y no ha empezado con otro mensaje; `con-error` si se cortó. */
+  answered(): boolean | 'con-error';
   /** Las llamadas al modelo que lleva, sus reintentos y con qué modelo y versión corre. */
   trace(): AgentTrace;
   /** Lee la última línea, aunque no termine en salto, y entrega la respuesta y el uso (`null` sin línea `result`). */
@@ -164,6 +170,21 @@ function answerOf(result: StreamLine | null, lastText: string, unauthenticated: 
   }
 }
 
+/**
+ * Lo que llega cuando el agente ya había respondido lo hace responder otra vez: vale lo último, y si no repite el JSON, el
+ * que ya dio. El costo informado es el de toda la sesión; lo demás, el de cada respuesta.
+ */
+function continued(before: StreamLine, line: StreamLine): StreamLine {
+  const add = (key: 'input_tokens' | 'output_tokens' | 'cache_read_input_tokens' | 'cache_creation_input_tokens') => (before.usage?.[key] ?? 0) + (line.usage?.[key] ?? 0);
+  return {
+    ...line,
+    structured_output: line.structured_output ?? before.structured_output,
+    num_turns: (before.num_turns ?? 0) + (line.num_turns ?? 0),
+    duration_ms: (before.duration_ms ?? 0) + (line.duration_ms ?? 0),
+    usage: { ...line.usage, input_tokens: add('input_tokens'), output_tokens: add('output_tokens'), cache_read_input_tokens: add('cache_read_input_tokens'), cache_creation_input_tokens: add('cache_creation_input_tokens') },
+  };
+}
+
 function usageOf(result: StreamLine | null): Usage | null {
   if (!result) return null;
   return {
@@ -195,6 +216,8 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
   let pending = '';
   let lastText = '';
   let result: StreamLine | null = null;
+  let heard = 0;
+  let answered: boolean | 'con-error' = false;
   let unauthenticated = false;
   let memory: string | null | undefined;
   let session: string | undefined;
@@ -214,7 +237,14 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
       if (line.event && !line.parent_tool_use_id) writing?.(line.event);
       return [];
     }
-    if (line.type === 'result') result = line;
+    if (line.type === 'result') {
+      result = result ? continued(result, line) : line;
+      answered = line.is_error || line.subtype?.startsWith('error') ? 'con-error' : true;
+    }
+    if (line.isReplay && !line.parent_tool_use_id) {
+      heard += 1;
+      answered = false;
+    }
     session ??= line.session_id;
     if (line.type === 'system' && line.subtype === 'init') memory = line.memory_paths?.auto?.replace(/[\\/]+$/, '') || null;
     if (line.type === 'system' && line.subtype === 'init') {
@@ -254,6 +284,8 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
     memory: () => memory,
     session: () => session,
     tools: () => tools,
+    heard: () => heard,
+    answered: () => answered,
     trace: () => trace,
     push(chunk) {
       pending += chunk;
@@ -361,7 +393,7 @@ export function claudeInput(prompt: string, media: Media[]): string {
 }
 
 export function claudeArgs(
-  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, delegates, web, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd, onWriting }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'delegates' | 'web' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills' | 'onWriting'> &
+  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, delegates, web, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd, onWriting, mailbox }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'delegates' | 'web' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills' | 'onWriting' | 'mailbox'> &
     AgentSettings & { cwd?: string; definition?: string; helpers?: Record<string, string>; denied?: string[]; memory?: string | null },
   maxBudgetUsd: number,
 ): string[] {
@@ -377,7 +409,9 @@ export function claudeArgs(
   const allowed = [...rules, ...help, ...mcp.map((server) => `mcp__${server.name}`)];
   return [
     '-p',
-    ...(media ? ['--input-format', 'stream-json'] : [prompt]),
+    ...(media || mailbox ? ['--input-format', 'stream-json'] : [prompt]),
+    // Avisa cuando el agente lee cada mensaje.
+    ...(mailbox ? ['--replay-user-messages'] : []),
     '--agent',
     agent,
     ...(redefined
@@ -448,7 +482,10 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
     const file = (agent: string) => join(input.cwd, '.claude', 'agents', `${agent}.md`);
     const read = (agent: string) => (existsSync(file(agent)) ? readFileSync(file(agent), 'utf8') : undefined);
     const asked = (input.subagents ?? []).flatMap((name) => { const markdown = read(name); return markdown ? [[name, markdown]] : []; });
-    const helpers = asked.length && (await installedVersion(bin)) === CHECKED_VERSION ? Object.fromEntries(asked) : {};
+    // Lo que depende de esa versión se comprobó en ella: con otra, trabaja sin ayuda y sin recibir mensajes.
+    const checked = (asked.length > 0 || !!input.mailbox) && (await installedVersion(bin)) === CHECKED_VERSION;
+    const helpers = checked ? Object.fromEntries(asked) : {};
+    const mailbox = checked ? input.mailbox : undefined;
     return new Promise((resolve, reject) => {
       const { cwd, signal, onEvent, onUsage } = input;
       if (signal?.aborted) {
@@ -457,7 +494,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       }
       const definition = input.writable || input.drafts || input.servers?.length || asked.length ? read(input.agent) : undefined;
       const memory = input.withoutMemory ? null : memoryFolder(cwd, input.profile);
-      const args = claudeArgs({ ...input, definition, helpers, denied: [...deniedReads(cwd, input.profile), ...deniedWrites(input.profile)], memory }, maxBudgetUsd);
+      const args = claudeArgs({ ...input, mailbox, definition, helpers, denied: [...deniedReads(cwd, input.profile), ...deniedWrites(input.profile)], memory }, maxBudgetUsd);
       // La variable apaga también la memoria que declare un agente en su archivo, y manda sobre los ajustes.
       const env = {
         ...process.env,
@@ -472,14 +509,39 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       };
       // Windows limita la línea de comandos a 32767 caracteres, incluidas las comillas escapadas.
       // Con contratos grandes dejamos el esquema en --json-schema y enviamos el pedido por stdin.
-      const pipePrompt = !input.media && args.join(' ').replace(/"/g, '\\"').length > 30000;
+      const streamed = !!input.media || !!mailbox;
+      const pipePrompt = !streamed && args.join(' ').replace(/"/g, '\\"').length > 30000;
       if (pipePrompt) args.splice(args.indexOf('-p') + 1, 1);
-      const child = pipePrompt || input.media ? spawn(bin, args, { cwd, env }) : spawn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = pipePrompt || streamed ? spawn(bin, args, { cwd, env }) : spawn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
       // Si Claude sale antes de leer, el cierre del proceso conserva el diagnóstico de stderr.
       child.stdin?.on('error', (error: NodeJS.ErrnoException) => {
         if (error.code !== 'EPIPE') reject(error);
       });
-      child.stdin?.end(input.media ? claudeInput(input.prompt, input.media) : input.prompt);
+      /** Lo que se le entregó y todavía no lee. */
+      const unread: string[] = [];
+      let hangUp = () => {};
+      if (mailbox) {
+        child.stdin?.write(claudeInput(input.prompt, input.media ?? []));
+        hangUp = mailbox.open(({ key, text }) => {
+          unread.push(key);
+          child.stdin?.write(claudeInput(text, []));
+        });
+      } else child.stdin?.end(input.media ? claudeInput(input.prompt, input.media) : input.prompt);
+      let heard = 0;
+      /** Anota lo que ya leyó y, cuando responde sin nada pendiente, cierra la entrada para que termine. */
+      const listen = () => {
+        if (!mailbox || child.stdin?.writableEnded) return;
+        for (; heard < stream.heard(); heard += 1) {
+          // Lo primero que lee es el pedido.
+          const key = heard > 0 ? unread.shift() : undefined;
+          if (key) mailbox.read(key);
+        }
+        const answered = stream.answered();
+        // Si se cortó, lo que no leyó le llega en el siguiente intento.
+        if (!answered || (unread.length && answered !== 'con-error')) return;
+        hangUp();
+        child.stdin?.end();
+      };
       const written: Writing[] = [];
       const stream = claudeStream(input.onWriting && ((writing) => written.push(writing)));
       let announced = false;
@@ -519,16 +581,21 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       signal?.addEventListener('abort', stop, { once: true });
 
       child.stdout.setEncoding('utf8');
-      child.stdout.on('data', (chunk: string) => emit(stream.push(chunk)));
+      child.stdout.on('data', (chunk: string) => {
+        emit(stream.push(chunk));
+        listen();
+      });
       child.stderr.on('data', (chunk: Buffer) => {
         stderr = (stderr + chunk.toString()).slice(-4000);
       });
       child.on('error', (error) => {
         clearTimeout(timer);
+        hangUp();
         reject(error);
       });
       child.on('close', (code) => {
         clearTimeout(timer);
+        hangUp();
         signal?.removeEventListener('abort', stop);
         const { events, answer, usage } = stream.end();
         emit(events);

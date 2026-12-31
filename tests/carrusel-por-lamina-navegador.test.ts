@@ -14,7 +14,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { slidesRenderer } from '../src/server/render.ts';
 import { copies, headlessShell, useTool } from './support.ts';
-import { answered, look, near, openApp, options, step } from './web-support.ts';
+import { answered, closePiece, fillsPhone, look, near, openApp, openPiece, options, step } from './web-support.ts';
 
 const captures = process.env.CE_CAPTURAS;
 if (captures) mkdirSync(captures, { recursive: true });
@@ -131,7 +131,7 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
 
   // Corregir solo la que se mira.
   await panel.getByRole('button', { name: 'Pedir un cambio' }).click();
-  await step('la lámina queda citada y se puede escribir', [true, true], async () => [
+  await step('la pieza se cierra, la lámina queda citada y se puede escribir', [true, true], async () => [
     await page.getByRole('list', { name: 'Piezas citadas' }).getByText('Lámina 3', { exact: true }).isVisible(),
     await page.getByRole('textbox', { name: 'Mensaje' }).evaluate((node) => node === document.activeElement),
   ]);
@@ -148,7 +148,9 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
   await one.getByRole('button', { name: 'Ajustar la pieza' }).click();
   await step('el ajuste se encola', 'ajustes', async () => piece(id).status);
   await work();
-  await step('cambia la tercera sin recargar, y el visor sigue en ella', ['Lámina 3 de 4', true, true], async () => [await where(), await inView(3), await painted(3, GOLD)]);
+  await openPiece(page, id);
+  await thumb(3).click();
+  await step('cambia la tercera y nada más', ['Lámina 3 de 4', true, true], async () => [await where(), await inView(3), await painted(3, GOLD)]);
   await step('las demás láminas y el copy son los de antes', [true, false, COPY], async () => {
     const after = files(id);
     return [[0, 1, 3].every((index) => after[index].equals(before[index])), after[2].equals(before[2]), await text()];
@@ -164,6 +166,7 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
   await choose('Comparar láminas con', 'Sin comparar');
 
   // Rehacer el carrusel entero.
+  await closePiece(page);
   composes((dir) => {
     [SKY, GOLD, NAVY].forEach((color, index) => writeFileSync(join(dir, `lamina-${index + 1}.html`), html(color, `Nueva ${index + 1}`)));
     return { cambia: 'estructura', slides: slidesOf(3), copies: copies('Otro copy.', 'acme/instagram') };
@@ -174,6 +177,8 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
   await all.getByRole('button', { name: 'Ajustar la pieza' }).click();
   await step('el segundo ajuste se encola', 'ajustes', async () => piece(id).status);
   await work();
+  await openPiece(page, id);
+  await thumb(3).click();
   await step('ahora son tres, con otro diseño y el mismo copy', ['Lámina 3 de 3', true, 3, COPY], async () => [await where(), await painted(3, NAVY), piece(id).assets.length, await text()]);
   await thumb(3).focus();
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
@@ -206,21 +211,22 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
   ]);
 
   // Una corrección que no se puede dibujar.
+  await closePiece(page);
   composes((dir) => { writeFileSync(join(dir, 'lamina-2.html'), '<img src="https://fuera.test/a.png">'); });
   await ask('Ponle la foto de este enlace', 'proponer_ajuste', { pieza: id, indicacion: 'Usa la foto de https://fuera.test/a.png', laminas: [2] });
   const failed = feed.getByRole('region', { name: 'Ajustar la lámina 2 de «Delegar»' });
   await failed.getByRole('button', { name: 'Ajustar la pieza' }).click();
   await step('el tercer ajuste se encola', 'ajustes', async () => piece(id).status);
   await work();
-  await step('la tarjeta dice por qué y las láminas de antes siguen ahí', [true, true], async () => [
-    (await failed.getByRole('alert').innerText()).length > 0, await painted(2, NAVY),
-  ]);
+  await step('la tarjeta dice por qué', true, async () => (await failed.getByRole('alert').innerText()).length > 0);
+  await openPiece(page, id);
+  await step('las láminas de antes siguen ahí', true, () => painted(2, NAVY));
   await shot(page, '220-04-error-oscuro');
 
   // En un teléfono.
   await page.setViewportSize({ width: 390, height: 844 });
-  await step('en un teléfono el visor tapa el hilo y cabe entero', [true, true], async () => [
-    await panel.evaluate((node) => node.matches(':modal')), await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  await step('en un teléfono ocupa la pantalla y cabe entera', [true, true], async () => [
+    await fillsPhone(panel), await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ]);
   await thumb(1).click();
   await step('se ve la portada', ['Lámina 1 de 4', true], async () => [await where(), await inView(1)]);
@@ -272,11 +278,13 @@ test('Un perfil con plantillas corrige una lámina de un carrusel sin tocar la p
     const { corner, size } = await look(cover);
     return [near(corner, SKY), size];
   });
+  await closePiece(page);
   composes((dir) => { writeFileSync(join(dir, 'lamina-1.html'), html(GOLD, 'Portada')); });
   await ask('Cambia solo la portada', 'proponer_ajuste', { pieza: first, indicacion: 'Otra composición para la portada, sin la plantilla', laminas: [1] });
   await feed.getByRole('region', { name: 'Ajustar la lámina 1 de «Primera»' }).getByRole('button', { name: 'Ajustar la pieza' }).click();
   await step('el ajuste se encola', 'ajustes', async () => piece(first).status);
   await work();
+  await openPiece(page, first);
   await step('cambia la portada; sus demás láminas, la plantilla y la otra pieza siguen igual', [true, true, true, true], async () => [
     near((await look(cover)).corner, GOLD),
     files(first).slice(1).every((file, index) => file.equals(mine[index + 1])),
@@ -285,6 +293,7 @@ test('Un perfil con plantillas corrige una lámina de un carrusel sin tocar la p
   ]);
 
   // La reinterpretación completa de la misma base, y la vuelta.
+  await closePiece(page);
   const local = files(first);
   composes((dir) => {
     [NAVY, ROSE, MOSS].forEach((color, index) => writeFileSync(join(dir, `lamina-${index + 1}.html`), html(color, `Nueva ${index + 1}`)));
@@ -297,6 +306,7 @@ test('Un perfil con plantillas corrige una lámina de un carrusel sin tocar la p
   const untouched = () => profile.read('templates', 'cita.html') === template && files(second).every((file, index) => file.equals(other[index]));
   await step('se rehace entera sin tocar la plantilla ni la otra pieza', [3, true], async () => [piece(first).assets.length, untouched()]);
 
+  await openPiece(page, first);
   await panel.getByRole('button', { name: 'Versión de las láminas' }).click();
   await page.getByRole('option', { name: /^Versión 2$/ }).click();
   await panel.getByRole('button', { name: 'Usar esta versión' }).click();

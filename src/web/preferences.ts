@@ -13,7 +13,10 @@ declare global {
 
 const THEME = 'contenido.tema';
 const PROFILE = 'contenido.perfil';
-const WORK = 'contenido.trabajo';
+const TASKS = 'contenido.trabajo';
+const TASKS_WIDTH = 'contenido.tareas-ancho';
+const MENU = 'contenido.menu';
+const FOLDED = 'contenido.carpetas-cerradas';
 
 // Con el almacenamiento bloqueado, la elección dura lo que la pestaña.
 function read(key: string): string | null {
@@ -44,6 +47,18 @@ export function saveTheme(theme: Theme) {
 export const savedProfile = () => read(PROFILE) ?? SQUAI.id;
 export const saveProfile = (id: string) => save(PROFILE, id);
 
-/** Si la persona cerró el panel del trabajo: entonces no se abre solo. */
-export const workClosed = () => read(WORK) === 'cerrado';
-export const saveWorkClosed = (closed: boolean) => save(WORK, closed ? 'cerrado' : 'abierto');
+/** Si la persona cerró el panel Tareas: sigue cerrado hasta que lo abra. */
+export const tasksClosed = () => read(TASKS) === 'cerrado';
+export const saveTasksClosed = (closed: boolean) => save(TASKS, closed ? 'cerrado' : 'abierto');
+
+/** El ancho que la persona le dio al panel Tareas; null si nunca lo cambió. */
+export const tasksWidth = () => Number(read(TASKS_WIDTH)) || null;
+export const saveTasksWidth = (width: number | null) => save(TASKS_WIDTH, width === null ? '' : String(width));
+
+/** Si el menú está recogido en íconos. */
+export const menuFolded = () => read(MENU) === 'iconos';
+export const saveMenuFolded = (folded: boolean) => save(MENU, folded ? 'iconos' : 'completo');
+
+/** Los perfiles cuya lista de chats está cerrada en el menú. */
+export const foldedProfiles = () => (read(FOLDED) ?? '').split(',').filter(Boolean);
+export const saveFoldedProfiles = (ids: string[]) => save(FOLDED, ids.join(','));

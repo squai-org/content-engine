@@ -1,25 +1,40 @@
-.sq-columna {
-  display: flex;
-  flex-direction: column;
-  gap: var(--espacio-8);
-  min-width: 0;
-  min-height: 0;
-}
-
-.sq-columna > main {
-  flex: 1;
-}
-
 .sq-cabecera {
   display: flex;
-  flex-shrink: 0;
-  align-self: flex-end;
+  flex: none;
   align-items: center;
-  gap: var(--espacio-4);
-  max-width: min(100%, 360px);
-  padding: var(--espacio-4);
-  border-radius: var(--radio-capsula);
-  background: var(--vidrio);
-  backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
-  -webkit-backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+  gap: var(--espacio-8);
+  padding: var(--espacio-12) var(--espacio-16) 0 var(--espacio-24);
+}
+
+.sq-cabecera > h1,
+.sq-cabecera > .sq-cabecera-hueco {
+  flex: 1;
+  min-width: 0;
+}
+
+.sq-cabecera > h1 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* El nombre del perfil cede antes que el título. */
+.sq-cabecera > .sq-selector {
+  flex: 0 1 auto;
+  max-width: min(45%, 240px);
+}
+
+.sq-cabecera > .sq-boton {
+  flex: none;
+}
+
+.sq-cabecera > .sq-icono-boton:first-child {
+  margin-left: calc(-1 * var(--espacio-12));
+}
+
+@media (max-width: 600px) {
+  .sq-cabecera {
+    padding-left: var(--espacio-16);
+  }
 }

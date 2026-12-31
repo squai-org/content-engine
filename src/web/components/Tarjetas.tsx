@@ -12,7 +12,8 @@ import { type Rhythm, Rutina } from './Rutina.tsx';
 import { Resultados } from './Resultados.tsx';
 import { ASSIGNMENT_NAME } from '../trabajo.ts';
 import { Eleccion, Selector } from './Selector.tsx';
-import { TarjetaDeTrabajo } from './Trabajo.tsx';
+import { Recorte, statements } from './Recorte.tsx';
+import { Miniatura, TarjetaDeTrabajo } from './Trabajo.tsx';
 import { VistaComponente } from './VistaComponente.tsx';
 import './Tarjetas.css';
 
@@ -44,8 +45,8 @@ export const working = (card: Card) =>
 
 /** Un instante, en segundos, del video que tenía la pieza en esa versión. */
 export type Momento = { version: number; at: number };
-/** Abre una pieza; con `copy`, en esa versión del texto de un canal; con `moment`, en ese instante del video, y con `beside`, siempre en el panel de la derecha. */
-export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, beside?: boolean, moment?: Momento) => void;
+/** Abre una pieza en el centro; con `copy`, en esa versión del texto de un canal; y con `moment`, en ese instante del video. */
+export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, moment?: Momento) => void;
 
 /** Lo que se decide desde una tarjeta: mientras se guarda, sus botones esperan; si falla, dice por qué. */
 export function useAct(onDone: () => void) {
@@ -84,32 +85,36 @@ type FrameProps = {
 function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel = 'Abrir pieza', onOpen, onDone, children }: FrameProps) {
   const { act, busy, failure } = useAct(onDone);
   const problem = error ?? failure;
+  const image = piece?.image;
   return (
-    <section className="sq-tarjeta" aria-label={title}>
-      <div className="sq-tarjeta-titulo">
-        <h3 className="titulo-3">{title}</h3>
-        <Insignia tone={tone}>{word}</Insignia>
-      </div>
-      {children}
-      {problem && (
-        <p className="sq-tarjeta-error cuerpo" role="alert">
-          {problem}
-        </p>
-      )}
-      {(acts.length > 0 || piece) && (
-        <div className="sq-tarjeta-acciones">
-          {acts.map((each) => (
-            <Boton key={each.path} tone={each.tone} disabled={busy || each.disabled} onClick={() => act([each.path], each.body)}>
-              {each.label}
-            </Boton>
-          ))}
-          {piece && (
-            <Boton tone={acts.length ? 'texto' : 'neutro'} onClick={() => onOpen(piece.id, copy)}>
-              {openLabel}
-            </Boton>
-          )}
+    <section className={`sq-tarjeta${image ? ' sq-tarjeta-con-imagen' : ''}`} aria-label={title}>
+      {image && <Miniatura image={image} />}
+      <div className="sq-tarjeta-cuerpo">
+        <div className="sq-tarjeta-titulo">
+          <h3 className="titulo-3">{title}</h3>
+          <Insignia tone={tone}>{word}</Insignia>
         </div>
-      )}
+        {children}
+        {problem && (
+          <p className="sq-tarjeta-error cuerpo" role="alert">
+            {problem}
+          </p>
+        )}
+        {(acts.length > 0 || piece) && (
+          <div className="sq-tarjeta-acciones">
+            {acts.map((each) => (
+              <Boton key={each.path} tone={each.tone} disabled={busy || each.disabled} onClick={() => act([each.path], each.body)}>
+                {each.label}
+              </Boton>
+            ))}
+            {piece && (
+              <Boton tone={acts.length ? 'texto' : 'neutro'} onClick={() => onOpen(piece.id, copy)}>
+                {openLabel}
+              </Boton>
+            )}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -164,6 +169,9 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
     // Se confirma lo que se ve: con una rutina, los días y la hora que quedaron en la tarjeta.
     const when = summary.routine && (rhythm ?? summary.routine);
     const chosen = when ?? (summary.choices && (choice ?? summary.choices.value));
+    const said = kind === 'montaje' ? summary.detail : outcome ?? summary.detail;
+    // De un ajuste se lee su primera línea, que resume el cambio; de lo demás, cada cosa que se confirma.
+    const start = kind === 'ajustar' ? undefined : said === summary.detail && summary.short ? summary.short : statements(said);
     const acts: Act[] =
       status === 'propuesta'
         ? [
@@ -173,9 +181,9 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
         : [];
     return (
       <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
-        {!done && <p className="sq-tarjeta-pedido cuerpo">{kind === 'montaje' ? summary.detail : outcome ?? summary.detail}</p>}
+        {!done && <Recorte text={said} start={start} />}
         {kind === 'montaje' && outcome && <p className="nota">{outcome}</p>}
-        {work?.notices.map((notice) => <p key={notice} className="sq-tarjeta-pedido cuerpo">{notice}</p>)}
+        {work?.notices.map((notice) => <Recorte key={notice} text={notice} />)}
         {done && <p className="nota">{stage(piece)}</p>}
         {status === 'propuesta' && summary.sample && summary.sample.length > 0 && <Muestra images={summary.sample} />}
         {status === 'propuesta' && summary.routine && when && <Rutina routine={summary.routine} value={when} onChange={setRhythm} />}
@@ -227,7 +235,7 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
         </>
       ) : (
         <>
-          <p className="sq-tarjeta-pedido cuerpo">{brief}</p>
+          <Recorte text={brief} />
           {now && (
             <div className="sq-tarjeta-ahora">
               <p className="cuerpo" role="status">{now}</p>

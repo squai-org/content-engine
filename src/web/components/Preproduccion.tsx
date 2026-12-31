@@ -6,6 +6,7 @@ import './CargaVideo.css';
 import { useGrabacion } from './Grabacion.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import './Preproduccion.css';
+import { opening, Recorte } from './Recorte.tsx';
 import type { OpenPiece } from './Tarjetas.tsx';
 
 type Preproduction = Extract<Card, { type: 'preproduccion' }>;
@@ -44,7 +45,7 @@ export const preproductionLabel = ({ piece }: Pick<Preproduction, 'piece'>) => `
 const Part = ({ title, children }: { title: string; children: string }) => (
   <div className="sq-preproduccion-parte">
     <h4 className="etiqueta">{title}</h4>
-    <p className="cuerpo">{children}</p>
+    <Recorte text={children} start={opening(children, 4)} what={title} />
   </div>
 );
 

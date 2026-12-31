@@ -1,0 +1,139 @@
+/* La ventana: el fondo del kit y los tres paneles. */
+.sq-app {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: 264px minmax(0, 1fr);
+  gap: var(--espacio-12);
+  height: 100dvh;
+  padding: var(--espacio-12);
+  color: var(--texto-1);
+}
+
+.sq-app-iconos {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+
+.sq-app-tareas {
+  grid-template-columns: 264px minmax(0, 1fr) var(--sq-tareas);
+}
+
+.sq-app-iconos.sq-app-tareas {
+  grid-template-columns: 64px minmax(0, 1fr) var(--sq-tareas);
+}
+
+.sq-fondo {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sq-fondo > i {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(var(--desenfoque-fondo));
+}
+
+.sq-fondo > :nth-child(1) {
+  top: -20%;
+  left: -15%;
+  width: 65%;
+  height: 70%;
+  background: var(--fondo-mancha-1);
+}
+
+.sq-fondo > :nth-child(2) {
+  top: -10%;
+  right: -15%;
+  width: 55%;
+  height: 60%;
+  background: var(--fondo-mancha-2);
+}
+
+.sq-fondo > :nth-child(3) {
+  bottom: -25%;
+  left: 10%;
+  width: 70%;
+  height: 60%;
+  background: var(--fondo-mancha-3);
+}
+
+.sq-fondo > :nth-child(4) {
+  right: -10%;
+  bottom: -10%;
+  width: 35%;
+  height: 40%;
+  background: var(--fondo-mancha-4);
+}
+
+.sq-centro {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radio-28);
+  background: var(--material);
+  -webkit-backdrop-filter: blur(var(--desenfoque-material));
+  backdrop-filter: blur(var(--desenfoque-material));
+}
+
+/* El kit no define este borde: se aprobó con la composición (docs/adr/0031-composicion-en-tres-paneles.md). */
+.sq-borde {
+  position: absolute;
+  top: var(--espacio-12);
+  right: calc(var(--espacio-12) + var(--sq-tareas));
+  bottom: var(--espacio-12);
+  display: grid;
+  place-items: center;
+  width: var(--espacio-12);
+  outline: none;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sq-borde::before {
+  width: 4px;
+  height: 40px;
+  border-radius: var(--radio-capsula);
+  background: var(--control-contorno);
+  content: '';
+  transition: height var(--duracion-2) var(--curva-estandar);
+}
+
+.sq-borde:is(:hover, :focus-visible, .sq-borde-mueve)::before {
+  height: 72px;
+  background: var(--acento);
+}
+
+.sq-app:has(> .sq-borde-mueve) {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.sq-app-telefono {
+  --sq-pestanas: calc(80px + env(safe-area-inset-bottom));
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+}
+
+.sq-app-telefono > .sq-centro {
+  border-radius: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* El chat y la pieza se desplazan por detrás de las pestañas; lo demás termina encima de ellas. */
+.sq-app-telefono > .sq-centro:not(:has(> .sq-chat)) {
+  padding-bottom: var(--sq-pestanas);
+}
+
+.sq-app-telefono > .sq-pestanas {
+  position: fixed;
+  inset: auto var(--espacio-12) calc(var(--espacio-8) + env(safe-area-inset-bottom));
+  z-index: 6;
+}

@@ -3,7 +3,7 @@ import { type AgentRun, api, contextTokens, duration, isBusy, type Job, type Job
 import { Icon, Markdown } from '../ui.tsx';
 
 type Turn =
-  | { kind: 'prompt' | 'text' | 'thinking' | 'step' | 'error'; event: JobEvent }
+  | { kind: 'prompt' | 'mensaje' | 'text' | 'thinking' | 'step' | 'error'; event: JobEvent }
   | { kind: 'tool'; event: JobEvent; result: JobEvent | null };
 
 const TOOL: Record<string, { icon: string; verb: string; field: string }> = {
@@ -31,7 +31,7 @@ function turns(events: JobEvent[]): Turn[] {
     else if (event.kind === 'tool_result') {
       const open = list.findLast((turn) => turn.kind === 'tool' && turn.result === null && (event.call === null || turn.event.call === event.call));
       if (open?.kind === 'tool') open.result = event;
-    } else list.push({ kind: event.kind as 'text', event });
+    } else if (event.kind !== 'mensaje-leido') list.push({ kind: event.kind as 'text', event });
   }
   return list;
 }
@@ -68,6 +68,14 @@ function Message({ turn }: { turn: Turn }) {
           </summary>
           <pre>{event.body}</pre>
         </details>
+      </div>
+    );
+  }
+  if (turn.kind === 'mensaje') {
+    return (
+      <div className="msg user">
+        <b>{event.name ? `Sobre ${event.name}` : 'Mensaje para el agente'}</b>
+        <p>{event.body}</p>
       </div>
     );
   }

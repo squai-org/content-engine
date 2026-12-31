@@ -80,13 +80,10 @@ test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con tecla
   await send('Estos son los textos');
   const card = feed.getByRole('region', { name: 'Taller', exact: true });
   const square = card.getByRole('img', { name: 'Taller' });
-  /** El color de la tarjeta y si dice que su panel está abierto. */
-  const marked = async () => [await card.evaluate((node) => getComputedStyle(node).backgroundColor), await card.getByRole('button', { name: 'Revisar' }).getAttribute('aria-expanded')];
   await step('la tarjeta lleva su imagen, en un cuadrado de 40', [40, 40, true], async () => {
     const box = await square.boundingBox();
     return [box?.width, box?.height, await square.evaluate((image: HTMLImageElement) => image.naturalWidth > 0)];
   });
-  const [plain] = await marked();
   await step('la tarjeta dice solo dónde y cuándo sale, y en qué va', [true, true, true, 0, 0], async () => [
     await card.getByText('Por confirmar', { exact: true }).isVisible(),
     await card.getByText('Instagram y LinkedIn', { exact: true }).isVisible(),
@@ -114,7 +111,6 @@ test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con tecla
   assert.deepEqual(readFileSync(join(ctx.config.dataDir, 'media', asset)), readFileSync(png), 'el original no cambia');
   const jpg = join(ctx.config.dataDir, 'media', final_file!.jpeg!.asset);
   assert.deepEqual([jpg.endsWith('.jpg'), readFileSync(jpg).subarray(0, 3).toString('hex'), await ctx.media.imageSize(jpg)], [true, 'ffd8ff', { width: 1080, height: 1350 }]);
-  await step('la tarjeta queda marcada mientras su panel está abierto', [true, 'true'], async () => [(await marked())[0] !== plain, (await marked())[1]]);
   await shot('231-02-panel-claro');
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -124,7 +120,7 @@ test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con tecla
   await shot('231-03-panel-telefono-oscuro');
   await step('en el teléfono cabe y sus botones se pueden tocar', [true, true], async () => [
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-    (await Promise.all((await panel.locator('.sq-panel-acciones').getByRole('button').all()).map((button) => button.boundingBox()))).every((box) => box !== null && box.height >= 40),
+    (await Promise.all((await panel.locator('.sq-central-acciones').getByRole('button').all()).map((button) => button.boundingBox()))).every((box) => box !== null && box.height >= 40),
   ]);
   // La confirmación llega con el teclado y se ve dónde está el foco.
   await panel.getByRole('button', { name: 'Pedir un cambio' }).focus();

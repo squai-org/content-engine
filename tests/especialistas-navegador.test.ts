@@ -46,6 +46,7 @@ test('Dar de alta un especialista en el chat con el teclado, encargarle por su n
   turn = (input) => useTool(input, 'proponer_especialista', { nombre: 'Lector de referencias', objetivo: 'Compara referencias.', instrucciones: 'Lee cada una.\n\nResume en tres frases.', web: false, explorador: true, skills: [] });
   await say('Crea un lector de referencias');
   const alta = 'Crear el especialista «lector-de-referencias»';
+  await card(alta).getByRole('button', { name: 'Ver completo' }).click();
   await step('el alta dice qué hace, dónde y con qué', true, async () => {
     const text = (await linesOf(alta)()).join('\n');
     return ['Por confirmar', 'Objetivo: Compara referencias.', 'Perfil: ', 'Herramientas permitidas:', 'Pide ayuda a', 'Resume en tres frases.', 'no publica'].every((part) => text.includes(part));
@@ -58,7 +59,7 @@ test('Dar de alta un especialista en el chat con el teclado, encargarle por su n
   turn = (input) => useTool(input, 'encargar_a_especialista', { especialista: 'Lector de referencias', encargo: 'Resume la estrategia', referencias: [] });
   await say('Que el lector resuma la estrategia');
   const encargo = 'Encargo a «lector-de-referencias»';
-  await step('el encargo espera en el hilo', [encargo, 'Espera turno'], async () => (await linesOf(encargo)()).slice(0, 2));
+  await step('el encargo espera en el hilo', [encargo, 'Espera turno · Empieza en un momento.'], async () => (await linesOf(encargo)()).slice(0, 2));
   await ctx.queue.work('encargo');
   await step('el resumen llega con la versión leída', [encargo, 'Listo', 'La estrategia habla de inventario.', 'Estrategia, versión 2: Dice el tema'], linesOf(encargo));
   await shot('02-resumen');
