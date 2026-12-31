@@ -51,6 +51,7 @@ import {
 } from './domain.ts';
 import * as editorial from './editorial.ts';
 import * as finalFiles from './final-files.ts';
+import { installedPrint } from './installed-skills.ts';
 import * as lifecycle from './lifecycle.ts';
 import { ideas, repeats } from './memory-notes.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
@@ -486,7 +487,7 @@ function editorialTexts(ctx: Context, profile: string): string {
 const RULES = {
   instrucciones: 'Cambiaron las instrucciones del coordinador.',
   memoria: 'Algo salió de la memoria del perfil.',
-  documentos: 'Cambiaron la estrategia, las fichas o la marca del perfil.',
+  documentos: 'Cambiaron la estrategia, las fichas o la marca del perfil, o una de sus skills instaladas.',
   tarea: 'El hilo cambió de tarea, y con ella sus herramientas.',
 } as const;
 type Rule = keyof typeof RULES;
@@ -521,7 +522,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     instrucciones: ctx.workspace.files(null).read('agents', `${COORDINATOR}.md`) ?? '',
     // La sesión recibió la memoria de cuando empezó: si algo salió de ella, no se retoma.
     memoria: String(ctx.store.memory.epoch(profile)),
-    documentos: [...documents, editorialTexts(ctx, profile)].join('\n'),
+    documentos: [...documents, editorialTexts(ctx, profile), installedPrint(ctx, profile)].filter(Boolean).join('\n'),
     tarea: routine ? 'rutina' : task,
   };
   const context = contextOf(rules);

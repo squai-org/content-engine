@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
+import { reportOf, technicalProblems } from './copy-review.ts';
 import { cardPiece } from './destinations.ts';
 import { type CardPublication, carouselProblem, formatIn, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
 import { filesFor, jpegFor, missing, versionFor } from './final-files.ts';
@@ -33,7 +34,7 @@ function refusal(ctx: Context, item: Item, destinations: Output['destinations'])
   // Una story sale sin texto.
   const empty = item.format === 'story' ? [] : destinations.filter(({ copy }) => !copy.trim());
   if (empty.length) return `Falta el copy de ${empty.map(place).join(' y de ')}.`;
-  return null;
+  return destinations.flatMap((destination) => technicalProblems(item, destination).map((problem) => `${place(destination)}: ${problem}`)).join(' ') || null;
 }
 
 /** Lo que falta por salir de la pieza, tal como está ahora. */
@@ -45,20 +46,22 @@ export function output(ctx: Context, item: Item): Output {
     const { profile_id, network, copy, first_comment, copy_version } = publication;
     const account = accounts[index];
     const version = versionFor(item, publication);
-    return { profile_id, network, copy, first_comment, copy_version, format: formatIn(item, publication), profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()), ...(jpegFor(item, network) && { jpg: true as const }), ...(version && { video: { asset: version.asset, from: version.from, to: version.to } }) };
+    return { profile_id, network, copy, first_comment, copy_version, format: formatIn(item, publication), profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()), review: reportOf(ctx, item, publication), ...(jpegFor(item, network) && { jpg: true as const }), ...(version && { video: { asset: version.asset, from: version.from, to: version.to } }) };
   });
   const { title, format, iteration, scheduled_at, status } = item;
   // Si todos reciben la misma copia o versión, se muestra esa: es exactamente lo que sale.
   const [first, ...rest] = pending.map((publication) => filesFor(item, publication));
   const assets = first && rest.every((files) => files.join() === first.join()) ? first : item.assets;
   const shown = { title, format, iteration, assets, scheduled_at, destinations };
+  // La huella y los documentos del informe no son lo que sale: solo cuenta que cambie algo de lo comprobado.
+  const seen = { ...shown, destinations: destinations.map(({ review, ...destination }) => ({ ...destination, checks: review.checks })) };
   const state = [status, accounts.map((account) => account?.accountId), pending.map((publication) => [publication.status, publication.withdrawn])];
   return {
     ...shown,
     owner: profileName(item.profile_id),
     file: item.final_file?.name ?? null,
     timezone: ctx.config.timezone,
-    seen: createHash('sha256').update(JSON.stringify([shown, state])).digest('hex').slice(0, 16),
+    seen: createHash('sha256').update(JSON.stringify([seen, state])).digest('hex').slice(0, 16),
     blocked: refusal(ctx, item, destinations),
   };
 }

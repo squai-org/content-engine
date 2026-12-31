@@ -4,6 +4,8 @@ import { dirname, join, relative } from 'node:path';
 import type { Context } from './context.ts';
 import * as automations from './automations.ts';
 import * as channels from './channels.ts';
+import { CRITIC } from './copy-review.ts';
+import { reviewCopies } from './copy-judgement.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
   type AgentSettings,
@@ -444,6 +446,9 @@ function copiesFor(channels: ChannelCopy[], answer: unknown): ChannelCopy[] {
   });
 }
 
+/** El copy de cada canal con las cifras que declaró quien lo acaba de escribir. */
+const declaring = (copies: ChannelCopy[], figures: Figure[] | undefined): ChannelCopy[] => copies.map((copy) => ({ ...copy, figures }));
+
 /** Ficha y reglas de la cuenta que firma el texto. */
 export function destinationBrief(files: ProfileFiles, profile: string, network: Network): string {
   const sheet = files.read('bases', 'ficha.md')?.trim();
@@ -799,7 +804,7 @@ export function log(run: Run, kind: AgentEvent['kind'], name: string, body = '',
  * Pide ayuda a otra ejecución de Claude y lo deja dicho igual que un subagente: a quién, qué se le pidió y con qué volvió.
  * `work` recibe el id con que se anota lo que haga.
  */
-async function helped<T>(run: Run, name: string, brief: string, work: (helper: string) => Promise<T>, found: (answer: T) => string): Promise<T> {
+export async function helped<T>(run: Run, name: string, brief: string, work: (helper: string) => Promise<T>, found: (answer: T) => string): Promise<T> {
   const call = randomUUID();
   log(run, 'tool', HELPER_TOOL, JSON.stringify({ subagent_type: name, prompt: brief }), { call });
   try {
@@ -1401,7 +1406,7 @@ async function guestCopy(run: Run, item: Item, spec: Spec, own: ChannelCopy[], c
     const files = ctx.workspace.profile(id);
     // La pieza ya pasó su revisión: sus cifras la respaldan. Las demás, solo las bases de este perfil.
     const backing = guestSources(files, id, localClock(ctx.now(), ctx.config.timezone).date, spec, own);
-    const written = (output: GuestAnswer) => copiesFor([current], output.copies)[0];
+    const written = (output: GuestAnswer): ChannelCopy => ({ ...copiesFor([current], output.copies)[0], figures: output.figures });
     const review: Review<GuestAnswer> = {
       rules: (output) => textProblems(written(output).copy, network),
       figures: (output) => unsupportedFigures(output.figures, [written(output).copy, written(output).first_comment], backing),
@@ -1951,7 +1956,7 @@ async function correctCopy(run: PieceRun, item: Item, regenerating = false): Pro
     ? await withReferences(run, piece, ({ brief, dirs, servers }) =>
         pieceSession(run, piece, agent, contextBrief(ctx, agent, piece))<NativeAnswer>({ request: joined([nativeCopyRequest(ctx, piece), brief]) }, NATIVE_REVISION_SCHEMA, { tools: ['Read', 'Glob', 'Grep', 'Skill'], dirs, servers }))
     : null;
-  const answered = answer ? copiesFor(current, answer.copies) : current;
+  const answered = answer ? declaring(copiesFor(current, answer.copies), answer.figures) : current;
   const own = regenerating ? answered : correctedCopies(piece, current, answered);
   if (answer) checkVideoCopy(run, item, own, answer);
   const copies = [...own, ...(await guestCopies(run, item, spec, own, regenerating ? () => true : askedCopy(item)))];
@@ -2072,7 +2077,7 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
           spec.script = script;
           delete spec.guion;
         }
-        const answered = copiesFor(current, turn.answer.copies);
+        const answered = declaring(copiesFor(current, turn.answer.copies), turn.answer.figures);
         const own = correcting ? correctedCopies(item, current, answered) : answered;
         checkVideoCopy(run, item, own, turn.answer);
         copies.push(...own, ...(await guestCopies(run, stored, item.spec as Spec, own, rewrite)));
@@ -2299,7 +2304,6 @@ async function findPhoto(run: Run, item: Item, agent: string, what: string, sign
   return license ? { url, license, data: await run.ctx.photos(url) } : null;
 }
 
-const CRITIC = 'critico';
 const OBSERVATIONS_SCHEMA = {
   type: 'object',
   properties: { observaciones: { type: 'array', items: { type: 'string' } } },
@@ -3028,5 +3032,6 @@ export async function runJob({ ctx, job, signal }: Execution): Promise<void> {
   if (job.action === 'report') return weeklyReport(ctx);
   if (job.action === 'describe') return describeResources(run);
   const piece: PieceRun = { ...run, profile: requireItem(ctx, job).profile_id };
-  return job.action === 'produce' ? produce(piece) : revise(piece);
+  await (job.action === 'produce' ? produce(piece) : revise(piece));
+  await reviewCopies(piece);
 }

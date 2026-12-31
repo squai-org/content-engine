@@ -136,7 +136,8 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_plantilla: () => prepares('guardar una plantilla'),
   proponer_contexto_de_plantilla: () => prepares('el contexto de una plantilla'),
   proponer_especialista: ({ nombre }) => prepares(text(nombre) ? `el alta del especialista ${quote(nombre)}` : 'el alta de un especialista'),
-  proponer_instalar_skill: () => prepares('la instalación de una skill'),
+  proponer_instalar_skill: ({ actualizar }) => prepares(text(actualizar) ? `la actualización de la skill ${quote(actualizar)}` : 'la instalación de una skill'),
+  proponer_estado_de_skill: ({ skill }) => prepares(`un cambio en la skill ${quote(skill)}`),
   proponer_alta_perfil: ({ nombre }) => prepares(`el alta de ${text(nombre) ? quote(nombre) : 'un perfil'}`),
   mostrar_conexion: ({ red }) => acts('Revisando', 'Mostró', `la conexión con ${NETWORK_LABEL[red as Network] ?? 'la red'}`),
   proponer_version: ({ pieza }, title) => prepares(`volver a otra versión del texto de ${title(pieza)}`),
@@ -330,7 +331,7 @@ function argsOf(body: string): Args {
 }
 
 /** Cómo se llama en la app a quien se le pide ayuda. */
-const HELPERS: Record<string, string> = { critico: 'Crítico', foto: 'Búsqueda de foto' };
+const HELPERS: Record<string, string> = { critico: 'Crítico', 'critico-copy': 'Crítico del texto', foto: 'Búsqueda de foto' };
 
 /** A quién se le pidió ayuda y qué se le pidió. */
 export function helpOf(body: string): { title: string; brief: string } {

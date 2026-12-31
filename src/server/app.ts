@@ -9,6 +9,7 @@ import * as channels from './channels.ts';
 import * as connections from './connections.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
+import { reportsOf } from './copy-review.ts';
 import { revertWorkspaceUpdate } from './workspace-updates.ts';
 import type { ItemPatch } from './db.ts';
 import {
@@ -466,6 +467,7 @@ export function createApp(ctx: Context): Hono {
       ...lifecycle.view(ctx, item),
       publications: store.listPublications(item.id),
       copy_versions: store.copies.ofItem(item.id),
+      copy_reports: reportsOf(ctx, item),
       channels: lifecycle.channelOptions(ctx, item),
     };
   }
@@ -761,6 +763,8 @@ export function createApp(ctx: Context): Hono {
     }
     if (scope.kind === 'manifiesto' && c.req.param('name') === ATTENDANTS) throw new InputError('El documento que dice quién atiende cada encargo no se borra: edítalo.');
     const name = c.req.param('name');
+    // Quitar una skill instalada la desactiva: lo que está en marcha conserva la que tenía.
+    if (scope.kind === 'skills' && scope.files.installed(name)) lifecycle.keepInputs(ctx, scope.files.scope('skills', name) === 'general' ? null : asked(c.req.query('profile')).id);
     // Un componente retirado se recupera desde el chat: queda en su historial.
     if (scope.kind !== 'componentes') scope.files.remove(scope.kind, name);
     else if (scope.files.read(scope.kind, name) !== null) scope.files.retire(scope.kind, name, 'archivos');

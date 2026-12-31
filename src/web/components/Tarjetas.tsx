@@ -51,7 +51,7 @@ export const working = (card: Card) =>
 export type Momento = { version: number; at: number };
 /** Abre una pieza en el centro; con `copy`, en esa versión del texto de un canal; y con `moment`, en ese instante del video. */
 export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, moment?: Momento) => void;
-/** Abre en el centro lo que trae la skill que una propuesta quiere instalar. */
+/** Abre en el centro lo que trae la skill que una propuesta quiere instalar o cambiar. */
 export type OpenSkill = (proposal: string, name: string) => void;
 
 type Act = { path: string; label: string; tone?: 'principal' | 'neutro' | 'texto'; body?: object; disabled?: boolean };
@@ -194,7 +194,7 @@ function Contenido({ card, profile, onOpen, onSkill, onDone }: Pick<Props, 'prof
         {summary.skill && (
           <span className="sq-recorte-mas">
             <Boton tone="texto" onClick={() => onSkill(id, summary.skill!.name)}>
-              Ver contenido
+              {kind === 'cambio-de-skill' ? 'Ver cambios' : 'Ver contenido'}
             </Boton>
           </span>
         )}
