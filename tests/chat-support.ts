@@ -73,6 +73,6 @@ export async function scene() {
     assert.equal(item.status, 'preproduccion', item.error ?? '');
     return item;
   };
-  const request = async (path: string) => app.request(`/api${path}`, { headers: { cookie } });
+  const request = async (path: string, init: RequestInit = {}) => app.request(`/api${path}`, { ...init, headers: { cookie } });
   return { ctx, clock, request, rendered, folderRenders, failRender, published, linkedin, results, inputs, call, say, cards, decide, agree, read, piece };
 }

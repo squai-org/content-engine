@@ -38,6 +38,7 @@ import {
   formatIn,
   isConnected,
   type Item,
+  type ItemVersion,
   type Propuesta,
   type ItemView,
   type Job,
@@ -68,7 +69,7 @@ import {
   type SoundCredit,
 } from './domain.ts';
 import * as channels from './channels.ts';
-import { type Files, mediaFolder, readBackdrop, type StagedRecording } from './media.ts';
+import { type Files, isUpload, mediaFolder, readBackdrop, type StagedRecording } from './media.ts';
 import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
 import { filesFor, missing, updateFile } from './final-files.ts';
@@ -810,11 +811,19 @@ export function showsSameVideo(ctx: Pick<Context, 'store'>, item: Item, iteratio
   return seen !== undefined && seen === item.assets.find(isVideo);
 }
 
+/** Los archivos de una versión que lleva uno subido por la persona: se vuelve a ella con esos mismos, sin componer nada. */
+export function ownFiles(ctx: Pick<Context, 'config'>, { assets }: Pick<ItemVersion, 'assets'>): string[] | null {
+  const media = mediaFolder(ctx.config);
+  return assets.some(isUpload) && assets.every(media.has) ? assets : null;
+}
+
 /** Las versiones guardadas que todavía se pueden volver a dibujar, de la primera a la última. */
 export function redrawable(ctx: Context, item: Item): number[] {
   if (item.cleaned_at || item.final_file) return [];
   const folder = compositionFolder(ctx.config);
-  return ctx.store.listItemVersions(item.id).filter(({ iteration, insumos, spec }) => {
+  return ctx.store.listItemVersions(item.id).filter((version) => {
+    const { iteration, insumos, spec } = version;
+    if (ownFiles(ctx, version)) return true;
     if (!insumos) return false;
     if (durationKey(item) !== null) return versionVideo(ctx, item.id, iteration) !== null;
     // Las de antes de componer en carpeta se dibujan con su plantilla o con la caja de su texto.
@@ -848,7 +857,7 @@ export function reproduceVersion(ctx: Context, id: string, iteration: number): J
   if (item.cleaned_at) throw new LifecycleError(`La pieza terminó y el ${item.cleaned_at.slice(0, 10)} se borraron sus insumos: sus versiones ya no se reproducen.`, 409);
   if (!canReproduce(item)) throw new LifecycleError('Solo se reproduce una versión de una pieza en revisión o en error.', 409);
   const version = ctx.store.listItemVersions(id).find((entry) => entry.iteration === iteration);
-  if (!version?.insumos) throw new LifecycleError(`La pieza no tiene la versión ${iteration} con sus insumos.`, 404);
+  if (!version || (!version.insumos && !ownFiles(ctx, version))) throw new LifecycleError(`La pieza no tiene la versión ${iteration} con sus insumos.`, 404);
   const job = queueRun(ctx, 'produce', item, iteration);
   // Tras un fallo, lo anotado era el pedido que se deja atrás: si queda, vuelve en la siguiente corrección.
   if (job && item.status === 'error') ctx.store.updateItem(id, { annotations: [] });
@@ -1432,14 +1441,25 @@ function soundCredits(ctx: Context, item: Item, received: string[]): SoundCredit
   return [...credits.values()];
 }
 
-/** Un archivo que sube la persona: reemplaza los medios de la pieza o se agrega al final. */
+/**
+ * Un archivo que sube la persona: reemplaza los medios de la pieza o se agrega al final. Si ya tenía una versión, queda como
+ * la siguiente y la de antes se conserva, para compararlas o volver a ella.
+ */
 export function attach(ctx: Context, id: string, asset: string, append: boolean): Item {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (item.final_file) throw new LifecycleError(FINAL, 409);
-  const updated = edit(ctx, id, { assets: append ? [...item.assets, asset] : [asset] });
-  ctx.store.addEvent(id, 'archivo', asset);
-  return updated;
+  const assets = append ? [...item.assets, asset] : [asset];
+  const updated = edit(ctx, id, { assets });
+  if (!updated.iteration || !updated.spec) {
+    ctx.store.addEvent(id, 'archivo', asset);
+    return updated;
+  }
+  const iteration = updated.iteration + 1;
+  const { spec, insumos, music_id } = updated;
+  ctx.store.addItemVersion(id, { iteration, spec, insumos, music_id, replay: null, assets });
+  ctx.store.addEvent(id, 'archivo', `Versión ${iteration} con un archivo propio`);
+  return ctx.store.updateItem(id, { iteration });
 }
 
 export type Version = {
@@ -1476,9 +1496,9 @@ function publicationAssets(ctx: Context, id: string): string[] {
 /** Lo que se preparó de un archivo terminado para las redes que no reciben el original. */
 const preparedAssets = ({ jpeg, versions = {} }: Partial<FinalFile> = {}): string[] => [...(jpeg ? [jpeg] : []), ...Object.values(versions)].map(({ asset }) => asset);
 
-/** Lo que no se borra al cambiar de versión: lo que tiene cada publicación, lo preparado para una red y las láminas de cada versión, para compararlas. */
+/** Lo que no se borra al cambiar de versión: lo que tiene cada publicación, lo preparado para una red, y las láminas y los archivos propios de cada versión, para compararlas. */
 const keptAssets = (ctx: Context, id: string): string[] =>
-  [...publicationAssets(ctx, id), ...preparedAssets(ctx.store.getItem(id)?.final_file ?? {}), ...ctx.store.listItemVersions(id).flatMap(({ assets }) => assets.filter((asset) => !isVideo(asset)))];
+  [...publicationAssets(ctx, id), ...preparedAssets(ctx.store.getItem(id)?.final_file ?? {}), ...ctx.store.listItemVersions(id).flatMap(({ assets }) => assets.filter((asset) => !isVideo(asset) || isUpload(asset)))];
 
 /**
  * Guarda la versión siguiente de la pieza. En este orden: renderiza, se detiene si la ejecución
