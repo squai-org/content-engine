@@ -9,6 +9,9 @@ import { SelectorHora } from './SelectorHora.tsx';
 import { destinationName, VistaPorRed } from './VistaPorRed.tsx';
 import './Programar.css';
 
+/** Cuánto se espera la pieza antes de abrir el diálogo sin ella, para que el clic no parezca perdido. */
+const PATIENCE = 1000;
+
 type Props = {
   item: string;
   /** Todo lo que falta por salir ya está confirmado: solo se mueve. */
@@ -58,6 +61,12 @@ export function Programar({ item, scheduled, now: sooner, onClose, onScheduled }
   const [picked, setPicked] = useState<[string, string] | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), PATIENCE);
+    return () => clearTimeout(timer);
+  }, []);
 
   const load = () => api<Output>(`/items/${item}/output`).then(setOutput);
   useEffect(() => {
@@ -85,6 +94,9 @@ export function Programar({ item, scheduled, now: sooner, onClose, onScheduled }
       if (failure instanceof ApiError && failure.status === 409) await load().catch(() => {});
     }
   }
+
+  // El diálogo aparece ya con la pieza: abrirlo vacío dejaba ver una ventana de carga antes que él.
+  if (!output && !error && !slow) return null;
 
   const title = !output ? 'Programar publicación' : now ? 'Se publica al confirmar' : next.at ? `Se publica el ${said(next.at, timezone)}` : 'Elige cuándo se publica';
 
