@@ -48,6 +48,10 @@ _Avoid_: skill necesaria, skill obligatoria
 En la **composición nativa**, la revisión que hace el mismo productor antes de entregar, sin otro agente ni boceto que apruebe la persona. Usa cuatro operaciones acotadas de HyperFrames sobre su carpeta (`lint`, `check`, `snapshot`, `audio`), servidas como herramientas MCP: corren con la misma versión, la misma copia sin red ni credenciales y el mismo navegador que el render, y solo dejan capturas y un borrador en `.capturas/`, que no se entrega. Qué mirar (escenas, cortes, tamaño móvil, instantes extra, legibilidad, encuadre, sincronización, audio del render) lo dice la skill de composición; el servidor no juzga la estética. El productor deja la constancia en la revisión de la entrega.
 _Avoid_: plan de gráficos, marco, plantilla de video (para esta vía)
 
+**Ficha de producción**:
+Cómo está hecho un video adjunto, para usarlo de referencia al crear otro: separa lo que midió el servidor, lo que se vio en fotogramas y lo que es interpretación, y dice qué tomar y qué no copiar. La hace el productor como encargo; el **resumen de un video**, que cuenta de qué trata, lo hace el explorador. Ver [ADR 0032](docs/adr/0032-analisis-de-video-adjunto.md).
+_Avoid_: blueprint, riffsheet, análisis viral
+
 **Montaje de YouTube**:
 Edición de un video largo desde clips y pistas simultáneas del hilo. El guion de montaje conserva los tiempos de cada archivo. Al aprobarlo se genera el corte de revisión en baja resolución. Tras aprobar el corte se compone desde los originales y queda un MP4 descargable en el chat. No crea una publicación ni conecta una cuenta. Ver [edición de YouTube](docs/edicion-youtube.md).
 

@@ -23,3 +23,14 @@ Cada enlace de la tabla fija la revisión revisada. Las opciones locales tienen 
 - **[Media Use](https://github.com/heygen-com/hyperframes/blob/1ec03c4e190fb7262c8ad65884dfd576a81f1ebd/skills/media-use/references/audio.md)**. Quedan fuera la generación de voz y música con HeyGen o Gemini y las búsquedas en Openverse. Los sonidos CC BY requieren crédito por archivo y los CC0 también deben identificarse. No se redistribuye el banco externo.
 - **[Community Skills](https://github.com/heygen-com/hyperframes-community-skills/blob/ba7a0bb6d3567d124c51f6074625043bfe0b32eb/LICENSE)**. Se descartan la descarga de fotos, las fuentes y la voz del ejemplo de Vox. Las fotos exigen comprobar permisos una por una. [Camera 3D Captions](https://github.com/heygen-com/hyperframes-community-skills/blob/ba7a0bb6d3567d124c51f6074625043bfe0b32eb/skills/camera-3d-captions/SKILL.md) fija `npx hyperframes@0.8.62`, descarga un modelo para separar a la persona y necesita capas de profundidad ajenas al plan.
 - **[Video Editing Skill](https://github.com/social-media-skills/video-editing-skill/blob/f94d0517d717de281ee23569094aac616d32f4ef/LICENSE)**. Se descartan los scripts Python de transcripción, edición y subida. Requieren FFmpeg y Pillow, y ofrecen faster-whisper local, Groq u OpenAI y publicación en WoopSocial. Duplicarían el corte y la publicación. No se incluyen grabaciones ni recursos de ejemplo del autor.
+
+## Análisis de un video adjunto
+
+La actualización 277 instala `resumen-de-video` y `referencia-de-produccion`. Adaptan el método de estas skills con licencia MIT, en la revisión que fija cada enlace. No se copian ni se instalan sus scripts ni sus descargas.
+
+| Skill | Método y atribución | Qué se tomó |
+| --- | --- | --- |
+| `resumen-de-video` | [watchvideo](https://github.com/charlesdove977/watchvideo/tree/a0b36fc9dbd3ab16d6be6f1eb5bea6fa1561f7df), MIT, © 2026 Charles J Dove | Arranque hablado y visual por separado, tema concreto, tiempos que salen de la transcripción. |
+| `resumen-de-video` | [claude-video](https://github.com/bradautomates/claude-video/tree/03ceb42f7fa2c4439aca01752118044baabffb8f), MIT, © 2026 Bradley Bonanno | Fotogramas y transcripción como evidencia, lo del video tratado como dato. |
+| `referencia-de-produccion` | [riffsheet](https://github.com/riffkit/riffsheet/tree/4d5632475b45bdeed306989f8005f3c5388d4865), MIT, © 2026 Riffkit | Medidas separadas del juicio, sonido inferido y dicho como tal. |
+| `referencia-de-produccion` | [dissect](https://github.com/0xpratzyy/dissect/tree/c18fbe27639031257a26338797cf8c0fe409566d), MIT, © 2026 0xpratzyy | Orden para mirar el arranque y las transiciones, qué es del autor y qué es del formato. |

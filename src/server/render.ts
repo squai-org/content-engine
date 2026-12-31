@@ -40,7 +40,9 @@ export type MediaTools = {
   normalizeVoice: (source: string, target: string, levels: VoiceLevels, signal?: AbortSignal) => Promise<number>;
   transcribe: (path: string, signal?: AbortSignal) => Promise<{ text: string; start: number; end: number }[]>;
   /** La medición del audio de un video, en texto: el nivel por tramos cortos, para que el productor la compruebe. */
-  listen: (path: string, signal?: AbortSignal) => Promise<string>;
+  listen: (path: string, signal?: AbortSignal, window?: number) => Promise<string>;
+  /** Los segundos en que la imagen cambia de golpe: los posibles cortes. */
+  cuts: (path: string, signal?: AbortSignal) => Promise<number[]>;
   /** Unos fotogramas repartidos por el video, como imágenes en `folder`: para mirarlo de un vistazo. */
   glance: (video: string, folder: string) => Promise<string[]>;
   seconds: (video: string, signal?: AbortSignal) => Promise<number>;

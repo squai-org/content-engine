@@ -17,6 +17,7 @@ import { VERSIONS } from './final-video.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
 import { PLACES, prepareFile, TEXT_MODES } from './final-file-preparation.ts';
 import { watch, watchAttachment } from './final-file-look.ts';
+import { threadVideo, videoAssignments } from './video-analysis.ts';
 import { copyToCorrect } from './lifecycle.ts';
 import { requirePiece } from './pieces.ts';
 import { createPieces } from './plans.ts';
@@ -82,7 +83,7 @@ function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, targ
   checkBrief(turn, brief);
   // Las piezas que citó la persona van siempre: son su versión de trabajo.
   const cited = turn.message.refs.map(({ kind, id }) => `${kind === 'recurso' ? 'recursos' : 'piezas'}:${id}`);
-  const refs = kind === 'guion-youtube' ? asked : [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])];
+  const refs = kind === 'guion-youtube' || Object.hasOwn(videoAssignments, kind) ? asked : [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])];
   const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target });
   return { encargo: id, estado: status };
 }
@@ -98,6 +99,26 @@ const briefed = (kind: string, name: string, description: string, asks: string):
     additionalProperties: false,
   },
   run: (turn, { encargo, referencias }) => delegate(turn, kind, encargo, referencias),
+});
+
+/** Un análisis de un video adjunto en este hilo. */
+const videoAnalysis = (kind: string, name: string, description: string): TurnTool => ({
+  name,
+  description,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      adjunto: { ...string, description: 'El id del video adjunto.' },
+      encargo: { ...string, description: 'Qué quiere saber la persona y para qué. Quien lo recibe ve el video, no la conversación.' },
+    },
+    required: ['adjunto', 'encargo'],
+    additionalProperties: false,
+  },
+  run(turn, { adjunto, encargo }) {
+    const id = String(adjunto).trim();
+    threadVideo(turn.run.ctx, turn.profile, turn.message.conversation_id, id);
+    return delegate(turn, kind, encargo, [id]);
+  },
 });
 
 /** La página de un enlace que envió la persona, por partes. */
@@ -142,6 +163,14 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       return delegate(turn, 'guion-youtube', encargo, refs);
     },
   },
+  videoAnalysis(
+    'resumen-de-video', 'encargar_resumen_de_video',
+    'Encarga resumir de qué trata un video adjunto en este hilo, con los minutos donde comprobarlo. El resultado aparece solo en el hilo cuando termine, también con un video largo: no lo esperes ni lo inventes.',
+  ),
+  videoAnalysis(
+    'ficha-de-produccion', 'encargar_ficha_de_produccion',
+    'Encarga analizar cómo está hecho un video adjunto en este hilo, para usarlo de referencia al crear otro. El resultado aparece solo en el hilo cuando termine, también con un video largo: no lo esperes ni lo inventes.',
+  ),
   briefed(
     'idea', 'encargar_idea',
     'Encarga al planner una idea de contenido para este perfil. El resultado aparece solo en el hilo cuando termine: no lo esperes ni lo inventes. Úsala una vez por idea pedida.',

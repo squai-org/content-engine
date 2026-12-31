@@ -7,7 +7,8 @@ import { spent } from './writing.ts';
 /** Cómo se llama lo que se encargó, mientras no tiene título propio. */
 export const ASSIGNMENT_NAME: Record<string, string> = {
   'guion-youtube': 'Selección de tomas', 'corte-youtube': 'Vista previa del montaje', 'final-youtube': 'Video final de YouTube',
-  idea: 'Idea nueva', texto: 'Texto nuevo', copy: 'Texto de la publicación', correccion: 'Otra versión del texto', investigacion: 'Investigación', plan: 'Plan de contenido' };
+  idea: 'Idea nueva', texto: 'Texto nuevo', copy: 'Texto de la publicación', correccion: 'Otra versión del texto', investigacion: 'Investigación', plan: 'Plan de contenido',
+  'resumen-de-video': 'Resumen del video', 'ficha-de-produccion': 'Ficha de producción' };
 
 export const workTitle = ({ title, kind }: Pick<Work, 'title' | 'kind'>): string => title ?? ASSIGNMENT_NAME[kind] ?? ACTION_LABEL[kind] ?? 'Trabajo';
 
