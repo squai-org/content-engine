@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { type AppStatus, api, appBase, type FileLink, type ItemView, principalOf, type Profile, SQUAI, type Taxonomy, Unauthorized } from './api.ts';
+import { type AppStatus, api, appBase, type FileLink, type ItemView, principalOf, type Profile, SQUAI, Unauthorized } from './api.ts';
 import { Ajustes } from './components/Ajustes.tsx';
 import { Ayuda } from './components/Ayuda.tsx';
 import { Cabecera, type CabeceraProps } from './components/Cabecera.tsx';
@@ -96,7 +96,7 @@ export function App() {
   }, [wanted, storedProfile]);
   // El guardado puede ser de un perfil que ya no existe.
   const profile = profiles && !profiles.some(({ id }) => id === wanted) ? SQUAI.id : wanted;
-  // De qué perfil se ven las bases, fichas, research, templates y skills de la biblioteca, y los servicios de ese perfil.
+  // De qué perfil se ven las bases, fichas, research, templates y skills de la biblioteca.
   // Fuera de la Biblioteca se recuerda el último ámbito elegido, para volver a él; si no hay, es el perfil activo.
   const [lastLibrary, setLastLibrary] = useState<string>();
   const chosenLibrary = place.view === 'biblioteca' ? place.profile : undefined;
@@ -105,7 +105,6 @@ export function App() {
     if (chosenLibrary) setLastLibrary(chosenLibrary);
   }, [chosenLibrary]);
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('consulta');
-  const [libraryServices, setLibraryServices] = useState<string[]>([]);
   const refresh = useCallback(async () => {
     try {
       const [pieces, counts] = await Promise.all([api<ItemView[]>('/items'), api<Record<string, number>>('/waiting')]);
@@ -165,13 +164,6 @@ export function App() {
   useEffect(() => {
     if (signedIn) loadProfiles();
   }, [signedIn, loadProfiles]);
-
-  useEffect(() => {
-    if (!signedIn || library === GENERAL) return;
-    api<Taxonomy>(`/profiles/${library}/taxonomy`)
-      .then((taxonomy) => setLibraryServices(taxonomy.services))
-      .catch(() => setLibraryServices([]));
-  }, [library, signedIn]);
 
   if (locked) return <Login onDone={boot} />;
   if (!status) return null;
@@ -324,7 +316,6 @@ export function App() {
         setLibraryTab(next);
       },
       file,
-      services: libraryServices,
     },
   };
 

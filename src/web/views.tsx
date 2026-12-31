@@ -77,7 +77,6 @@ export type Shell = {
     tab: LibraryTab;
     onTab: (tab: LibraryTab) => void;
     file?: string;
-    services: string[];
   };
 };
 
@@ -182,7 +181,7 @@ export const VIEWS: Record<View, ViewSpec> = {
         onOpen={(profile) => go({ view: 'perfiles', profile })}
         timezone={status.timezone}
         onOpenItem={(item) => openPiece({ item, profile: place.profile })}
-        onTaxonomySaved={boot}
+        onPlanningSaved={boot}
         onChannelsChanged={boot}
         returned={connection}
       />
@@ -201,7 +200,6 @@ export const VIEWS: Record<View, ViewSpec> = {
         tab={library.tab}
         onTab={library.onTab}
         initial={library.file}
-        services={library.services}
       />
     ),
   },

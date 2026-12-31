@@ -47,7 +47,6 @@ export type {
   ServerSnapshot,
   Slide,
   Status,
-  Taxonomy,
   Usage,
   VersionOrigin,
   WorkspaceUpdateInfo,

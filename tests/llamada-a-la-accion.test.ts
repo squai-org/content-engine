@@ -378,12 +378,8 @@ test('la API ya no ofrece la palabra ni la acepta de un cliente anterior, y no t
   const edited = await api<ItemView>('PATCH', `items/${item.id}`, { cta: 'Una llamada escrita a mano', cta_word: 'GUIA' });
   assert.equal(edited.cta, 'Una llamada escrita a mano');
   assert.ok(!('cta_word' in edited));
-  const taxonomy = await api<object>('PUT', 'profiles/squai/taxonomy', { ctas: ['Diagnóstico'], ctasWithWord: ['Diagnóstico'] });
-  assert.deepEqual(taxonomy, { pillars: [], services: [], funnel: [], ctas: ['Diagnóstico'], hooks: [], situations: [] });
 
-  // Un archivo de antes todavía trae las marcas, y el registro de la migración a la estrategia un pendiente sobre ellas.
-  writeFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/taxonomia.json'), JSON.stringify({ ctas: ['Diagnóstico'], ctasWithWord: ['Diagnóstico'] }));
-  assert.ok(!('ctasWithWord' in (await api<object>('GET', 'profiles/squai/taxonomy'))));
+  // El registro de la migración a la estrategia todavía trae un pendiente sobre las marcas.
   ctx.store.setSetting('editorial:squai', {
     state: 'hecho', at: '2026-12-01T00:00:00.000Z', original: { ctasWithWord: ['Diagnóstico'] }, kept: false, change: null,
     entries: ['ctas', 'ctasWithWord'].map((field) => ({ field, value: 'Diagnóstico', state: 'pendiente', reason: 'La estrategia ya trata este tema y no lo incluye.' })),
