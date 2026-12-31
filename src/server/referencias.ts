@@ -42,7 +42,7 @@ export async function showMoments(ctx: Context, folder: string, { path, seconds 
   return { content, isError: false };
 }
 
-function momentsTool(ctx: Context, folder: string, videos: Video[], signal?: AbortSignal): Tool {
+export function momentsTool(ctx: Context, folder: string, videos: Video[], signal?: AbortSignal): Tool {
   return {
     name: 'fotogramas',
     description: 'Muestra un video de referencia en los segundos que elijas, de toda su duración. Puedes volver a llamarla para mirar otros momentos o más de cerca.',
