@@ -9,9 +9,6 @@
 .sq-cabecera > h1 {
   flex: 1;
   min-width: 0;
-}
-
-.sq-cabecera > h1 {
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
