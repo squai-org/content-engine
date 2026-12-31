@@ -72,17 +72,17 @@
   padding: 0 var(--espacio-4) var(--espacio-4);
 }
 
-.sq-acordeon .sq-acordeon {
+.sq-acordeon-cuerpo > .sq-acordeon {
   border-radius: var(--radio-12);
 }
 
-.sq-acordeon .sq-acordeon-titulo {
+.sq-acordeon-cuerpo > .sq-acordeon > .sq-acordeon-titulo {
   min-height: 44px;
   padding-inline: var(--espacio-12);
   border-radius: var(--radio-12);
   font: 600 14px/20px var(--font-texto);
 }
 
-.sq-acordeon .sq-acordeon-cuerpo:not(:has(> .sq-acordeon)) {
+.sq-acordeon-cuerpo > .sq-acordeon > .sq-acordeon-cuerpo {
   padding-inline: var(--espacio-12);
 }
