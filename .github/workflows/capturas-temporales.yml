@@ -17,7 +17,7 @@ jobs:
       - run: npm ci --prefer-offline --no-audit --no-fund
       - run: npx playwright-core install --with-deps --only-shell chromium
       - run: |
-          for f in plan-de-campana rutinas conexion-linkedin post-con-identidad plantillas-reutilizables marca-por-chat motion-por-chat ciclo-de-skill recuperar-publicacion; do echo "$f"; done | xargs -P 4 -I{} sh -c 'CE_CAPTURAS="$RUNNER_TEMP/capturas/{}" node --test tests/{}-navegador.test.ts > /tmp/{}.txt 2>&1; true'
+          for f in plan-de-campana post-con-identidad; do echo "$f"; done | xargs -P 4 -I{} sh -c 'CE_CAPTURAS="$RUNNER_TEMP/capturas/{}" node --test tests/{}-navegador.test.ts > /tmp/{}.txt 2>&1; true'
           SHOT="$RUNNER_TEMP/capturas/resultados.png" node --test tests/coordinador-resultados-navegador.test.ts > /tmp/resultados.txt 2>&1 || true
           grep -hE "^✖|^not ok|Paso:|Esperado|Observado|FUERA" /tmp/*.txt | cut -c1-300 || true
           cd "$RUNNER_TEMP/capturas" && find . -name '*.png' | sort | sed 's/^/LISTA /'

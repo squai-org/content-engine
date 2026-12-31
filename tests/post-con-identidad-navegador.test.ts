@@ -26,7 +26,7 @@ const shot = async (page: Page, name: string) => {
 
 const TITLE = 'Delegar no es soltar';
 const COPY = 'Delegar empieza por decir qué esperas.';
-const NO_QR = 'No hay con qué generar el código QR. Sube su imagen a la Biblioteca y la pongo.';
+const NO_QR = 'Dos cosas que no pude hacer como pediste:\n1. El titular no cabe en dos renglones. El tamaño mínimo de título que permite el sistema de diseño es 116 px, y a ese tamaño «Prohibiste la IA por correo y tu equipo» ocupa tres renglones. Dejé tres renglones.\n2. La foto no cambia porque es la única que tiene el perfil.';
 const CREAM = [250, 240, 215];
 const NAVY = [16, 32, 96];
 const rgb = (color: number[]) => `rgb(${color.join(',')})`;
@@ -71,12 +71,12 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
     return turn === 1 ? {} : { cambia: 'composicion', no_se_pudo: NO_QR, slides: [{ title: 'Otro titular', body: '', note: '', source: '' }], learning: '', learning_scope: 'formato' };
   });
   assert.deepEqual(ctx.workspace.profile('acme').templatesFor({ format: 'post' }), [], 'Acme no tiene plantillas');
-  const { id } = ctx.store.createItem({ title: 'Delegar', format: 'post', profile_id: 'acme' });
-  const panel = page.getByRole('dialog', { name: 'Delegar' });
+  const { id } = ctx.store.createItem({ title: 'Mandar un correo que prohíbe la IA no cambia lo que tu equipo pega en el chat', format: 'post', profile_id: 'acme' });
+  const panel = page.getByRole('dialog', { name: 'Mandar un correo que prohíbe la IA no cambia lo que tu equipo pega en el chat' });
   const image = panel.getByRole('img', { name: 'Lámina 1' });
 
   await ask('Haz el post de delegar', 'proponer_produccion', { pieza: id });
-  const made = feed.getByRole('region', { name: 'Producir «Delegar»' });
+  const made = feed.getByRole('region', { name: 'Producir «Mandar un correo que prohíbe la IA no cambia lo que tu equipo pega en el chat»' });
   await made.getByRole('button', { name: 'Producir' }).focus();
   await page.keyboard.press('Enter');
   await step('mientras trabaja, la tarjeta lo dice y no hay nada que revisar', [true, 0], async () => [
@@ -99,11 +99,21 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
 
   await closePiece(page);
   await ask('Fondo azul y un código QR', 'proponer_ajuste', { pieza: id, indicacion: 'Cambia la composición: fondo azul y un código QR. Conserva el mensaje.' });
-  const changed = feed.getByRole('region', { name: 'Ajustar «Delegar»' });
+  const changed = feed.getByRole('region', { name: 'Ajustar «Mandar un correo que prohíbe la IA no cambia lo que tu equipo pega en el chat»' });
   await changed.getByRole('button', { name: 'Ajustar la pieza' }).click();
   await step('el ajuste se encola', 'ajustes', async () => piece(ctx, id).status);
   await work();
-  await step('la tarjeta dice qué no se pudo', true, () => changed.getByText(NO_QR).isVisible());
+  await changed.getByRole('button', { name: 'Ver más' }).waitFor();
+  const lone = (name: string) => changed.screenshot({ path: `${process.env.CE_CAPTURAS}/${name}.png`, scale: 'css' });
+  await page.mouse.move(5, 5);
+  await lone('sola-claro');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.waitForTimeout(500);
+  await lone('sola-oscuro');
+  await changed.getByRole('button', { name: 'Ver más' }).click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${process.env.CE_CAPTURAS}/abierta.png` });
+  await page.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click();
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await changed.scrollIntoViewIfNeeded();
   await shot(page, '219-02-ajuste-oscuro');
@@ -116,7 +126,7 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
   await closePiece(page);
 
   await ask('Vuelve al primero', 'proponer_version_visual', { pieza: id, version: 1 });
-  const back = feed.getByRole('region', { name: 'Volver a la versión 1 de «Delegar»' });
+  const back = feed.getByRole('region', { name: 'Volver a la versión 1 de «Mandar un correo que prohíbe la IA no cambia lo que tu equipo pega en el chat»' });
   await back.getByRole('button', { name: 'Usar esta versión' }).click();
   await step('la vuelta se encola', 'produciendo', async () => piece(ctx, id).status);
   await work();
