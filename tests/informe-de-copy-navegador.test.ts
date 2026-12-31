@@ -33,10 +33,12 @@ test('El visor separa lo comprobado de lo que nadie comprobó, y un copy que no 
   assert.doesNotMatch(await report.innerText(), /todas las cifras/i);
 
   // Con el teclado se abre qué documentos se consultaron.
-  const documents = report.locator('summary');
+  const documents = report.getByRole('button', { name: 'Documentos consultados' });
   assert.ok((await documents.boundingBox())!.height >= 44);
   await documents.focus();
+  await step('el foco es el del kit', true, () => documents.evaluate((node) => node.matches(':focus-visible') && getComputedStyle(node).boxShadow !== 'none'));
   await page.keyboard.press('Enter');
+  assert.equal(await documents.getAttribute('aria-expanded'), 'true');
   await report.getByText(/^ficha\.md · versión [0-9a-f]{7}$/).waitFor();
   await capture(page, '294-01-visor-claro');
   await page.emulateMedia({ colorScheme: 'dark' });

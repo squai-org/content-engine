@@ -1,4 +1,5 @@
 import type { CheckOrigin, CheckStatus, CopyReport, ReviewCheck } from '../../server/domain.ts';
+import { Acordeon } from './Acordeon.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import './Informe.css';
 
@@ -41,8 +42,7 @@ export function Informe({ report }: { report: CopyReport }) {
         })}
       </ul>
       {report.documents.length > 0 && (
-        <details>
-          <summary className="nota">Documentos consultados</summary>
+        <Acordeon title="Documentos consultados">
           <ul>
             {report.documents.map(({ name, version }) => (
               <li key={name} className="nota">
@@ -50,7 +50,7 @@ export function Informe({ report }: { report: CopyReport }) {
               </li>
             ))}
           </ul>
-        </details>
+        </Acordeon>
       )}
     </section>
   );
