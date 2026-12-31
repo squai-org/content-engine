@@ -119,6 +119,10 @@
 }
 
 @container sq-biblioteca (max-width: 600px) {
+  .sq-biblioteca > .sq-cabecera {
+    padding-left: var(--espacio-16);
+  }
+
   .sq-biblioteca .sq-biblioteca-barra {
     padding-inline: var(--espacio-8);
   }

@@ -107,6 +107,7 @@ test('Biblioteca se consulta por secciones, con la lista y el detalle al lado, e
     await row('Estrategia').click();
     await consulting.getByText('Educar antes de vender.').waitFor();
     await consulting.getByRole('button', { name: 'Research y hallazgos de Squai' }).waitFor();
+    assert.equal(await consulting.getByRole('heading', { name: 'Estrategia', exact: true }).count(), 1, 'el documento no repite el nombre que ya lleva encima');
     await shot('estrategia');
     await consulting.getByRole('button', { name: /^Ver: Versión/ }).click();
     await page.getByRole('option').nth(1).click();

@@ -84,12 +84,53 @@
   gap: var(--espacio-8);
 }
 
-.sq-detalle-parte > :is(ul, dl, .markdown, .sq-fila, .sq-esqueleto) {
+.sq-detalle-parte > :is(ul, dl, .sq-detalle-escrito, .sq-fila, .sq-esqueleto) {
   width: 100%;
 }
 
 .sq-detalle-parte > h3 {
   margin: 0;
+}
+
+/* La letra y los colores del kit, y los títulos del documento por debajo del suyo. */
+.sq-detalle-escrito {
+  --accent: var(--acento-texto);
+  --text-secondary: var(--texto-2);
+  --separator: var(--separador);
+  --fill: var(--relleno-3);
+  --fill-strong: var(--relleno-2);
+}
+
+.sq-detalle-escrito > .prose {
+  font: 400 16px/24px var(--font-texto);
+}
+
+.sq-detalle-escrito > .prose :is(h1, h2, h3, h4) {
+  margin: var(--espacio-24) 0 var(--espacio-8);
+  font: 600 16px/24px var(--font-texto);
+  letter-spacing: normal;
+}
+
+.sq-detalle-escrito > .prose h1 {
+  font: 600 20px/28px var(--font-titulos);
+}
+
+.sq-detalle-escrito > .prose :is(h3, h4) {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.sq-detalle-parte:has(> .sq-detalle-escrito) > h3 {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.sq-detalle-parte > .sq-detalle-escrito > .prose :is(h1, h2, h3, h4) {
+  font: 600 14px/20px var(--font-texto);
+}
+
+.sq-detalle-escrito > .prose > :first-child {
+  margin-top: 0;
 }
 
 .sq-detalle-apunte {

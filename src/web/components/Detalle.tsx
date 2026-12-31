@@ -152,9 +152,7 @@ function Documento({ kind, name, about, title, owner, profile, onAsk, onClose, c
       ) : name.endsWith('.css') ? (
         <pre>{value.content}</pre>
       ) : (
-        <div className="markdown">
-          <Markdown source={splitFrontmatter(value.content).body} />
-        </div>
+        <Escrito text={value.content} title={title} />
       )}
       {children}
     </Marco>
@@ -351,7 +349,7 @@ function Marca({ skill, entries, title, owner, profile, onOpen, onAsk, onClose }
       {visual && <Valores profile={profile} />}
       {BRAND_PARTS[skill].map(([part, source]) => (
         <Parte key={source} title={part} empty={!has(source)}>
-          <Contenido name={source} profile={profile} />
+          <Contenido name={source} title={part} profile={profile} />
         </Parte>
       ))}
       {sources.length > 0 && (
@@ -444,16 +442,23 @@ const Parte = ({ title, empty, children }: { title: string; empty?: boolean; chi
   </section>
 );
 
+/** Un documento escrito. Si abre con el nombre que ya lleva encima, no lo repite. */
+function Escrito({ text, title }: { text: string; title: string }) {
+  const { body } = splitFrontmatter(text);
+  const [line, name] = /^\s*#\s+(.+?)\s*(?:\n|$)/.exec(body) ?? [];
+  return (
+    <div className="sq-detalle-escrito">
+      <Markdown source={line && name === title ? body.slice(line.length) : body} />
+    </div>
+  );
+}
+
 /** Lo que dice ahora un documento de la marca. */
-function Contenido({ name, profile }: { name: BrandSource; profile: string }) {
+function Contenido({ name, title, profile }: { name: BrandSource; title: string; profile: string }) {
   const load = useCallback(() => api<{ content: string }>(inProfile(`/files/${BRAND_SOURCES[name].kind}/${name}`, profile)), [name, profile]);
   const { value, error, retry } = useCarga(load);
   if (!value) return <Carga label="Cargando el documento" error={error} onRetry={retry} shape="texto" />;
-  return (
-    <div className="markdown">
-      <Markdown source={splitFrontmatter(value.content).body} />
-    </div>
-  );
+  return <Escrito text={value.content} title={title} />;
 }
 
 /** Lo que la migración de la configuración anterior dejó sin resolver: no rige hasta que la persona lo decide en el chat. */
