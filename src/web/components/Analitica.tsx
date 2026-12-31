@@ -1,6 +1,7 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { type AccountPost, type AccountResults, ANALYTICS_DAYS, api, ApiError, appBase, type ChannelKey, isVideo, type Metric, type Network, NETWORK_LABEL, type Profile } from '../api.ts';
 import { useCarga } from '../carga.ts';
+import { CIFRAS, spokenNumber, UNMEASURED } from '../cifras.ts';
 import './Analitica.css';
 import { Boton } from './Boton.tsx';
 import { BotonIcono } from './BotonIcono.tsx';
@@ -12,14 +13,7 @@ import { Mensaje } from './Mensaje.tsx';
 import { Selector } from './Selector.tsx';
 import { Vacio } from './Vacio.tsx';
 
-/**
- * Lo que da cada red y se puede sumar, con el nombre que ella usa. Las redes no cuentan igual: nunca se suman entre sí. El
- * alcance tampoco se suma, porque una persona cuenta en cada publicación que vio: va en su portada.
- */
-const CIFRAS: Record<Network, [Metric, string][]> = {
-  instagram: [['views', 'Visualizaciones'], ['likes', 'Me gusta'], ['comments', 'Comentarios'], ['saved', 'Guardados'], ['shares', 'Compartidos']],
-  linkedin: [['views', 'Impresiones'], ['likes', 'Reacciones'], ['comments', 'Comentarios'], ['shares', 'Compartidos']],
-};
+/** Las redes no cuentan igual: nunca se suman entre sí. El alcance tampoco se suma, porque una persona cuenta en cada publicación que vio: va en su portada. */
 const REDES = Object.keys(CIFRAS) as Network[];
 /** Las portadas que dibuja el esqueleto: las que caben en la fila más ancha. */
 const FITS = 6;
@@ -28,10 +22,8 @@ const FITS = 6;
 type Lectura = { data?: AccountResults; failure?: 'red' | 'cuenta' };
 
 const keyOf = ({ profile_id, network }: ChannelKey) => `${profile_id}/${network}`;
-const plain = new Intl.NumberFormat('es-CO', { useGrouping: 'always' } as Intl.NumberFormatOptions);
-const count = (total: number) => `${plain.format(total)} ${total === 1 ? 'publicación' : 'publicaciones'}`;
+const count = (total: number) => `${spokenNumber(total)} ${total === 1 ? 'publicación' : 'publicaciones'}`;
 const NOTHING = 'Nada publicado';
-const UNMEASURED = 'Aún sin cifras';
 
 /** La suma de una cifra y de cuántas publicaciones se supo. Sin ninguna, no es cero: no hay dato. */
 function add(posts: AccountPost[], metric: Metric) {
@@ -64,7 +56,7 @@ function Publicacion({ post, network, onOpen }: { post: AccountPost; network: Ne
   const body = (
     <>
       <Portada post={post} />
-      <span className="etiqueta">{reach === null ? <i>Sin dato de alcance</i> : <>{plain.format(reach)} <i>de alcance</i></>}</span>
+      <span className="etiqueta">{reach === null ? <i>Sin dato de alcance</i> : <>{spokenNumber(reach)} <i>de alcance</i></>}</span>
       <span className="sq-analitica-titulo nota">{post.title || 'Sin texto'}</span>
     </>
   );
@@ -129,7 +121,7 @@ function Red({ network, all, accounts, readings, nameOf, timezone, busy, onProfi
   const known = rows.flatMap((row) => (row.reading?.data ? [{ ...row, data: row.reading.data }] : []));
   const posts = known.flatMap(({ id, data }) => data.posts.map((post) => ({ post, owner: id }))).sort((a, b) => byReach(a.post, b.post));
   const waiting = rows.some(({ reading }) => !reading);
-  const followers = (data?: AccountResults) => (data && data.followers !== null ? `${plain.format(data.followers)} seguidores` : '');
+  const followers = (data?: AccountResults) => (data && data.followers !== null ? `${spokenNumber(data.followers)} seguidores` : '');
   const when = (data: AccountResults) => dayAndTime(new Date(data.readAt).toISOString(), timezone);
 
   const silent = rows.filter(({ reading }) => reading?.failure === 'red' || reading?.data?.stale === 'red');
@@ -183,7 +175,7 @@ function Red({ network, all, accounts, readings, nameOf, timezone, busy, onProfi
                     const { total, from } = add(every, metric);
                     return (
                       <div key={metric}>
-                        {total === null ? <span className="sq-analitica-sin cuerpo">Sin dato</span> : <span className="titulo-2">{plain.format(total)}</span>}
+                        {total === null ? <span className="sq-analitica-sin cuerpo">Sin dato</span> : <span className="titulo-2">{spokenNumber(total)}</span>}
                         <span className="cuerpo">{name}</span>
                         {total !== null && from < every.length && <span className="nota">En {from} de {every.length}</span>}
                       </div>
@@ -204,7 +196,7 @@ function Red({ network, all, accounts, readings, nameOf, timezone, busy, onProfi
                           ) : (
                             CIFRAS[network].map(([metric, figure]) => {
                               const { total } = add(own, metric);
-                              return <span key={metric}>{total === null ? 'Sin dato' : plain.format(total)} <span className="sq-analitica-cifra nota">{figure.toLowerCase()}</span></span>;
+                              return <span key={metric}>{total === null ? 'Sin dato' : spokenNumber(total)} <span className="sq-analitica-cifra nota">{figure.toLowerCase()}</span></span>;
                             })
                           )}
                           <Icono name="derecha" />

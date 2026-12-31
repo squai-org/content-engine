@@ -1,4 +1,4 @@
-import type { Account, Channel, Format, Insights } from './domain.ts';
+import type { Account, Channel, Format, Insights, MetricCounts, Publication } from './domain.ts';
 
 export type PublishRequest = {
   format: Format;
@@ -15,6 +15,9 @@ export type Published = { id: string; permalink: string | null; warning?: string
 export type Sent = { at: string; ref: string | null; format: Format; caption: string };
 /** Cómo está ese envío en la red. `ilegible`: con esa cuenta la red no lo dice. */
 export type Found = { state: 'salio'; id: string | null; permalink: string | null } | { state: 'no-salio' } | { state: 'ilegible' };
+
+/** Una publicación que ya está en la red. `external_id` falta en las de antes de guardarlo. */
+export type Posted = Pick<Publication, 'external_id' | 'permalink'> & { format: Format };
 
 /**
  * Seam de una red social: cómo se conecta una cuenta, cómo se publica en un canal y de dónde sale su
@@ -41,6 +44,8 @@ export type NetworkClient = {
   /** Busca un envío sin publicar nada. null si la red todavía lo está procesando. */
   find(channel: Channel, sent: Sent): Promise<Found | null>;
   insights(channel: Channel, previous?: Insights | null): Promise<Insights>;
+  /** Las cifras de una sola publicación, de cualquier fecha; null si la red todavía no dio ninguna. */
+  measure(channel: Channel, posted: Posted): Promise<MetricCounts | null>;
 };
 
 /** La red rechazó el token del canal (vencido o revocado): hay que reconectarlo para seguir publicando. */
@@ -51,6 +56,9 @@ const CLOCK_MS = 60_000;
 /** De lo publicado en la cuenta, lo que pudo salir de un envío. */
 export const since = <T extends { at: number }>(posts: T[], sent: Pick<Sent, 'at'>): T[] =>
   posts.filter(({ at }) => at >= Date.parse(sent.at) - CLOCK_MS);
+
+/** La red ya no muestra esa publicación: se borró, o es una story de hace más de un día. */
+export class Gone extends Error {}
 
 /** La red no contestó, o falló de su lado: si ya se le había pedido publicar, no se sabe si lo hizo. */
 export class NoAnswer extends Error {}
