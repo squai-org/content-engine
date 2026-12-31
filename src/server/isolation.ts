@@ -7,7 +7,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { profileDir } from './domain.ts';
-import { memoryDir, VERSIONS_DIR } from './workspace.ts';
+import { memoryDir, taxonomyFile, VERSIONS_DIR } from './workspace.ts';
 
 /**
  * La Biblioteca General: lo único que comparten todos los perfiles. Una carpeta que no está aquí ni es de un perfil no
@@ -54,6 +54,8 @@ export function deniedReads(root: string, profile: string | null, env: NodeJS.Pr
     ...denyOutside(root, VERSIONS_DIR, allowed.map((dir) => `${VERSIONS_DIR}/${dir}`)),
     // El historial de las notas guarda las que se borraron: de ahí volverían.
     ...(profile ? [`Read(./${VERSIONS_DIR}/${memoryDir(profile)}/**)`] : []),
+    // Las listas editoriales de antes no orientan a nadie, tampoco mientras esperan a que se resuelva lo pendiente.
+    ...(profile ? [`Read(./${taxonomyFile(profile)})`, `Read(./${VERSIONS_DIR}/${taxonomyFile(profile)}.json)`] : []),
     `Read(${absoluteRule(config)})`,
     `Read(${absoluteRule(temporary)})`,
   ];

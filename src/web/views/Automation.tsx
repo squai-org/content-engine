@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Planificacion } from '../components/Planificacion.tsx';
+import { Selector } from '../components/Selector.tsx';
 import { SelectorHora } from '../components/SelectorHora.tsx';
 import { ACTION_LABEL, type AppStatus, api, type Hook, type PlannerProfiles, STATUS_LABEL, WEEKDAYS } from '../api.ts';
 import { Icon } from '../ui.tsx';
-import { ProfileTaxonomy } from './ProfileTaxonomy.tsx';
 
 type Props = { status: AppStatus; onSaved: () => void };
 
@@ -85,16 +86,12 @@ export function Automation({ status, onSaved }: Props) {
                 </span>
                 {hook.trigger === 'weekly' && (
                   <>
-                    <select
-                      value={hook.weekday ?? 0}
-                      onChange={(event) => patch(hook.id, { weekday: Number(event.target.value) })}
-                    >
-                      {WEEKDAYS.map((name, index) => (
-                        <option key={name} value={index}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
+                    <Selector
+                      label={`Día de ${hook.name}`}
+                      value={String(hook.weekday ?? 0)}
+                      options={WEEKDAYS.map((name, index) => ({ value: String(index), label: name }))}
+                      onChange={(day) => patch(hook.id, { weekday: Number(day) })}
+                    />
                     <SelectorHora
                       compact
                       required
@@ -115,17 +112,12 @@ export function Automation({ status, onSaved }: Props) {
                   </>
                 )}
                 {hook.action !== 'report' && (
-                  <select
+                  <Selector
+                    label={`Agente de ${hook.name}`}
                     value={hook.agent}
-                    aria-label="Agente"
-                    onChange={(event) => patch(hook.id, { agent: event.target.value })}
-                  >
-                    {agents.map((agent) => (
-                      <option key={agent} value={agent}>
-                        {agent}
-                      </option>
-                    ))}
-                  </select>
+                    options={agents.map((agent) => ({ value: agent, label: agent }))}
+                    onChange={(agent) => patch(hook.id, { agent })}
+                  />
                 )}
                 <label className="switch">
                   <input
@@ -152,7 +144,7 @@ export function Automation({ status, onSaved }: Props) {
                     <span className="list-main">
                       <b>{profile.name}</b>
                       <span className="muted">
-                        {profile.type === 'empresa' ? 'Empresa' : 'Persona'}: su research semanal, su taxonomía, su cantidad y sus horarios
+                        {profile.type === 'empresa' ? 'Empresa' : 'Persona'}: su research semanal, su cantidad y sus horarios
                       </span>
                     </span>
                     <label
@@ -177,11 +169,9 @@ export function Automation({ status, onSaved }: Props) {
         )}
 
         {selected.map((profile) => (
-          <div key={profile.id}>
-            <div className="list-section">
-              <h2>Planner de {profile.name}</h2>
-            </div>
-            <ProfileTaxonomy profile={profile} timezone={status.timezone} onSaved={onSaved} />
+          <div key={profile.id} className="list-section">
+            <h2>Planner de {profile.name}</h2>
+            <Planificacion profile={profile} timezone={status.timezone} onSaved={onSaved} />
           </div>
         ))}
       </div>

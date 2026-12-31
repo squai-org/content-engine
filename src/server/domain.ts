@@ -772,8 +772,6 @@ export type ItemView = Item & {
   duration_range: Range | null;
   /** El nombre del perfil dueño. */
   owner: string;
-  /** Solo en el detalle, para editar con las opciones del perfil dueño. */
-  taxonomy?: Taxonomy;
   /** Dónde sale la pieza: un canal por publicación, con su estado. */
   active_channels: ItemChannel[];
   events?: ItemEvent[];
@@ -784,6 +782,8 @@ export type ItemView = Item & {
   publications?: Publication[];
   /** Todas las versiones del texto de sus canales, de la primera a la última. */
   copy_versions?: CopyVersion[];
+  /** Solo en el detalle: el informe del texto en uso de cada destino que falta por salir, por `perfil/red`. */
+  copy_reports?: Record<string, CopyReport>;
   /** Solo en el detalle, las versiones de sus láminas, de la primera a la de ahora. */
   looks?: Look[];
   /** Los canales donde la pieza puede salir, activos o no. */
@@ -831,7 +831,8 @@ export type PerformanceGroup = {
   /** Guardados más compartidos. */
   saves_shares: number;
   reach: number;
-  conversions: number;
+  /** Las registradas; null si ninguna de sus piezas las tiene: no es un cero. */
+  conversions: number | null;
 };
 /** Una pieza publicada con su tasa: (guardados + compartidos) / alcance. */
 export type RankedPiece = Pick<Item, 'id' | 'title' | 'format' | 'pillar' | 'cta' | 'hook' | 'situation' | 'conversions'> & {
@@ -933,13 +934,13 @@ export function performanceOf(
         interactions: 0,
         saves_shares: 0,
         reach: 0,
-        conversions: 0,
+        conversions: null,
       };
       group.pieces += 1;
       group.interactions += interactionsOf(metrics);
       group.saves_shares += (metrics.saved ?? 0) + (metrics.shares ?? 0);
       group.reach += metrics.reach ?? 0;
-      group.conversions += item.conversions ?? 0;
+      if (item.conversions !== null) group.conversions = (group.conversions ?? 0) + item.conversions;
       groups.set(group.value, group);
     }
     return [...groups.values()].sort((a, b) => rateOf(b.saves_shares, b.reach) - rateOf(a.saves_shares, a.reach));
@@ -1010,6 +1011,7 @@ export type Insights = {
 /** Lo que devuelve GET /api/insights: la analítica de Instagram y el rendimiento de las piezas. */
 export type InsightsView = Insights & { performance: Performance };
 
+/** Las listas editoriales que cada perfil tuvo hasta #236. Solo las conoce la migración que las retira (editorial.ts). */
 export type Taxonomy = {
   pillars: string[];
   services: string[];
@@ -1019,7 +1021,7 @@ export type Taxonomy = {
   situations: string[];
 };
 
-/** Un dato de la configuración editorial anterior: el campo de la taxonomía o la frecuencia de la planificación. */
+/** Un dato de la configuración editorial anterior: una de sus listas o la frecuencia de la planificación. */
 export type EditorialField = keyof Taxonomy | 'frequency';
 export const EDITORIAL_LABEL: Record<EditorialField, string> = {
   pillars: 'Pilares',
@@ -1048,7 +1050,7 @@ export type EditorialEntry = {
 export type EditorialBalance = {
   state: 'sin migrar' | 'en curso' | 'hecho' | 'revertido';
   at: string | null;
-  /** La taxonomía tal como estaba al migrar; null si no había. */
+  /** Las listas de antes, completas; null si no había. */
   original: Partial<Taxonomy> | null;
   entries: EditorialEntry[];
   /** Tras revertir: la persona había cambiado lo migrado y su estrategia se dejó como estaba. */
@@ -1232,7 +1234,8 @@ export type ChannelId = `${string}/${string}`;
 const CHANNEL_ID = /^[a-z0-9-]+\/[a-z]+$/;
 export const channelId = (channel: ChannelKey): ChannelId => `${channel.profile_id}/${channel.network}`;
 /** El copy y el primer comentario de una pieza en un canal, como los escribe el productor. */
-export type ChannelCopy = { channel: string; copy: string; first_comment: string };
+/** `figures`: las cifras que declaró quien acaba de escribirlo; sin él, el texto ya estaba. */
+export type ChannelCopy = { channel: string; copy: string; first_comment: string; figures?: Figure[] };
 
 /** Estados de una publicación, independientes del estado de la pieza. */
 export const PUBLICATION_STATUSES = ['programada', 'publicando', 'publicada', 'esperando-reconexion', 'error'] as const;
@@ -1279,6 +1282,8 @@ export type CopyVersion = {
   request: string;
   /** El encargo que la escribió, si salió de uno. */
   assignment_id: string | null;
+  /** Las cifras que declaró quien la escribió, cada una con su fuente; null si nadie declaró nada de este texto. */
+  figures: Figure[] | null;
   created_at: string;
 };
 /** Una versión concreta del texto de un canal: de dónde parte una corrección o qué abre el visor. */
@@ -1286,9 +1291,33 @@ export type CopyRef = Pick<CopyVersion, 'profile_id' | 'network' | 'number'>;
 /** Lo que se lee de una publicación en su red. */
 export type CopyText = Pick<Publication, 'copy' | 'first_comment'>;
 
+/** Quién sostiene una comprobación: lo midió el servidor, lo declaró quien produjo o lo opinó otra mirada. */
+export type CheckOrigin = 'servidor' | 'productor' | 'juicio';
+/** `bloqueo` es técnico e impide confirmar; `aviso` lo decide la persona; `sin-comprobar` nunca equivale a `superada`. */
+export type CheckStatus = 'bloqueo' | 'aviso' | 'superada' | 'sin-comprobar' | 'no-aplica';
+export type ReviewCheck = {
+  aspect: 'limite' | 'cifras' | 'tono';
+  origin: CheckOrigin;
+  status: CheckStatus;
+  /** Contra qué se comprobó. */
+  rule: string;
+  /** Lo mínimo que lo muestra; vacío si no hay. */
+  evidence: string;
+  /** Qué puede hacer la persona; vacío si nada. */
+  action: string;
+};
+/** Lo que se comprobó del texto de un destino. Vale solo para la huella de su texto, su cuenta, sus fuentes y sus instrucciones. */
+export type CopyReport = {
+  fingerprint: string;
+  checks: ReviewCheck[];
+  /** Los documentos que leyó quien juzgó el tono, cada uno con la huella de la versión consultada. Vacío si nadie lo juzgó. */
+  documents: { name: string; version: string }[];
+};
+
 /** Una cuenta donde falta que salga la pieza, con el texto exacto que recibiría. */
 /** `jpg` y `video`: ese destino recibe la copia en JPG, o esa versión del video, y no el archivo original. */
-export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean; format: Format; jpg?: true; video?: Pick<VideoVersion, 'asset' | 'from' | 'to'> };
+/** `review` falta en las tarjetas guardadas antes de que existiera el informe. */
+export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean; format: Format; review?: CopyReport; jpg?: true; video?: Pick<VideoVersion, 'asset' | 'from' | 'to'> };
 /** Lo que saldría de una pieza si la persona lo confirma: el archivo, su versión y cada cuenta con su texto. */
 export type Output = Pick<Item, 'title' | 'format' | 'iteration' | 'assets' | 'scheduled_at'> & {
   /** El perfil dueño. */
@@ -1484,7 +1513,7 @@ export type ChannelOption = ChannelKey & {
 
 /** Carpeta del workspace con la configuración de cada perfil. */
 export const PROFILES_DIR = 'bases/perfiles';
-/** La carpeta de un perfil: sus bases, fichas, taxonomía, templates, skills de sus templates y research. */
+/** La carpeta de un perfil: sus bases, fichas, templates, skills de sus templates y research. */
 export function profileDir(id: string): string {
   return `${PROFILES_DIR}/${id}`;
 }

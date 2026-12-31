@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import { type FileVersion, type Planning, type Profile, type Taxonomy } from '../src/server/domain.ts';
+import type { FileVersion, Planning, Profile } from '../src/server/domain.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { login, proposal, setup } from './support.ts';
 
@@ -54,6 +54,7 @@ test('crear un perfil por la API crea su carpeta solo con los archivos mínimos 
     'skills/investigacion-semanal/SKILL.md',
     'skills/llamada-a-la-accion/SKILL.md',
     'skills/rendimiento/SKILL.md',
+    'skills/revision-de-copy/SKILL.md',
     'skills/revision-visual/SKILL.md',
     'templates/tokens.css',
     'voz-y-tono.md',
@@ -127,13 +128,11 @@ test('el asistente rechaza un nombre repetido, un tipo desconocido o copiar de u
   assert.deepEqual((await call<Profile[]>('/profiles')).data.map((profile) => profile.id), ['squai']);
 });
 
-test('un perfil creado por el asistente nace con la taxonomía vacía y la planificación inicial, aunque copie de squai', async () => {
-  const { call } = await client();
-  const squai = (await call<Taxonomy>('/profiles/squai/taxonomy')).data;
-  assert.ok(squai.pillars.length > 0);
-
+test('un perfil creado por el asistente nace sin listas editoriales y con la planificación inicial, aunque copie de squai', async () => {
+  const { call, ctx } = await client();
+  writeFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/taxonomia.json'), JSON.stringify({ pillars: ['Anti-humo'] }));
   assert.equal((await call('/profiles', 'POST', { name: 'Acme', type: 'empresa', copyFrom: 'squai' })).status, 201);
-  const empty = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
-  assert.deepEqual((await call<Taxonomy>('/profiles/acme/taxonomy')).data, empty);
+  assert.ok(!filesIn(join(ctx.workspace.root, 'bases/perfiles/acme')).includes('taxonomia.json'));
+  assert.deepEqual((await call<string[]>('/profiles/acme/services')).data, []);
   assert.deepEqual((await call<Planning>('/profiles/acme/planning')).data, INITIAL_PLANNING);
 });

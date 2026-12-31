@@ -168,11 +168,11 @@ test('una hora pasada, inexistente o repetida se indica y no se guarda ajustada'
 test('los horarios de la agenda de un perfil usan el mismo control', options, async (t) => {
   const { page } = await open(t, null);
   await page.goto(new URL('/?vista=perfiles&perfil=squai', page.url()).href);
-  await page.getByRole('tab', { name: 'Taxonomía' }).click();
+  await page.getByRole('tab', { name: 'Planificación' }).click();
   await write(page, '07:45');
   await step('queda la hora escrita', 'Hora: 07:45', shown(page));
-  await page.getByRole('button', { name: 'Agregar' }).last().click();
-  await step('el horario se agrega', true, async () => page.getByText(/07:45/).first().isVisible());
+  await page.getByRole('button', { name: 'Agregar horario' }).click();
+  await step('el horario se agrega', true, async () => page.getByText('Lunes, 07:45', { exact: true }).isVisible());
   await field(page).click();
   await written(page).fill('');
   await step('un horario no queda sin hora', true, async () => accept(page).isDisabled());

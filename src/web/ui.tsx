@@ -127,12 +127,10 @@ export function TokenInput({
   values,
   onChange,
   placeholder,
-  tone,
 }: {
   values: string[];
   onChange: (values: string[]) => void;
   placeholder: string;
-  tone: string;
 }) {
   const [draft, setDraft] = useState('');
 
@@ -152,7 +150,7 @@ export function TokenInput({
   }
 
   return (
-    <div className="tokens" style={{ '--tone': `var(--${tone})` } as React.CSSProperties}>
+    <div className="tokens" style={{ '--tone': 'var(--purple)' } as React.CSSProperties}>
       {values.map((value) => (
         <span key={value} className="token">
           {value}

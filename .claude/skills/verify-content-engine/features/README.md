@@ -40,7 +40,7 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 - [Automatización](./automatizacion.md) covers viewing, toggling, and firing the six default automations. Either mode.
 - [Revisión y ajustes](./revision-ajustes.md) covers annotations and `Pedir ajustes` through to version 2. `--agentes-falsos`.
 - [Aprobar y publicar](./aprobar-publicar.md) covers `Siguiente libre`, approving, going back to review, `Publicar ahora`, a failed publication, and `Reintentar`. `--agentes-falsos`.
-- [Perfiles](./perfiles.md) covers creating a profile and its Canales and Taxonomía tabs. Either mode.
+- [Perfiles](./perfiles.md) covers creating a profile and its Canales and Planificación tabs. Either mode.
 - [Encargos al coordinador](./encargos-al-coordinador.md) covers asking for an idea in the chat, its clarification, the resulting piece, and an action that waits for confirmation. `--agentes-falsos`.
 - [Memoria en el hilo](./memoria-en-el-hilo.md) covers deciding a learning on its chat card and seeing it in Memoria. `--agentes-falsos`.
 - [Marca por chat](./marca-por-chat.md) covers the read-only brand skills in Marca and changing the brand, or one piece, from the chat. `--agentes-falsos`.

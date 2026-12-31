@@ -87,8 +87,8 @@ test('una pieza nueva se normaliza igual venga de donde venga', () => {
 });
 
 test('las vistas largas de un perfil se desplazan dentro de su propio contenedor', () => {
-  const source = readFileSync(join(root, 'src/web/views/ProfileTaxonomy.tsx'), 'utf8');
-  assert.match(source, /return \(\s*<div className="scroll">/, 'Taxonomía va dentro de .scroll para llegar a su último campo');
+  const source = readFileSync(join(root, 'src/web/views/Profiles.tsx'), 'utf8');
+  assert.match(source, /<div className="scroll">\s*<Planificacion /, 'Planificación va dentro de .scroll para llegar a su último campo');
   const styles = readFileSync(join(root, 'src/web/styles.css'), 'utf8');
   assert.match(styles, /\.scroll \{[^}]*overflow-y: auto/);
   assert.match(styles, /:is\(input, select, textarea\):disabled/);
