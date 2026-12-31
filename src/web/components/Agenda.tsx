@@ -39,21 +39,24 @@ const held = ({ item, timezone, onOpen }: Pieza) => ({
   onDragStart: (event: DragEvent) => event.dataTransfer.setData(DRAGGED, item.id),
 });
 
-const Hora = ({ item, timezone }: Pick<Pieza, 'item' | 'timezone'>) => (
-  <span className="sq-pieza-hora nota">
-    <EstadoDePieza item={item} />
-    {item.scheduled_at && <time dateTime={item.scheduled_at}>{timeOf(item, timezone)}</time>}
+/** Cómo se ve la pieza y, sobre ella, cómo va y a qué hora sale. Lo de encima usa los colores del tema oscuro en los dos: va sobre un degradado oscuro. */
+const Imagen = ({ item, timezone }: Pick<Pieza, 'item' | 'timezone'>) => (
+  <span className="sq-pieza-imagen">
+    <Cuadro image={item.assets[0] ?? null} icon={FORMAT_ICON[item.format]} />
+    {item.scheduled_at && (
+      <span className="sq-pieza-hora nota" data-theme="dark">
+        <EstadoDePieza item={item} />
+        <time dateTime={item.scheduled_at}>{timeOf(item, timezone)}</time>
+      </span>
+    )}
   </span>
 );
 
 /** Una pieza en la celda de un mes, o en la tira de las que no tienen fecha. */
 export const Mini = (piece: Pieza) => (
   <button {...held(piece)} className="sq-pieza" data-ayuda={[piece.item.title, stateOf(piece.item)[0], piece.owned && piece.item.owner].filter(Boolean).join(' · ')}>
-    <Cuadro image={piece.item.assets[0] ?? null} icon={FORMAT_ICON[piece.item.format]} />
-    <span className="sq-pieza-datos">
-      {piece.item.scheduled_at && <Hora {...piece} />}
-      <span className="sq-pieza-titulo">{piece.item.title}</span>
-    </span>
+    <Imagen {...piece} />
+    <span className="sq-pieza-titulo">{piece.item.title}</span>
   </button>
 );
 
@@ -66,8 +69,7 @@ export function Tarjeta({ onMove, ...piece }: Pieza & { onMove: (item: ItemView)
   return (
     <div className="sq-tarjeta-dia">
       <button {...held(piece)} className="sq-pieza sq-pieza-grande">
-        <Cuadro image={item.assets[0] ?? null} icon={FORMAT_ICON[item.format]} />
-        <Hora item={item} timezone={timezone} />
+        <Imagen item={item} timezone={timezone} />
         <span className="sq-pieza-titulo etiqueta">{item.title}</span>
         <span className="sq-pieza-destino nota">
           <Icono name={FORMAT_ICON[item.format]} />
