@@ -31,6 +31,7 @@ export type {
   Profile,
   ProfileType,
   Publication,
+  PublicationResults,
   PublicationStatus,
   Recovery,
   ServerSnapshot,

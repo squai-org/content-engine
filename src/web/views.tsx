@@ -79,7 +79,7 @@ type ViewSpec = {
 const aimed = ({ item, copy, slide, moment, run }: Aim) => [item, copy && `${copy.profile_id}/${copy.network}/${copy.number}`, slide, moment && `${moment.version}@${moment.at}`, run].join();
 
 /** Lo que se abre en el lugar del hilo: una pieza, o una idea nueva. */
-function center({ status, go, aim, changes, closePiece, pieceCreated, pieceChanged, askChange, showFile }: Shell, profile: string, piece: string, { thread, pulse, reload }: Hilo) {
+function center({ status, place, go, aim, changes, closePiece, pieceCreated, pieceChanged, askChange, showFile }: Shell, profile: string, piece: string, { thread, pulse, reload }: Hilo) {
   const seen = aim?.item === piece ? aim : { item: piece };
   if (piece === NEW_PIECE) return <NuevaIdea profile={profile} timezone={status.timezone} at={seen.at ?? null} onCreated={pieceCreated} onClose={closePiece} />;
   return (
@@ -101,6 +101,7 @@ function center({ status, go, aim, changes, closePiece, pieceCreated, pieceChang
       onWork={() => askChange(piece)}
       onThread={(id, message) => go({ view: 'chat', profile, thread: id, message })}
       onFile={showFile}
+      onAccounts={(id) => go({ ...place, settings: 'perfiles', settingsProfile: id })}
     />
   );
 }
