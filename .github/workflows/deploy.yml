@@ -39,6 +39,21 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           echo "Desplegando $SHA"
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes "deploy@$DEPLOY_HOST" "$SHA"
+          # El comando antiguo solo acepta un SHA sin prefijo. Una VM sin preparar rechaza esta orden.
+          mode=main
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then mode=manual; fi
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes "deploy@$DEPLOY_HOST" "$mode:$SHA"
       - name: Verificar
-        run: curl -fsS --retry 5 --retry-delay 3 https://contenido.squai.io/api/health
+        shell: bash
+        run: |
+          for attempt in {1..15}; do
+            if curl -fsS --max-time 5 -H 'Cache-Control: no-cache' https://contenido.squai.io/api/health |
+              jq -e --arg sha "$SHA" '.ok == true and .base == "/" and .commit == $sha' >/dev/null
+            then
+              echo "Producción activa en $SHA" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::La raíz no confirmó $SHA"
+          exit 1

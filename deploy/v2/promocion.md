@@ -1,0 +1,47 @@
+# Despliegue de main sobre el workspace de V2
+
+El PR a `v2` prepara el código. La promoción requiere el ensayo de [#230](https://github.com/squai-org/content-engine/issues/230) y la aprobación explícita del corte de [#194](https://github.com/squai-org/content-engine/issues/194). El merge a `main` solo se realiza después de preparar la VM. Hasta entonces, producción y su llave conservan su destino actual.
+
+## Preparación
+
+Usar la versión revisada que se va a promover, con finales de línea LF. Confirmar que el servicio de V2 lee primero `/etc/content-engine-v2.env` y después `current/release.env`. Mantener el valor de `PUBLIC_URL` del primer archivo en `https://contenido.squai.io/v2` para recuperar versiones anteriores. La nueva versión fija la raíz en su propio `release.env`.
+
+En el ensayo aislado comprobar la configuración de Caddy, los destinos de OAuth, cookies, rutas, medios, recuperación y pausa de los programadores. El ensayo de CI simula servicios y no sustituye el ensayo operativo con datos saneados. El Caddyfile del sitio actual debe coincidir con `deploy/v2/Caddyfile`. Si ha cambiado, integrar primero esos cambios en las dos configuraciones.
+
+## Solo durante el corte autorizado
+
+1. Congelar integraciones, comprobar que ambos despliegues están inactivos y detener el temporizador de despliegue de V2. Pausar y conciliar los envíos de las dos instancias según #230, respaldar ambas y verificar las copias. Conservar V1 y sus datos para la reversión. No ejecutar `clone-once.sh`.
+2. Instalar los archivos desde la copia revisada con la llave y el usuario SSH actuales. El marcador es el último paso. Mantener una copia de los archivos anteriores fuera de los checkouts.
+
+```bash
+set -euo pipefail
+bin=/usr/local/libexec/content-engine-v2
+forced=/usr/local/sbin/content-engine-deploy
+rules=/etc/sudoers.d/content-engine-deploy
+sudo systemctl disable --now content-engine-v2-deploy.timer
+test "$(systemctl show -p ActiveState --value content-engine-v2-deploy.service)" = inactive
+sudo test ! -e /etc/content-engine-main.enabled
+sudo cmp deploy/v2/Caddyfile /etc/caddy/Caddyfile
+sudo caddy validate --adapter caddyfile --config "$PWD/deploy/v2/Caddyfile.main"
+save=$(sudo mktemp -d /var/backups/content-engine-v2/corte-XXXXXXXX)
+echo "$save"
+sudo cp -p "$forced" "$save/forced"
+sudo cp -p "$rules" "$save/sudoers"
+sudo cp -p "$bin/build.sh" "$bin/deploy.sh" /etc/caddy/Caddyfile "$save/"
+sudo install -o root -g root -m 755 deploy/v2/{deploy,build}.sh "$bin/"
+sudo install -o root -g root -m 644 deploy/v2/Caddyfile{,.main} "$bin/"
+sudo install -o root -g root -m 755 deploy/ssh-deploy.sh "$forced"
+printf 'deploy ALL=(root) NOPASSWD: %s/deploy.sh main [0-9a-f]*, %s/deploy.sh manual [0-9a-f]*\n' "$bin" "$bin" | sudo tee "$save/new-sudoers" >/dev/null
+sudo visudo -cf "$save/new-sudoers"
+sudo install -o root -g root -m 440 "$save/new-sudoers" "$rules"
+sudo install -o root -g root -m 644 /dev/null /etc/content-engine-main.enabled
+```
+
+3. Confirmar V1 detenida y sin reinicio automático durante el corte. V2 debe responder a su comprobación local de salud. Mantener los envíos en pausa. Fusionar en `main`. El workflow **Deploy** espera el CI verde del push y envía `main:<SHA>`. El comando anterior rechaza esa orden. El nuevo exige la punta de `main`, compila en una carpeta independiente, reutiliza Chromium y respalda antes de cambiar la versión. Si hay trabajo en curso espera hasta diez minutos y cancela sin interrumpirlo. En la primera promoción exige V1 y el temporizador inactivos, comprueba la salud local de la raíz y recarga Caddy.
+4. Verificar que `https://contenido.squai.io/api/health` devuelve `ok: true`, `base: "/"` y el SHA completo de la fusión. Comprobar los retornos de proveedores y las rutas acordadas. Establecer la variable de repositorio `V2_PROMOTED=true` para retirar la confirmación temporal. Reanudar un solo programador tras la conciliación. La retirada definitiva de V1 tiene su propia aprobación.
+
+## Siguientes despliegues y reversión
+
+Cada push aprobado a `main` usa la misma ruta SSH. La opción manual acepta referencias de la línea principal que ya contienen la configuración de promoción. No permite realizar el primer corte. Un fallo local de activación intenta recuperar el código previo y, durante la primera promoción, la configuración anterior de Caddy. Un fallo de la verificación pública marca el workflow en rojo y requiere comprobar el destino antes de reintentar.
+
+Para deshacer el corte, mantener pausados los envíos. Recuperar el enlace de V2 a su versión previa si se llegó a activar la raíz, verificar su base y salud, restaurar los archivos guardados (incluidos el comando forzado y sudoers), quitar el marcador y recargar Caddy con la configuración anterior. No reactivar V1 ni el temporizador hasta verificar el destino de cada workflow, reconciliar los envíos y revertir la variable de repositorio. No restaurar datos automáticamente ni mezclar los dos workspaces.

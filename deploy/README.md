@@ -1,5 +1,7 @@
 # Despliegue
 
+Para la promoción de V2 a `main`, seguir [el procedimiento de corte](v2/promocion.md). La instalación descrita a continuación corresponde a V1. No ejecutar su instalador ni su restauración sobre el workspace promovido.
+
 ## Cómo funciona
 Cuando el CI pasa en `main`, el workflow **Deploy** se conecta por SSH como `deploy` y pide desplegar ese SHA. La llave solo puede ejecutar `/usr/local/sbin/content-engine-deploy`, que acepta únicamente un SHA de 40 hex y lanza `deploy.sh` (build, reinicio, health check y rollback automático). Antes de reiniciar, `deploy.sh` espera hasta `DEPLOY_WAIT_SECONDS` (600) a que no haya ejecuciones corriendo (`/api/health` → `busy`). Si sigue ocupado, reinicia y la ejecución se reintenta desde cero.
 

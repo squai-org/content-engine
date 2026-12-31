@@ -13,6 +13,8 @@ El entorno GitHub `v2` solo admite esa rama. Si se reintenta CI tras un fallo, v
 
 ## Actualizar la instalación de la VM
 
+Para cambiar el destino de `main`, seguir [la preparación y el corte de producción](promocion.md). La actualización ordinaria de V2 no activa ese cambio.
+
 Los cambios del producto se despliegan automáticamente. Los scripts y las unidades de la VM se instalan por separado tras revisarlos. Si ya están instalados el temporizador de un minuto y la reutilización de Chromium, basta con actualizar `deploy.sh`. Ejecutar desde una copia revisada, sin un despliegue en curso.
 
 ```sh

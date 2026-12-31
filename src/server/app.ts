@@ -145,7 +145,10 @@ export function createApp(ctx: Context): Hono {
     return c.json({ error: error.message }, 500);
   });
 
-  app.get('/api/health', (c) => c.json({ ok: true, busy: ctx.queue.busy(), ...(prefix && { base: prefix, commit: config.commit }) }));
+  app.get('/api/health', (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json({ ok: true, busy: ctx.queue.busy(), base: prefix || '/', commit: config.commit });
+  });
 
   app.post('/api/login', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { password?: string };

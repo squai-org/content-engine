@@ -7,6 +7,9 @@ test('el prefijo público aísla la sesión, OAuth, medios y salud detrás del p
   const root = createApp(setup(async () => proposal).ctx);
   const { ctx } = setup(async () => proposal, { PUBLIC_URL: 'https://ce.test/v2/' });
   const next = createApp(ctx);
+  const health = await root.request('/api/health');
+  assert.equal(health.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await health.json(), { ok: true, busy: false, base: '/', commit: 'testsha' });
   const current = await login(root);
   const result = await next.request('/api/login', { method: 'POST', body: JSON.stringify({ password: 'clave' }) });
   const session = result.headers.get('set-cookie')!;

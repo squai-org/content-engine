@@ -307,14 +307,14 @@ test('health avisa si hay una ejecución corriendo', async () => {
   );
   const app = createApp(ctx);
   const health = async () => (await app.request('/api/health')).json();
-  assert.deepEqual(await health(), { ok: true, busy: false });
+  assert.deepEqual(await health(), { ok: true, busy: false, base: '/', commit: 'testsha' });
   lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   const work = ctx.queue.work();
   await running;
-  assert.deepEqual(await health(), { ok: true, busy: true });
+  assert.deepEqual(await health(), { ok: true, busy: true, base: '/', commit: 'testsha' });
   release();
   await work;
-  assert.deepEqual(await health(), { ok: true, busy: false });
+  assert.deepEqual(await health(), { ok: true, busy: false, base: '/', commit: 'testsha' });
 });
 
 test('api exige sesión y protege rutas de archivos', async () => {
