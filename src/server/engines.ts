@@ -158,6 +158,8 @@ function headlessShell(config: Pick<Config, 'headlessShellPath'>): string | unde
 const execute = promisify(execFile);
 /** El tramo, en segundos, de la medición de audio que recibe el productor. */
 const LISTEN_WINDOW_S = 0.5;
+/** Cuánto tiene que cambiar la imagen de un cuadro al siguiente, de 0 a 1, para contarlo como corte. */
+const CUT_SCORE = 0.3;
 
 export async function probe(config: Config, path: string, entries: string[], signal?: AbortSignal) {
   const ffprobe = join(dirname(config.ffmpegPath), 'ffprobe');
@@ -330,12 +332,22 @@ export function mediaTools(config: Config): MediaTools {
     seconds: (video, signal) => videoSeconds(config.ffmpegPath, video, signal),
     still: (video, at, target, signal) => videoStill(config.ffmpegPath, video, at, target, signal),
 
-    async listen(path, signal) {
+    async cuts(path, signal) {
+      // Reducido basta para comparar cuadros, y un video largo se recorre mucho antes.
+      const { stdout } = await execute(config.ffmpegPath, [
+        '-hide_banner', '-loglevel', 'error', '-i', path, '-an',
+        '-vf', `scale=320:-2,select='gt(scene,${CUT_SCORE})',metadata=mode=print:file=-`,
+        '-f', 'null', '-',
+      ], { signal, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+      return [...stdout.matchAll(/pts_time:([\d.]+)/g)].map(([, at]) => Math.round(Number(at) * 100) / 100);
+    },
+
+    async listen(path, signal, window = LISTEN_WINDOW_S) {
       const streams = await probe(config, path, ['-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0'], signal);
       if (!streams) return 'El MP4 no tiene pista de audio: está en silencio.';
       const { stdout } = await execute(config.ffmpegPath, [
         '-hide_banner', '-loglevel', 'error', '-i', path, '-vn',
-        '-af', `aresample=48000,asetnsamples=n=${LISTEN_WINDOW_S * 48000}:p=0,astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file=-`,
+        '-af', `aresample=48000,asetnsamples=n=${window * 48000}:p=0,astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file=-`,
         '-f', 'null', '-',
       ], { signal, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
       const lines: string[] = [];
@@ -346,7 +358,7 @@ export function mediaTools(config: Config): MediaTools {
         const level = /RMS_level=(-?[\d.]+|-inf)/.exec(line);
         if (level) lines.push(`${at.toFixed(1)} s: ${level[1] === '-inf' ? 'silencio' : `${Math.round(Number(level[1]))} dB`}`);
       }
-      return `Nivel RMS del audio del MP4 por tramos de ${LISTEN_WINDOW_S} s:\n${lines.join('\n')}`;
+      return `Nivel RMS del audio del MP4 por tramos de ${window} s:\n${lines.join('\n')}`;
     },
 
     async transcribe(path, signal) {
