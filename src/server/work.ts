@@ -12,6 +12,7 @@ import { type Assignment, type ConversationSummary, dayStart, durationKey, Input
 import * as lifecycle from './lifecycle.ts';
 import { reviewable } from './proposals.ts';
 import { LANES, laneOf, MAX_ATTEMPTS } from './queue.ts';
+import { exhaustedReason, readsNext, researchView } from './research.ts';
 import { say } from './work-messages.ts';
 import { helpers, said, tell } from './work-steps.ts';
 
@@ -128,8 +129,12 @@ function find(ctx: Context, profile: string, id: string): Subject {
   return subject;
 }
 
+/** Si no hay un agente a quien escribirle: lo hace el servidor, como leer una fuente de una investigación. */
+const unattended = (ctx: Context, { job, assignment }: Subject): boolean => SERVER_ONLY.includes(job.action) || (assignment !== null && readsNext(ctx, assignment.id));
+
 /** Repetirlo solo se ofrece si lo que quedó lo admite: un guion sin aprobar se aprueba, no se vuelve a correr. */
 function canRetry(ctx: Context, { job, item, assignment }: Subject): boolean {
+  if (assignment && exhaustedReason(ctx, assignment.id)) return false;
   if (job.status !== 'failed' && job.status !== 'cancelled') return false;
   if (assignment) return assignment.status === 'fallido' || assignment.status === 'cancelado';
   if (!item) return true;
@@ -147,11 +152,12 @@ export function detail(ctx: Context, profile: string, id: string): WorkDetail {
     ...workOf(ctx, profile, subject, told),
     brief: assignment?.brief ?? null,
     steps: told.steps,
+    research: assignment && researchView(ctx, assignment.id),
     helpers: helpers(ctx, owner, job),
     // El del encargo está dicho para la persona; el de una pieza es el que ya muestra su ventana.
     error: failed ? (assignment?.error ?? item?.error ?? job.error) : null,
     messages: said(ctx, job),
-    can: { stop: job.status === 'queued' || job.status === 'running', retry: canRetry(ctx, subject), write: job.status === 'running' && !SERVER_ONLY.includes(job.action) && !unchecked() },
+    can: { stop: job.status === 'queued' || job.status === 'running', retry: canRetry(ctx, subject), write: job.status === 'running' && !unattended(ctx, subject) && !unchecked() },
     copy: job.status === 'done' && item && !assignment ? reviewable(ctx, item) : null,
   };
 }
@@ -163,9 +169,10 @@ export async function stop(ctx: Context, profile: string, id: string): Promise<W
 
 /** Le escribe a quien trabaja. `helper`, en el cuerpo, es el subagente que la persona estaba mirando. */
 export function write(ctx: Context, profile: string, id: string, body: unknown): WorkDetail {
-  const { job } = find(ctx, profile, id);
+  const subject = find(ctx, profile, id);
+  const { job } = subject;
   const { helper } = (body ?? {}) as Record<string, unknown>;
-  if (SERVER_ONLY.includes(job.action)) throw new InputError('Ese trabajo no lo hace un agente: no se le puede escribir.', 409);
+  if (unattended(ctx, subject)) throw new InputError('Ese trabajo no lo hace un agente: no se le puede escribir.', 409);
   if (unchecked()) throw new InputError('La versión de Claude Code instalada no recibe mensajes mientras trabaja.', 409);
   const about = helper ? helpers(ctx, profile, job).find((each) => each.id === helper) : null;
   if (helper && !about) throw new InputError('No existe ese subagente.', 404);
