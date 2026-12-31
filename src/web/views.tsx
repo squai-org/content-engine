@@ -39,6 +39,9 @@ export type Shell = {
   /** El perfil activo: el elegido arriba del centro, para todo lo que no indique otro. */
   profile: string;
   items: ItemView[];
+  /** Las piezas ya llegaron; si no, por qué. */
+  itemsLoaded: boolean;
+  itemsError: string;
   place: Place;
   /** Va a otro lugar y lo deja en la URL. Lo que no se indica (perfil, hilo) queda sin elegir. */
   go: (place: Place) => void;
@@ -149,9 +152,11 @@ export const VIEWS: Record<View, ViewSpec> = {
   },
   calendario: {
     label: 'Calendario',
-    render: ({ items, status, profile, place, adjust, openPiece, refresh }) => (
+    render: ({ items, itemsLoaded, itemsError, status, profile, place, adjust, openPiece, refresh }) => (
       <Calendar
         items={items}
+        loaded={itemsLoaded}
+        error={itemsError}
         owner={profile}
         timezone={status.timezone}
         onOpen={(item, owner) => openPiece({ item, profile: owner })}
@@ -164,7 +169,9 @@ export const VIEWS: Record<View, ViewSpec> = {
   },
   revision: {
     label: 'Revisión',
-    render: ({ items, status, openPiece }) => <Review items={items} timezone={status.timezone} onOpen={(item) => openPiece({ item })} />,
+    render: ({ items, itemsLoaded, itemsError, refresh, status, openPiece }) => (
+      <Review items={items} loaded={itemsLoaded} error={itemsError} onRetry={refresh} timezone={status.timezone} onOpen={(item) => openPiece({ item })} />
+    ),
   },
   aprendizajes: {
     label: 'Aprendizajes',

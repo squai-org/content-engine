@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type Card } from '../api.ts';
 import { Player } from '../ui.tsx';
+import { Esqueleto } from './Esqueleto.tsx';
 
 type Component = NonNullable<Extract<Card, { type: 'propuesta' }>['summary']['components']>[number];
 
@@ -20,6 +21,6 @@ export function VistaComponente({ name, profile, content }: Component) {
   }, [content, profile]);
 
   if (error) return <p className="sq-muestra-error nota" role="alert">No se pudo cargar la vista previa de {name}. {error}</p>;
-  if (!preview) return <p className="nota">Cargando vista previa…</p>;
+  if (!preview) return <Esqueleto label={`Cargando la vista previa de ${name}`} shape="pieza" />;
   return <Player html={preview.html} width={1080} height={1920} fit={360} duration={preview.duration} />;
 }

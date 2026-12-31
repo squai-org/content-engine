@@ -3,6 +3,7 @@ import { api, type Profile, type ProfileType } from '../api.ts';
 import { Icon, Modal, Segmented } from '../ui.tsx';
 import { Channels } from './Channels.tsx';
 import { Boton } from '../components/Boton.tsx';
+import { Carga } from '../components/Carga.tsx';
 import { Planificacion } from '../components/Planificacion.tsx';
 import { Eleccion, Selector } from '../components/Selector.tsx';
 
@@ -102,14 +103,15 @@ function Wizard({ profiles, onClose, onCreated }: { profiles: Profile[]; onClose
 
 /** Perfiles: una tarjeta por perfil y la página de cada uno con sus canales y su planificación. */
 export function Profiles({ open, onOpen, timezone, onLibrary, onPlanningSaved, onChannelsChanged, returned }: Props) {
-  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [profiles, setProfiles] = useState<Profile[] | null>(null);
   // La tarjeta y la página muestran el estado al día del perfil abierto (activo, foto).
-  const current = profiles.find((profile) => profile.id === open);
+  const current = profiles?.find((profile) => profile.id === open);
   const [tab, setTab] = useState<Tab>('canales');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
 
   const load = useCallback(() => {
+    setError('');
     api<Profile[]>('/profiles')
       .then(setProfiles)
       .catch((failure: Error) => setError(failure.message));
@@ -117,7 +119,7 @@ export function Profiles({ open, onOpen, timezone, onLibrary, onPlanningSaved, o
 
   useEffect(load, [load]);
 
-  const missing = open !== undefined && profiles.length > 0 && !current;
+  const missing = open !== undefined && !!profiles?.length && !current;
 
   if (current) {
     return (
@@ -164,15 +166,16 @@ export function Profiles({ open, onOpen, timezone, onLibrary, onPlanningSaved, o
       <header className="toolbar">
         <h1 className="title">Perfiles</h1>
         <div className="spacer" />
-        {(error || missing) && <span className="error-text">{error || 'No existe ese perfil.'}</span>}
+        {((profiles && error) || missing) && <span className="error-text">{error || 'No existe ese perfil.'}</span>}
         <button type="button" onClick={() => setCreating(true)}>
           <Icon name="plus" size={14} />
           Nuevo perfil
         </button>
       </header>
       <div className="scroll">
+        {!profiles && <Carga label="Cargando los perfiles" error={error} onRetry={load} shape="tarjetas" />}
         <div className="cards">
-          {profiles.map((profile) => (
+          {profiles?.map((profile) => (
             <button
               key={profile.id}
               type="button"
@@ -196,11 +199,11 @@ export function Profiles({ open, onOpen, timezone, onLibrary, onPlanningSaved, o
       </div>
       {creating && (
         <Wizard
-          profiles={profiles}
+          profiles={profiles ?? []}
           onClose={() => setCreating(false)}
           onCreated={(profile) => {
             setCreating(false);
-            setProfiles((list) => [...list, profile]);
+            setProfiles((list) => [...(list ?? []), profile]);
             load();
             setTab('canales');
             onOpen(profile.id);

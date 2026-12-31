@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useCarga } from '../carga.ts';
+import { Carga } from '../components/Carga.tsx';
 import { api, isBusy, type Job, JOB_LABEL, jobLabel, usd } from '../api.ts';
 import { Icon, useAutoScroll } from '../ui.tsx';
 import { Conversation, clock, useConversation } from './Conversation.tsx';
@@ -14,19 +16,12 @@ type Props = {
 /** Lo que espera o corre en la cola y las ejecuciones del planner, para mantenimiento; las de una pieza se abren en su hilo. */
 export function Ejecuciones({ onOpenRun, onChanged, onShowLogs }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
-  const [jobs, setJobs] = useState<Job[]>([]);
   const [error, setError] = useState('');
-  const loadJobs = useCallback(async () => {
-    setJobs(await api<Job[]>('/queue'));
-  }, []);
+  const load = useCallback(() => api<Job[]>('/queue'), []);
+  const { value: queue, error: queueError, reload: loadJobs, retry: retryJobs } = useCarga(load, 4000);
+  const jobs = queue ?? [];
 
-  useEffect(() => {
-    loadJobs();
-    const timer = setInterval(loadJobs, 4000);
-    return () => clearInterval(timer);
-  }, [loadJobs]);
-
-  const { job, events, runs, error: loadError } = useConversation(selected);
+  const { job, events, runs, error: loadError, retry } = useConversation(selected);
   const scroll = useAutoScroll(events.length);
 
   async function act(path: string) {
@@ -45,10 +40,10 @@ export function Ejecuciones({ onOpenRun, onChanged, onShowLogs }: Props) {
 
   return (
     <>
-      {(job || error || loadError) && (
+      {(job || error) && (
         <div className="toolbar">
           <div className="spacer" />
-          {(error || loadError) && <span className="error-text">{error || loadError}</span>}
+          {(error || (job && loadError)) && <span className="error-text">{error || loadError}</span>}
           {job && (
             <button type="button" onClick={() => onShowLogs({ job: job.id })}>
               <Icon name="doc" size={14} />
@@ -90,11 +85,17 @@ export function Ejecuciones({ onOpenRun, onChanged, onShowLogs }: Props) {
               <span className={`pill j-${entry.status}`}>{JOB_LABEL[entry.status]}</span>
             </button>
           ))}
-          {!jobs.length && <p className="empty">No hay ejecuciones.</p>}
+          {!queue && <Carga label="Cargando las ejecuciones" error={queueError} onRetry={retryJobs} shape="lista" rows={6} />}
+          {queue && !jobs.length && <p className="empty">No hay ejecuciones.</p>}
         </div>
         <div className="chat" ref={scroll.ref} onScroll={scroll.onScroll}>
           {job && <Conversation job={job} events={events} runs={runs} />}
-          {!job && <p className="empty">Elige una ejecución del planner.</p>}
+          {!job &&
+            (selected ? (
+              <Carga label="Cargando la ejecución" error={loadError} onRetry={retry} shape="texto" rows={6} />
+            ) : (
+              <p className="empty">Elige una ejecución del planner.</p>
+            ))}
         </div>
       </div>
     </>

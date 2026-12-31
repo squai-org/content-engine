@@ -4,6 +4,7 @@ import type { Place, View } from '../place.ts';
 import { foldedProfiles, saveFoldedProfiles } from '../preferences.ts';
 import { BotonIcono } from './BotonIcono.tsx';
 import { Conversaciones } from './Conversaciones.tsx';
+import { Esqueleto } from './Esqueleto.tsx';
 import { Icono, type IconoName } from './Icono.tsx';
 import './Menu.css';
 import { Numero } from './Numero.tsx';
@@ -20,6 +21,8 @@ export type MenuProps = {
   /** El perfil activo. */
   profile: string;
   profiles: Profile[] | null;
+  /** Por qué no llegaron los perfiles: se reintenta desde la cabecera. */
+  profilesError?: string;
   /** Cuántas cosas esperan a la persona en cada perfil. */
   waiting: Record<string, number>;
   /** Al cambiar, los chats se vuelven a pedir. */
@@ -30,7 +33,7 @@ export type MenuProps = {
 };
 
 /** Los chats, en una carpeta por perfil. */
-function Carpetas({ place, profiles, pulse, onThread }: Pick<MenuProps, 'place' | 'profiles' | 'pulse' | 'onThread'>) {
+function Carpetas({ place, profiles, profilesError, pulse, onThread }: Pick<MenuProps, 'place' | 'profiles' | 'profilesError' | 'pulse' | 'onThread'>) {
   const [folded, setFolded] = useState(foldedProfiles);
   const toggle = (id: string) => {
     const next = folded.includes(id) ? folded.filter((each) => each !== id) : [...folded, id];
@@ -39,6 +42,7 @@ function Carpetas({ place, profiles, pulse, onThread }: Pick<MenuProps, 'place' 
   };
   return (
     <div className="sq-menu-carpetas">
+      {!profiles && !profilesError && <Esqueleto label="Cargando los chats" shape="lista" />}
       {profiles?.map(({ id, name }) => {
         const open = !folded.includes(id);
         return (

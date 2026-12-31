@@ -3,10 +3,6 @@
   white-space: pre-wrap;
 }
 
-.sq-contenido-espera {
-  color: var(--texto-2);
-}
-
 .sq-contenido-error {
   color: var(--error);
 }

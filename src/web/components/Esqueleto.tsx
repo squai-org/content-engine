@@ -1,18 +1,35 @@
 import './Esqueleto.css';
 
-/** Esqueleto del kit: reserva la forma de lo que viene. `label` lo dice para quien no lo ve. */
-export const Esqueleto = ({ label, rows = 3, shape = 'filas' }: { label: string; rows?: number; shape?: 'filas' | 'pieza' }) => (
+/**
+ * La forma de lo que viene: `filas` con miniatura, una `lista` de renglones, `tarjetas`, un `texto`, los `campos` de un
+ * formulario, una `pieza` o un `chip` de la agenda.
+ */
+export type Forma = 'filas' | 'lista' | 'tarjetas' | 'texto' | 'campos' | 'pieza' | 'chip';
+
+type Props = {
+  /** Lo dice para quien no lo ve. */
+  label: string;
+  rows?: number;
+  shape?: Forma;
+};
+
+/** Esqueleto del kit: reserva la forma de lo que viene. */
+export const Esqueleto = ({ label, rows = 3, shape = 'filas' }: Props) => (
   <div className={`sq-esqueleto sq-esqueleto-${shape}`} role="status" aria-busy="true" aria-label={label}>
-    {shape === 'pieza' ? (
+    {shape === 'pieza' || shape === 'chip' ? (
       <i />
     ) : (
       Array.from({ length: rows }, (_, row) => (
         <div key={row}>
-          <i />
-          <span>
+          {(shape === 'filas' || shape === 'tarjetas') && <i />}
+          {shape === 'texto' ? (
             <i />
-            <i />
-          </span>
+          ) : (
+            <span>
+              <i />
+              <i />
+            </span>
+          )}
         </div>
       ))
     )}

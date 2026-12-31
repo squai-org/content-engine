@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Boton } from '../components/Boton.tsx';
+import { Carga } from '../components/Carga.tsx';
 import { CampoFecha } from '../components/CampoFecha.tsx';
 import { Eleccion, Selector } from '../components/Selector.tsx';
 import '../components/Campo.css';
@@ -113,7 +114,8 @@ export function Logs({ scope }: { scope?: LogsScope }) {
           {copied ? 'Copiado' : 'Copiar para depurar'}
         </Boton>
       </div>
-      {error && <p className="banner error">{error}</p>}
+      {!entries && <Carga label="Cargando los registros" error={error} onRetry={load} shape="lista" rows={6} />}
+      {entries && error && <p className="banner error">{error}</p>}
       {entries && !entries.length && <p className="empty">No hay registros con estos filtros.</p>}
       {!!entries?.length && (
         <div className="list">
