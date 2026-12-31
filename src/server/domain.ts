@@ -83,7 +83,8 @@ export type LibraryEntry = {
     | { type: 'resource'; url: string; detail: string }
     /** `facts`: lo que se sabe del sonido, como su licencia y su origen. */
     | { type: 'audio'; url: string; facts: [name: string, value: string][] }
-    | { type: 'text'; text: string }
+    /** Un aprendizaje en uso, con su procedencia. Uno promovido ya no se cambia por su cuenta, sino en su documento. */
+    | { type: 'text'; text: string; changeable: boolean }
     /** Un aprendizaje que espera la decisión de la persona: a qué piezas llega, por qué se propuso y la pieza de donde sale. */
     | { type: 'pendiente'; scope: string; reason: string; item: string | null }
     /** Un disparador del servidor, igual para todos los perfiles. */

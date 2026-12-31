@@ -5,6 +5,10 @@
   min-height: 0;
 }
 
+.sq-detalle:focus {
+  outline: none;
+}
+
 .sq-detalle-cabecera {
   display: flex;
   flex: none;
@@ -192,18 +196,4 @@
   background: var(--relleno-3);
   font-size: 20px;
   line-height: 28px;
-}
-
-@media (max-width: 600px) {
-  .sq-detalle-cabecera {
-    padding-left: var(--espacio-16);
-  }
-
-  .sq-detalle-hoja {
-    padding-inline: var(--espacio-16);
-  }
-
-  .sq-detalle-acciones {
-    padding: var(--espacio-8) var(--espacio-16) var(--espacio-16);
-  }
 }

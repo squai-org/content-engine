@@ -134,6 +134,7 @@
 
 /* Foco del kit en una fila: pasa a acento, sin crecer. */
 .sq-consulta .sq-consulta-fila:focus-visible {
+  outline: none;
   background: var(--acento);
   color: var(--sobre-acento);
   box-shadow: none;
@@ -142,10 +143,4 @@
 
 .sq-consulta-fila:focus-visible * {
   color: inherit;
-}
-
-@media (max-width: 600px) {
-  .sq-consulta-lado {
-    padding-inline: var(--espacio-16);
-  }
 }

@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import type { LibraryEntry, LibrarySection } from '../../server/domain.ts';
 import { appBase, type ItemView } from '../api.ts';
+import { GENERAL } from '../place.ts';
 import './Consulta.css';
 import { Detalle } from './Detalle.tsx';
 import { Icono, type IconoName } from './Icono.tsx';
@@ -83,7 +84,7 @@ export function Consulta({ entries, groups, titled, open, onOpen, name, scope, c
                         <span className="etiqueta">{entry.title}</span>
                         <span className="nota">{entry.detail}</span>
                       </span>
-                      {scope !== 'general' && entry.owner === 'general' && <Insignia>General</Insignia>}
+                      {scope !== GENERAL && entry.owner === 'general' && <Insignia>General</Insignia>}
                     </button>
                   </li>
                 );

@@ -39,6 +39,7 @@
   box-shadow: none;
   color: var(--texto-1);
   text-align: left;
+  white-space: normal;
 }
 
 .sq-teja > :is(img, video) {
@@ -186,14 +187,5 @@
 @media (hover: none) {
   .sq-teja-datos {
     display: none;
-  }
-}
-
-@media (max-width: 600px) {
-  .sq-galeria,
-  .sq-esqueleto.sq-esqueleto-galeria {
-    --sq-alto: 200px;
-
-    gap: var(--espacio-8);
   }
 }

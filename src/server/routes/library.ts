@@ -146,7 +146,7 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     if (learning.profile_id !== profile?.id || !(learning.status === 'aprobado' || promoted)) continue;
     const [kind, ...name] = learning.promoted_to.split('/');
     const where = promoted ? `Promovido a ${fileTitle(kind as Kind, name.join('/'))}` : `Aprendizaje aprobado para ${reach(ctx, learning)}`;
-    add('memoria', `learning/${learning.id}`, learning.text, 'perfil', { type: 'text', text: [learning.text, ...provenance(ctx, learning), ...(promoted ? [where] : [])].join('\n') }, where);
+    add('memoria', `learning/${learning.id}`, learning.text, 'perfil', { type: 'text', text: [learning.text, ...provenance(ctx, learning), ...(promoted ? [where] : [])].join('\n'), changeable: !promoted }, where);
   }
   for (const routine of profile ? routines.list(ctx, profile.id) : []) {
     add('rutinas', `routine/${routine.id}`, routine.name, 'perfil', { type: 'rutina', routine }, `${spokenRhythm(routine.days, routine.time)}${routine.enabled ? '' : ' · En pausa'}`);

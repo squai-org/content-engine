@@ -96,6 +96,18 @@ test('las piezas creadas se ven en grande, por orden de salida, se filtran y al 
   await page.getByRole('searchbox', { name: 'Buscar en la Biblioteca' }).fill('palabras');
   await step('el buscador también encuentra piezas', ['Solo palabras'], titles(page, 'Publicadas'));
   await page.getByRole('button', { name: 'Borrar búsqueda' }).click();
+
+  // Los filtros se conservan al volver de una pieza y no al entrar otra vez desde el menú.
+  await page.getByRole('button', { name: 'Filtrar' }).click();
+  await filters.getByRole('button', { name: 'Carrusel' }).click();
+  await page.getByRole('button', { name: 'Filtrar: 1 activo' }).click();
+  await step('el mismo botón cierra los filtros', false, () => filters.isVisible());
+  await page.locator('.sq-teja').click();
+  await closePiece(page);
+  await step('al volver sigue filtrada', 1, () => page.locator('.sq-teja').count());
+  await page.locator('.sq-teja').click();
+  await page.getByRole('navigation', { name: 'Menú' }).getByRole('button', { name: 'Biblioteca' }).click();
+  await step('desde el menú se empieza de nuevo', true, async () => (await page.locator('.sq-teja').count()) > 1);
 });
 
 test('General reúne las piezas de todos los perfiles y no cambia el activo', options, async (t) => {
@@ -124,6 +136,9 @@ test('un aprendizaje pendiente se ve en Memoria con la pieza de donde sale y se 
     await detail.getByRole('button', { name: /^Sale el miércoles/ }).isVisible(),
   ]);
   await capture(page, 'biblioteca-pendiente');
+  await detail.getByRole('button', { name: /^Sale el miércoles/ }).click();
+  await closePiece(page);
+  await step('al cerrar la pieza se vuelve al aprendizaje', true, () => detail.isVisible());
   await detail.getByRole('button', { name: 'Decidir en el chat' }).click();
   await step('el pedido queda escrito, sin enviarse', 'Decidamos este aprendizaje de Squai: «Cierra con una pregunta.». Alcance: todas las piezas de Squai.', () => page.getByRole('textbox', { name: 'Mensaje' }).inputValue());
 });
@@ -157,6 +172,12 @@ test('la Biblioteca cabe en cualquier ancho, con el menú abierto o recogido y c
           if (folded) await page.getByRole('button', { name: 'Mostrar el menú' }).click();
         }
       }
+      if (!query || tasks) continue;
+      // En el teléfono el detalle ocupa el sitio de la lista y trae la flecha.
+      const box = await page.getByRole('article', { name: 'Voz y tono' }).boundingBox();
+      await step('el detalle ocupa todo el ancho', 390, async () => Math.round(box!.width));
+      await page.getByRole('button', { name: 'Volver', exact: true }).click();
+      await step('la flecha vuelve a la lista', true, () => page.locator('[data-entry="marca:skill/voz-y-tono"]').isVisible());
     }
   }
 });

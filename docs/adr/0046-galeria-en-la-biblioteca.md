@@ -20,5 +20,5 @@ La Biblioteca solo enseñaba documentos: lo que la app produce no se veía junto
 ## Consecuencias
 
 - Un enlace a la vista Aprendizajes abre la Memoria del perfil.
-- Se pierde la lista de los aprendizajes cerrados (descartados, archivados, fusionados) y aprobar aparte uno que se parece a otro con el mismo alcance: en el chat se juntan. Las cifras de la pieza de origen se ven al abrirla.
+- Se pierde la lista de los aprendizajes cerrados (descartados, archivados, fusionados) y aprobar aparte uno que se parece a otro con el mismo alcance: en el chat se juntan. Tampoco se ve cuántos hay de los que admite el perfil: al llegar al tope lo dice la tarjeta. Las cifras de la pieza de origen se ven al abrirla.
 - Las rutas `/api/aprendizajes` ya no tienen pantalla que las use; quedan mientras las usen las pruebas.

@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useId, useRef, useState } from 'react';
 import { appBase, type Format, FORMAT_LABEL, FORMATS, isVideo, isVideoFormat, type ItemView, type Network, NETWORK_LABEL, type Status, STATUS_LABEL } from '../api.ts';
 import { BotonIcono } from './BotonIcono.tsx';
 import { Boton } from './Boton.tsx';
@@ -16,8 +16,9 @@ export const created = ({ assets, format, status }: ItemView) => assets.length >
 
 /** Cómo va lo que todavía no sale. Lo publicado no lleva señal. */
 const STATE: Partial<Record<Status, [IconoName, Tono]>> = {
+  idea: ['idea', 'neutra'],
   aprobada: ['reloj', 'programada'],
-  publicando: ['reloj', 'programada'],
+  publicando: ['reloj', 'acento'],
   revision: ['ojo', 'advertencia'],
   preproduccion: ['ojo', 'advertencia'],
   'esperando-material': ['subir', 'advertencia'],
@@ -33,6 +34,7 @@ export const filtered = (items: ItemView[], { formats, networks }: Filtros) =>
 
 /** Los filtros de la galería, en un menú: solo los tipos y las redes que hay. */
 export function Filtrar({ items, value, onChange }: { items: ItemView[]; value: Filtros; onChange: (value: Filtros) => void }) {
+  const id = useId();
   const anchor = useRef<HTMLSpanElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -56,9 +58,10 @@ export function Filtrar({ items, value, onChange }: { items: ItemView[]; value: 
 
   return (
     <span ref={anchor} className={active ? 'sq-filtrar sq-filtrar-activo' : 'sq-filtrar'}>
-      <BotonIcono icon="filtro" label={active ? `Filtrar: ${active} ${active === 1 ? 'activo' : 'activos'}` : 'Filtrar'} aria-haspopup="dialog" aria-expanded={open} onClick={() => panel.current?.togglePopover()} />
+      <BotonIcono icon="filtro" label={active ? `Filtrar: ${active} ${active === 1 ? 'activo' : 'activos'}` : 'Filtrar'} aria-haspopup="dialog" aria-expanded={open} popoverTarget={id} />
       <div
         ref={panel}
+        id={id}
         popover="auto"
         role="dialog"
         aria-label="Filtros"
@@ -89,16 +92,23 @@ export function Filtrar({ items, value, onChange }: { items: ItemView[]; value: 
 /** Cuándo sale o cuándo salió. */
 const dateOf = ({ scheduled_at, status, updated_at }: ItemView) => scheduled_at ?? (status === 'publicada' ? updated_at : null);
 
+/** Las proporciones ya medidas: al volver a la galería nada cambia de sitio mientras cargan las imágenes. */
+const measured = new Map<string, number>();
+
 type TejaProps = { item: ItemView; timezone: string; /** De qué perfil es, donde se ven los de todos. */ owned: boolean; onOpen: (item: string) => void };
 
 /** Una pieza, tal como se ve y sin recortarla. El título y la fecha salen al pasar por ella o con el foco. */
 function Teja({ item, timezone, owned, onOpen }: TejaProps) {
   const { id, title, format, status } = item;
   const [asset] = item.assets;
-  const [ratio, setRatio] = useState(isVideoFormat(format) || format === 'story' ? 9 / 16 : 4 / 5);
+  const [ratio, setRatio] = useState(() => measured.get(asset) ?? (isVideoFormat(format) || format === 'story' ? 9 / 16 : 4 / 5));
   const [broken, setBroken] = useState(false);
   // La proporción de cada formato es la habitual: si la pieza tiene otra, manda la suya.
-  const measure = (width: number, height: number) => width > 0 && height > 0 && setRatio(width / height);
+  const measure = (width: number, height: number) => {
+    if (!width || !height) return;
+    measured.set(asset, width / height);
+    setRatio(width / height);
+  };
   const source = `${appBase}media/${asset}`;
   const state = STATE[status];
   const at = dateOf(item);

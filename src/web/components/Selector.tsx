@@ -29,7 +29,8 @@ const WIDTH = 280;
 const EDGE = 8;
 const GAP = 4;
 
-const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+/** Sin tildes ni mayúsculas, para buscar. */
+export const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
 /**
  * Pone la lista junto al botón, donde quepa. Va en la capa superior del navegador (`popover`), así que ningún contenedor

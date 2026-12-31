@@ -9,12 +9,11 @@ import { Esqueleto } from './components/Esqueleto.tsx';
 import { Cajon, Menu, type MenuProps, Pestanas } from './components/Menu.tsx';
 import { type Cita, Tareas, waitingIn } from './components/Tareas.tsx';
 import { useDisposicion, useTamano } from './disposicion.ts';
-import { NEW_PIECE, parsePlace, type Place, placeHref, settled, type View } from './place.ts';
+import { GENERAL, NEW_PIECE, parsePlace, type Place, placeHref, settled, type View } from './place.ts';
 import { savedProfile, saveProfile } from './preferences.ts';
 import { useBoard } from './trabajo.ts';
 import { Icon } from './ui.tsx';
 import { type Aim, type Shell, VIEWS } from './views.tsx';
-import { GENERAL } from './views/Library.tsx';
 import type { LogsScope } from './views/Logs.tsx';
 
 function Login({ onDone }: { onDone: () => void }) {

@@ -12,6 +12,7 @@ import {
 import { ACTION_LABEL, api, appBase, type FileVersion, type Format, FORMAT_LABEL, inProfile, type ItemView, RESOURCE_LABEL, type RoutineView, spokenDate, spokenRhythm, STATUS_LABEL, type TemplatePreview } from '../api.ts';
 import { useCarga } from '../carga.ts';
 import { originLabel, when } from '../historial.ts';
+import { GENERAL } from '../place.ts';
 import { Frame, Markdown, splitFrontmatter } from '../ui.tsx';
 import { Boton } from './Boton.tsx';
 import { BotonIcono } from './BotonIcono.tsx';
@@ -42,13 +43,15 @@ type Comun = {
 
 /** El marco de un detalle: su nombre, sus versiones, lo que dice y lo que se puede hacer con ello. */
 function Marco({ title, onClose, versions, action, children }: Pick<Comun, 'title' | 'onClose'> & { versions?: ReactNode; action?: ReactNode; children: ReactNode }) {
+  const box = useRef<HTMLElement>(null);
   const back = useRef<HTMLSpanElement>(null);
-  // Donde tapa la lista, el foco entra en él; al lado, se queda en la fila para seguir con la siguiente.
+  // Donde tapa la lista, el foco entra en él; al lado, se queda en la fila para seguir con la siguiente, si sigue ahí.
   useEffect(() => {
     if (back.current?.offsetParent) back.current.querySelector('button')?.focus();
+    else if (document.activeElement === document.body) box.current?.focus();
   }, []);
   return (
-    <article className="sq-detalle" aria-label={title}>
+    <article ref={box} tabIndex={-1} className="sq-detalle" aria-label={title}>
       <header className="sq-detalle-cabecera">
         <span ref={back} className="sq-detalle-volver">
           <BotonIcono icon="izquierda" label="Volver" onClick={onClose} />
@@ -69,9 +72,9 @@ function Marco({ title, onClose, versions, action, children }: Pick<Comun, 'titl
 
 type Version = { id: number; text: string; current: boolean };
 
-/** Elegir qué versión se mira, con el número con que se pide en el chat. Con una sola no hay qué elegir. */
+/** Las versiones: cuándo y de dónde salió cada una, con el número con que se pide en el chat, y cuál se mira. */
 function Versiones({ versions, shown, onShow }: { versions: Version[]; shown: number | null; onShow: (id: number | null) => void }) {
-  if (versions.length < 2) return null;
+  if (!versions.length) return null;
   const current = versions.find((version) => version.current) ?? versions[0];
   return (
     <Selector
@@ -500,7 +503,7 @@ type Props = {
 /** Lo elegido en la Biblioteca. Se lee aquí y se cambia en el chat. */
 export function Detalle({ entry, owner, scope, entries, items, timezone, onOpen, onPiece, onAsk, onClose, onChanged }: Props) {
   const { id, title, detail, open } = entry;
-  const profile = scope === 'general' ? undefined : scope;
+  const profile = scope === GENERAL ? undefined : scope;
   const common: Comun = { title, owner, profile, onAsk, onClose };
   if (open === null) {
     return (
@@ -531,7 +534,7 @@ export function Detalle({ entry, owner, scope, entries, items, timezone, onOpen,
     case 'template':
       return <Plantilla {...common} name={open.name} context={open.context} />;
     case 'resource':
-      return <Recurso {...common} path={open.detail} own={scope === 'general' || entry.owner === 'perfil'} />;
+      return <Recurso {...common} path={open.detail} own={scope === GENERAL || entry.owner === 'perfil'} />;
     case 'audio':
       // Los efectos de fábrica no llevan datos ni se cambian.
       return (
@@ -551,7 +554,7 @@ export function Detalle({ entry, owner, scope, entries, items, timezone, onOpen,
       );
     case 'text':
       return (
-        <Marco title={title} onClose={onClose} action={<Boton onClick={() => onAsk(`Quiero cambiar el aprendizaje «${title}» de ${owner}: `)}>{ASK}</Boton>}>
+        <Marco title={title} onClose={onClose} action={open.changeable && <Boton onClick={() => onAsk(`Quiero cambiar el aprendizaje «${title}» de ${owner}: `)}>{ASK}</Boton>}>
           <p className="sq-detalle-renglones cuerpo">{open.text}</p>
         </Marco>
       );
@@ -579,7 +582,7 @@ export function Detalle({ entry, owner, scope, entries, items, timezone, onOpen,
           </dl>
           {piece && (
             <Parte title="Sale de esta pieza">
-              <button type="button" className="sq-fila" onClick={() => onPiece(piece.id)}>
+              <button type="button" className="sq-fila" data-item={piece.id} onClick={() => onPiece(piece.id)}>
                 <Cuadro image={piece.assets[0] ?? null} icon={FORMAT_ICON[piece.format]} />
                 <span className="sq-fila-datos">
                   <span className="sq-fila-nombre etiqueta">{piece.title}</span>

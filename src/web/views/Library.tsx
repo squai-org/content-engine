@@ -13,11 +13,9 @@ import { created, filtered, Filtrar, type Filtros, Galeria, SIN_FILTROS, TANDA }
 import { Icono, type IconoName } from '../components/Icono.tsx';
 import { Mensaje } from '../components/Mensaje.tsx';
 import { Numero } from '../components/Numero.tsx';
+import { plain } from '../components/Selector.tsx';
 import { Vacio } from '../components/Vacio.tsx';
-import type { Seccion } from '../place.ts';
-
-/** La Biblioteca General: lo que comparten todos los perfiles. */
-export const GENERAL = 'general';
+import { GENERAL, type Seccion } from '../place.ts';
 
 const LABEL: Record<Seccion, string> = { piezas: 'Piezas', marca: 'Marca', recursos: 'Recursos', skills: 'Skills', memoria: 'Memoria', rutinas: 'Rutinas' };
 const SECTIONS: Seccion[] = ['piezas', ...LIBRARY_SECTIONS];
@@ -39,11 +37,12 @@ const ADD: Partial<Record<Seccion, [label: string, text: (name: string) => strin
   rutinas: ['Nueva rutina', (name) => `Quiero una rutina para ${name}: `],
 };
 
-const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
-
-/** Cómo estaba la Biblioteca al abrir una pieza. La pieza se abre en Estudio: al cerrarla se vuelve al mismo punto. */
-type Salida = { scope: string; query: string; filters: Filtros; shown: number; top: number; item: string };
-let left: Salida | null = null;
+/**
+ * Cómo estaba la Biblioteca al abrir una pieza, que se abre en Estudio. Se guarda en su paso del historial: al cerrar la pieza
+ * se vuelve a él, al mismo punto, y al entrar desde el menú se empieza de nuevo.
+ */
+type Regreso = { query: string; narrowed: Seccion | null; open: string | null; filters: Filtros; shown: number; top: number; item: string };
+const keep = (biblioteca: Regreso | undefined) => window.history.replaceState({ ...window.history.state, biblioteca }, '');
 
 type Props = {
   /** `general` o el id de un perfil. */
@@ -67,13 +66,13 @@ type Props = {
 
 /** La Biblioteca de un perfil, o la General: las piezas creadas y todo lo que usan los agentes. Se consulta aquí y se cambia en el chat. */
 export function Library({ scope, profiles, section, onSection, header, items, itemsLoaded, itemsError, onRetryItems, timezone, onPiece, onAsk, file }: Props) {
-  const [back] = useState(() => (left?.scope === scope ? left : null));
+  const [back] = useState(() => window.history.state?.biblioteca as Regreso | undefined);
   const [query, setQuery] = useState(back?.query ?? '');
   const [filters, setFilters] = useState(back?.filters ?? SIN_FILTROS);
   const [shown, setShown] = useState(back?.shown ?? TANDA);
   /** La sección a la que se redujo lo encontrado; sin ella se ve lo de todas. */
-  const [narrowed, setNarrowed] = useState<Seccion | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [narrowed, setNarrowed] = useState<Seccion | null>(back?.narrowed ?? null);
+  const [open, setOpen] = useState<string | null>(back?.open ?? null);
   const [missingFile, setMissingFile] = useState('');
   const body = useRef<HTMLDivElement>(null);
 
@@ -123,9 +122,7 @@ export function Library({ scope, profiles, section, onSection, header, items, it
     setShown(TANDA);
   };
 
-  useEffect(() => {
-    left = null;
-  }, []);
+  useEffect(() => keep(undefined), []);
   // Un perfil no hereda lo que estaba abierto en otro.
   const before = useRef(scope);
   useEffect(() => {
@@ -136,14 +133,14 @@ export function Library({ scope, profiles, section, onSection, header, items, it
     setMissingFile('');
     setShown(TANDA);
   }, [scope]);
-  const ready = itemsLoaded && (view !== null || entries !== null);
+  const ready = itemsLoaded && (view === 'piezas' || entries !== null);
   const restored = useRef(false);
   useLayoutEffect(() => {
     const scroller = body.current?.querySelector('.sq-consulta-lado');
     if (!back || restored.current || !ready || !scroller) return;
     restored.current = true;
     scroller.scrollTop = back.top;
-    scroller.querySelector<HTMLElement>(`[data-item="${CSS.escape(back.item)}"]`)?.focus({ preventScroll: true });
+    body.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(back.item)}"]`)?.focus({ preventScroll: true });
   }, [ready]);
 
   const loaded = entries !== null;
@@ -155,11 +152,12 @@ export function Library({ scope, profiles, section, onSection, header, items, it
   }, [file, loaded]);
 
   const openPiece = (item: string) => {
-    left = { scope, query, filters, shown, top: body.current?.querySelector('.sq-consulta-lado')?.scrollTop ?? 0, item };
+    keep({ query, narrowed, open, filters, shown, top: body.current?.querySelector('.sq-consulta-lado')?.scrollTop ?? 0, item });
     onPiece(item);
   };
   const gallery = (some: ItemView[]) => <Galeria items={some} shown={shown} onMore={() => setShown((now) => now + TANDA)} timezone={timezone} owned={general} onOpen={openPiece} />;
-  const add = view && !current && entries ? ADD[view] : undefined;
+  // Una rutina es siempre de un perfil.
+  const add = view && !current && entries && !(general && view === 'rutinas') ? ADD[view] : undefined;
 
   function content() {
     const loadedPieces = itemsLoaded || !(view === null || view === 'piezas');
@@ -182,17 +180,17 @@ export function Library({ scope, profiles, section, onSection, header, items, it
     const listed = sections.filter((of) => of !== 'piezas' && (view === null || view === of) && inSection(of).length);
     const nothing = view === 'piezas' ? !some.length : !listed.length && !(view === null && some.length);
     if (nothing) {
+      if (view === 'piezas' && foundPieces.length) {
+        return (
+          <Vacio icon="filtro" title="Ninguna pieza con esos filtros" action={<Boton onClick={() => filter(SIN_FILTROS)}>Borrar filtros</Boton>}>
+            Quita alguno para ver más.
+          </Vacio>
+        );
+      }
       if (words.length) {
         return (
           <Vacio icon="buscar" title="Sin resultados" action={<Boton onClick={() => search('')}>Borrar la búsqueda</Boton>}>
             Nada en {view ? LABEL[view] : name} coincide con «{query.trim()}».
-          </Vacio>
-        );
-      }
-      if (view === 'piezas' && pieces.length) {
-        return (
-          <Vacio icon="filtro" title="Ninguna pieza con esos filtros" action={<Boton onClick={() => filter(SIN_FILTROS)}>Borrar filtros</Boton>}>
-            Quita alguno para ver más.
           </Vacio>
         );
       }
@@ -246,6 +244,7 @@ export function Library({ scope, profiles, section, onSection, header, items, it
             )}
           </div>
           {missingFile && <Mensaje tone="error">{missingFile}</Mensaje>}
+          {loaded && error && <Mensaje tone="error">No se pudo actualizar la Biblioteca: {error}</Mensaje>}
           {itemsLoaded && itemsError && view === 'piezas' && <Mensaje tone="error">{itemsError}</Mensaje>}
           <div className="sq-biblioteca-cuerpo" ref={body}>
             {content()}

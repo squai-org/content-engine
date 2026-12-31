@@ -19,6 +19,9 @@ export type View = (typeof VIEW_IDS)[number];
 /** Lo que se ve en la Biblioteca: las piezas creadas o una de sus secciones. */
 export type Seccion = 'piezas' | LibrarySection;
 
+/** El ámbito de la Biblioteca que comparten todos los perfiles. */
+export const GENERAL = 'general';
+
 /** Lo que va en el lugar del id de una pieza mientras se escribe una idea nueva. */
 export const NEW_PIECE = 'nueva';
 
