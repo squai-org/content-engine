@@ -13,12 +13,11 @@ export function opening(text: string, lines = 1): string {
   return start.length <= LETTERS ? start : `${start.slice(0, LETTERS).replace(/\s+\S*$/, '')}…`;
 }
 
-/** Lo que dice cada línea de un texto hecho de frases: todas, sin que una sola llene la tarjeta. */
+/** Un texto hecho de frases, una por línea: todas, sin que una sola llene la tarjeta. Si son muchas faltan las de en medio, porque la última dice a qué llega. */
 const STATEMENTS = 8;
 export function statements(text: string): string {
-  const all = text.trim().split('\n');
-  const shown = all.slice(0, STATEMENTS).map((line) => (line.length > LETTERS ? opening(line) : line)).join('\n');
-  return all.length > STATEMENTS ? `${shown}…` : shown;
+  const all = text.trim().split('\n').map((line) => (line.length > LETTERS ? opening(line) : line));
+  return (all.length > STATEMENTS ? [...all.slice(0, STATEMENTS - 2), '…', all.at(-1)] : all).join('\n');
 }
 
 /** Un texto que puede ser largo: se ve su comienzo y se abre entero en su sitio. */
