@@ -88,7 +88,19 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
     await panel.getByRole('button', { name: 'Programar', exact: true }).isVisible(),
   ]);
   // Desde ahí se elige otra hora, con los controles de la app y el teclado.
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route('**/api/items/*/output', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const asked = page.waitForRequest('**/api/items/*/output');
   await panel.getByRole('button', { name: 'Elegir otra fecha' }).click();
+  await asked;
+  assert.equal(await dialog.count(), 0, 'mientras llega la pieza no asoma una ventana de carga');
+  arrive();
+  await dialog.waitFor();
+  await page.unroute('**/api/items/*/output');
   await step('sin fecha no se puede confirmar', [true, 'Elige cuándo se publica'], async () => [await confirm.isDisabled(), await status()]);
   // La vista previa cambia de red, solo entre las que la pieza tiene como destino, y no nombra la zona horaria.
   const views = dialog.getByRole('group', { name: 'Vista previa por red' });
