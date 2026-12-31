@@ -48,7 +48,9 @@ jobs:
           # La misma versión que instala el servidor, contra una API falsa: sin credenciales ni gasto.
           npm install -g "@anthropic-ai/claude-code@$(cat deploy/claude-code.version)" &
           claude=$!
-          npm run build -- --outDir "$RUNNER_TEMP/web"
+          web="$RUNNER_TEMP/web"
+          npm run build -- --outDir "$web"
+          echo "CE_TEST_WEB_DIR=$web" >> "$GITHUB_ENV"
           if [[ ${{ matrix.shard }} == 1 ]]; then npm run typecheck; fi
           wait "$claude"
           wait "$browser"
@@ -67,7 +69,6 @@ jobs:
       - name: npm test
         shell: bash
         env:
-          CE_TEST_WEB_DIR: ${{ runner.temp }}/web
           NODE_OPTIONS: --test-reporter=tap --test-shard=${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           set -o pipefail

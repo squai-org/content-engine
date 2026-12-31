@@ -38,8 +38,12 @@ status=$(ci_status) || exit 1
 # Solo acelerar la espera final de CI. Con poca cuota o sin cabeceras sigue el temporizador normal.
 for _ in {1..5}; do
   [[ $status == poll ]] || break
-  remaining=$(awk 'tolower($1)=="x-ratelimit-remaining:" { print $2+0 }' "$headers")
-  [[ $remaining =~ ^[0-9]+$ ]] && (( remaining > 20 )) || break
+  # Reservar al menos una consulta por minuto hasta la renovación de la cuota.
+  awk -v now="$(date +%s)" '
+    tolower($1)=="x-ratelimit-remaining:" { remaining=$2+0 }
+    tolower($1)=="x-ratelimit-reset:" { reset=$2+0 }
+    END { exit !(reset > now && remaining > 20 && (remaining-1)*60 >= reset-now) }
+  ' "$headers" || break
   sleep 12
   [[ $(head_sha) == "$candidate" ]] || exit 0
   status=$(ci_status) || exit 1
