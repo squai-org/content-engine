@@ -18,10 +18,10 @@ const badge = ({ origin, status }: ReviewCheck): [string, Tono] => (origin === '
 /** Lo que se comprobó del texto de un destino, quién lo sostiene y qué quedó sin comprobar. */
 export function Informe({ report }: { report: CopyReport }) {
   const [first] = report.checks;
-  if (first?.status === 'no-aplica') return <p className="sq-informe-nota nota">Revisión del texto: no aplica. {first.rule}</p>;
+  if (first?.status === 'no-aplica') return <p className="sq-informe-nota nota">Comprobaciones: no aplica. {first.rule}</p>;
   return (
-    <section className="sq-informe" aria-label="Revisión del texto">
-      <h4 className="nota">Revisión del texto</h4>
+    <section className="sq-informe" aria-label="Comprobaciones">
+      <h4 className="nota">Comprobaciones</h4>
       <ul>
         {report.checks.map((check, index) => {
           const [word, tone] = badge(check);

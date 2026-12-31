@@ -24,7 +24,7 @@ test('El visor separa lo comprobado de lo que nadie comprobó, y un copy que no 
     keep(ctx, id, publication, { reading, tone: toneChecks(publication, documents, []) });
   });
   page.setDefaultTimeout(10_000);
-  const report = page.getByRole('region', { name: 'Revisión del texto' });
+  const report = page.getByRole('region', { name: 'Comprobaciones' });
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await openPiece(page, id);
   await step('cada comprobación dice su estado', ['Largo Comprobado', 'Cifras Comprobado', 'Cifras Sin comprobar', 'Tono Sin observaciones'], () => checks(report));
@@ -46,7 +46,7 @@ test('El visor separa lo comprobado de lo que nadie comprobó, y un copy que no 
   // La misma revisión está en lo que se confirma.
   await page.getByRole('button', { name: 'Programar…' }).click();
   const dialog = page.getByRole('dialog').filter({ hasText: 'Aprobar y programar' });
-  await step('al programar se ve el mismo informe', 4, async () => (await checks(dialog.getByRole('region', { name: 'Revisión del texto' }))).length);
+  await step('al programar se ve el mismo informe', 4, async () => (await checks(dialog.getByRole('region', { name: 'Comprobaciones' }))).length);
   await page.keyboard.press('Escape');
 
   // Al cambiar el texto, el informe es el del texto nuevo; si no cabe, lo dice y no se confirma.
