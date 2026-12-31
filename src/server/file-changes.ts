@@ -105,6 +105,7 @@ function draft(ctx: Context, profile: string, edits: Edit[]): Change[] {
       throw new InputError(`«${titleOf(file)}» es General: desde un perfil solo se retiran sus propios componentes.`);
     }
     const after = own.reduce((content, edit) => {
+      if (edit.restaurar) at.requireWhole(edit.kind, edit.name);
       if (edit.restaurar) return savedText(at, edit, edit.restaurar);
       if (edit.borrar) return '';
       return edit.anterior ? replace(content, edit) : append(content, edit);

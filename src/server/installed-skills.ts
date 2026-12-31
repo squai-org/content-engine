@@ -8,23 +8,22 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from 'node:path';
 import type { Context } from './context.ts';
 import { InputError, type SkillPackage } from './domain.ts';
+import { inOrder } from './skill-packages.ts';
 import { filesUnder, INSTALLED_SKILL_FILE, VERSIONS_DIR, type Versioning } from './workspace.ts';
 
 export type SkillFiles = SkillPackage['files'];
 /** Qué se hizo con la skill para llegar a esa versión. */
 export type SkillChange = 'instalada' | 'actualizada' | 'cambiada' | 'restaurada' | 'activada' | 'desactivada';
-/** `files` es null si quedó desactivada. `origin` es de dónde vino el paquete; un cambio hecho en la app conserva el suyo. */
-export type SkillVersion = { number: number; at: string; change: SkillChange; origin: string; revision: string; files: SkillFiles | null };
+/**
+ * `files` es null si quedó desactivada. `origin` es de dónde vino el paquete; un cambio hecho en la app conserva el suyo.
+ * `edited`: su texto no es el del paquete, porque se cambió en la app.
+ */
+export type SkillVersion = { number: number; at: string; change: SkillChange; origin: string; revision: string; files: SkillFiles | null; edited?: true };
 
-const MAIN = 'SKILL.md';
 /** El historial va junto al de los demás archivos. Un paquete no puede traer uno que se llame así: no tendría extensión. */
 const HISTORY = 'paquetes.json';
 /** Dónde se prepara una versión antes de ponerla, y a dónde se aparta la que estaba. Es una función porque `workspace.ts` importa este módulo. */
 const stagingDir = (root: string) => join(root, VERSIONS_DIR, 'en-cambio');
-
-/** El SKILL.md va primero; lo demás, por su ruta. */
-export const inOrder = (files: SkillFiles): SkillFiles =>
-  [...files].sort((a, b) => Number(b.path === MAIN) - Number(a.path === MAIN) || a.path.localeCompare(b.path));
 
 /** La huella corta de lo que trae una skill: dos paquetes iguales la comparten. */
 export const revisionOf = (files: SkillFiles) => createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0, 12);
@@ -112,15 +111,20 @@ export function installedSkill(root: string, folder: string, { now, keep }: Vers
       const found = current();
       // Lo que cambió en la carpeta sin pasar por aquí, como una actualización del workspace, también se puede recuperar.
       if (last?.files && found && revisionOf(found) !== last.revision) {
-        past.push({ ...last, number: last.number + 1, at: now().toISOString(), change: 'cambiada', revision: revisionOf(found), files: found });
+        past.push({ ...last, number: last.number + 1, at: now().toISOString(), change: 'cambiada', revision: revisionOf(found), files: found, edited: true });
       }
+      // Sin historial en disco, un corte a mitad no tendría a qué volver.
+      if (past.length && !existsSync(history)) save(past);
+      const revision = files ? revisionOf(files) : (last?.revision ?? '');
+      const edited = change === 'cambiada' || (['restaurada', 'activada'].includes(change) && past.some((each) => each.edited && each.revision === revision));
       const version: SkillVersion = {
         number: (past.at(-1)?.number ?? 0) + 1,
         at: now().toISOString(),
         change,
         origin: origin ?? last?.origin ?? '',
-        revision: files ? revisionOf(files) : (last?.revision ?? ''),
+        revision,
         files,
+        ...(edited && { edited }),
       };
       place(version);
       try {

@@ -6,10 +6,10 @@ import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
 import { InputError, type SkillContents } from './domain.ts';
 import { fragments, shortened } from './file-changes.ts';
-import { type Installed, lastOf, requireInstalled, type SkillChange, type SkillFiles, type SkillVersion } from './installed-skills.ts';
+import { type Installed, lastOf, requireInstalled, revisionOf, type SkillChange, type SkillFiles, type SkillVersion } from './installed-skills.ts';
 import * as lifecycle from './lifecycle.ts';
 import type { ActionKind } from './proposals.ts';
-import { changed, profileName, type Received, requireFree } from './skill-install.ts';
+import { attempt, profileName, type Received, requireFree } from './skill-install.ts';
 import { agentDefinition, frontmatterText, MANIFEST, parseManifest } from './workspace.ts';
 
 export const SKILL_ACTIONS = ['activar', 'desactivar', 'restaurar'] as const;
@@ -32,10 +32,16 @@ function differences(before: SkillFiles, after: SkillFiles): Differences {
   };
 }
 
+/** Cuántos fragmentos del SKILL.md se leen en la tarjeta sin abrirla. */
+const SHOWN = 2;
+
 function differencesText({ added, removed, altered, text }: Differences, short: boolean): string[] {
   const said = (value: string) => (short ? shortened(value) : value);
+  const shown = short ? text.slice(0, SHOWN) : text;
+  const more = text.length - shown.length;
   const lines = [
-    ...text.flatMap(([before, after]) => (before ? [`Antes: ${said(before)}`, after ? `Después: ${said(after)}` : 'Se quita.'] : after ? [`Se añade: ${said(after)}`] : [])),
+    ...shown.flatMap(([before, after]) => (before ? [`Antes: ${said(before)}`, after ? `Después: ${said(after)}` : 'Se quita.'] : after ? [`Se añade: ${said(after)}`] : [])),
+    ...(more ? [`Hay ${more === 1 ? 'otro cambio' : `otros ${more} cambios`} en el SKILL.md.`] : []),
     ...(added.length ? [`Archivos nuevos: ${added.join(', ')}`] : []),
     ...(altered.length ? [`Archivos que cambian: ${altered.join(', ')}`] : []),
     ...(removed.length ? [`Archivos que se quitan: ${removed.join(', ')}`] : []),
@@ -54,11 +60,12 @@ function namedBy(ctx: Context, profile: string, name: string): string[] {
 const spokenList = new Intl.ListFormat('es');
 
 /** Con qué archivos y de qué origen quedaría la skill, comprobando que de verdad cambie. */
-function next({ name, versions, active }: Installed, action: Action, asked: number, received: Received | undefined): Pick<Payload, 'files' | 'origin'> & { like?: number } {
+function resulting({ name, versions, active }: Installed, action: Action, asked: number, received: Received | undefined): Pick<Payload, 'files' | 'origin'> & { like?: number } {
   const used = versions.findLast(({ files }) => files);
   if (action === 'actualizar') {
-    const { paquete, origen } = received as Received;
-    if (JSON.stringify(paquete.files) === JSON.stringify(used?.files)) throw new InputError(`Ese paquete es igual a la versión ${used?.number} de «${name}», la que está en uso.`, 409);
+    if (!received) throw new InputError('Falta el paquete con la versión nueva.');
+    const { paquete, origen } = received;
+    if (revisionOf(paquete.files) === used?.revision) throw new InputError(`Ese paquete es igual a la versión ${used.number} de «${name}», ${active ? 'la que está en uso' : 'que está desactivada: se activa sin instalarla otra vez'}.`, 409);
     return { files: paquete.files, origin: origen };
   }
   if (action === 'desactivar') {
@@ -67,14 +74,13 @@ function next({ name, versions, active }: Installed, action: Action, asked: numb
   }
   if (action === 'activar' && active) throw new InputError(`La skill «${name}» ya está activa, en la versión ${active.number}.`, 409);
   const saved = versions.filter(({ files }) => files);
-  const print = ({ files }: SkillVersion) => JSON.stringify(files);
   const chosen = asked
     ? saved.find(({ number }) => number === asked)
-    : active ? saved.findLast((version) => print(version) !== print(active)) : used;
+    : active ? saved.findLast(({ revision }) => revision !== active.revision) : used;
   if (!chosen) {
     throw new InputError(asked ? `«${name}» no guarda la versión ${asked}. Guarda ${spokenList.format(saved.map(({ number }) => String(number)))}.` : `«${name}» no tiene una versión anterior distinta.`, 404);
   }
-  if (active && print(chosen) === print(active)) throw new InputError(`«${name}» ya está como en la versión ${chosen.number}.`, 409);
+  if (active && chosen.revision === active.revision) throw new InputError(`«${name}» ya está como en la versión ${chosen.number}.`, 409);
   return { files: chosen.files, origin: chosen.origin, like: chosen.number };
 }
 
@@ -89,9 +95,10 @@ const CONFIRM: Record<Action, string> = { actualizar: 'Actualizar', activar: 'Ac
 export const changeSkill: ActionKind<Payload> = {
   prepare(ctx, profile, { skill, accion, version, recibido }) {
     const action = accion as Action;
+    if (!(action in CHANGES)) throw new InputError(`La acción va entre ${SKILL_ACTIONS.join(', ')}.`);
     const found = requireInstalled(ctx, profile, skill);
     const { name, scope, versions, active } = found;
-    const { files, origin, like } = next(found, action, Number(version) || 0, recibido as Received | undefined);
+    const { files, origin, like } = resulting(found, action, Number(version) || 0, recibido as Received | undefined);
     // Mientras estuvo desactivada, otra pudo tomar su nombre.
     if (files && !active) requireFree(ctx, scope, name);
     const used = versions.findLast((each) => each.files) as SkillVersion;
@@ -103,13 +110,14 @@ export const changeSkill: ActionKind<Payload> = {
       'Las piezas en curso y las aprobadas conservan la que tenían.',
       ...(files
         ? [
-            `Qué hace: ${frontmatterText(files[0].text, 'description')}`,
+            ...(short ? [] : [`Qué hace: ${frontmatterText(files[0].text, 'description')}`]),
             `Versión: ${active ? active.number : 'desactivada'} → ${number}${like ? `, igual a la ${like}` : ''}`,
+            `Revisión: ${used.revision} → ${revisionOf(files)}`,
             `Origen: ${origin}`,
             ...(origin !== used.origin ? [`Antes venía de: ${used.origin}`] : []),
-            ...(action === 'actualizar' && used.change === 'cambiada' ? [`Su texto se cambió en la app: esos cambios no están en la nueva y quedan en la versión ${used.number}.`] : []),
+            ...(action === 'actualizar' && used.edited ? [`Su texto se cambió en la app: esos cambios no están en la nueva y quedan en la versión ${used.number}.`] : []),
             ...differencesText(differences(used.files as SkillFiles, files), short),
-            ...(action === 'actualizar' ? ['No trae código ni pide permisos.'] : []),
+            ...(action === 'actualizar' && !short ? ['No trae código ni pide permisos.'] : []),
           ]
         : [
             `Deja de usarse la versión ${used.number}. Se conserva, con las anteriores, para volver a activarla.`,
@@ -141,7 +149,7 @@ export const changeSkill: ActionKind<Payload> = {
     if (files && !before.files) requireFree(ctx, scope, name);
     lifecycle.keepInputs(ctx, scope);
     const still = before.files ? `sigue en uso la versión ${before.number}` : 'sigue desactivada';
-    const { number, revision } = changed(ctx, `No se pudo cambiar la skill «${name}», y ${still}`, () => at.changeSkill(name, CHANGES[action], files, origin));
+    const { number, revision } = attempt(ctx, `No se pudo cambiar la skill «${name}», y ${still}`, () => at.changeSkill(name, CHANGES[action], files, origin));
     const skill = `La skill «${name}» ${scope ? `de ${profileName(ctx, scope)}` : 'de todos los perfiles'}`;
     return files
       ? `${skill} quedó en la versión ${number}. Se usa desde el siguiente encargo.\nVersión en uso: ${number} (revisión ${revision})\nOrigen: ${origin}`

@@ -266,7 +266,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       const found = known ? await downloadSkill(ctx, origin, signal) : await readSentSkill(ctx, { profile, conversation_id, attachment: adjunto, link: enlace, signal });
       const { name } = found.paquete;
       if (known && known.name !== name) throw new InputError(`Ese enlace ahora trae otra skill, «${name}».`, 409);
-      return installedAt(ctx, profile, name)?.active
+      return installedAt(ctx, profile, name)
         ? proposed(turn, 'cambio-de-skill', { skill: name, accion: 'actualizar', recibido: found })
         : proposed(turn, 'skill', found);
     },

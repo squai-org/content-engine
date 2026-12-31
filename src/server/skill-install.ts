@@ -100,13 +100,13 @@ export const installSkill: ActionKind<Payload> = {
     const scope = choice === GENERAL ? null : profile;
     requireFree(ctx, scope, name);
     lifecycle.keepInputs(ctx, scope);
-    const { number, revision } = changed(ctx, `No se pudo escribir la skill «${name}», y no quedó instalada`, () => ctx.workspace.files(scope).changeSkill(name, 'instalada', files, origin));
+    const { number, revision } = attempt(ctx, `No se pudo escribir la skill «${name}», y no quedó instalada`, () => ctx.workspace.files(scope).changeSkill(name, 'instalada', files, origin));
     return `La skill «${name}» quedó instalada para ${scope ? profileName(ctx, scope) : 'todos los perfiles'}. Se usa desde el siguiente encargo.\nVersión en uso: ${number} (revisión ${revision})\nOrigen: ${origin}`;
   },
 };
 
 /** Hace un cambio que se deshace solo si falla. Como no llegó a hacerse nada, se puede confirmar otra vez. */
-export function changed<T>(ctx: Context, failure: string, change: () => T): T {
+export function attempt<T>(ctx: Context, failure: string, change: () => T): T {
   try {
     return change();
   } catch (error) {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { offerSkills } from '../src/server/skills-ofrecidas.ts';
 import { createStore } from '../src/server/db.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { perfilDePieza } from '../src/server/insumos.ts';
@@ -45,7 +46,7 @@ test('actualizar: la tarjeta dice origen, versión, destino y diferencias, y el 
   const path = await say('Actualiza esa skill', install(file.id), [file]);
   const [card] = await cards(path);
   assert.equal(card.summary.title, `Actualizar la skill «${NAME}» de Squai`);
-  for (const shown of [/Origen: archivo «guion-2\.zip»/, /Antes venía de: archivo «guion\.zip»/, /Versión: 1 → 2/, /Solo afecta a Squai/, /Antes: PRIMERA/, /Después: SEGUNDA/, /Archivos nuevos: referencias\/cierres\.md/, /Archivos que cambian: referencias\/ejemplos\.md/]) {
+  for (const shown of [/Origen: archivo «guion-2\.zip»/, /Antes venía de: archivo «guion\.zip»/, /Versión: 1 → 2/, /Revisión: [0-9a-f]{12} → [0-9a-f]{12}/, /Solo afecta a Squai/, /Antes: PRIMERA/, /Después: SEGUNDA/, /Archivos nuevos: referencias\/cierres\.md/, /Archivos que cambian: referencias\/ejemplos\.md/]) {
     assert.match(card.summary.detail, shown);
   }
   const { files } = (await call('GET', `/profiles/squai/proposals/${card.id}/skill`)).body;
@@ -214,6 +215,63 @@ test('una propuesta preparada sobre otra versión caduca', async () => {
   await decide((await cards(path))[0].id, 'confirm');
   assert.equal((await cards(path))[0].status, 'vencida');
   assert.match(await received('squai') ?? '', /SEGUNDA/);
+});
+
+test('una instalada antes de llevar versiones no se pierde si el servidor se corta en su primer cambio', async () => {
+  const { ctx, propose, cards, decide } = await withSkill();
+  const { root } = ctx.workspace;
+  rmSync(join(root, '.versiones/bases/perfiles/squai/skills', NAME), { recursive: true });
+  const path = await propose('guion.zip', packed('SEGUNDA', { [`${'ñ'.repeat(150)}.md`]: 'X' }));
+  await decide((await cards(path))[0].id, 'confirm');
+  rmSync(join(root, 'bases/perfiles/squai/skills', NAME), { recursive: true });
+  assert.match(createWorkspace(root).files('squai').read('skills', NAME) ?? '', /PRIMERA/);
+});
+
+test('no se vuelve a un SKILL.md suelto: dejaría el texto de antes con las referencias de ahora', async () => {
+  const { say, cards, results, agreeSkill, call } = await withSkill();
+  await agreeSkill(SECOND());
+  const back = { archivo: `skills:skills/${NAME}`, anterior: '', seccion: '', instruccion: '', restaurar: 1, borrar: false };
+  assert.deepEqual(await cards(await say('Vuelve a la primera', ['proponer_cambio', { alcance: '', conflicto: '', cambios: [back] }])), []);
+  assert.match(results.at(-1) ?? '', /se vuelve a una de sus versiones entera/);
+  assert.equal((await call('POST', `/files/skills/${NAME}/versions/1/restore?profile=squai`)).status, 409);
+});
+
+test('un paquete para una desactivada la actualiza y la activa, y el aviso de un cambio propio no se pierde', async () => {
+  const { agree, change, propose, cards, decide, received } = await withSkill();
+  await agree('Cámbiale el texto', ['proponer_cambio', { alcance: '', conflicto: '', cambios: [{ archivo: `skills:skills/${NAME}`, anterior: 'PRIMERA', seccion: '', instruccion: 'MI-VARIANTE', restaurar: 0, borrar: false }] }]);
+  await change('desactivar');
+  await change('activar');
+  await change('desactivar');
+  const path = await propose('guion.zip', SECOND());
+  const [card] = await cards(path);
+  assert.equal(card.summary.title, `Actualizar la skill «${NAME}» de Squai`);
+  assert.match(card.summary.detail, /Versión: desactivada → 6/);
+  assert.match(card.summary.detail, /quedan en la versión 4/);
+  await decide(card.id, 'confirm');
+  assert.match(await received('squai') ?? '', /SEGUNDA/);
+});
+
+test('quitarla en la Biblioteca la desactiva, y la pieza en curso la conserva', async () => {
+  const { ctx, piece, call, opened } = await withSkill();
+  const started = await piece('Ya en marcha');
+  assert.equal((await call('DELETE', `/files/skills/${NAME}?profile=squai`)).status, 200);
+  assert.equal((await opened(`retirado:skills/${NAME}`)).instalada.estado, 'desactivada');
+  const skills = perfilDePieza(ctx, ctx.store.getItem(started.id)!).agentContext('productor', 'carrusel').skills;
+  assert.ok(skills.some(({ name }) => name === NAME));
+});
+
+test('una pieza en curso conoce la General por el mismo nombre antes y después de actualizarla', async () => {
+  const { ctx, piece, agreeSkill, change } = await withSkill(true);
+  const started = await piece('Ya en marcha', 'ana');
+  const name = () => {
+    const files = perfilDePieza(ctx, ctx.store.getItem(started.id)!);
+    return offerSkills(ctx, 'ana', files.agentContext('productor', 'carrusel').skills.filter((skill) => skill.name === NAME)).offered.map((skill) => skill.name);
+  };
+  const before = name();
+  await agreeSkill(SECOND());
+  assert.deepEqual(name(), before);
+  await change('desactivar');
+  assert.deepEqual(name(), before);
 });
 
 test('las oficiales y las que no se instalaron desde el chat no entran en el ciclo', async () => {

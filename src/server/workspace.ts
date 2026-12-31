@@ -725,8 +725,17 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       const folder = `${profileSkills ?? SKILLS}/${name}`;
       if (change === 'instalada' && existsSync(join(root, folder, 'SKILL.md'))) throw new InputError(`Ya existe la skill «${name}».`, 409);
       const version = packages(name).change(change, content, origin);
-      writeVersioned(root, `${folder}/SKILL.md`, content?.[0].text ?? null, change === 'restaurada' ? 'restauracion' : 'chat', versioning);
+      try {
+        writeVersioned(root, `${folder}/SKILL.md`, content?.[0].text ?? null, change === 'restaurada' ? 'restauracion' : 'chat', versioning);
+      } catch {
+        // La versión ya está puesta y guardada: sin esta copia de su texto no se pierde nada, y decir que falló sería falso.
+      }
       return version;
+    }
+
+    /** El historial de archivos solo tiene su SKILL.md: volver con él dejaría el texto de antes con las referencias de ahora. */
+    function requireWhole(kind: Kind, name: string): void {
+      if (kind === 'skills' && installed(name)) throw new InputError(`«${name}» es una skill instalada: se vuelve a una de sus versiones entera, desde el chat.`, 409);
     }
 
     /** Las skills instaladas de este ámbito, también las desactivadas. */
@@ -816,6 +825,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       installedSkills,
       skillVersions,
       changeSkill,
+      requireWhole,
       list,
       read,
       check,
@@ -854,6 +864,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
       /** Vuelve el archivo al contenido de una versión; queda como una versión nueva. */
       restore(kind: Kind, name: string, id: number): boolean {
+        requireWhole(kind, name);
         const found = findVersion(kind, name, id);
         if (!found || found.deleted || found.encoding) return false;
         write(kind, name, found.content, 'restauracion');
@@ -896,6 +907,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       installedSkills: () => [],
       skillVersions: () => [],
       changeSkill: frozen,
+      requireWhole: () => {},
       retired: () => [],
       scope: (kind, name) => PROFILE_KINDS.includes(kind) || (kind === 'skills' && insumos.profile_skills.includes(name)) ? 'perfil' : 'general',
       list: (kind) =>
