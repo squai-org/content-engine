@@ -8,7 +8,6 @@ import { Visor } from './components/Visor.tsx';
 import { proposeDraft } from './drafts.ts';
 import { openProposal } from './publicaciones.ts';
 import { GENERAL, NEW_PIECE, type Place, type View } from './place.ts';
-import { Analytics } from './views/Analytics.tsx';
 import { Calendar } from './views/Calendar.tsx';
 import { Chat, type Hilo } from './views/Chat.tsx';
 import { Library } from './views/Library.tsx';
@@ -163,7 +162,6 @@ export const VIEWS: Record<View, ViewSpec> = {
       <Review items={items} loaded={itemsLoaded} error={itemsError} onRetry={refresh} timezone={status.timezone} onOpen={(item) => openPiece({ item })} />
     ),
   },
-  analitica: { label: 'Analítica', render: ({ profile }) => <Analytics key={profile} profile={profile} /> },
   biblioteca: {
     label: 'Biblioteca',
     render: ({ status, items, itemsLoaded, itemsError, refresh, profiles, place, go, adjust, header, openPiece, library, profile }) => (

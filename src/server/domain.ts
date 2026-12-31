@@ -817,9 +817,18 @@ export type MediaInsight = {
   measuredAt?: number;
 };
 
-/** Lo que una publicación movió: me gusta, comentarios, guardados y compartidos. */
-export function interactionsOf(media: MediaInsight): number {
-  return media.likes + media.comments + (media.saved ?? 0) + (media.shares ?? 0);
+/** Lo que una red puede decir de una publicación. */
+export const METRICS = ['likes', 'comments', 'reach', 'saved', 'shares', 'views'] as const;
+export type Metric = (typeof METRICS)[number];
+export type MetricCounts = Record<Metric, number | null>;
+
+/** Las cifras que la red entregó. La que no dio queda en null: no es un cero. */
+export function metricCounts(media?: MediaInsight): MetricCounts {
+  const missing = new Set<string>(media?.unreported);
+  return Object.fromEntries(METRICS.map((key) => {
+    const value = media?.[key];
+    return [key, typeof value === 'number' && Number.isFinite(value) && !missing.has(key) ? value : null];
+  })) as MetricCounts;
 }
 
 export const PERFORMANCE_DIMENSIONS = ['hook', 'situation', 'pillar', 'format', 'cta'] as const;
@@ -831,17 +840,6 @@ export type PerformanceDimension = (typeof PERFORMANCE_DIMENSIONS)[number];
  */
 export type PerformanceSettings = Pick<Planning, 'performance_days' | 'performance_ranking' | 'performance_min_sample'>;
 
-/** Las piezas publicadas que comparten un valor (`''` si no lo definen) y lo que sumaron en Instagram. */
-export type PerformanceGroup = {
-  value: string;
-  pieces: number;
-  interactions: number;
-  /** Guardados más compartidos. */
-  saves_shares: number;
-  reach: number;
-  /** Las registradas; null si ninguna de sus piezas las tiene: no es un cero. */
-  conversions: number | null;
-};
 /** Una pieza publicada con su tasa: (guardados + compartidos) / alcance. */
 export type RankedPiece = Pick<Item, 'id' | 'title' | 'format' | 'pillar' | 'cta' | 'hook' | 'situation' | 'conversions'> & {
   permalink: string;
@@ -852,7 +850,7 @@ export type RankedPiece = Pick<Item, 'id' | 'title' | 'format' | 'pillar' | 'cta
   rate: number;
 };
 /**
- * El rendimiento reciente: lo que lee el planner y muestra Analítica. Cuenta las piezas publicadas
+ * El rendimiento reciente, para los informes. Cuenta las piezas publicadas
  * en los últimos `days` días que tienen métricas de Instagram.
  */
 export type Performance = {
@@ -862,7 +860,6 @@ export type Performance = {
   best: RankedPiece[];
   /** Las de peor tasa sin repetir las mejores, de la peor hacia arriba. */
   worst: RankedPiece[];
-  groups: Record<PerformanceDimension, PerformanceGroup[]>;
   /** Lo que sumaron en Instagram todas las piezas medidas. */
   totals: { reach: number; saved: number; shares: number };
   /** Piezas publicadas en el período (por su fecha programada) que no tienen métricas de Instagram. */
@@ -909,9 +906,8 @@ export function rankPerformance(published: { item: Item; metrics: MediaInsight }
 /**
  * Cruza las piezas con las métricas de Instagram por el permalink de sus publicaciones y calcula el rendimiento de las
  * publicadas en los últimos `days` días (por defecto, los de `settings`): las mejores y peores por (guardados +
- * compartidos) / alcance, los agregados por gancho, situación, pilar, formato y CTA (de la mejor a
- * la peor tasa), las conversiones registradas y el aviso de muestra chica. Sin alcance, la pieza
- * cuenta en los agregados pero no entra al ranking.
+ * compartidos) / alcance, los totales, las conversiones registradas y el aviso de muestra chica. Sin
+ * alcance, la pieza cuenta en los totales pero no entra al ranking.
  */
 export function performanceOf(
   items: Item[],
@@ -933,26 +929,6 @@ export function performanceOf(
     return item.status === 'publicada' && !metricsOf(item) && at >= since && at <= now.getTime();
   }).length;
   const ranked = rankPerformance(published);
-  const byDimension = (dimension: PerformanceDimension): PerformanceGroup[] => {
-    const groups = new Map<string, PerformanceGroup>();
-    for (const { item, metrics } of published) {
-      const group = groups.get(item[dimension]) ?? {
-        value: item[dimension],
-        pieces: 0,
-        interactions: 0,
-        saves_shares: 0,
-        reach: 0,
-        conversions: null,
-      };
-      group.pieces += 1;
-      group.interactions += interactionsOf(metrics);
-      group.saves_shares += (metrics.saved ?? 0) + (metrics.shares ?? 0);
-      group.reach += metrics.reach ?? 0;
-      if (item.conversions !== null) group.conversions = (group.conversions ?? 0) + item.conversions;
-      groups.set(group.value, group);
-    }
-    return [...groups.values()].sort((a, b) => rateOf(b.saves_shares, b.reach) - rateOf(a.saves_shares, a.reach));
-  };
   const registered = published.filter(({ item }) => item.conversions !== null);
   const pieces = published.length;
   const sum = (field: 'reach' | 'saved' | 'shares') => published.reduce((acc, { metrics }) => acc + (metrics[field] ?? 0), 0);
@@ -963,7 +939,6 @@ export function performanceOf(
     pieces,
     best: ranked.slice(0, ranking),
     worst: ranked.slice(ranking).slice(-ranking).reverse(),
-    groups: Object.fromEntries(PERFORMANCE_DIMENSIONS.map((dimension) => [dimension, byDimension(dimension)])) as Performance['groups'],
     totals: { reach: sum('reach'), saved: sum('saved'), shares: sum('shares') },
     unmeasured,
     conversions: {
@@ -1013,11 +988,43 @@ export type Insights = {
   media: MediaInsight[];
   /** Permalinks que la red marcó como inaccesibles al consultar la publicación. */
   inaccessible?: string[];
+  /** La red dejó de contestar: faltó una parte, o todo, y entonces lo que hay es de la lectura anterior. */
+  unanswered?: 'parte' | 'todo';
   warning: string;
 };
 
-/** Lo que devuelve GET /api/insights: la analítica de Instagram y el rendimiento de las piezas. */
-export type InsightsView = Insights & { performance: Performance };
+/** Cuántos días de publicaciones muestra Analítica. */
+export const ANALYTICS_DAYS = 30;
+
+/** Una publicación en Analítica, con lo que la red dijo de ella. */
+export type AccountPost = {
+  /** El identificador que le dio la red. */
+  id: string;
+  /** La pieza de la que salió; null si no se publicó desde la app. */
+  item: string | null;
+  format: Format | null;
+  title: string;
+  /** El primer archivo de la pieza. */
+  cover: string | null;
+  /** La imagen que entrega la red; vacía si no la da. */
+  thumbnail: string;
+  permalink: string;
+  metrics: MetricCounts;
+};
+
+/** Lo que devuelve GET /api/insights: lo publicado en un canal en los últimos `ANALYTICS_DAYS` días y sus cifras acumuladas. */
+export type AccountResults = {
+  readAt: number;
+  /** Null si la app no los lee de esa red. */
+  followers: number | null;
+  posts: AccountPost[];
+  /** Por qué son las cifras de la lectura anterior y no de ahora: la red no contestó o la cuenta está desconectada. */
+  stale: 'red' | 'cuenta' | null;
+  /** Lo que la red avisó que faltó en la lectura. */
+  warning: string;
+  /** Lo que faltó puede llegar si se vuelve a pedir. */
+  unanswered: boolean;
+};
 
 /** Las listas editoriales que cada perfil tuvo hasta #236. Solo las conoce la migración que las retira (editorial.ts). */
 export type Taxonomy = {

@@ -395,6 +395,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       };
       let warning = '';
       let measured = false;
+      let unanswered = false;
       // Primero las publicaciones sin medir. Las ya medidas rotan al final de la cola.
       const order = [...media.keys()];
       const queue = [...posts].sort((a, b) => order.indexOf(a.permalink) - order.indexOf(b.permalink));
@@ -403,7 +404,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
         if (!id) continue;
         const urn = encodeURIComponent(id[1]);
         const entry: MediaInsight = { id: id[1], caption: post.copy, type: post.format, permalink: post.permalink,
-          timestamp: post.updated_at, thumbnail: '', saved: null, views: null, reach: null, shares: null, likes: 0, comments: 0 };
+          timestamp: post.published_at, thumbnail: '', saved: null, views: null, reach: null, shares: null, likes: 0, comments: 0 };
         try {
           if (company) {
             const path = 'organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity='
@@ -447,13 +448,14 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
             continue;
           }
           warning = (error as Error).message;
+          unanswered = true;
           break;
         }
       }
       const links = new Set(posts.map(post => post.permalink));
       return { fetchedAt: !measured && warning && previous ? previous.fetchedAt : now().getTime(), username: channel.username, followers: 0, mediaCount: posts.length,
         media: [...media.values()].filter(entry => links.has(entry.permalink)),
-        inaccessible: [...inaccessible].filter(link => links.has(link)), warning };
+        inaccessible: [...inaccessible].filter(link => links.has(link)), warning, ...(unanswered && { unanswered: measured ? 'parte' as const : 'todo' as const }) };
     },
   };
 }

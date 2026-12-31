@@ -7,7 +7,6 @@ const VIEW_IDS = [
   'chat',
   'calendario',
   'revision',
-  'analitica',
   'biblioteca',
 ] as const;
 export type View = (typeof VIEW_IDS)[number];
@@ -74,6 +73,9 @@ const isDay = (value: string) => {
 const RETIRED: Record<string, Pick<Place, 'view' | 'section'>> = {
   aprendizajes: { view: 'biblioteca', section: 'memoria' },
 };
+
+/** Analítica tuvo su vista: un enlace guardado a ella abre su ventana. */
+export const asksAnalytics = (search: string) => new URLSearchParams(search).get('vista') === 'analitica';
 
 export function parsePlace(search: string): Place {
   const params = new URLSearchParams(search);
