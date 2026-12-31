@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { activate, proposal, useTool } from './support.ts';
-import { closePiece, openApp, options, step } from './web-support.ts';
+import { closeMore, closePiece, openApp, openMore, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -56,13 +56,16 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
   });
   await step(
     'la investigación separa lo que dice la fuente de lo supuesto y no crea piezas',
-    [['Investigación', 'Lista', 'Cuatro de cada diez cuentan a mano.', 'Hipótesis sin fuente', 'Quizá sea menos en ciudades grandes.'], 0, []],
-    async () => [(await lines('Investigación')).slice(0, 5), await card('Investigación').getByRole('button').count(), pieces()],
+    [['Investigación', 'Lista', 'Cuatro de cada diez cuentan a mano. Ver más'], []],
+    async () => [await lines('Investigación'), pieces()],
   );
+  const findings = await openMore(card('Investigación'));
+  await step('lo supuesto se dice aparte', true, async () => /Hipótesis sin fuente\s+Quizá sea menos en ciudades grandes\./.test(await findings.innerText()));
   await step('la fuente abre su página en otra pestaña y lo anuncia', [STUDY, '_blank'], async () => {
     const link = card('Investigación').getByRole('link', { name: 'Estudio de inventario (abre en otra pestaña)' });
     return [await link.getAttribute('href'), await link.getAttribute('target')];
   });
+  await closeMore(findings);
   await shot(page, '01-investigacion');
 
   await say('Propón una semana', 'encargar_plan', { encargo: 'Del 28 de diciembre al 3 de enero', referencias: [] }, async (input) => {
@@ -79,10 +82,10 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
   await step('el plan trae sus ideas sin marcar y nada creado', [plan, 'Listo', 3, 'Crear piezas', true, []], async () => [
     ...(await lines(plan)).slice(0, 2), await card(plan).getByRole('checkbox', { checked: false }).count(), await create().innerText(), await create().isDisabled(), pieces(),
   ]);
-  await step('avisa del choque con la agenda y dice qué versión de la estrategia usó', [true, true], async () => {
-    const text = await lines(plan);
-    return [text.some((line) => line.includes('Coincide con «Ya agendada»')), text.some((line) => /^Estrategia, versión \d+: Dice los pilares$/.test(line))];
-  });
+  await step('avisa del choque con la agenda', true, async () => (await lines(plan)).some((line) => line.includes('Coincide con «Ya agendada»')));
+  const reasons = await openMore(card(plan));
+  await step('aparte dice qué versión de la estrategia usó', true, async () => /^Estrategia, versión \d+: Dice los pilares$/m.test(await reasons.innerText()));
+  await closeMore(reasons);
   await shot(page, '02-plan-claro');
 
   // Con teclado: se marca con Espacio, se ve el foco y se desmarca igual.
@@ -144,5 +147,6 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
   await step('el cambio se ve antes de aplicarse', [true, true], async () => [/1 cambio\s+Datos propios/.test(await change.innerText()), strategy()!.includes('Anti-humo')]);
   await change.getByRole('button').first().click();
   await step('confirmado, cambia solo ese pilar', '# Estrategia\n\n## Pilares\n\n- Inventario\n- Datos propios\n', async () => strategy()!);
-  await step('el plan avisa que su estrategia cambió después', true, async () => (await lines(plan)).some((line) => /^Estrategia, versión \d+: .*\(cambió después de usarse\)$/.test(line)));
+  const after = await openMore(card(plan));
+  await step('el plan avisa que su estrategia cambió después', true, async () => /^Estrategia, versión \d+: .*\(cambió después de usarse\)$/m.test(await after.innerText()));
 });

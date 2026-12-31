@@ -15,7 +15,7 @@ import type { Item } from '../src/server/domain.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { slidesRenderer } from '../src/server/render.ts';
 import { copies, headlessShell, useTool } from './support.ts';
-import { look, near, openApp, options, step } from './web-support.ts';
+import { closeMore, look, near, openApp, openMore, options, step } from './web-support.ts';
 
 const captures = process.env.CE_CAPTURAS;
 if (captures) mkdirSync(captures, { recursive: true });
@@ -107,8 +107,10 @@ for (const format of ['post', 'carrusel'] as const) {
 
     await ask('Guarda este diseño como «Idea con contraste»', 'proponer_plantilla', saving(first));
     const card = feed.getByRole('region', { name: 'Guardar la plantilla «Idea con contraste»' });
-    await step('la tarjeta dice perfil, formato, procedencia y contexto', [true, true, true, true], async () =>
-      Promise.all(['Perfil: Acme', `Formatos: ${format}`, '«Primera», versión 1', CONTEXT].map((text) => card.getByText(text).isVisible())));
+    const whole = await openMore(card);
+    await step('la tarjeta dice aparte perfil, formato, procedencia y contexto', [true, true, true, true], async () =>
+      Promise.all(['Perfil: Acme', `Formatos: ${format}`, '«Primera», versión 1', CONTEXT].map((text) => whole.getByText(text).isVisible())));
+    await closeMore(whole);
     const sample = card.getByRole('img', { name: 'Lámina 1 del diseño' });
     await step('se ve el diseño que se va a guardar', true, async () => near((await look(sample)).corner, CREAM));
     await step('nada se guarda sin confirmar', null, async () => files.read('templates', 'idea-con-contraste.html'));

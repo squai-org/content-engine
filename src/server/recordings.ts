@@ -108,6 +108,7 @@ export const useRecording: ActionKind<Payload> = {
           withCitedNames(ctx, profile, brief),
           recording ? PROPOSES : TO_RECORD,
         ),
+        short: lines(withCitedNames(ctx, profile, brief), recording ? `Grabación: ${recording.name}` : 'Grabación: por hacer', repeated.length > 0 && 'Ya hay una pieza con esta grabación.'),
         confirm: format === 'story' ? 'Hacer la story' : 'Hacer el reel',
       },
     };

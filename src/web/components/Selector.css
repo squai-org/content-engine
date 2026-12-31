@@ -168,7 +168,7 @@
   background: var(--relleno-2);
 }
 
-.sq-eleccion:has([aria-expanded='true']) > .etiqueta {
+.sq-eleccion:has(> .sq-selector[aria-expanded='true']) > .etiqueta {
   color: var(--acento-texto);
 }
 

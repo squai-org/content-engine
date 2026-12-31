@@ -76,6 +76,7 @@ export const saveLearning: ActionKind<{ learning: number }> = {
       summary: {
         title: 'Guardar aprendizaje',
         detail: [`«${learning.text}»`, ...learnings.provenance(ctx, learning), ...(twin ? [`Reemplaza este aprendizaje de Memoria: «${twin.text}»`] : [])].join('\n'),
+        short: [`«${learning.text}»`, `Alcance: ${learnings.reach(ctx, learning)}`, ...(twin ? ['Reemplaza a otro aprendizaje de Memoria.'] : [])].join('\n'),
         confirm: 'Guardar',
         choices: choicesFor(ctx, profile, destino || MEMORY, [{ value: MEMORY, label: 'Memoria' }, ...ownDocuments(ctx, profile)]),
       },
@@ -123,6 +124,7 @@ export const changeLearning: ActionKind<Change> = {
       summary: {
         title: `${label} aprendizaje`,
         detail: [`«${learning.text}»`, ...learnings.provenance(ctx, learning), effect].join('\n'),
+        short: action === 'corregir' ? effect : `«${learning.text}»\n${effect}`,
         confirm: label,
         ...(action === 'promover' && { choices: choicesFor(ctx, profile, destino) }),
       },

@@ -4,6 +4,11 @@
   padding: var(--espacio-8) var(--espacio-12) 0;
 }
 
+/* Iguales mientras quepan; con el panel angosto, la más larga se lleva el sitio que necesita. */
+.sq-tareas-filtros > .sq-segmentado {
+  grid-auto-columns: minmax(max-content, 1fr);
+}
+
 /* En la lista, el margen lo pone cada fila. */
 .sq-tareas-filtros + .sq-panel-contenido {
   gap: var(--espacio-8);

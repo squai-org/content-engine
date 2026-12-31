@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { proposal, useTool } from './support.ts';
-import { openApp, options, step } from './web-support.ts';
+import { closeMore, openApp, openMore, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -88,7 +88,10 @@ test('Un archivo General se cambia y se restaura desde el chat, y un adjunto que
   };
   await send('Guárdala para usarla después');
   const save = /^Guardar «aula\.png» en la Biblioteca/;
-  await step('la tarjeta dice el perfil y el tipo', [true, true], () => has(save, ['Perfil: Squai', 'Tipo: imagen']));
+  await step('la tarjeta dice el tipo', [true], () => has(save, ['Entra como imagen.']));
+  const whole = await openMore(card(save));
+  await step('aparte dice el perfil', true, async () => (await whole.innerText()).includes('Perfil: Squai'));
+  await closeMore(whole);
   await card(save).getByRole('button', { name: 'Guardar en la Biblioteca' }).click();
   await step('queda guardada', [true], () => has(save, ['Confirmada']));
   await shot(page, '04-recurso');

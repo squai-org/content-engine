@@ -13,7 +13,7 @@
 
 .sq-muestra img {
   flex: none;
-  height: 240px;
+  height: 160px;
   border: 1px solid var(--separador);
   border-radius: var(--radio-12);
 }

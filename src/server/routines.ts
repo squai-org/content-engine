@@ -86,6 +86,7 @@ export const saveRoutine: ActionKind<Settings & { profile: string; id: string | 
       summary: {
         title: before ? `Cambiar la rutina «${before.name}»` : `Crear la rutina «${name}»`,
         detail: before ? `Ahora: ${spokenRhythm(before.days, before.time)}. ${EFFECT}` : EFFECT,
+        short: goal,
         confirm: before ? 'Guardar cambios' : 'Activar rutina',
         routine,
       },
@@ -121,6 +122,7 @@ export const switchRoutine: ActionKind<{ profile: string; id: string; enabled: b
         detail: enabled && next
           ? `${goal} Volverá ${spokenDate(next.toISOString(), ctx.config.timezone)} (${ctx.config.timezone}).`
           : 'El coordinador deja de traerte esta propuesta. Lo que ya encargaste y tu agenda siguen igual.',
+        short: enabled && next ? `Volverá ${spokenDate(next.toISOString(), ctx.config.timezone)}.` : 'Deja de traerte esta propuesta.',
         confirm: enabled ? 'Reanudar' : 'Pausar',
       },
     };

@@ -12,17 +12,11 @@ const WEEK = [1, 2, 3, 4, 5, 6, 0];
 
 type Props = { routine: RoutineCard; value: Rhythm; onChange: (value: Rhythm) => void };
 
-/** Una rutina por confirmar: para qué es, y sus días y su hora, que se pueden corregir viendo cuándo correrá. */
-export function Rutina({ routine: { profile, goal, timezone, enabled }, value: { days, time }, onChange }: Props) {
+/** Los días y la hora de una rutina por confirmar, que se pueden corregir viendo cuándo correrá. */
+export function Rutina({ routine: { timezone, enabled }, value: { days, time }, onChange }: Props) {
   const next = time ? nextRun(days, time, new Date(), timezone) : null;
   return (
     <div className="sq-rutina">
-      <dl className="cuerpo">
-        <dt>Perfil</dt>
-        <dd>{profile}</dd>
-        <dt>Objetivo</dt>
-        <dd>{goal}</dd>
-      </dl>
       <Eleccion label="Días">
         <div className="sq-rutina-dias" role="group" aria-label="Días">
           {WEEK.map((day) => {

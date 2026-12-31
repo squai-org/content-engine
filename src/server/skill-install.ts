@@ -86,6 +86,7 @@ export const installSkill: ActionKind<Payload> = {
           ...(found.files.length > 1 ? ['Quien escribe texto o planea lee el SKILL.md, pero no sus otros archivos.'] : []),
           'No trae código ni pide permisos.',
         ].join('\n'),
+        short: found.description,
         confirm: 'Instalar',
         skill: { name: found.name },
         choices: {
