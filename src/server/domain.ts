@@ -2480,7 +2480,7 @@ export type ActionProposal = {
   /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
   expected_version: string | null;
   /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró; `sample`, las imágenes de un diseño, por su dirección en la app. `components`, el código de cada componente que cambia. `change`, lo que cambia en unos archivos. `short` es el detalle con sus fragmentos recortados: la tarjeta lo muestra y abre el entero. */
-  summary: { title: string; detail: string; short?: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices; routine?: RoutineCard; components?: ComponentPreview[]; skill?: { name: string }; change?: FilesChange };
+  summary: { title: string; detail: string; /** Lo que hay que saber para decidir, una frase por línea: la tarjeta lo muestra y abre aparte `detail`. */ short?: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices; routine?: RoutineCard; components?: ComponentPreview[]; skill?: { name: string }; change?: FilesChange };
   status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
   /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
   error: string | null;

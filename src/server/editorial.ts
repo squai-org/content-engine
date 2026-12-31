@@ -353,6 +353,7 @@ export const resolvePending: ActionKind<{ profile: string; decisions: Decision[]
       summary: {
         title: decisions.length === 1 ? `Resolver «${decisions[0].value}»` : `Resolver ${decisions.length} referencias por confirmar`,
         detail: [...lines, 'La estrategia y las fichas quedan como están.'].join('\n'),
+        short: lines.join('\n'),
         confirm: 'Aplicar',
       },
     };

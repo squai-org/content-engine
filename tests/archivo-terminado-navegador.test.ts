@@ -78,15 +78,14 @@ test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con tecla
   destinos = [{ ...none, canal: 'instagram', copy_estado: 'dado', copy: 'Copy para Instagram' }, { ...none, canal: 'linkedin', copy_estado: 'dado', copy: 'Copy para LinkedIn', comentario_estado: 'dado', comentario: 'El enlace' }];
   await send('Estos son los textos');
   const card = feed.getByRole('region', { name: 'Taller', exact: true });
-  const square = card.getByRole('img', { name: 'Taller' });
-  await step('la tarjeta lleva su imagen, en un cuadrado de 40', [40, 40, true], async () => {
+  const square = card.locator('.sq-tarjeta-miniatura img');
+  await step('la tarjeta lleva su imagen en la miniatura de todas', [72, 56, true], async () => {
     const box = await square.boundingBox();
     return [box?.width, box?.height, await square.evaluate((image: HTMLImageElement) => image.naturalWidth > 0)];
   });
-  await step('la tarjeta dice solo dónde y cuándo sale, y en qué va', [true, true, true, 0, 0], async () => [
+  await step('la tarjeta dice solo dónde y cuándo sale, y en qué va', [true, true, 0, 0], async () => [
     await card.getByText('Por confirmar', { exact: true }).isVisible(),
-    await card.getByText('Instagram y LinkedIn', { exact: true }).isVisible(),
-    await card.getByText('mar, 30 mar, 16:00', { exact: true }).isVisible(),
+    await card.getByText('Instagram y LinkedIn · mar, 30 mar, 16:00', { exact: true }).isVisible(),
     await card.getByText(/Copy para/).count(),
     await card.locator('.assets img').count(),
   ]);

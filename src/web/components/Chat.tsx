@@ -9,8 +9,7 @@ import { Dictado } from './Dictado.tsx';
 import { Icono } from './Icono.tsx';
 import { DraftMentions, MentionMenu, useMentions } from './Menciones.tsx';
 import { Mensaje } from './Mensaje.tsx';
-import { Publicacion } from './Publicacion.tsx';
-import { type OpenPiece, type OpenSkill, Tarjeta } from './Tarjetas.tsx';
+import { type OpenPiece, type OpenSkill, TarjetaDelHilo } from './Tarjetas.tsx';
 import './Chat.css';
 
 /** Un problema que se queda a la vista hasta resolverse, con su salida. */
@@ -264,13 +263,7 @@ type CardsProps = {
 
 /** Las tarjetas de un mensaje. Es una función y no un componente: en el hilo van al lado de los mensajes, sin nada en medio. */
 export const cardsOf = ({ cards, profile, work, onWork, onOpen, onSkill, onChanged }: CardsProps) =>
-  cards.map((card) =>
-    card.type === 'publicacion' ? (
-      <Publicacion key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
-    ) : (
-      <Tarjeta key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onSkill={onSkill} onDone={onChanged} />
-    ),
-  );
+  cards.map((card) => <TarjetaDelHilo key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onSkill={onSkill} onDone={onChanged} />);
 
 type MessagesProps = Omit<CardsProps, 'cards' | 'profile'> & {
   thread: ConversationView;

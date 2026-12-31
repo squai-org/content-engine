@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { skillFile, zip } from './skill-zip.ts';
 import { proposal, useTool } from './support.ts';
-import { capture, openApp, options, step } from './web-support.ts';
+import { capture, closeMore, openApp, openMore, options, step } from './web-support.ts';
 
 const LINK = 'https://github.com/acme/skills/tree/main/guion';
 
@@ -25,10 +25,13 @@ test('Revisar con el teclado una skill de un enlace, leer su contenido e instala
   await ctx.queue.work('chat');
 
   const card = page.getByRole('region', { name: 'Instalar la skill «guion-corto»' });
-  await step('la tarjeta dice de dónde viene, qué trae y para quién queda', true, async () => {
-    const text = await card.innerText();
-    return ['Por confirmar', `Origen: ${LINK}`, 'referencias/ejemplos.md', 'Disponible para'].every((part) => text.includes(part));
+  await step('la tarjeta dice para quién queda', [true, true], async () => Promise.all(['Por confirmar', 'Disponible para'].map(async (part) => (await card.innerText()).includes(part))));
+  const whole = await openMore(card);
+  await step('aparte se lee de dónde viene y qué trae', true, async () => {
+    const text = await whole.innerText();
+    return [`Origen: ${LINK}`, 'referencias/ejemplos.md'].every((part) => text.includes(part));
   });
+  await closeMore(whole);
   await capture(page, 'instalar-skill-01-tarjeta');
 
   await card.getByRole('button', { name: 'Ver contenido' }).focus();
