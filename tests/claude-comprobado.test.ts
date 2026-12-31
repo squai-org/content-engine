@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { AgentEvent, ExecutorInput, Writing } from '../src/server/agents.ts';
 import { claudeExecutor } from '../src/server/claude.ts';
+import { CLAUDE_MODELS } from '../src/server/claude-models.ts';
 import { CHECKED_VERSION, installedVersion, versionNotice } from '../src/server/claude-version.ts';
 import { createStore } from '../src/server/db.ts';
 import { type AgentTrace, contextTokens, LimitReachedError, SessionLostError } from '../src/server/domain.ts';
@@ -339,4 +340,17 @@ test('Claude Code real: lo que llega cuando ya respondía lo hace responder otra
   assert.deepEqual([output, read, api.requests.length], [{ listo: true }, ['LLEGO-TARDE'], 2]);
   assert.match(api.requests[1], /LLEGO-TARDE/);
   assert.deepEqual([used.length, used[0].output_tokens], [1, 2]);
+});
+
+test('Claude Code real: cada modelo que se ofrece en el chat lleva al que dice la lista, con el esfuerzo pedido', realClaude, async (t) => {
+  const { home, ask } = producer();
+  const api = await fakeApi([]);
+  useFakeApi(t, home, api);
+  for (const { id, resolves, efforts } of CLAUDE_MODELS) {
+    const traces: AgentTrace[] = [];
+    const effort = efforts.at(-1);
+    await ask({ model: id, effort, admits: resolves, onTrace: (trace) => traces.push(trace) });
+    const sent = JSON.parse(api.requests.at(-1) ?? '{}') as { model: string; output_config?: { effort?: string } };
+    assert.deepEqual([sent.model, sent.output_config?.effort, traces[0].model], [resolves[0], effort, resolves[0]]);
+  }
 });

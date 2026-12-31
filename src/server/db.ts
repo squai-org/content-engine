@@ -648,6 +648,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // Cómo se respondió cada mensaje del chat: vacía en los de antes.
   addColumn(db, 'conversation_messages', 'activity', 'TEXT');
   addColumn(db, 'agent_runs', 'recovered', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'agent_runs', 'requested', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'channels', 'scopes', 'TEXT');
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
   // De dónde salió una plantilla visual importada de una HTML: el original y el informe de la importación.
@@ -725,6 +726,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   watchCopies(db);
   addColumn(db, 'items', 'final_file', 'TEXT');
   addColumn(db, 'conversations', 'session_state', 'TEXT');
+  addColumn(db, 'conversation_messages', 'choice', 'TEXT');
+  addColumn(db, 'conversation_messages', 'ran', 'TEXT');
   addColumn(db, 'assignments', 'target', 'TEXT');
   addColumn(db, 'assignments', 'plan', 'TEXT');
   addColumn(db, 'assignments', 'specialist', 'TEXT');
