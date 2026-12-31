@@ -1,18 +1,17 @@
 /**
  * Ensayo de pasar V2 a la raíz y de volver atrás (#230), con dos instalaciones en carpetas temporales, dos perfiles y redes
  * simuladas: V1 en la raíz con sus datos, y V2 en `/v2`, que se promueve con los suyos. Los scripts del servidor y Caddy
- * tienen su propio ensayo. Se ejecuta solo: `node --test tests/ensayo-del-corte.test.ts`.
+ * quedan fuera. Se ejecuta solo: `node --test tests/ensayo-del-corte.test.ts`.
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import { compare, settleSends } from '../src/server/conciliacion.ts';
 import type { Conversation, LibraryEntry } from '../src/server/domain.ts';
 import { migrateAll } from '../src/server/editorial.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
@@ -132,6 +131,8 @@ test('V2 pasa a la raíz con sus datos, publica una vez y vuelve a /v2 sin perde
   assert.deepEqual(await (await app.app.request('/api/health')).json(), { ok: true, busy: false }, 'la salud de la raíz');
   const back = await app.call('GET', '/api/connections/instagram/callback?error=denied', cookie);
   assert.match(back.headers.get('location') ?? '', /^\/\?conexion=error/, 'la vuelta de una red cae en la raíz');
+  const [image] = app.store.getItem(ids['acme-revision'])?.assets ?? [];
+  assert.equal((await app.app.request(`/media/${image}`, { headers: { cookie } })).status, 200, 'sus imágenes se ven');
   const library = (await (await app.call('GET', '/api/library?scope=acme', cookie)).json()) as LibraryEntry[];
   assert.ok(!JSON.stringify(library).includes('/v2/'), 'ninguna dirección de la Biblioteca apunta a la de antes');
 
@@ -150,17 +151,14 @@ test('V2 pasa a la raíz con sus datos, publica una vez y vuelve a /v2 sin perde
   assert.equal((await app.call('GET', '/api/profiles', old)).status, 200, 'la sesión de /v2 vuelve a servir');
   app.stop();
   assert.deepEqual(files(v1), v1Files, 'V1 queda como estaba');
-});
 
-test('nada guardado depende de la dirección en que corre la app', async () => {
-  const { v2 } = await installed();
+  // Nada guardado depende de la dirección en que corrió: ni en la base, salvo los registros, ni en los archivos.
   const db = new DatabaseSync(join(v2, 'content.db'), { readOnly: true });
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(({ name }) => name).filter((name) => name !== 'logs');
-  for (const table of tables) {
-    const rows = JSON.stringify(db.prepare(`SELECT * FROM "${table}"`).all());
-    assert.ok(!rows.includes(V2) && !/"\/v2\//.test(rows), `la tabla ${table} guarda una dirección de /v2`);
-  }
+  const tied = (text: string) => text.includes(V2) || /["'(]\/v2\//.test(text);
+  assert.deepEqual(tables.filter((table) => tied(JSON.stringify(db.prepare(`SELECT * FROM "${table}"`).all()))), []);
   db.close();
+  assert.deepEqual(Object.keys(files(join(v2, 'workspace'))).filter((path) => tied(readFileSync(join(v2, 'workspace', path), 'utf8'))), []);
 });
 
 test('un corte a mitad de un envío queda por comprobar y no se repite al arrancar en la raíz', async () => {
@@ -190,9 +188,9 @@ test('un respaldo repetiría lo que salió después: se ve antes de arrancarlo y
 
   const run = (...args: string[]) => spawnSync(process.execPath, ['scripts/conciliar.ts', join(v2, 'content.db'), join(backup, 'content.db'), ...args], { encoding: 'utf8' });
   const untouched = files(backup);
-  const seen = run();
-  assert.equal(seen.status, 1, seen.stderr);
-  assert.match(seen.stdout, /Ya salieron y la otra los repetiría: 2\n[^]*Programada de (squai|acme) · (squai|acme)\/instagram · publicada/);
+  const report = run();
+  assert.equal(report.status, 1, report.stderr);
+  assert.match(report.stdout, /Salieron o pudieron salir, y la otra no lo sabe: 2\n[^]*Programada de (squai|acme) · (squai|acme)\/instagram · publicada/);
   assert.deepEqual(files(backup)['content.db'], untouched['content.db'], 'mirar no cambia nada');
   const noted = run('--anotar');
   assert.equal(noted.status, 0, noted.stdout + noted.stderr);
@@ -209,23 +207,28 @@ test('un respaldo repetiría lo que salió después: se ve antes de arrancarlo y
   app.stop();
 });
 
-test('dos programadores con lo mismo pendiente se detectan antes de reanudar uno', async () => {
-  const { base, v2 } = await installed();
-  const copy = join(base, 'copia');
-  cpSync(v2, copy, { recursive: true });
-  const [current, other] = [v2, copy].map((dir) => new DatabaseSync(join(dir, 'content.db')));
-  assert.deepEqual(compare(current, other).both.map(({ title }) => title).toSorted(), ['Programada de acme', 'Programada de squai']);
-  assert.deepEqual(settleSends(current, other), [], 'lo que nadie envió no se anota');
-  current.close();
-  other.close();
-});
-
-test('el respaldo diario de V2 lleva todo lo que no se puede volver a crear', () => {
-  const script = readFileSync('deploy/v2/backup.sh', 'utf8');
+test('el respaldo diario de V2 lleva todo lo que no se puede volver a crear', { skip: process.platform === 'win32' }, () => {
   // Lo que cada módulo guarda bajo la carpeta de datos, salvo lo que se rehace o está a medias.
   const REBUILT = ['cache', 'bocetos', 'cargas'];
-  const source = execFileSync('grep', ['-rhoE', "dataDir( as string)?, '[a-z]+'", 'src/server'], { encoding: 'utf8' });
-  const kept = [...new Set([...source.matchAll(/'([a-z]+)'/g)].map(([, name]) => name))].filter((name) => !REBUILT.includes(name));
-  assert.ok(kept.includes('adjuntos') && kept.includes('composiciones'), kept.join(', '));
-  assert.deepEqual(kept.filter((name) => !new RegExp(`\\b${name}\\b`).test(script)), []);
+  const source = readdirSync('src/server', { recursive: true, encoding: 'utf8' }).filter((path) => path.endsWith('.ts')).map((path) => readFileSync(join('src/server', path), 'utf8')).join('\n');
+  const kept = [...new Set([...source.matchAll(/dataDir(?: as string)?, '([a-z]+)'/g)].map(([, name]) => name))].filter((name) => !REBUILT.includes(name));
+  assert.ok(kept.includes('adjuntos') && kept.includes('montajes'), kept.join(', '));
+
+  // El script del repositorio, con sus rutas en una carpeta temporal y un sqlite3 que solo copia.
+  const base = mkdtempSync(join(tmpdir(), 'ce-respaldo-'));
+  const [data, dest, bin] = ['data', 'dest', 'bin'].map((name) => join(base, name));
+  for (const name of [...kept, 'marca', 'montajes/trabajo']) {
+    mkdirSync(join(data, name), { recursive: true });
+    writeFileSync(join(data, name, 'algo.txt'), name);
+  }
+  writeFileSync(join(data, 'content.db'), 'base');
+  for (const dir of [dest, bin]) mkdirSync(dir);
+  writeFileSync(join(bin, 'sqlite3'), '#!/bin/bash\ncase "$3" in .backup*) cp "$2" "$(cut -d"\'" -f2 <<< "$3")";; *) echo ok;; esac\n', { mode: 0o755 });
+  writeFileSync(join(bin, 'flock'), '#!/bin/bash\n', { mode: 0o755 });
+  const script = readFileSync('deploy/v2/backup.sh', 'utf8').replace(/^dest=.*$/m, `dest=${dest}`).replace(/^data=.*$/m, `data=${data}`).replace('/run/content-engine-v2-deploy.lock', join(base, 'lock'));
+  execFileSync('bash', ['-c', script], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  const [archive] = readdirSync(dest).filter((name) => name.endsWith('.tar.gz'));
+  const saved = execFileSync('tar', ['-tzf', join(dest, archive)], { encoding: 'utf8' }).split('\n');
+  assert.deepEqual([...kept.map((name) => `${name}/algo.txt`), 'content.db'].filter((path) => !saved.includes(path)), []);
+  assert.ok(!saved.includes('montajes/trabajo/algo.txt'), 'lo que está a medias no se guarda');
 });

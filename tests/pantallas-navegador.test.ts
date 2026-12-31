@@ -33,6 +33,7 @@ test('cada pantalla cabe y usa los controles de la app en todos los anchos y tem
     await page.getByRole('main').waitFor();
     await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
   };
+  const seen = appTheme(page);
   const wrong: string[] = [];
   let at = '';
   page.on('pageerror', (error) => wrong.push(`${at}: falla «${error.message}»`));
@@ -62,6 +63,10 @@ test('cada pantalla cabe y usa los controles de la app en todos los anchos y tem
       for (const [theme, colorScheme] of [['claro', 'light'], ['oscuro', 'dark']] as const) {
         at = `${name}, ${size}, ${theme}`;
         await page.emulateMedia({ colorScheme });
+        // La app cambia de tema al recibir el aviso del sistema, no en el mismo cuadro.
+        const limit = Date.now() + 2_000;
+        while ((await seen()) !== theme && Date.now() < limit) await page.waitForTimeout(20);
+        if ((await seen()) !== theme) wrong.push(`${at}: no se ve en ${theme}`);
         // Dos cuadros: el cambio de ancho cierra y abre paneles.
         await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
         const { wide, native } = await page.evaluate((selector) => ({
@@ -70,7 +75,6 @@ test('cada pantalla cabe y usa los controles de la app en todos los anchos y tem
         }), NATIVE);
         if (wide > 0) wrong.push(`${at}: se sale ${wide} px`);
         if (native.length) wrong.push(`${at}: usa controles del sistema: ${native.join(' ')}`);
-        if ((await appTheme(page)()) !== theme) wrong.push(`${at}: no se ve en ${theme}`);
         await capture(page, `pantalla-${at.toLowerCase().replaceAll(/[ ,]+/g, '-')}`);
       }
     }
