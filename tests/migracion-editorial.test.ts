@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createApp } from '../src/server/app.ts';
 import type { Context } from '../src/server/context.ts';
 import { type EditorialBalance, type LibraryEntry, type ProfileIdentity, SQUAI, type Taxonomy } from '../src/server/domain.ts';
 import * as editorial from '../src/server/editorial.ts';
-import { createContext } from '../src/server/wiring.ts';
+import { SQUAI_TAXONOMY } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
+import { lists, listsPath, restart, saveLists } from './listas-editoriales.ts';
 import { login, produceNew, proposal, setup } from './support.ts';
 
 const ACME: ProfileIdentity = { id: 'acme', name: 'Acme', type: 'empresa' };
@@ -25,7 +26,7 @@ const STRATEGY = 'estrategia.md';
 function brand(ctx: Context, profile: ProfileIdentity, taxonomy?: Partial<Taxonomy>): void {
   ctx.workspace.createProfile(profile.id);
   ctx.store.createProfile(profile);
-  if (taxonomy) ctx.workspace.setTaxonomy({ ...EMPTY, ...taxonomy }, 'archivos', profile);
+  if (taxonomy) saveLists(ctx, profile.id, { ...EMPTY, ...taxonomy });
 }
 
 const bases = (ctx: Context, profile = ACME.id) => ctx.workspace.files(profile);
@@ -33,14 +34,6 @@ const strategy = (ctx: Context, profile = ACME.id) => bases(ctx, profile).read('
 const versions = (ctx: Context, profile = ACME.id) => bases(ctx, profile).versions('bases', STRATEGY).map(({ origin }) => origin);
 const stateOf = (balance: EditorialBalance, value: string, field?: string) =>
   balance.entries.find((entry) => entry.value === value && (!field || entry.field === field))?.state;
-
-/** Arranca otra vez sobre los mismos datos, como un reinicio del servidor. */
-function restart(ctx: Context): Context {
-  const { queue: _, ...parts } = ctx;
-  const next = createContext(parts);
-  editorial.migrateAll(next);
-  return next;
-}
 
 test('una marca vacía no recibe estrategia, y su balance queda vacío', () => {
   const { ctx } = setup(async () => proposal);
@@ -63,14 +56,15 @@ test('lo propio pasa a la estrategia como ejemplos opcionales', () => {
   assert.match(text, /Ejemplos opcionales/);
   const balance = editorial.balance(ctx, ACME.id);
   assert.ok(balance.entries.every(({ state }) => state === 'migrado'));
-  // El original queda entero en el balance y el archivo anterior no se toca.
+  // El original queda entero en el balance, y el archivo se retira: nada más lo lee.
   assert.deepEqual(balance.original, OWN);
-  assert.deepEqual(ctx.workspace.storedTaxonomy(ACME.id), OWN);
+  assert.equal(lists(ctx, ACME.id), null);
 });
 
 test('el ejemplo de Squai no se vuelve instrucción de otra marca, ni de Squai si nadie lo confirmó', () => {
   const { ctx } = setup(async () => proposal);
-  const factory = ctx.workspace.taxonomy(SQUAI);
+  const factory = SQUAI_TAXONOMY;
+  saveLists(ctx, 'squai', factory, 'migracion');
   const before = strategy(ctx, 'squai');
   brand(ctx, ACME, { ...EMPTY, pillars: [factory.pillars[0], 'Obra limpia'] });
   editorial.migrateAll(ctx);
@@ -86,8 +80,8 @@ test('el ejemplo de Squai no se vuelve instrucción de otra marca, ni de Squai s
 
 test('lo que Squai guardó a mano cuenta como propio aunque coincida con la fábrica', () => {
   const { ctx } = setup(async () => proposal);
-  const factory = ctx.workspace.taxonomy(SQUAI);
-  ctx.workspace.setTaxonomy({ ...factory, situations: [...factory.situations, 'Acaba de mudarse'] }, 'archivos', SQUAI);
+  const factory = SQUAI_TAXONOMY;
+  saveLists(ctx, 'squai', { ...factory, situations: [...factory.situations, 'Acaba de mudarse'] });
   editorial.migrateAll(ctx);
   const balance = editorial.balance(ctx, 'squai');
   assert.equal(stateOf(balance, factory.situations[0]), 'migrado');
@@ -154,8 +148,8 @@ test('repetir y reiniciar no duplica versiones ni devuelve un pilar que se cambi
   assert.equal(strategy(again), edited);
   assert.deepEqual(versions(again), ['archivos', 'migracion']);
 
-  // Un valor nuevo en el editor anterior no entra solo en una estrategia que ya trata el tema.
-  ctx.workspace.setTaxonomy({ ...OWN, pillars: [...OWN.pillars, 'Pilar tardío'] }, 'archivos', ACME);
+  // Unas listas que vuelven con un respaldo no entran solas en una estrategia que ya trata el tema.
+  saveLists(ctx, ACME.id, { ...OWN, pillars: [...OWN.pillars, 'Pilar tardío'] });
   editorial.migrate(ctx, ACME);
   assert.equal(strategy(ctx), edited);
   assert.equal(stateOf(editorial.balance(ctx, ACME.id), 'Pilar tardío'), 'pendiente');
@@ -223,7 +217,7 @@ test('un perfil que falla no frena a los demás y se reanuda al corregirlo', () 
   const { ctx } = setup(async () => proposal);
   brand(ctx, ACME, OWN);
   brand(ctx, OTRA, { pillars: ['Propio de Otra'] });
-  const path = join(ctx.workspace.root, 'bases/perfiles/acme/taxonomia.json');
+  const path = listsPath(ctx, ACME.id);
   const good = readFileSync(path, 'utf8');
   writeFileSync(path, good.slice(0, 20));
   editorial.migrateAll(ctx);
@@ -252,7 +246,8 @@ test('la reversión recupera el estado anterior, conserva lo editado después y 
   assert.equal(strategy(ctx, OTRA.id), null);
   editorial.revert(ctx, ACME);
   assert.equal(strategy(ctx), '# Estrategia\n\nTexto propio.\n\nAñadido después.\n');
-  assert.deepEqual(ctx.workspace.storedTaxonomy(ACME.id), OWN);
+  // Las listas vuelven a su archivo, para la versión anterior de la app.
+  assert.deepEqual(lists(ctx, ACME.id), OWN);
   assert.deepEqual(ctx.store.getPlanning(ACME.id), planning);
 
   const count = versions(ctx).length;
@@ -280,13 +275,70 @@ test('si la persona cambió lo migrado, la reversión no toca su estrategia y lo
   assert.equal(stateOf(editorial.balance(ctx, ACME.id), 'Obra limpia'), 'pendiente');
 });
 
-test('una vez migrado, el arranque no regenera la taxonomía de fábrica de Squai', () => {
+test('ni una instalación nueva, ni una actualización, ni reiniciar crean las listas', () => {
   const { ctx } = setup(async () => proposal);
-  const path = join(ctx.workspace.root, 'bases/perfiles/squai/taxonomia.json');
+  brand(ctx, ACME);
+  brand(ctx, OTRA, OWN);
+  // La instalación más antigua guardaba las listas en la base, sin archivo.
+  ctx.store.setSetting('taxonomy', { pillars: ['Pilar de la base'] });
+  for (let start = 1; start <= 3; start += 1) {
+    restart(ctx);
+    assert.deepEqual([SQUAI.id, ACME.id, OTRA.id].map((id) => lists(ctx, id)), [null, null, null], `arranque ${start}`);
+  }
+  // La estrategia de Squai ya habla de pilares: el de la base espera a la persona, y con su decisión se retira.
+  assert.equal(stateOf(editorial.balance(ctx, 'squai'), 'Pilar de la base'), 'pendiente');
+  editorial.discard(ctx, 'squai', { field: 'pillars', value: 'Pilar de la base' });
+  assert.equal(ctx.store.getSetting('taxonomy', null), null);
+  assert.deepEqual(editorial.balance(ctx, 'squai').original, { pillars: ['Pilar de la base'] });
+});
+
+test('con algo por confirmar las listas se quedan, y se retiran al resolverlo', () => {
+  const { ctx } = setup(async () => proposal);
+  brand(ctx, ACME, { ...OWN, services: ['Planos', 'Croquis'] });
   editorial.migrateAll(ctx);
-  rmSync(path);
   restart(ctx);
-  assert.equal(existsSync(path), false);
+  assert.deepEqual(lists(ctx, ACME.id)?.services, ['Planos', 'Croquis']);
+
+  editorial.discard(ctx, ACME.id, { field: 'services', value: 'Planos' });
+  assert.ok(lists(ctx, ACME.id), 'falta uno');
+  // El otro se cierra al escribir su ficha: lo nota el siguiente arranque.
+  bases(ctx).write('servicios', 'croquis.md', '# Croquis\n', 'archivos');
+  restart(ctx);
+  assert.equal(lists(ctx, ACME.id), null);
+  assert.deepEqual(editorial.balance(ctx, ACME.id).original?.services, ['Planos', 'Croquis']);
+});
+
+test('un corte entre guardar el original y retirar las listas se termina en el siguiente arranque', () => {
+  const { ctx } = setup(async () => proposal);
+  brand(ctx, ACME, OWN);
+  const { writeTaxonomy } = ctx.workspace;
+  ctx.workspace.writeTaxonomy = () => {
+    throw new Error('corte');
+  };
+  editorial.migrateAll(ctx);
+  assert.deepEqual(lists(ctx, ACME.id), OWN);
+  ctx.workspace.writeTaxonomy = writeTaxonomy;
+  const before = versions(ctx);
+  restart(ctx);
+  assert.equal(lists(ctx, ACME.id), null);
+  assert.deepEqual(versions(ctx), before, 'la estrategia no se vuelve a escribir');
+  assert.deepEqual(editorial.balance(ctx, ACME.id).original, OWN);
+});
+
+test('unas listas que vuelven con un respaldo se retiran otra vez, y lo que traen de nuevo queda en el original', () => {
+  const { ctx } = setup(async () => proposal);
+  brand(ctx, ACME, OWN);
+  editorial.migrateAll(ctx);
+  const written = strategy(ctx);
+  const back = { ...OWN, hooks: [...OWN.hooks, 'Gancho del respaldo'] };
+  saveLists(ctx, ACME.id, back);
+  restart(ctx);
+  assert.equal(strategy(ctx), written);
+  assert.equal(stateOf(editorial.balance(ctx, ACME.id), 'Gancho del respaldo'), 'pendiente');
+  editorial.discard(ctx, ACME.id, { field: 'hooks', value: 'Gancho del respaldo' });
+  assert.equal(lists(ctx, ACME.id), null);
+  editorial.revert(ctx, ACME);
+  assert.deepEqual(lists(ctx, ACME.id), back);
 });
 
 test('la migración no crea rutinas, no mueve publicaciones y no toca lo aprobado, los templates ni los aprendizajes', async () => {

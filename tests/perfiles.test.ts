@@ -1,17 +1,14 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
-import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
-import type { Taxonomy } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
-import { createContext } from '../src/server/wiring.ts';
-import { login, proposal, setup } from './support.ts';
+import { proposal, setup } from './support.ts';
 
 const SQUAI = 'bases/perfiles/squai';
 
@@ -158,30 +155,6 @@ test('una base con la columna avatar en perfiles la pierde al arrancar: la foto 
   store.close();
   const columns = (new DatabaseSync(path).prepare('PRAGMA table_info(profiles)').all() as { name: string }[]).map((column) => column.name);
   assert.deepEqual(columns, ['id', 'name', 'type']);
-});
-
-test('la taxonomía guardada pasa al perfil squai al arrancar, una sola vez', async () => {
-  const { ctx } = setup(async () => proposal);
-  const saved = { pillars: ['Anti-humo'], services: ['One'], funnel: ['TOFU'], ctas: ['Lista de espera'] };
-  // La versión anterior guardaba la taxonomía en la base y no tenía archivo.
-  rmSync(join(ctx.workspace.root, SQUAI, 'taxonomia.json'));
-  ctx.store.setSetting('taxonomy', saved);
-  const { queue: _, ...parts } = ctx;
-
-  const restarted = createContext(parts);
-  const app = createApp(restarted);
-  const headers = { cookie: await login(app) };
-  const status = async () => ((await (await app.request('/api/profiles/squai/taxonomy', { headers })).json()) as Taxonomy);
-  assert.deepEqual((await status()).pillars, ['Anti-humo']);
-  assert.deepEqual((await status()).services, ['One']);
-  assert.ok((await status()).hooks.length > 0);
-  assert.ok(existsSync(join(ctx.workspace.root, SQUAI, 'taxonomia.json')));
-  // Ya migrada, la taxonomía de antes no queda copiada en la base.
-  assert.equal(restarted.store.getSetting('taxonomy', null), null);
-
-  await app.request('/api/profiles/squai/taxonomy', { method: 'PUT', headers, body: JSON.stringify({ ...saved, pillars: ['Nuevo'] }) });
-  createContext(parts);
-  assert.deepEqual((await status()).pillars, ['Nuevo']);
 });
 
 test('productor y revisor reciben del perfil squai las mismas bases, fichas y skills que antes', async () => {

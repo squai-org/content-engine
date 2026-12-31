@@ -125,7 +125,7 @@ Lo que una pieza le pide al lector, o nada. La decide el agente con la skill `ll
 _Avoid_: CTA (salvo la nota de la pieza), palabra de CTA, palabra clave
 
 **Perfil**:
-Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<perfil>/` (bases, fichas de servicio si es empresa, taxonomía, templates con sus tokens, skills de sus templates, research semanal e informes). Squai es el perfil `squai`, de tipo empresa. Cada perfil tiene su planificación (piezas por semana y horarios, y los números del planner y del análisis: máximo de piezas, títulos recientes que no se repiten, rendimiento reciente y días del informe); un perfil nuevo arranca con la planificación inicial. Conserva también las listas de su taxonomía, que solo sugieren en el formulario de piezas y se retiran en #236. Cada agente corre para un perfil y solo lee la carpeta de ese perfil, la de su pieza y lo **General**; el límite lo pone el servidor ([ADR 0007](docs/adr/0007-aislamiento-por-perfil.md)). Una consulta que no dice el perfil se rechaza.
+Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<perfil>/` (bases, fichas de servicio si es empresa, templates con sus tokens, skills de sus templates, research semanal e informes). Squai es el perfil `squai`, de tipo empresa. Cada perfil tiene su planificación (piezas por semana y horarios, y los números del planner y del análisis: máximo de piezas, títulos recientes que no se repiten, rendimiento reciente y días del informe); un perfil nuevo arranca con la planificación inicial. Cada agente corre para un perfil y solo lee la carpeta de ese perfil, la de su pieza y lo **General**; el límite lo pone el servidor ([ADR 0007](docs/adr/0007-aislamiento-por-perfil.md)). Una consulta que no dice el perfil se rechaza.
 _Avoid_: marca (para el perfil), cuenta (eso es un canal), usuario
 
 **General**:
@@ -271,7 +271,7 @@ La forma en que abre una pieza, con las palabras de quien la pensó: por ejemplo
 _Avoid_: hook (en prosa), arquetipo
 
 **Nota editorial**:
-Un dato opcional de una pieza que orienta a quien la produce: pilar, servicio, etapa, llamada a la acción, gancho o situación. Es texto libre: no sale de una lista, no se exige y una pieza sin notas se planea, se produce y se publica igual. Ver [ADR 0012](docs/adr/0012-notas-editoriales-opcionales.md).
+Un dato opcional de una pieza que orienta a quien la produce: pilar, servicio, etapa, llamada a la acción, gancho o situación. Es texto libre: no sale de una lista, no se exige y una pieza sin notas se planea, se produce y se publica igual. Las de una pieza publicada son el histórico con que Analítica agrupa. Ver [ADR 0012](docs/adr/0012-notas-editoriales-opcionales.md).
 _Avoid_: taxonomía, clasificación, etiqueta
 
 **Guion**:
@@ -307,7 +307,7 @@ Los datos oficiales de un servicio del perfil (qué es, para quién, qué incluy
 _Avoid_: ficha técnica, brochure, datos del producto
 
 **Balance editorial**:
-Lo que pasó con cada dato de la taxonomía de un perfil al recuperarlo como contexto: migrado (está en su estrategia, como ejemplo opcional, o en su ficha de servicio), omitido (ya estaba, es de fábrica o la persona lo descartó) o pendiente (sin ficha, ambiguo o en conflicto). Lo pendiente no rige nada hasta que la persona lo resuelve en el chat. Guarda también la taxonomía original y permite revertir. El procedimiento está en `docs/transicion-editorial.md`.
+Lo que pasó con cada dato de las listas editoriales que un perfil tenía antes, al recuperarlo como contexto: migrado (está en su estrategia, como ejemplo opcional, o en su ficha de servicio), omitido (ya estaba, es de fábrica o la persona lo descartó) o pendiente (sin ficha, ambiguo o en conflicto). Lo pendiente no rige nada hasta que la persona lo resuelve en el chat. Guarda también las listas originales, que se retiran cuando no queda nada pendiente, y permite revertir. Ver [ADR 0037](docs/adr/0037-retiro-de-las-listas-editoriales.md). El procedimiento está en `docs/transicion-editorial.md`.
 _Avoid_: informe, reporte de migración
 
 **Cifra sin respaldo**:

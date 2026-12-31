@@ -13,7 +13,6 @@ import {
   isRecompose,
   RECOMPOSE,
   type Slide,
-  type Taxonomy,
   unrequestedSlideChanges,
   localClock,
   performanceOf,
@@ -30,7 +29,6 @@ import { readBackdrop } from '../src/server/media.ts';
 import { buildSlideHtml } from '../src/server/render.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
-import { createContext } from '../src/server/wiring.ts';
 import { ensureInitialFiles } from '../src/server/workspace.ts';
 import { activate, copies, login, PHOTO, proposal, reach, setup, slide } from './support.ts';
 
@@ -693,7 +691,7 @@ test('POST /api/items y el planner aceptan y descartan las mismas piezas', async
   );
 });
 
-test('api: siguiente horario libre y taxonomía', async () => {
+test('api: siguiente horario libre y estado', async () => {
   const { ctx, clock } = setup(async () => proposal);
   activate(ctx);
   const app = createApp(ctx);
@@ -711,56 +709,8 @@ test('api: siguiente horario libre y taxonomía', async () => {
   assert.equal(await next(), '2026-11-17T17:00:00.000Z');
   assert.equal(await next(`&except=${id}`), '2026-11-16T17:00:00.000Z');
 
-  const taxonomy = await app.request('/api/profiles/squai/taxonomy', {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ pillars: [' Anti-humo ', '', 3], services: 'One', funnel: ['TOFU'] }),
-  });
-  const expected = { pillars: ['Anti-humo', '3'], services: [], funnel: ['TOFU'], ctas: [], hooks: [], situations: [] };
-  assert.deepEqual(await taxonomy.json(), expected);
   const status = (await (await app.request('/api/status', { headers })).json()) as AppStatus;
-  assert.deepEqual(await (await app.request('/api/profiles/squai/taxonomy', { headers })).json(), expected);
   assert.equal(status.timezone, 'America/Bogota');
-});
-
-test('api: la taxonomía trae ganchos y situaciones por defecto y se editan', async () => {
-  const { ctx } = setup(async () => proposal);
-  const app = createApp(ctx);
-  const headers = { cookie: await login(app) };
-  const status = async () => ((await (await app.request('/api/profiles/squai/taxonomy', { headers })).json()) as Taxonomy);
-  const seeded = await status();
-  assert.deepEqual(seeded.hooks, [
-    'Situación vivida',
-    'Creencia corregida',
-    'Error común con su corrección',
-    'Antes/después de una instrucción',
-    'Pregunta con respuesta inmediata',
-    'Dato verificable de la ficha',
-  ]);
-  assert.ok(seeded.situations.length > 0);
-  // Una taxonomía de squai guardada antes de que existieran las listas nuevas las recibe al arrancar.
-  writeFileSync(
-    join(ctx.workspace.root, 'bases/perfiles/squai/taxonomia.json'),
-    JSON.stringify({ pillars: ['Anti-humo'], services: [], funnel: [], ctas: [] }),
-  );
-  const { queue: _, ...parts } = ctx;
-  createContext(parts);
-  assert.deepEqual((await status()).hooks, seeded.hooks);
-  assert.deepEqual((await status()).pillars, ['Anti-humo']);
-  const saved = await app.request('/api/profiles/squai/taxonomy', {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ hooks: [' Mito roto ', ''], situations: ['Dueño de pyme'] }),
-  });
-  assert.deepEqual(await saved.json(), {
-    pillars: [],
-    services: [],
-    funnel: [],
-    ctas: [],
-    hooks: ['Mito roto'],
-    situations: ['Dueño de pyme'],
-  });
-  assert.deepEqual((await status()).hooks, ['Mito roto']);
 });
 
 test('gancho y situación: el planner y la creación manual conservan los mismos valores, estén o no en una lista', async () => {

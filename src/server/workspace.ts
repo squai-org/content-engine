@@ -28,7 +28,6 @@ import {
   type FileVersion,
   InputError,
   type Insumos,
-  type ProfileIdentity,
   profileDir,
   isResourceKey,
   PLAIN_VALUE,
@@ -93,17 +92,9 @@ const BRAND_CHARACTERS_FILE = 'personajes.md';
 const COPIED = [BRAND_CHARACTERS_FILE, 'templates', 'skills', 'sistema-de-diseno.md', 'sistema-de-video.md'];
 /** Dónde guardaba el research semanal la versión anterior, reemplazándolo cada semana (ya movido al perfil). */
 const LEGACY_RESEARCH = `${PROFILE}/research-semanal.md`;
-/** La taxonomía de un perfil: pilares, servicios, embudo, llamadas a la acción, ganchos y situaciones. */
-function taxonomyFile(profile: string): string {
+/** Las listas editoriales que un perfil tuvo hasta #236. Solo las lee la migración, que las retira (editorial.ts). */
+export function taxonomyFile(profile: string): string {
   return `${profileDir(profile)}/taxonomia.json`;
-}
-/** Lo que tiene un perfil que no guardó su taxonomía: nada. Squai guarda la suya al arrancar (wiring.ts). */
-const EMPTY_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
-
-/** Solo las listas que la taxonomía tiene hoy: un archivo de antes puede traer otras. Una persona no tiene servicios. */
-function forProfile(profile: ProfileIdentity, taxonomy: Taxonomy): Taxonomy {
-  const { pillars, services, funnel, ctas, hooks, situations } = taxonomy;
-  return { pillars, services: profile.type === 'persona' ? [] : services, funnel, ctas, hooks, situations };
 }
 
 /** Dónde vive cada tipo de archivo; los de perfil (bases, fichas, research, informes, templates) en la carpeta de `profile`. */
@@ -1137,10 +1128,6 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     };
   }
 
-  function readTaxonomy(id: string): Taxonomy {
-    return { ...EMPTY_TAXONOMY, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(id)), {}) };
-  }
-
   /** Hasta #245 el informe semanal era solo el de squai y vivía en la raíz: pasa a su carpeta con su historial. */
   for (const file of filesUnder(root, 'informes')) moveVersioned(root, file, `${PROFILE}/${file}`);
   for (const dir of ['informes', `${VERSIONS_DIR}/informes`]) removeEmpty(join(root, dir));
@@ -1198,19 +1185,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return existsSync(dir) ? readdirSync(dir).sort() : [];
     },
 
-    /** La taxonomía del perfil: lo que no guardó queda vacío. */
-    taxonomy(profile: ProfileIdentity): Taxonomy {
-      return forProfile(profile, readTaxonomy(profile.id));
-    },
-
-    /** La taxonomía tal como la guardó el perfil, sin completar lo que le falta; null si no guardó ninguna. */
-    storedTaxonomy(profile: string): Partial<Taxonomy> | null {
-      return readJson<Partial<Taxonomy> | null>(join(root, taxonomyFile(profile)), null);
-    },
-
     /**
-     * La taxonomía guardada y los valores que confirmó una persona al editarla, según su historial. Un archivo que no se
-     * puede leer falla en vez de contar como vacío.
+     * Las listas de antes de un perfil y los valores que confirmó una persona al editarlas, según su historial. Un archivo
+     * que no se puede leer falla en vez de contar como vacío.
      */
     taxonomySource(profile: string): { stored: Partial<Taxonomy> | null; confirmed: Partial<Taxonomy>[] } {
       const file = taxonomyFile(profile);
@@ -1223,11 +1200,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       };
     },
 
-    /** Guarda la taxonomía del perfil con versión y devuelve lo que quedó guardado. */
-    setTaxonomy(taxonomy: Taxonomy, origin: VersionOrigin, profile: ProfileIdentity): Taxonomy {
-      const saved = forProfile(profile, taxonomy);
-      writeVersioned(root, taxonomyFile(profile.id), `${JSON.stringify(saved, null, 2)}\n`, origin, versioning);
-      return saved;
+    /** Retira las listas de antes de un perfil (`null`) o las devuelve a su archivo. Su historial se conserva. */
+    writeTaxonomy(profile: string, taxonomy: Partial<Taxonomy> | null): void {
+      writeVersioned(root, taxonomyFile(profile), taxonomy && `${JSON.stringify(taxonomy, null, 2)}\n`, 'migracion', versioning);
     },
   };
 }

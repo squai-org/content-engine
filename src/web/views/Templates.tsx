@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BRAND_IN_CHAT, isBrandFile } from '../../server/domain.ts';
-import { api, FORMAT_LABEL, inProfile, type Format, type TemplatePreview } from '../api.ts';
+import { api, FORMAT_LABEL, inProfile, SQUAI, type Format, type TemplatePreview } from '../api.ts';
+import { Selector } from '../components/Selector.tsx';
 import { Frame, Icon, Segmented } from '../ui.tsx';
 import { useFiles } from './Files.tsx';
 import { History } from './History.tsx';
@@ -10,7 +11,6 @@ type Props = {
   profile?: string;
   /** El selector de perfil, en la barra. */
   profilePicker?: React.ReactNode;
-  services: string[];
 };
 /** Las plantillas de video que dejó el motor anterior: se conservan para consultarlas, ninguna pieza se produce con ellas. */
 const RETIRED = 'Plantilla del motor de video anterior: ya no produce piezas. Los videos se componen con las skills y la marca del perfil. Se conserva para consultarla o borrarla.';
@@ -95,10 +95,12 @@ function Card({ name, profile, service, onOpen }: { name: string; profile?: stri
   );
 }
 
-export function Templates({ profile, profilePicker, services }: Props) {
+export function Templates({ profile, profilePicker }: Props) {
   const files = useFiles('templates', profile);
   const [mode, setMode] = useState<Mode>('vista');
-  const [service, setService] = useState(services[0] ?? '');
+  /** Los servicios del perfil: una plantilla que lleva el nombre de uno se muestra con el elegido. */
+  const [services, setServices] = useState<string[]>([]);
+  const [service, setService] = useState('');
   const stage = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(520);
   const [history, setHistory] = useState(false);
@@ -107,6 +109,18 @@ export function Templates({ profile, profilePicker, services }: Props) {
   useEffect(() => {
     loadList();
   }, [loadList]);
+
+  useEffect(() => {
+    let live = true;
+    api<string[]>(`/profiles/${profile ?? SQUAI.id}/services`).then((found) => {
+      if (!live) return;
+      setServices(found);
+      setService(found[0] ?? '');
+    }, () => {});
+    return () => {
+      live = false;
+    };
+  }, [profile]);
 
   const measure = useCallback(() => {
     if (stage.current) setFit(Math.max(240, Math.min(640, stage.current.clientHeight - 110)));
@@ -125,11 +139,7 @@ export function Templates({ profile, profilePicker, services }: Props) {
   const others = files.names.filter((name) => !name.endsWith('.html'));
   const motion = preview?.engine === 'hyperframes';
   const picker = services.length > 0 && (
-    <Segmented
-      value={service}
-      options={services.map((entry) => ({ value: entry, label: entry }))}
-      onChange={setService}
-    />
+    <Selector label="Servicio" value={service} options={services.map((entry) => ({ value: entry, label: entry }))} onChange={setService} />
   );
 
   if (!files.current) {

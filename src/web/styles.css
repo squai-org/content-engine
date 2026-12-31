@@ -1107,35 +1107,13 @@ button.destructive:focus-visible {
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
 
-.stepper {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--fill);
-}
-
-.stepper button {
-  width: 30px;
-  height: 28px;
-  padding: 0;
-  font-size: 17px;
-}
-
-.stepper b {
-  min-width: 30px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.taxonomy {
+.results {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 14px;
 }
 
-.taxonomy-card {
+.result-card {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1145,28 +1123,23 @@ button.destructive:focus-visible {
   background: var(--glass);
 }
 
-.taxonomy-head {
+.result-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-size: 15px;
 }
 
-.taxonomy-card .muted {
+.result-card .muted {
   font-size: 13px;
   margin-bottom: 8px;
 }
 
-.tokens,
-.slots {
+.tokens {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-
-.slots {
-  margin-top: 8px;
 }
 
 .tokens input {

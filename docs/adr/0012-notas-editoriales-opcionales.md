@@ -2,6 +2,8 @@
 
 Estado: aceptado (2026-12-27)
 
+El ADR [0037](0037-retiro-de-las-listas-editoriales.md) retira las listas, que aquí todavía sugerían en el formulario, y deja las columnas como están.
+
 ## Contexto
 
 Cada perfil tenía seis listas cerradas y una pieza llevaba un valor de cada una. El planner las recibía en su encargo y su esquema exigía las seis claves; un gancho que no estaba en la lista se descartaba. Un perfil sin listas producía piezas con claves vacías, y una idea buena se torcía para caber en una casilla ([#235](https://github.com/squai-org/content-engine/issues/235)).

@@ -1,13 +1,14 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { BRAND_IN_CHAT, isBrandFile } from '../../server/domain.ts';
-import { ApiError, api, inProfile, type Profile, type ProfileType, type Taxonomy } from '../api.ts';
+import { ApiError, api, inProfile, type Profile, type ProfileType } from '../api.ts';
 import { Icon, Modal, Segmented } from '../ui.tsx';
 import { Channels } from './Channels.tsx';
 import { History } from './History.tsx';
 import { Learnings } from './Learnings.tsx';
-import { ProfileTaxonomy } from './ProfileTaxonomy.tsx';
 import { Templates } from './Templates.tsx';
+import { Planificacion } from '../components/Planificacion.tsx';
 import { Recursos } from '../components/Recursos.tsx';
+import { Eleccion, Selector } from '../components/Selector.tsx';
 
 type Props = {
   /** El perfil abierto; sin él se ven las tarjetas. */
@@ -15,14 +16,14 @@ type Props = {
   onOpen: (profile?: string) => void;
   timezone: string;
   onOpenItem: (itemId: string) => void;
-  /** Al guardar la taxonomía o la planificación de un perfil. */
-  onTaxonomySaved?: () => void;
+  /** Al guardar la planificación de un perfil. */
+  onPlanningSaved?: () => void;
   /** Al conectar o desconectar un canal (el Instagram de squai es el que publica y da la analítica). */
   onChannelsChanged?: () => void;
   /** De vuelta de conectar una cuenta: el perfil que la conectó (se abre en Canales) y el error, si lo hubo. */
   returned?: { profile: string; notice: string };
 };
-type Tab = 'ficha' | 'estrategia' | 'canales' | 'taxonomia' | 'templates' | 'recursos' | 'aprendizajes';
+type Tab = 'ficha' | 'estrategia' | 'canales' | 'planificacion' | 'templates' | 'recursos' | 'aprendizajes';
 
 const TYPE_LABEL: Record<ProfileType, string> = { empresa: 'Empresa', persona: 'Persona' };
 
@@ -156,18 +157,15 @@ function Wizard({ profiles, onClose, onCreated }: { profiles: Profile[]; onClose
               onChange={setType}
             />
           </div>
-          <label className="field">
-            <span>Copiar configuración de</span>
-            <select value={copyFrom} onChange={(event) => setCopyFrom(event.target.value)}>
-              <option value="">Nada: empezar con los archivos mínimos</option>
-              {profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name}: templates, sistema de diseño y skills
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="muted">Lo copiado queda independiente: editarlo no cambia el perfil original.</p>
+          <Eleccion label="Copiar configuración de">
+            <Selector
+              label="Copiar configuración de"
+              value={copyFrom}
+              options={[{ value: '', label: 'Ninguno' }, ...profiles.map(({ id, name }) => ({ value: id, label: name }))]}
+              onChange={setCopyFrom}
+            />
+          </Eleccion>
+          <p className="muted">Copia sus templates, su sistema de diseño y sus skills. Editar la copia no cambia el perfil original.</p>
           {error && <span className="error-text">{error}</span>}
         </div>
         <footer className="sheet-foot">
@@ -182,18 +180,16 @@ function Wizard({ profiles, onClose, onCreated }: { profiles: Profile[]; onClose
 }
 
 /**
- * Perfiles: una tarjeta por perfil y la página de cada uno con su ficha, estrategia, canales, taxonomía,
+ * Perfiles: una tarjeta por perfil y la página de cada uno con su ficha, estrategia, canales, planificación,
  * templates y aprendizajes.
  */
-export function Profiles({ open, onOpen, timezone, onOpenItem, onTaxonomySaved, onChannelsChanged, returned }: Props) {
+export function Profiles({ open, onOpen, timezone, onOpenItem, onPlanningSaved, onChannelsChanged, returned }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   // La tarjeta y la página muestran el estado al día del perfil abierto (activo, foto).
   const current = profiles.find((profile) => profile.id === open);
   const [tab, setTab] = useState<Tab>(returned ? 'canales' : 'ficha');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
-  /** Los servicios de la taxonomía del perfil abierto: los templates de muestra se hacen con ellos. */
-  const [services, setServices] = useState<string[]>([]);
 
   const load = useCallback(() => {
     api<Profile[]>('/profiles')
@@ -202,15 +198,6 @@ export function Profiles({ open, onOpen, timezone, onOpenItem, onTaxonomySaved, 
   }, []);
 
   useEffect(load, [load]);
-
-  const loadServices = useCallback(() => {
-    if (!current) return;
-    api<Taxonomy>(`/profiles/${current.id}/taxonomy`)
-      .then((profileTaxonomy) => setServices(current.type === 'empresa' ? profileTaxonomy.services : []))
-      .catch(() => setServices([]));
-  }, [current]);
-
-  useEffect(loadServices, [loadServices]);
 
   const missing = open !== undefined && profiles.length > 0 && !current;
 
@@ -230,7 +217,7 @@ export function Profiles({ open, onOpen, timezone, onOpenItem, onTaxonomySaved, 
               { value: 'ficha', label: 'Ficha' },
               { value: 'estrategia', label: 'Estrategia' },
               { value: 'canales', label: 'Canales' },
-              { value: 'taxonomia', label: 'Taxonomía' },
+              { value: 'planificacion', label: 'Planificación' },
               { value: 'templates', label: 'Templates' },
               { value: 'recursos', label: 'Recursos' },
               { value: 'aprendizajes', label: 'Aprendizajes' },
@@ -253,24 +240,14 @@ export function Profiles({ open, onOpen, timezone, onOpenItem, onTaxonomySaved, 
             }}
           />
         )}
-        {tab === 'taxonomia' && (
-          <ProfileTaxonomy
-            key={current.id}
-            profile={current}
-            timezone={timezone}
-            onSaved={() => {
-              loadServices();
-              onTaxonomySaved?.();
-            }}
-          />
+        {tab === 'planificacion' && (
+          <div className="scroll">
+            <Planificacion key={current.id} profile={current} timezone={timezone} onSaved={onPlanningSaved} />
+          </div>
         )}
         {tab === 'recursos' && <Recursos key={current.id} path={`/profiles/${current.id}/resources`} owner={current.name} />}
         {tab === 'templates' && (
-          <Templates
-            key={current.id}
-            profile={current.id}
-            services={services}
-          />
+          <Templates key={current.id} profile={current.id} />
         )}
         {tab === 'aprendizajes' && <Learnings key={current.id} onOpen={onOpenItem} profile={current.id} />}
       </section>

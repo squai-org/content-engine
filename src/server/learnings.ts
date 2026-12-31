@@ -63,12 +63,16 @@ const sameService = (one: string, other: string) => one === other || (serviceShe
 
 const sameScope = (one: LearningScope, other: LearningScope) => one.kind === other.kind && (one.kind === 'servicio' ? sameService(one.value, other.value) : one.value === other.value);
 
-/** Los servicios de los que puede aprender un perfil: los que nombran sus piezas, los que tienen ficha y los de su lista anterior. */
+/** Los servicios de un perfil: los que tienen ficha, con el nombre que le da su título, y los que nombran sus piezas y sus aprendizajes aprobados. */
 export function servicesOf({ store, workspace }: Pick<Context, 'store' | 'workspace'>, profile: ProfileIdentity): string[] {
+  const sheets = workspace.profile(profile.id).serviceSheets().map(({ name, text }) => {
+    const title = /^#\s+(.+)$/m.exec(text)?.[1].trim() ?? '';
+    return serviceSheetName(title) === name ? title : name.replace(/\.md$/, '');
+  });
   const named = [
-    ...workspace.taxonomy(profile).services,
+    ...sheets,
     ...store.listItems().flatMap(({ profile_id, service }) => (profile_id === profile.id && service ? [service] : [])),
-    ...workspace.files(profile.id).list('servicios').map((name) => name.replace(/\.md$/, '')),
+    ...store.listLearnings('aprobado').flatMap(({ profile_id, scope }) => (profile_id === profile.id && scope.kind === 'servicio' ? [scope.value] : [])),
   ];
   return named.filter((name, index) => named.findIndex((other) => sameService(name, other)) === index).sort((a, b) => a.localeCompare(b, 'es'));
 }
