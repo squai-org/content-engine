@@ -22,8 +22,8 @@ export type NetworkClient = {
   configured(company?: boolean): boolean;
   /** Qué configurar para que el servidor pueda conectar cuentas de la red: lo que se muestra mientras no lo esté. */
   setup: string;
-  /** Qué puede hacer la app con una cuenta y los permisos de la red que necesita cada cosa. */
-  grants?: { name: string; needs: string[] }[];
+  /** Qué puede hacer la app con una cuenta y los permisos de la red que necesita cada cosa. `company`: la de un perfil de empresa. */
+  grants?(company?: boolean): { name: string; needs: string[] }[];
   /** A dónde vuelve la red después de autorizar. */
   redirectUri(): string;
   /** URL de la red para conectar una cuenta. Falla si el servidor no tiene la app de la red. */

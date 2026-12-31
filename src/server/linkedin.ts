@@ -20,6 +20,16 @@ const SCOPE = 'openid profile w_member_social r_member_postAnalytics';
 const COMPANY_SCOPE = 'r_basicprofile rw_organization_admin w_organization_social r_organization_social';
 /** La versión de la API de LinkedIn: cada una dura al menos un año desde su mes. Revisar antes de 2027-11. */
 const VERSION = '202611';
+/** Qué puede hacer la app con la cuenta, según sea un perfil personal o una página. Sin lo primero no sirve de canal. */
+const grants = (company = false) => {
+  const publish = company ? 'w_organization_social' : 'w_member_social';
+  const metrics = company ? ['r_organization_social', 'rw_organization_admin'] : ['r_member_postAnalytics'];
+  return [
+    { name: 'publicar piezas', needs: [publish] },
+    { name: 'leer métricas', needs: metrics },
+    { name: 'escribir el primer comentario', needs: [publish] },
+  ];
+};
 const isPage = (channel: Pick<Channel, 'accountId'>) => channel.accountId.startsWith('urn:li:organization:');
 class MissingPost extends Error {}
 class InaccessiblePost extends MissingPost {}
@@ -248,6 +258,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
 
   return {
     configured,
+    grants,
     setup: SETUP,
     redirectUri: callbackUrl,
 
@@ -279,6 +290,18 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       const token = String(exchange.body.access_token ?? '');
       if (!token) throw new Error('LinkedIn no entregó un token.');
       const expiresIn = Number(exchange.body.expires_in ?? 0);
+      // LinkedIn los entrega separados por espacios o por comas.
+      const scopes = String(exchange.body.scope ?? '').split(/[\s,]+/).filter(Boolean);
+      const [publishing] = grants(company);
+      if (scopes.length && !publishing.needs.every((scope) => scopes.includes(scope))) {
+        throw new Error(`LinkedIn no dio permiso para ${publishing.name}. Vuelve a conectar y acepta todos los permisos.`);
+      }
+      const access = {
+        token,
+        // El reloj del servidor manda: el token vence `expires_in` segundos después de entregarse.
+        expiresAt: expiresIn > 0 ? now().getTime() + expiresIn * 1000 : null,
+        ...(scopes.length && { scopes }),
+      };
       const headers = { Authorization: `Bearer ${token}` };
       if (company) {
         // Community Management permite identificar al administrador para la cuota sin pedir OpenID.
@@ -300,12 +323,14 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
           if (entries.length < 100 || (organization && pages.length)) break;
         }
         if (!pages.length) throw new InputError('Se requiere un superadministrador de la página de LinkedIn.');
-        if (pages.length > 1) throw new InputError('Administras varias páginas. Indica el ID de la página al conectar.');
-        const id = pages[0].split(':').pop();
-        const { body } = await call(`${API_URL}/rest/organizations/${id}`, { headers: restHeaders(admin) });
+        const accounts: Account[] = [];
+        for (const page of pages) {
+          const id = page.split(':').pop();
+          const { body } = await call(`${API_URL}/rest/organizations/${id}`, { headers: restHeaders(admin) });
+          accounts.push({ accountId: page, username: String(body.localizedName ?? page), avatar: '', ...access });
+        }
         store.setSetting(memberKey(token), member.id);
-        return [{ accountId: pages[0], username: String(body.localizedName ?? pages[0]), avatar: '', token,
-          expiresAt: expiresIn > 0 ? now().getTime() + expiresIn * 1000 : null }];
+        return accounts;
       }
       const { body: member } = await call(`${API_URL}/v2/userinfo`, { headers });
       if (!member.sub) throw new Error('LinkedIn no entregó la cuenta conectada.');
@@ -313,9 +338,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
         accountId: String(member.sub),
         username: String(member.name ?? ''),
         avatar: String(member.picture ?? ''),
-        token,
-        // El reloj del servidor manda: el token vence `expires_in` segundos después de entregarse.
-        expiresAt: expiresIn > 0 ? now().getTime() + expiresIn * 1000 : null,
+        ...access,
       }];
     },
 

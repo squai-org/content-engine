@@ -2374,6 +2374,8 @@ export type ConnectionCard = {
   account: { id: string; name: string; expiresAt: number | null } | null;
   /** Las cuentas autorizadas entre las que la persona confirma una. `held`: lo aprobado para otra cuenta, que en esta no sale sin confirmarlo. */
   choices: { id: string; name: string; outgoing: number; held: number }[];
+  /** Qué clase de cuenta se conecta, si la red distingue entre perfiles y páginas; vacío si no. */
+  holder: string;
   /** Qué permitió la persona en la cuenta por confirmar o, si no hay, en la del canal; `granted` es null si la red no lo informó. */
   grants: { name: string; granted: boolean | null }[];
   /** Publicaciones de piezas aprobadas que van a salir en la cuenta del canal. */

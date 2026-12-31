@@ -11,6 +11,8 @@ import { approvedFor, STALE_MS } from './lifecycle.ts';
 /** Cuánto tiene la persona para volver de la red. */
 export const STATE_SECONDS = 600;
 export const REJECTED = 'La autorización no es válida o expiró. Intenta de nuevo.';
+/** Con qué `error` vuelve la red cuando la persona cancela: Instagram el primero, LinkedIn los otros. */
+const CANCELLED = ['access_denied', 'user_cancelled_login', 'user_cancelled_authorize'];
 
 type Origin = Pick<Connection, 'profile_id' | 'conversation_id' | 'message_id'>;
 
@@ -24,6 +26,7 @@ export function card(ctx: Context, { id, profile_id, network, pending, error }: 
   const channel = ctx.store.getChannel(profile_id, network);
   const connected = !!channel && isConnected(channel, ctx.now());
   const client = ctx.networks[network];
+  const company = ctx.store.getProfile(profile_id)?.type === 'empresa';
   const waiting = ctx.store.outgoingPublications(profile_id, network, new Date(ctx.now().getTime() - STALE_MS).toISOString());
   const outgoing = (account: string) => waiting.filter((publication) => approvedFor(publication, account)).length;
   // Una cuenta sin acceso no permite nada, aunque se sepa qué permitía.
@@ -38,9 +41,11 @@ export function card(ctx: Context, { id, profile_id, network, pending, error }: 
     choices: (pending ?? []).map(({ accountId, username }) => ({
       id: accountId, name: accountName({ network, username }), outgoing: outgoing(accountId), held: waiting.length - outgoing(accountId),
     })),
-    grants: (client.grants ?? []).map(({ name, needs }) => ({ name, granted: scopes ? needs.every((scope) => scopes.includes(scope)) : null })),
+    // En LinkedIn una persona conecta su perfil y una empresa, una de sus páginas.
+    holder: network !== 'linkedin' ? '' : company ? 'Página de empresa' : 'Perfil personal',
+    grants: (client.grants?.(company) ?? []).map(({ name, needs }) => ({ name, granted: scopes ? needs.every((scope) => scopes.includes(scope)) : null })),
     outgoing: channel ? outgoing(channel.accountId) : 0,
-    setup: client.configured(ctx.store.getProfile(profile_id)?.type === 'empresa') ? '' : client.setup,
+    setup: client.configured(company) ? '' : client.setup,
     error,
   };
 }
@@ -89,7 +94,7 @@ export async function arrive(ctx: Context, { id, profile_id, network, state, sta
   const label = NETWORK_LABEL[network];
   if (!trusted || state_until <= ctx.now().getTime()) return connections.settle(id, { error: REJECTED });
   if (!connections.spend(state as string)) return;
-  if (error === 'access_denied') return connections.settle(id, { error: `Se canceló la autorización en ${label}.` });
+  if (error && CANCELLED.includes(error)) return connections.settle(id, { error: `Se canceló la autorización en ${label}.` });
   try {
     if (!code) throw new Error(`${label} no completó la autorización${description || error ? `: ${description || error}` : '.'}`);
     connections.settle(id, { pending: await channels.authorize(ctx, profile_id, network, code) });

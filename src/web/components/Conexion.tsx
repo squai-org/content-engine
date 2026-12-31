@@ -18,11 +18,12 @@ const list = (names: string[]) => new Intl.ListFormat('es').format(names);
 const day = (time: number) => new Date(time).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' });
 const pieces = (count: number, one: string, many: string) => (count === 1 ? `1 publicación pendiente ${one}` : `${count} publicaciones pendientes ${many}`);
 
-/** Qué permite la cuenta. Sin acceso, qué se va a pedir. */
-function permissions({ grants, status }: Connection): string[] {
+/** Qué clase de cuenta es y qué permite. Sin acceso, qué se va a pedir. */
+function permissions({ grants, status, holder }: Connection): string[] {
   const names = (value: boolean | null) => grants.filter(({ granted }) => granted === value).map(({ name }) => name);
   const [allowed, denied, unknown] = [names(true), names(false), names(null)];
   return [
+    ...(holder ? [`${holder}.`] : []),
     ...(allowed.length ? [`Permite ${list(allowed)}.`] : []),
     ...(denied.length ? [`Sin permiso para ${list(denied)}.`] : []),
     ...(unknown.length ? [status === 'conectada' || status === 'por-confirmar' ? 'No se conocen los permisos de esta cuenta.' : `Se piden permisos para ${list(unknown)}.`] : []),

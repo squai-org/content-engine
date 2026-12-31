@@ -137,7 +137,7 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_contexto_de_plantilla: () => prepares('el contexto de una plantilla'),
   proponer_especialista: ({ nombre }) => prepares(text(nombre) ? `el alta del especialista ${quote(nombre)}` : 'el alta de un especialista'),
   proponer_alta_perfil: ({ nombre }) => prepares(`el alta de ${text(nombre) ? quote(nombre) : 'un perfil'}`),
-  mostrar_conexion: () => acts('Revisando', 'Mostró', 'la conexión con Instagram'),
+  mostrar_conexion: ({ red }) => acts('Revisando', 'Mostró', `la conexión con ${red === 'linkedin' ? 'LinkedIn' : 'Instagram'}`),
   proponer_version: ({ pieza }, title) => prepares(`volver a otra versión del texto de ${title(pieza)}`),
   proponer_version_visual: ({ pieza }, title) => prepares(`volver a otra versión de ${title(pieza)}`),
   // Las del CLI que tiene quien recibe un encargo.
