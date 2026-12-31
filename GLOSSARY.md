@@ -326,6 +326,10 @@ _Avoid_: métricas (para el cálculo completo), performance, KPIs
 La ventana con las cifras que dan las redes de lo publicado en los últimos 30 días, de todos los perfiles o de uno. De todos, solo los totales en una tabla; de uno, también sus publicaciones. Cada red va aparte y con el nombre que ella da a cada cifra. El alcance no se suma: va en cada publicación. Lo que la red no entregó dice «Sin dato». Se abre al pie del menú, junto a Ajustes.
 _Avoid_: tablero, dashboard, métricas (para la ventana), rendimiento reciente (es el cálculo de los informes)
 
+**Resultados de la pieza**:
+Las cifras acumuladas de cada publicación de una pieza, debajo de ella, una cuenta a la vez y con los nombres de su red. Se leen al abrirla, aunque la pieza sea de hace meses o haya salido en la cuenta de otro perfil, y se guarda la última lectura. Ver [ADR 0346](docs/adr/0346-resultados-en-la-pieza.md).
+_Avoid_: analítica (es la ventana de todas las cuentas), métricas, estadísticas
+
 **Ficha del perfil**:
 Quién es un perfil: su voz propia, sus temas, sus credenciales reales y lo que nunca dice. Es `ficha.md` en la carpeta del perfil y nace con él, junto a los demás archivos mínimos (voz y tono, ICP, research, sistemas de diseño y de video y personajes de marca); la estrategia es opcional. Al crear un perfil se puede copiar de otro su configuración visual (templates con sus tokens, sistemas de diseño y de video, personajes de marca y skills de sus templates): cada copia es independiente y su historial empieza con la versión del original de la que salió.
 _Avoid_: biografía, perfil (para el archivo)

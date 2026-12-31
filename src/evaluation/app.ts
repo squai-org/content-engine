@@ -125,6 +125,7 @@ const closedNetwork: NetworkClient = {
   publish: refuse,
   find: refuse,
   insights: refuse,
+  measure: refuse,
 };
 
 /** El documento con los criterios de la evaluación. Quien produce la pieza no lo puede leer. */

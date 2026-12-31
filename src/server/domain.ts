@@ -1051,6 +1051,18 @@ export type AccountResults = {
   unanswered: boolean;
 };
 
+/** Lo que devuelve GET …/publications/:profile/:network/results: lo acumulado de una publicación de una pieza. */
+export type PublicationResults = {
+  /** Null mientras la red no haya dado ninguna cifra. */
+  metrics: MetricCounts | null;
+  readAt: number | null;
+  /**
+   * Por qué no son de ahora, si es que hay: la red no contestó, la cuenta en que salió no está conectada, o la red ya no
+   * muestra la publicación.
+   */
+  trouble: 'red' | 'cuenta' | 'retirada' | null;
+};
+
 /** Las listas editoriales que cada perfil tuvo hasta #236. Solo las conoce la migración que las retira (editorial.ts). */
 export type Taxonomy = {
   pillars: string[];
@@ -1323,6 +1335,8 @@ export type Publication = {
   withdrawn: boolean;
   /** La cuenta para la que se aprobó; null si no había ninguna conectada o se aprobó antes de guardarla. */
   approved_account: string | null;
+  /** La cuenta en que salió; null si todavía no sale o salió en Instagram antes de guardarla. */
+  published_account: string | null;
   created_at: string;
   updated_at: string;
 };
