@@ -13,7 +13,9 @@ import { consultResults } from './coordinator-results.ts';
 import { type Assignment, FORMATS, InputError, isNetwork, type Message, NETWORKS, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
 import { LEARNING_TOOLS } from './learning-tools.ts';
 import { checkLinks, type Page, sentLink } from './links.ts';
-import { readSentSkill } from './skill-install.ts';
+import { downloadSkill, readSentSkill } from './skill-install.ts';
+import { installedAt, requireInstalled } from './installed-skills.ts';
+import { SKILL_ACTIONS } from './skill-changes.ts';
 import { VERSIONS } from './final-video.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
 import { PLACES, prepareFile, TEXT_MODES } from './final-file-preparation.ts';
@@ -244,21 +246,45 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   {
     name: 'proponer_instalar_skill',
     description:
-      'Prepara la instalación de una skill que la persona envió, como SKILL.md, .zip o enlace (también el de una carpeta de GitHub), y le muestra qué trae y de dónde viene para que la confirme. No la instala. Si no se puede, devuelve el motivo.',
+      'Prepara la instalación de una skill que la persona envió, como SKILL.md, .zip o enlace (también el de una carpeta de GitHub), y le muestra qué trae y de dónde viene para que la confirme. Si ya hay una instalada con ese nombre, prepara su actualización y le muestra qué cambia. No la instala. Si no se puede, devuelve el motivo.',
     inputSchema: {
       type: 'object',
       properties: {
         adjunto: { ...string, description: 'El id del archivo adjunto en este hilo; vacío si es un enlace escrito.' },
         enlace: { ...string, description: 'El enlace que la persona envió en este hilo; vacío si es un adjunto.' },
+        actualizar: { ...string, description: 'El nombre de una skill instalada desde un enlace, para bajarla otra vez de ahí. Los otros dos van vacíos.' },
       },
-      required: ['adjunto', 'enlace'],
+      required: ['adjunto', 'enlace', 'actualizar'],
       additionalProperties: false,
     },
-    async run(turn, { adjunto, enlace }) {
+    async run(turn, { adjunto, enlace, actualizar }) {
       const { run: { ctx, signal }, profile, message: { conversation_id } } = turn;
-      const found = await readSentSkill(ctx, { profile, conversation_id, attachment: adjunto, link: enlace, signal });
-      return proposed(turn, 'skill', found);
+      const known = typeof actualizar === 'string' && actualizar.trim() ? requireInstalled(ctx, profile, actualizar) : null;
+      if (known && (adjunto || enlace)) throw new InputError('Indica el paquete que envió la persona o la skill que se baja otra vez, uno de los dos.');
+      const origin = known?.versions.at(-1)?.origin ?? '';
+      if (known && !/^https?:/.test(origin)) throw new InputError(`«${known.name}» se instaló desde un ${origin}: la nueva versión la tiene que enviar la persona.`);
+      const found = known ? await downloadSkill(ctx, origin, signal) : await readSentSkill(ctx, { profile, conversation_id, attachment: adjunto, link: enlace, signal });
+      const { name } = found.paquete;
+      if (known && known.name !== name) throw new InputError(`Ese enlace ahora trae otra skill, «${name}».`, 409);
+      return installedAt(ctx, profile, name)
+        ? proposed(turn, 'cambio-de-skill', { skill: name, accion: 'actualizar', recibido: found })
+        : proposed(turn, 'skill', found);
     },
+  },
+  {
+    name: 'proponer_estado_de_skill',
+    description: 'Prepara activar o desactivar una skill instalada desde el chat, o volver a una de sus versiones, y le muestra a la persona qué cambia para que lo confirme. No la cambia. Sus versiones llegan al abrirla con `abrir`; una desactivada se encuentra con `buscar`.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        skill: { ...string, description: 'El nombre de la skill o su id.' },
+        accion: { ...string, enum: [...SKILL_ACTIONS], description: 'Qué pidió la persona. `restaurar` vuelve a una versión guardada.' },
+        version: { type: 'integer', minimum: 0, description: 'El número de la versión a la que vuelve; 0 para la anterior distinta o, al activar, la última que se usó.' },
+      },
+      required: ['skill', 'accion', 'version'],
+      additionalProperties: false,
+    },
+    run: (turn, args) => proposed(turn, 'cambio-de-skill', { ...args, recibido: undefined }),
   },
   {
     name: 'crear_piezas',

@@ -5,7 +5,7 @@ import type { Config } from './config.ts';
 import * as credentials from './credentials.ts';
 import type { Store } from './db.ts';
 import { type Account, type Channel, type MediaInsight, InputError, isVideoFormat, MAX_SLIDES } from './domain.ts';
-import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
+import { ChannelDisconnected, type Found, type NetworkClient, NoAnswer, type PublishRequest, type Published, type Sent, since } from './networks.ts';
 import { mp4Seconds } from './mp4.ts';
 import { imagesPdf } from './pdf.ts';
 
@@ -33,9 +33,14 @@ const grants = (company = false) => {
 const isPage = (channel: Pick<Channel, 'accountId'>) => channel.accountId.startsWith('urn:li:organization:');
 class MissingPost extends Error {}
 class InaccessiblePost extends MissingPost {}
+/** La cuenta no dio permiso para esa consulta. */
+class Forbidden extends Error {}
 const appId = (company = false) => company ? 'linkedin-empresa' : 'linkedin';
 /** El video que acepta LinkedIn: un MP4 de 3 s a 30 min. */
 export const VIDEO_SECONDS = { min: 3, max: 30 * 60 };
+const permalinkOf = (id: string) => `https://www.linkedin.com/feed/update/${id}/`;
+/** El texto de una publicación sin las barras con que LinkedIn escapa sus signos. */
+const plain = (text: unknown) => String(text ?? '').replaceAll('\\', '').trim();
 const POLL_MS = 5000;
 const MAX_POLLS = 60;
 /** Los límites de un documento en LinkedIn. */
@@ -76,15 +81,19 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
 
   /**
    * El único cliente HTTP de LinkedIn: un error llega como `LinkedIn: <mensaje>`. Un 401 es un token vencido o
-   * revocado: el canal se desconectó.
+   * revocado: el canal se desconectó. Sin respuesta, o con un fallo de su lado, es un `NoAnswer`.
    */
   async function call(url: string, init: RequestInit): Promise<{ body: Payload; headers: Headers }> {
-    const response = await request(url, init);
+    const response = await request(url, init).catch((cause: Error) => {
+      throw new NoAnswer('LinkedIn no respondió.', { cause });
+    });
     const body = (await response.json().catch(() => ({}))) as Payload;
     if (!response.ok) {
       const text = String(body.message ?? body.error_description ?? body.error ?? `HTTP ${response.status}`);
       if (response.status === 401) throw new ChannelDisconnected(`LinkedIn: ${text}`);
+      if (response.status === 403) throw new Forbidden(`LinkedIn: ${text}`);
       if (response.status === 404) throw new InaccessiblePost(`LinkedIn: ${text}`);
+      if (response.status >= 500) throw new NoAnswer(`LinkedIn: ${text}`);
       throw new Error(`LinkedIn: ${text}`);
     }
     return { body, headers: response.headers };
@@ -228,9 +237,12 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     return available(channel, 'documents', String(target.document), 'el documento');
   }
 
-  async function publish(channel: Channel, publication: PublishRequest): Promise<Published> {
-    const author = isPage(channel) ? channel.accountId : `urn:li:person:${channel.accountId}`;
+  const authorOf = (channel: Channel) => (isPage(channel) ? channel.accountId : `urn:li:person:${channel.accountId}`);
+
+  async function publish(channel: Channel, publication: PublishRequest, sending: (ref: string | null) => void = () => {}): Promise<Published> {
+    const author = authorOf(channel);
     const attached = await media(channel, author, publication);
+    sending(attached ? String(attached.id) : null);
     const created = await rest(channel, 'posts', {
       author,
       commentary: publication.caption,
@@ -241,8 +253,8 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       isReshareDisabledByAuthor: false,
     });
     const id = created.headers.get('x-restli-id') ?? '';
-    if (!id) throw new Error('LinkedIn no entregó el id de la publicación.');
-    const result: Published = { id, permalink: `https://www.linkedin.com/feed/update/${id}/` };
+    if (!id) throw new NoAnswer('LinkedIn no dijo si la publicó.');
+    const result: Published = { id, permalink: permalinkOf(id) };
     const comment = publication.firstComment?.trim();
     if (comment) {
       await rest(channel, `socialActions/${encodeURIComponent(id)}/comments`, {
@@ -254,6 +266,31 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       });
     }
     return result;
+  }
+
+  /**
+   * Las últimas publicaciones de la página, por el archivo o el texto del envío. Las de un perfil personal no se pueden leer:
+   * LinkedIn solo da ese permiso a las apps que aprueba.
+   */
+  async function find(channel: Channel, sent: Sent): Promise<Found> {
+    if (!isPage(channel)) return { state: 'ilegible' };
+    const path = `posts?author=${encodeURIComponent(authorOf(channel))}&q=author&count=20&sortBy=CREATED`;
+    let elements: Payload[];
+    try {
+      const { body } = await call(`${API_URL}/rest/${path}`, { headers: { ...restHeaders(channel), 'X-RestLi-Method': 'FINDER' } });
+      elements = (body.elements ?? []) as Payload[];
+    } catch (error) {
+      if (error instanceof Forbidden) return { state: 'ilegible' };
+      throw error;
+    }
+    const posts = since(elements.map((post) => ({ ...post, at: Number(post.publishedAt ?? post.createdAt ?? 0) })) as (Payload & { at: number })[], sent);
+    const post = posts.find(({ content, commentary }) => {
+      const file = (content as { media?: { id?: string } } | undefined)?.media?.id;
+      return sent.ref && file ? file === sent.ref : plain(commentary) === plain(sent.caption);
+    });
+    if (post) return { state: 'salio', id: String(post.id), permalink: permalinkOf(String(post.id)) };
+    // Si salió algo que no se reconoce, no se puede asegurar que no sea esta.
+    return { state: posts.length ? 'ilegible' : 'no-salio' };
   }
 
   return {
@@ -345,6 +382,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     },
 
     publish,
+    find,
 
     async insights(channel, previous) {
       const company = isPage(channel);

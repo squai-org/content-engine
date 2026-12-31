@@ -5,7 +5,7 @@
 import { extname } from 'node:path';
 import { where } from './channels.ts';
 import type { Context } from './context.ts';
-import { channelId, type ChannelKey, type FinalFile, formatIn, InputError, isVideo, type Item, copyLimitProblems, type Network, NETWORK_LABEL, type Publication, type TextField, type VideoVersion } from './domain.ts';
+import { channelId, type ChannelKey, type FinalFile, formatIn, InputError, isSent, isVideo, type Item, copyLimitProblems, type Network, NETWORK_LABEL, type Publication, type TextField, type VideoVersion } from './domain.ts';
 import { INSTAGRAM } from './laminas.ts';
 import { VIDEO_SECONDS } from './linkedin.ts';
 
@@ -142,7 +142,7 @@ export function missing({ store }: Checked, item: Item, only?: ChannelKey): stri
   if (!item.assets.length) return ['Falta el archivo: vuelve a adjuntarlo.'];
   const working = store.coordination.textsInProgress(item.id);
   return store.listPublications(item.id).flatMap((publication) => {
-    if (publication.status === 'publicada' || publication.status === 'publicando' || (only && channelId(only) !== channelId(publication))) return [];
+    if (isSent(publication) || (only && channelId(only) !== channelId(publication))) return [];
     const { profile_id, network, copy, first_comment } = publication;
     const story = formatIn(item, publication) === 'story';
     const problems: (string | null)[] = [

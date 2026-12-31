@@ -5,7 +5,8 @@
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
 import { reportOf, technicalProblems } from './copy-review.ts';
-import { type CardPublication, cardPiece, carouselProblem, formatIn, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
+import { cardPiece } from './destinations.ts';
+import { type CardPublication, carouselProblem, formatIn, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
 import { filesFor, jpegFor, missing, versionFor } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
@@ -122,7 +123,7 @@ export function publicationOf(ctx: Context, profile: string, id: string, at: str
   const publications = item ? ctx.store.listPublications(id) : [];
   const networks = [...new Set(publications.map(({ network }) => network))];
   const held = publications.some((publication) => !lifecycle.isSent(publication) && publication.withdrawn);
-  return { item: id, piece: item && cardPiece(item), image: item?.assets[0] ?? null, held, networks, at: at ?? (item && planned(ctx, item)), timezone: ctx.config.timezone };
+  return { item: id, piece: item && cardPiece(ctx, item), image: item?.assets[0] ?? null, held, networks, at: at ?? (item && planned(ctx, item)), timezone: ctx.config.timezone };
 }
 
 /** Cuándo sale una pieza: la fecha que tiene o, si su archivo todavía no se confirma, la que se pidió con él. */

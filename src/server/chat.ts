@@ -47,9 +47,11 @@ import {
   type Reference,
   type Routine,
   type ThreadSession,
+  isUnresolved,
 } from './domain.ts';
 import * as editorial from './editorial.ts';
 import * as finalFiles from './final-files.ts';
+import { installedPrint } from './installed-skills.ts';
 import * as lifecycle from './lifecycle.ts';
 import { ideas, repeats } from './memory-notes.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
@@ -96,7 +98,7 @@ function pendingReason(ctx: Context, item: ItemView): string | null {
   if (item.status === 'revision') return item.final_file && finalFiles.missing(ctx, item).length ? 'Completar los datos para publicarla' : 'Revisar la versión';
   if (item.status === 'preproduccion') return item.allowed.approve ? 'Aprobar la preproducción' : null;
   if (item.status === 'esperando-material') return 'Subir el material';
-  if (item.active_channels.some(({ status }) => status === 'error' || status === 'esperando-reconexion')) return 'Revisar la publicación';
+  if (item.active_channels.some((channel) => isUnresolved(channel) || channel.status === 'esperando-reconexion')) return 'Revisar la publicación';
   if (item.status !== 'idea') return null;
   const job = ctx.store.latestJob(item.id);
   return job?.status === 'queued' || job?.status === 'running' ? null : 'Producir la idea';
@@ -485,7 +487,7 @@ function editorialTexts(ctx: Context, profile: string): string {
 const RULES = {
   instrucciones: 'Cambiaron las instrucciones del coordinador.',
   memoria: 'Algo salió de la memoria del perfil.',
-  documentos: 'Cambiaron la estrategia, las fichas o la marca del perfil.',
+  documentos: 'Cambiaron la estrategia, las fichas o la marca del perfil, o una de sus skills instaladas.',
   tarea: 'El hilo cambió de tarea, y con ella sus herramientas.',
 } as const;
 type Rule = keyof typeof RULES;
@@ -520,7 +522,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     instrucciones: ctx.workspace.files(null).read('agents', `${COORDINATOR}.md`) ?? '',
     // La sesión recibió la memoria de cuando empezó: si algo salió de ella, no se retoma.
     memoria: String(ctx.store.memory.epoch(profile)),
-    documentos: [...documents, editorialTexts(ctx, profile)].join('\n'),
+    documentos: [...documents, editorialTexts(ctx, profile), installedPrint(ctx, profile)].filter(Boolean).join('\n'),
     tarea: routine ? 'rutina' : task,
   };
   const context = contextOf(rules);

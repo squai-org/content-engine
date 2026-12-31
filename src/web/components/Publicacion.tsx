@@ -1,11 +1,13 @@
 import { type PublicationCard, shortDate, spokenNetworks, standing } from '../publicaciones.ts';
+import { useAct } from '../useAct.ts';
 import { Avatar } from './Avatar.tsx';
 import { Boton } from './Boton.tsx';
+import { useEnvio } from './Destinos.tsx';
 import { Icono } from './Icono.tsx';
 import { Insignia } from './Insignia.tsx';
 import { Marco } from './Marco.tsx';
 import { Progreso } from './Progreso.tsx';
-import { type OpenPiece, useAct } from './Tarjetas.tsx';
+import type { OpenPiece } from './Tarjetas.tsx';
 import './Publicacion.css';
 
 type Props = {
@@ -18,10 +20,11 @@ type Props = {
 /**
  * Una publicación en el hilo, de principio a fin: el nombre, dónde y cuándo sale y en qué va. El archivo, los textos y
  * la confirmación están en el detalle de la pieza. Tarjeta en línea del kit (`IATarjetas`) o, cuando no pide nada, la
- * clicable (`Tarjeta`).
+ * clicable (`Tarjeta`). Desde que se intenta enviar dice cómo quedó cada destino.
  */
 export function Publicacion({ card, profile, onOpen, onDone }: Props) {
   const { act, busy, failure } = useAct(onDone);
+  const sending = useEnvio(card.piece, onOpen, onDone);
   const { step, badge: [word, tone], lines, over } = standing(card);
   const { item, title, image, proposal } = card;
   const when = shortDate(card);
@@ -29,7 +32,7 @@ export function Publicacion({ card, profile, onOpen, onDone }: Props) {
   const open = () => onOpen(item);
   const each = (action: 'cancel' | 'retry') => over.map(({ id }) => `/profiles/${profile}/assignments/${id}/${action}`);
 
-  if (step === 'abrir') {
+  if (step === 'abrir' && !sending) {
     return (
       <Marco className="sq-publicacion" label={title}>
         <button type="button" className="sq-tarjeta sq-tarjeta-clicable" onClick={open}>
@@ -54,9 +57,9 @@ export function Publicacion({ card, profile, onOpen, onDone }: Props) {
         <h3 className="titulo-3">{title}</h3>
         <Insignia tone={tone}>{word}</Insignia>
       </div>
-      {(where || when) && card.piece && (
+      {(when || (where && !sending)) && card.piece && (
         <dl className="sq-tarjeta-datos">
-          {where && (
+          {where && !sending && (
             <div>
               <dt className="nota">{card.networks.length > 1 ? 'Redes' : 'Red'}</dt>
               <dd>{where}</dd>
@@ -64,12 +67,13 @@ export function Publicacion({ card, profile, onOpen, onDone }: Props) {
           )}
           {when && (
             <div>
-              <dt className="nota">Se publica el</dt>
+              <dt className="nota">{card.piece.status === 'publicada' ? 'Se publicó el' : 'Se publica el'}</dt>
               <dd>{when}</dd>
             </div>
           )}
         </dl>
       )}
+      {sending?.rows}
       {step === 'trabajando' ? (
         <div className="sq-tarjeta-ahora">
           <div className="sq-tarjeta-paso">
@@ -85,12 +89,20 @@ export function Publicacion({ card, profile, onOpen, onDone }: Props) {
           <Progreso />
         </div>
       ) : (
-        lines.map((line) => <p key={line} className={step === 'quieta' ? 'cuerpo' : 'sq-tarjeta-error cuerpo'}>{line}</p>)
+        lines.map((line) => <p key={line} className={step === 'quieta' || step === 'abrir' ? 'cuerpo' : 'sq-tarjeta-error cuerpo'}>{line}</p>)
       )}
       {failure && (
         <p className="sq-tarjeta-error cuerpo" role="alert">
           {failure}
         </p>
+      )}
+      {step === 'abrir' && sending && (
+        <div className="sq-tarjeta-acciones">
+          {sending.button}
+          <Boton tone={sending.button ? 'texto' : 'neutro'} onClick={open}>
+            Ver detalle
+          </Boton>
+        </div>
       )}
       {step === 'reintentar' && (
         <div className="sq-tarjeta-acciones">

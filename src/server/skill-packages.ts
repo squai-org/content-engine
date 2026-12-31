@@ -221,16 +221,18 @@ export function skillLink(address: string): { url: string; repository?: Reposito
 
 export const isZip = (bytes: Buffer): boolean => bytes.subarray(0, 4).toString('latin1') === 'PK\x03\x04';
 
+/** El SKILL.md va primero; lo demás, por su ruta. */
+export const inOrder = (files: SkillPackage['files']): SkillPackage['files'] =>
+  [...files].sort((a, b) => Number(b.path === SKILL_FILE) - Number(a.path === SKILL_FILE) || a.path.localeCompare(b.path));
+
 /** Lee y comprueba una skill de un `SKILL.md` o de un .zip. Lanza `InputError` con el motivo si no se puede instalar. */
 export function readSkillPackage(bytes: Buffer, repository?: Repository): SkillPackage {
   const entries = isZip(bytes) ? unpack(bytes, repository) : [{ path: SKILL_FILE, data: bytes }];
   if (!isZip(bytes) && bytes.length > MAX_FILE_BYTES) throw new InputError('El SKILL.md pesa demasiado para una skill.');
-  const files = entries.map(({ path, data }) => {
+  const files = inOrder(entries.map(({ path, data }) => {
     checkPath(path);
     return { path, text: textOf(path, data) };
-  });
+  }));
   checkCollisions(files.map(({ path }) => path));
-  // El SKILL.md va primero; lo demás, por su ruta.
-  files.sort((a, b) => Number(b.path === SKILL_FILE) - Number(a.path === SKILL_FILE) || a.path.localeCompare(b.path));
   return { ...header(files[0].text), files };
 }

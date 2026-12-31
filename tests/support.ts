@@ -19,7 +19,7 @@ import {
   type Slide,
   SQUAI,
 } from '../src/server/domain.ts';
-import { ChannelDisconnected, type NetworkClient, type PublishRequest } from '../src/server/networks.ts';
+import { ChannelDisconnected, type NetworkClient, NoAnswer, type PublishRequest, type Sent } from '../src/server/networks.ts';
 import type { FileDownloader, PageReader } from '../src/server/links.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
@@ -66,19 +66,63 @@ export const insights: Insights = {
 const FAKE_ACCOUNT = { accountId: '1', username: 'heysquai', avatar: '', token: 'tok', expiresAt: null };
 
 /**
- * Instagram en memoria. El canal de squai empieza desconectado; `connected` lo conecta o desconecta, y
- * `failure`, `warning` y `stats` se cambian desde el test; `failures[perfil]` hace fallar solo el canal de
- * ese perfil y `revoked` lista los perfiles cuyo token la red rechaza. Guarda lo publicado en `published` y en qué canal en `channels`.
+ * Lo que recibió una red falsa y cómo responde. `failure` y `failures[perfil]` la hacen rechazar, `revoked` rechaza el token
+ * y `cut[perfil]` corta la respuesta después de publicar (`salio`) o antes de llegar a hacerlo (`no-salio`). Con
+ * `readable` en false no deja comprobar qué pasó, y `asked` cuenta las veces que se le preguntó.
+ */
+const networkState = () => ({
+  failure: null as string | null,
+  failures: {} as Record<string, string>,
+  revoked: [] as string[],
+  cut: {} as Record<string, 'salio' | 'no-salio'>,
+  readable: true,
+  asked: 0,
+  warning: undefined as string | undefined,
+  published: [] as PublishRequest[],
+  channels: [] as Channel[],
+});
+
+/** Publicar en una red falsa y preguntarle por un envío. `link`: el identificador y el enlace del envío número `n`. */
+function simulated(name: string, state: ReturnType<typeof networkState>, link: (n: number) => { id: string; permalink: string }) {
+  const refs: string[] = [];
+  let sent = 0;
+  const known = (channel: Channel) => {
+    if (state.revoked.includes(channel.profile_id)) throw new ChannelDisconnected(`${name}: token revocado`);
+  };
+  return {
+    publish: async (channel: Channel, publication: PublishRequest, sending: (ref: string | null) => void = () => {}) => {
+      const failure = state.failure ?? state.failures[channel.profile_id];
+      if (failure) throw new Error(failure);
+      known(channel);
+      const ref = `envio-${(sent += 1)}`;
+      sending(ref);
+      const cut = state.cut[channel.profile_id];
+      if (cut !== 'no-salio') {
+        state.published.push(publication);
+        state.channels.push(channel);
+        refs.push(ref);
+      }
+      if (cut) throw new NoAnswer(`${name} no respondió.`);
+      return { ...link(state.published.length), warning: state.warning };
+    },
+    find: async (channel: Channel, { ref }: Sent) => {
+      known(channel);
+      state.asked += 1;
+      if (!state.readable) return { state: 'ilegible' as const };
+      const place = refs.indexOf(String(ref));
+      return place < 0 ? { state: 'no-salio' as const } : { state: 'salio' as const, ...link(place + 1) };
+    },
+  };
+}
+
+/**
+ * Instagram en memoria. El canal de squai empieza desconectado; `connected` lo conecta o desconecta y
+ * `stats` se cambia desde el test. Lo demás, en `networkState`.
  */
 export function fakeInstagram(store: Store, now: () => Date) {
   const state = {
-    failure: null as string | null,
-    failures: {} as Record<string, string>,
-    revoked: [] as string[],
-    warning: undefined as string | undefined,
+    ...networkState(),
     stats: insights,
-    published: [] as PublishRequest[],
-    channels: [] as Channel[],
     get connected(): boolean {
       const channel = store.getChannel(SQUAI.id, 'instagram');
       return Boolean(channel && isConnected(channel, now()));
@@ -96,14 +140,7 @@ export function fakeInstagram(store: Store, now: () => Date) {
       throw new InputError('Falta la app de Instagram.');
     },
     connect: async () => [FAKE_ACCOUNT],
-    publish: async (channel, publication) => {
-      const failure = state.failure ?? state.failures[channel.profile_id];
-      if (failure) throw new Error(failure);
-      if (state.revoked.includes(channel.profile_id)) throw new ChannelDisconnected('Instagram: token revocado');
-      state.published.push(publication);
-      state.channels.push(channel);
-      return { id: '1', permalink: 'https://instagram.com/p/x', warning: state.warning };
-    },
+    ...simulated('Instagram', state, () => ({ id: '1', permalink: 'https://instagram.com/p/x' })),
     insights: async () => state.stats,
   };
   return Object.assign(state, network);
@@ -121,19 +158,11 @@ export const linkedinAccount = (now: Date, expiresAt = now.getTime() + 60 * DAY_
 });
 
 /**
- * LinkedIn en memoria, con la misma forma que el Instagram falso: `failure` y `failures[perfil]` hacen fallar
- * la publicación y `revoked` lista los perfiles cuyo token la red rechaza. El token vencido es el del canal:
- * se guarda con `expiresAt` en el pasado. Guarda lo publicado en `published` y en qué canal en `channels`.
+ * LinkedIn en memoria, con la misma forma que el Instagram falso. El token vencido es el del canal: se guarda con
+ * `expiresAt` en el pasado.
  */
 export function fakeLinkedIn(now: () => Date) {
-  const state = {
-    failure: null as string | null,
-    failures: {} as Record<string, string>,
-    revoked: [] as string[],
-    warning: undefined as string | undefined,
-    published: [] as PublishRequest[],
-    channels: [] as Channel[],
-  };
+  const state = networkState();
   const network: NetworkClient = {
     configured: () => false,
     setup: 'Falta la app de LinkedIn.',
@@ -142,15 +171,7 @@ export function fakeLinkedIn(now: () => Date) {
       throw new InputError('Falta la app de LinkedIn.');
     },
     connect: async () => [linkedinAccount(now())],
-    publish: async (channel, publication) => {
-      const failure = state.failure ?? state.failures[channel.profile_id];
-      if (failure) throw new Error(failure);
-      if (state.revoked.includes(channel.profile_id)) throw new ChannelDisconnected('LinkedIn: token revocado');
-      state.published.push(publication);
-      state.channels.push(channel);
-      const id = `urn:li:share:${state.published.length}`;
-      return { id, permalink: `https://www.linkedin.com/feed/update/${id}/`, warning: state.warning };
-    },
+    ...simulated('LinkedIn', state, (n) => ({ id: `urn:li:share:${n}`, permalink: `https://www.linkedin.com/feed/update/urn:li:share:${n}/` })),
     insights: async () => {
       throw new Error('LinkedIn no entrega métricas de perfiles personales.');
     },

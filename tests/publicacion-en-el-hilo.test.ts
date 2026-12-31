@@ -8,6 +8,7 @@ import type { ConversationView } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { joinPublications, openProposal, type PublicationCard, shortDate, spokenNetworks, standing, writingNotes } from '../src/web/publicaciones.ts';
 import { JPG, kept, scene as thread, to, TOMORROW, written } from './archivo-terminado-escena.ts';
+import { seeing } from './support.ts';
 
 async function scene() {
   const env = await thread();
