@@ -103,3 +103,9 @@ export function placeHref({ view, profile, thread, message, piece, work, day, we
   if (settings && settingsProfile) params.set('ajustes-perfil', settingsProfile);
   return `${base}?${params}`;
 }
+
+/** Los dos lugares muestran lo mismo debajo de la ventana de Ajustes. */
+export function sameUnder(one: Place, other: Place): boolean {
+  const [a, b] = [one, other].map((place) => placeHref({ ...place, settings: undefined, settingsProfile: undefined }, ''));
+  return a === b;
+}

@@ -10,8 +10,8 @@
   color: var(--acento-texto);
 }
 
-:is(.sq-campo, .sq-ajuste-control) > .sq-campo-caja,
-:is(.sq-campo, .sq-ajuste-control) > .sq-campo-caja:focus {
+.sq-campo > .sq-campo-caja,
+.sq-campo > .sq-campo-caja:focus {
   display: block;
   width: 100%;
   min-height: 40px;

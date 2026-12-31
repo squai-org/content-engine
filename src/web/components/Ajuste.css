@@ -96,7 +96,7 @@ button.sq-ajuste:focus-visible :is(.sq-ajuste-texto > span, svg) {
   width: 132px;
 }
 
-.sq-ajuste-control > .sq-campo-caja {
+.sq-ajuste-control > .sq-campo {
   width: 280px;
 }
 
@@ -122,7 +122,7 @@ button.sq-ajuste:focus-visible :is(.sq-ajuste-texto > span, svg) {
     justify-content: flex-start;
   }
 
-  .sq-ajuste-ancho > .sq-ajuste-control > :is(.sq-campo-caja, .sq-segmentado) {
+  .sq-ajuste-ancho > .sq-ajuste-control > :is(.sq-campo, .sq-segmentado) {
     flex: 1;
     width: 100%;
   }

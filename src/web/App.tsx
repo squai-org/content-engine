@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { type AppStatus, api, appBase, type FileLink, type ItemView, principalOf, type Profile, SQUAI, Unauthorized } from './api.ts';
 import { Ajustes } from './components/Ajustes.tsx';
 import { Ayuda } from './components/Ayuda.tsx';
@@ -9,7 +9,7 @@ import { Esqueleto } from './components/Esqueleto.tsx';
 import { Cajon, Menu, type MenuProps, Pestanas } from './components/Menu.tsx';
 import { type Cita, Tareas, waitingIn } from './components/Tareas.tsx';
 import { useDisposicion, useTamano } from './disposicion.ts';
-import { NEW_PIECE, parsePlace, type Place, placeHref, settled, type View } from './place.ts';
+import { NEW_PIECE, parsePlace, type Place, placeHref, sameUnder, settled, type View } from './place.ts';
 import { savedProfile, saveProfile } from './preferences.ts';
 import { useBoard } from './trabajo.ts';
 import { Icon } from './ui.tsx';
@@ -62,6 +62,8 @@ export function App() {
   const [locked, setLocked] = useState(false);
   const returned = new URLSearchParams(window.location.search);
   const [place, setPlace] = useState(() => parsePlace(window.location.search));
+  const current = useRef(place);
+  current.current = place;
   // De vuelta de conectar una cuenta: Ajustes se abre en el perfil que la conectó y dice por qué no se pudo.
   const [connection, setConnection] = useState(
     returned.has('conexion')
@@ -141,10 +143,13 @@ export function App() {
 
   useEffect(() => {
     const back = () => {
-      setFile(undefined);
-      // A dónde apuntaba lo último que se abrió ya no vale para lo que trae el historial.
-      setAim(null);
-      setPlace(parsePlace(window.location.search));
+      const next = parsePlace(window.location.search);
+      // Abrir o cerrar Ajustes no toca lo que hay debajo. Si cambió, a dónde apuntaba lo último que se abrió ya no vale.
+      if (!sameUnder(current.current, next)) {
+        setFile(undefined);
+        setAim(null);
+      }
+      setPlace(next);
     };
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
@@ -203,7 +208,7 @@ export function App() {
     const kept = (next.view === place.view && opened) || (now.opened === 'piece' && now.from !== place.view);
     const from: Step = kept ? { from: now.from, depth: (now.depth ?? 0) + 1, opened } : { from: place.view, opened };
     if (href !== window.location.pathname + window.location.search) window.history.pushState(from, '', href);
-    setFile(undefined);
+    if (!sameUnder(place, next)) setFile(undefined);
     setPlace(next);
   };
   /** Cambia lo que se consulta dentro de la vista: queda en la URL sin sumar un paso al historial. */

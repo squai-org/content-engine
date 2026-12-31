@@ -75,8 +75,13 @@ test('un perfil tiene sus canales y si se planea, y volver de conectar abre el s
   await step('se planea también', ['squai', 'ana-ruiz'], async () => ctx.store.getPlannerProfiles());
   await step('y se dice', true, () => window.getByText('Guardado', { exact: true }).isVisible());
 
+  const leave = page.getByRole('dialog', { name: '¿Desconectar Instagram de Ana Ruiz?' });
   await window.getByRole('button', { name: 'Desconectar Instagram' }).click();
-  await page.getByRole('dialog', { name: '¿Desconectar Instagram de Ana Ruiz?' }).getByRole('button', { name: 'Desconectar' }).click();
+  await leave.waitFor();
+  await page.keyboard.press('Escape');
+  await step('Escape cierra solo la pregunta', [0, 1], async () => [await leave.count(), await window.count()]);
+  await window.getByRole('button', { name: 'Desconectar Instagram' }).click();
+  await leave.getByRole('button', { name: 'Desconectar' }).click();
   await step('sin cuentas no se planea', [true, true], async () => [await window.getByText('Conecta una cuenta para planearlo.').isVisible(), await window.getByRole('switch', { name: 'Planear cada semana' }).isDisabled()]);
 
   await page.goto(`${url}/?conexion=error&motivo=${encodeURIComponent('LinkedIn no dio permiso.')}&profile=ana-ruiz`);
@@ -108,6 +113,11 @@ test('una credencial se guarda al salir del campo y el secreto no se vuelve a mo
   page.setDefaultTimeout(15_000);
   const group = settings(page).getByRole('region', { name: 'LinkedIn de perfiles personales' });
   const saved = async () => credentials.read(ctx.store, 'linkedin');
+  // Sin la app de LinkedIn, sus cuentas no se pueden conectar.
+  await page.route('**/api/profiles/*/channels', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: ((await response.json()) as object[]).map((channel) => ({ ...channel, configured: credentials.complete(ctx.store, 'linkedin') })) });
+  });
   await page.goto(`${url}/?vista=ajustes`);
   await group.getByRole('textbox', { name: 'Client ID' }).fill('abc');
   await group.getByRole('textbox', { name: 'Client ID' }).blur();
@@ -118,6 +128,11 @@ test('una credencial se guarda al salir del campo y el secreto no se vuelve a mo
   await step('guarda el secreto', { clientId: 'abc', clientSecret: 'secreto' }, saved);
   await step('y solo dice que está', [true, 0], async () => [await group.getByText('Guardado', { exact: true }).isVisible(), await group.locator('input[type=password]').count()]);
   await capture(page, 'ajustes-credenciales');
+  const section = (name: string) => settings(page).getByRole('navigation').getByRole('button', { name });
+  await section('Perfiles').click();
+  await settings(page).getByRole('button', { name: /^Squai/ }).click();
+  await step('la cuenta ya se puede conectar, sin volver a abrir Ajustes', true, () => settings(page).getByRole('button', { name: 'Conectar LinkedIn' }).isEnabled());
+  await section('Credenciales').click();
   await group.getByRole('button', { name: 'Borrar Client Secret' }).click();
   await page.getByRole('dialog', { name: '¿Borrar Client Secret?' }).getByRole('button', { name: 'Borrar' }).click();
   await step('se borra', { clientId: 'abc' }, saved);

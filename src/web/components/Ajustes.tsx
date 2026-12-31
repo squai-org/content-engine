@@ -19,6 +19,7 @@ import { Icono, type IconoName } from './Icono.tsx';
 import { Mensaje } from './Mensaje.tsx';
 import { Numero } from './Numero.tsx';
 import { Segmentado } from './Segmentado.tsx';
+import { plain } from './Selector.tsx';
 
 const SECCIONES: Record<SettingsSection, { label: string; icon: IconoName }> = {
   general: { label: 'General', icon: 'ajustes' },
@@ -29,16 +30,17 @@ const SECCIONES: Record<SettingsSection, { label: string; icon: IconoName }> = {
 };
 
 const NUEVO = 'Nuevo perfil';
-/** Lo que se encuentra al buscar, con el nombre de su fila. Lo de un perfil abre el activo. */
-const BUSCABLES: { name: string; section: SettingsSection; own?: boolean }[] = [
+/** Lo que se encuentra al buscar: el nombre de una fila o, con `row`, lo que lleva a ella. Lo de un perfil (`own`) abre el activo. */
+const BUSCABLES: { name: string; section: SettingsSection; own?: boolean; row?: string }[] = [
   ...['Tema', 'Zona horaria'].map((name) => ({ name, section: 'general' as const })),
   { name: NUEVO, section: 'perfiles' },
   ...['Instagram', 'LinkedIn', 'Planear cada semana', 'Piezas por semana', 'Horarios de publicación', ...AVANZADOS.map(({ label }) => label)].map((name) => ({ name, section: 'perfiles' as const, own: true })),
+  { name: 'Parrilla semanal', section: 'automatizacion', row: 'Planear la semana' },
+  { name: 'Informe semanal', section: 'automatizacion', row: 'Escribir el informe' },
   ...['Planear la semana', 'Escribir el informe', 'Día y hora', 'Agente', 'Ejecutar ahora', 'Producir propuesta', 'Aprobar preproducción', 'Aplicar ajustes'].map((name) => ({ name, section: 'automatizacion' as const })),
   ...['App de Meta', 'URL de redirección', 'Client ID', 'Client Secret', PERMISOS].map((name) => ({ name, section: 'credenciales' as const })),
   ...['Producción', 'Espacio en disco', 'Encendido', 'Copiar registros', 'Actualizaciones de los documentos'].map((name) => ({ name, section: 'servidor' as const })),
 ];
-const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
 const THEMES: { value: Theme; label: string; icon: IconoName }[] = [
   { value: 'system', label: 'Sistema', icon: 'pantalla' },
@@ -112,18 +114,18 @@ export function Ajustes({ size, status, profile, section: asked, open, onPlace, 
       node?.close();
     };
   }, []);
-  const inside = `${section}/${open ?? ''}/${creating}`;
+  const shown = `${section}/${open ?? ''}/${creating}`;
   useEffect(() => {
     // Si lo que se tocó ya no está, el foco sigue en lo que se abrió.
     if (document.activeElement === document.body || document.activeElement === dialog.current) title.current?.focus({ preventScroll: true });
-  }, [inside]);
+  }, [shown, found, query]);
 
-  const tell = useCallback(() => {
+  const flashSaved = useCallback(() => {
     setSaved(true);
     clearTimeout(flash.current);
     flash.current = setTimeout(() => setSaved(false), 1600);
   }, []);
-  const go = (next: NonNullable<Place['settings']>, owner?: string, row = '') => {
+  const show = (next: NonNullable<Place['settings']>, owner?: string, row = '') => {
     setCreating(row === NUEVO);
     setFound(row);
     setNotice(undefined);
@@ -136,10 +138,10 @@ export function Ajustes({ size, status, profile, section: asked, open, onPlace, 
 
   const current = section === 'perfiles' && open ? accounts?.find(({ profile }) => profile.id === open) : undefined;
   const returnedHere = notice && notice.profile === open ? notice.notice : '';
-  const deep = section === 'perfiles' && (creating || open !== undefined);
+  const nested = section === 'perfiles' && (creating || open !== undefined);
   const name = section ? SECCIONES[section].label : 'Ajustes';
-  const heading = deep ? (creating ? NUEVO : (current?.profile.name ?? name)) : name;
-  const back = deep ? () => go('perfiles') : () => go('inicio');
+  const heading = nested ? (creating ? NUEVO : (current?.profile.name ?? name)) : name;
+  const back = nested ? () => show('perfiles') : () => show('inicio');
 
   const words = plain(query.trim());
   const matches = words ? BUSCABLES.filter(({ name }) => plain(name).includes(words)) : null;
@@ -149,14 +151,14 @@ export function Ajustes({ size, status, profile, section: asked, open, onPlace, 
     <nav className="sq-ajustes-lado" aria-label="Secciones">
       <Busqueda aria-label="Buscar un ajuste" placeholder="Buscar" value={query} onChange={setQuery} />
       {matches
-        ? matches.map(({ name, section, own }) => (
+        ? matches.map(({ name, section, own, row = name }) => (
             <button
               key={`${section}/${name}`}
               type="button"
               className="sq-menu-item sq-ajustes-encontrado"
               onClick={() => {
                 setQuery('');
-                go(section, own ? profile : undefined, name);
+                show(section, own ? profile : undefined, row);
               }}
             >
               <span>
@@ -166,7 +168,7 @@ export function Ajustes({ size, status, profile, section: asked, open, onPlace, 
             </button>
           ))
         : SETTINGS.map((id) => (
-            <button key={id} type="button" className="sq-menu-item" aria-current={id === section ? 'page' : undefined} onClick={() => go(id)}>
+            <button key={id} type="button" className="sq-menu-item" aria-current={id === section ? 'page' : undefined} onClick={() => show(id)}>
               <Icono name={SECCIONES[id].icon} size={20} />
               <span className="sq-menu-texto">{SECCIONES[id].label}</span>
               {id === 'perfiles' && <Numero count={expired} />}
@@ -187,26 +189,26 @@ export function Ajustes({ size, status, profile, section: asked, open, onPlace, 
       return (
         <NuevoPerfil
           profiles={accounts.map(({ profile }) => profile)}
-          onClose={() => go('perfiles')}
+          onClose={() => show('perfiles')}
           onCreated={async ({ id }) => {
             await changed();
-            go('perfiles', id);
+            show('perfiles', id);
           }}
         />
       );
     }
     if (open && !current) return <Mensaje tone="info">No existe ese perfil.</Mensaje>;
     if (current) {
-      return <Perfil key={current.profile.id} {...current} timezone={status.timezone} notice={returnedHere} found={found} onChanged={changed} />;
+      return <Perfil key={current.profile.id} {...current} timezone={status.timezone} notice={returnedHere} onChanged={changed} />;
     }
-    return <ListaDePerfiles all={accounts} onOpen={(id) => go('perfiles', id)} />;
+    return <ListaDePerfiles all={accounts} onOpen={(id) => show('perfiles', id)} />;
   };
   const bodies: Record<SettingsSection, () => ReactNode> = {
     general: () => <General timezone={status.timezone} />,
     perfiles: profiles,
     automatizacion: () => <AjustesAutomatizacion timezone={status.timezone} onChanged={onChanged} />,
-    credenciales: () => <AjustesCredenciales found={found} />,
-    servidor: () => <AjustesServidor paused={status.paused} />,
+    credenciales: () => <AjustesCredenciales onSaved={reload} />,
+    servidor: () => <AjustesServidor />,
   };
 
   const note = (
@@ -219,8 +221,8 @@ export function Ajustes({ size, status, profile, section: asked, open, onPlace, 
       )}
     </span>
   );
-  const create = section === 'perfiles' && !deep && (
-    <Boton onClick={() => go('perfiles', undefined, NUEVO)}>
+  const create = section === 'perfiles' && !nested && (
+    <Boton onClick={() => show('perfiles', undefined, NUEVO)}>
       <Icono name="mas" />
       {NUEVO}
     </Boton>
@@ -232,6 +234,8 @@ export function Ajustes({ size, status, profile, section: asked, open, onPlace, 
       className="sq-ajustes"
       aria-label="Ajustes"
       onCancel={(event) => {
+        // Escape en un diálogo de adentro solo cierra ese: React también avisa aquí.
+        if (event.target !== dialog.current) return;
         event.preventDefault();
         onClose();
       }}
@@ -241,7 +245,7 @@ export function Ajustes({ size, status, profile, section: asked, open, onPlace, 
       <header className="sq-ajustes-barra">
         {phone && section ? (
           <>
-            <BotonIcono icon="volver" label={deep ? 'Volver a Perfiles' : 'Volver a Ajustes'} onClick={back} />
+            <BotonIcono icon="volver" label={nested ? 'Volver a Perfiles' : 'Volver a Ajustes'} onClick={back} />
             <h2 ref={title} tabIndex={-1} className="titulo-3">
               {heading}
             </h2>
@@ -254,12 +258,12 @@ export function Ajustes({ size, status, profile, section: asked, open, onPlace, 
       </header>
       {!(phone && section) && nav}
       {section && (
-        <Guardado value={tell}>
+        <Guardado value={flashSaved}>
           <Hallado value={found}>
-            <section key={inside} className="sq-ajustes-detalle" aria-label={heading}>
+            <section key={shown} className="sq-ajustes-detalle" aria-label={heading}>
               {!phone && (
                 <div className="sq-ajustes-titulo">
-                  {deep && <BotonIcono icon="volver" label="Volver a Perfiles" onClick={back} />}
+                  {nested && <BotonIcono icon="volver" label="Volver a Perfiles" onClick={back} />}
                   <h3 ref={title} tabIndex={-1} className="titulo-3">
                     {heading}
                   </h3>

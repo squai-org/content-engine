@@ -329,7 +329,7 @@ export function Calendar({ items, loaded, error, owner, timezone, onOpen, onCrea
       {[...waiting.values()].map(({ channel: entry, count }) => (
         <p key={channelId(entry)} className="banner warning flush">
           {count === 1 ? '1 publicación espera' : `${count} publicaciones esperan`} a que se reconecte {channelLabel(entry)}.
-          Reconéctalo en Perfiles: lo que lleve más de 24 horas de atraso pasa a error.
+          Reconéctalo en Ajustes: lo que lleve más de 24 horas de atraso pasa a error.
         </p>
       ))}
       {unscheduled.length > 0 && (

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePlace, placeHref, settled } from '../src/web/place.ts';
+import { parsePlace, placeHref, sameUnder, settled } from '../src/web/place.ts';
 
 test('la URL dice la vista, el perfil y el hilo, bajo la ruta pública', () => {
   const place = { view: 'chat', profile: 'squai', thread: 'h-12' } as const;
@@ -18,6 +18,12 @@ test('la ventana de Ajustes queda en la URL, encima de la vista en la que se abr
   assert.equal(parsePlace('?vista=calendario&ajustes=perfiles&ajustes-perfil=../items').settingsProfile, undefined);
   // Un perfil solo cuenta en su sección.
   assert.equal(parsePlace('?vista=calendario&ajustes=servidor&ajustes-perfil=squai').settingsProfile, undefined);
+});
+
+test('abrir o cerrar Ajustes no cambia lo que hay debajo', () => {
+  const piece = parsePlace('?vista=principal&perfil=squai&pieza=abc');
+  assert.equal(sameUnder(piece, { ...piece, settings: 'perfiles', settingsProfile: 'squai' }), true);
+  assert.equal(sameUnder(piece, { ...piece, piece: undefined }), false);
 });
 
 test('un enlace a una vista que pasó a Ajustes abre su sección', () => {

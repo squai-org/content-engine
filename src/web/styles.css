@@ -553,8 +553,7 @@ button.destructive:focus-visible {
   --tone: var(--teal);
 }
 .s-produciendo,
-.s-ajustes,
-.j-running {
+.s-ajustes {
   --tone: var(--orange);
 }
 .s-revision {
@@ -566,17 +565,11 @@ button.destructive:focus-visible {
 .s-publicando {
   --tone: var(--teal);
 }
-.s-publicada,
-.j-done {
+.s-publicada {
   --tone: var(--green);
 }
-.s-error,
-.j-failed {
+.s-error {
   --tone: var(--red);
-}
-.j-queued,
-.j-cancelled {
-  --tone: var(--gray);
 }
 
 .pill {

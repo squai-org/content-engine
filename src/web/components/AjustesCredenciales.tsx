@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api, type AppView, type ChannelInfo, SQUAI } from '../api.ts';
 import { useCarga } from '../carga.ts';
 import { Acordeon } from './Acordeon.tsx';
-import { Ajuste, Grupo, useGuardar } from './Ajuste.tsx';
+import { Ajuste, Grupo, Hallado, useGuardar } from './Ajuste.tsx';
 import { Boton } from './Boton.tsx';
 import { BotonIcono } from './BotonIcono.tsx';
 import './Campo.css';
@@ -27,55 +27,57 @@ const LINKEDIN = [
 type Field = AppView['fields'][number];
 type FieldProps = { field: Field; onSave: (value: string | null) => Promise<unknown> };
 
-/** Un dato que se ve: se guarda al salir del campo. */
-function Dato({ field, onSave }: FieldProps) {
+/** Lo que se escribe en un campo que se guarda al salir de él; null mientras muestra lo guardado. Si se cierra la ventana a medias, se guarda igual. */
+function useEscrito(field: Field, onSave: FieldProps['onSave']) {
   const { save, failed } = useGuardar();
-  /** Lo que se escribe; null mientras el campo muestra lo guardado. */
   const [text, setText] = useState<string | null>(null);
   const settle = () => {
     if (text === null) return;
-    if (text.trim() === field.value) return setText(null);
+    const written = text.trim();
+    // Un secreto vacío no reemplaza al que está.
+    if (field.secret ? !written : written === field.value) return setText(null);
     void save(field.key, async () => {
-      await onSave(text.trim());
-      setText(null);
+      await onSave(written);
+      // Lo que se escribió mientras se guardaba se queda.
+      setText((now) => (now === text ? null : now));
     });
   };
-  // Si se cierra la ventana mientras se escribe, lo escrito se guarda igual.
   const now = useRef(settle);
   now.current = settle;
   useEffect(() => () => now.current(), []);
+  return { text, setText, settle, error: failed(field.key) };
+}
+
+/** Un dato que se ve. */
+function Dato({ field, onSave }: FieldProps) {
+  const { text, setText, settle, error } = useEscrito(field, onSave);
   return (
-    <Ajuste wide name={field.label} error={failed(field.key)}>
-      <input
-        className="sq-campo-caja"
-        type="text"
-        autoComplete="off"
-        spellCheck={false}
-        aria-label={field.label}
-        value={text ?? field.value ?? ''}
-        onChange={(event) => setText(event.target.value)}
-        onBlur={settle}
-        onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
-      />
+    <Ajuste wide name={field.label} error={error}>
+      <div className="sq-campo">
+        <input
+          className="sq-campo-caja"
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          aria-label={field.label}
+          value={text ?? field.value ?? ''}
+          onChange={(event) => setText(event.target.value)}
+          onBlur={settle}
+          onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+        />
+      </div>
     </Ajuste>
   );
 }
 
 /** Un secreto: no vuelve del servidor, así que solo se dice si está, y se reemplaza o se borra. */
-function Secreto({ field: { key, label, configured }, onSave }: FieldProps) {
-  const { save, failed } = useGuardar();
-  const [text, setText] = useState<string | null>(null);
+function Secreto({ field, onSave }: FieldProps) {
+  const { label, configured } = field;
+  const { text, setText, settle, error } = useEscrito(field, onSave);
   const [removing, setRemoving] = useState(false);
-  const settle = () => {
-    if (!text?.trim()) return setText(null);
-    void save(key, async () => {
-      await onSave(text.trim());
-      setText(null);
-    });
-  };
   return (
     <>
-      <Ajuste wide name={label} detail={configured ? 'Guardado' : 'Sin configurar'} error={failed(key)}>
+      <Ajuste wide name={label} detail={configured ? 'Guardado' : 'Sin configurar'} error={error}>
         {text === null ? (
           <>
             <Boton aria-label={`${configured ? 'Reemplazar' : 'Agregar'} ${label}`} onClick={() => setText('')}>
@@ -84,18 +86,20 @@ function Secreto({ field: { key, label, configured }, onSave }: FieldProps) {
             {configured && <BotonIcono icon="borrar" label={`Borrar ${label}`} onClick={() => setRemoving(true)} />}
           </>
         ) : (
-          <input
-            className="sq-campo-caja"
-            type="password"
-            autoComplete="new-password"
-            autoFocus
-            aria-label={label}
-            placeholder={configured ? 'Escribe uno nuevo' : undefined}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            onBlur={settle}
-            onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
-          />
+          <div className="sq-campo">
+            <input
+              className="sq-campo-caja"
+              type="password"
+              autoComplete="new-password"
+              autoFocus
+              aria-label={label}
+              placeholder={configured ? 'Escribe uno nuevo' : undefined}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onBlur={settle}
+              onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+            />
+          </div>
         )}
       </Ajuste>
       {removing && (
@@ -105,23 +109,27 @@ function Secreto({ field: { key, label, configured }, onSave }: FieldProps) {
   );
 }
 
-const Permisos = ({ list, found }: { list: string[][]; found: string }) => (
-  <Acordeon key={found} title={PERMISOS} opened={found === PERMISOS}>
-    {list.map(([name, permissions]) => (
-      <Ajuste key={name} name={name} detail={permissions} />
-    ))}
-  </Acordeon>
-);
+function Permisos({ list }: { list: string[][] }) {
+  const found = useContext(Hallado);
+  return (
+    <Acordeon key={found} title={PERMISOS} opened={found === PERMISOS}>
+      {list.map(([name, permissions]) => (
+        <Ajuste key={name} name={name} detail={permissions} />
+      ))}
+      <p className="nota sq-ajustes-dato">Al cambiarlos hay que reconectar las cuentas.</p>
+    </Acordeon>
+  );
+}
 
 const Redireccion = ({ channel, network }: { channel?: ChannelInfo; network: string }) =>
-  channel && (
+  !channel ? null : (
     <Ajuste name="URL de redirección" detail={channel.redirectUri}>
       <Copiar text={channel.redirectUri} label={`la URL de redirección de ${network}`} />
     </Ajuste>
   );
 
 /** Las aplicaciones de Meta y de LinkedIn con las que se conectan las cuentas. */
-export function AjustesCredenciales({ found }: { found: string }) {
+export function AjustesCredenciales({ onSaved }: { /** Con la app lista, sus cuentas ya se pueden conectar. */ onSaved: () => void }) {
   const load = useCallback(async () => {
     // La URL de redirección es la misma para todos los perfiles.
     const [apps, channels] = await Promise.all([api<AppView[]>('/setup/apps'), api<ChannelInfo[]>(`/profiles/${SQUAI.id}/channels`)]);
@@ -134,6 +142,7 @@ export function AjustesCredenciales({ found }: { found: string }) {
   const saveField = (app: AppView, key: string) => async (text: string | null) => {
     const updated = await api<AppView>(`/setup/apps/${app.id}`, 'PUT', { [key]: text });
     set((now) => ({ ...now, apps: now.apps.map((entry) => (entry.id === updated.id ? updated : entry)) }));
+    onSaved();
   };
 
   return (
@@ -143,7 +152,7 @@ export function AjustesCredenciales({ found }: { found: string }) {
           <Insignia tone={instagram?.configured ? 'exito' : 'advertencia'}>{instagram?.configured ? 'Configurada' : 'Sin configurar'}</Insignia>
         </Ajuste>
         <Redireccion channel={instagram} network="Instagram" />
-        <Permisos list={INSTAGRAM} found={found} />
+        <Permisos list={INSTAGRAM} />
       </Grupo>
       {value.apps.map((app) => (
         <Grupo key={app.id} title={app.label}>
@@ -155,7 +164,7 @@ export function AjustesCredenciales({ found }: { found: string }) {
       ))}
       <Grupo title="Conexión con LinkedIn">
         <Redireccion channel={linkedin} network="LinkedIn" />
-        <Permisos list={LINKEDIN} found={found} />
+        <Permisos list={LINKEDIN} />
       </Grupo>
     </>
   );

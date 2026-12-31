@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api, type Hook, type PlannerProfiles, type Planning, type PLANNING_NUMBERS, type Profile, WEEKDAYS } from '../api.ts';
 import { useCarga } from '../carga.ts';
 import { Acordeon } from './Acordeon.tsx';
-import { Ajuste, Grupo, useGuardar } from './Ajuste.tsx';
+import { Ajuste, Grupo, Hallado, useGuardar } from './Ajuste.tsx';
 import './AjustesPlanificacion.css';
 import { Boton } from './Boton.tsx';
 import { CampoNumero } from './CampoNumero.tsx';
@@ -42,10 +42,11 @@ function rhythm({ profiles, options }: PlannerProfiles, hook: Hook | undefined, 
   return { on, locked: false, detail: `Propone ideas ${every(hook.weekday ?? 0)} a las ${hook.time}.` };
 }
 
-type Props = { profile: Profile; timezone: string; /** El ajuste que se buscó. */ found: string };
+type Props = { profile: Profile; timezone: string };
 
 /** Cuánto y cuándo planea un perfil. Cada cambio se guarda solo. */
-export function AjustesPlanificacion({ profile, timezone, found }: Props) {
+export function AjustesPlanificacion({ profile, timezone }: Props) {
+  const found = useContext(Hallado);
   const path = `/profiles/${profile.id}/planning`;
   const { active } = profile;
   const load = useCallback(async () => {

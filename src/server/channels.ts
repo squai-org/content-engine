@@ -111,7 +111,7 @@ export function setAccount(ctx: Deps, profile: string, network: Network, account
   return ctx.store.saveChannel(profile, network, account);
 }
 
-/** Autoriza y usa la cuenta en un solo paso, desde la pestaña Canales. */
+/** Autoriza y usa la cuenta en un solo paso, desde Ajustes. */
 export async function connect(ctx: Deps, profile: string, network: Network, code: string, organization?: string): Promise<Channel> {
   const [account, another] = await authorize(ctx, profile, network, code, organization);
   // Aquí no hay dónde elegir entre páginas: se indica cuál al conectar, o se elige en la tarjeta de un hilo.

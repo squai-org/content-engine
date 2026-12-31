@@ -78,7 +78,9 @@ export function NuevoPerfil({ profiles, onCreated, onClose }: { profiles: Profil
       {error && <Mensaje tone="error">{error}</Mensaje>}
       <div className="sq-ajustes-grupo">
         <Ajuste wide name="Nombre">
-          <input className="sq-campo-caja" type="text" autoComplete="off" aria-label="Nombre" autoFocus required value={name} onChange={(event) => setName(event.target.value)} />
+          <div className="sq-campo">
+            <input className="sq-campo-caja" type="text" autoComplete="off" aria-label="Nombre" autoFocus required value={name} onChange={(event) => setName(event.target.value)} />
+          </div>
         </Ajuste>
         <Ajuste wide name="Tipo">
           <Segmentado label="Tipo" value={type} options={TYPES} onChange={setType} />
@@ -155,13 +157,12 @@ type PerfilProps = Cuentas & {
   timezone: string;
   /** Por qué no se conectó la cuenta de la que se vuelve. */
   notice: string;
-  found: string;
   /** Se desconectó una cuenta. */
   onChanged: () => Promise<unknown>;
 };
 
 /** Un perfil: sus cuentas y su planificación. */
-export function Perfil({ profile, channels, timezone, notice, found, onChanged }: PerfilProps) {
+export function Perfil({ profile, channels, timezone, notice, onChanged }: PerfilProps) {
   /** La página de LinkedIn que falta decir, o la cuenta que se va a desconectar. */
   const [asking, setAsking] = useState(false);
   const [leaving, setLeaving] = useState<ChannelInfo | null>(null);
@@ -205,7 +206,7 @@ export function Perfil({ profile, channels, timezone, notice, found, onChanged }
           );
         })}
       </Grupo>
-      <AjustesPlanificacion profile={profile} timezone={timezone} found={found} />
+      <AjustesPlanificacion profile={profile} timezone={timezone} />
       {asking && <PaginaDeLinkedIn onConnect={(page) => start('linkedin', page)} onClose={() => setAsking(false)} />}
       {leaving && (
         <Confirmar

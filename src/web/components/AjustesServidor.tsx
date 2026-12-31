@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { api, DAY_MS, type LogEntry, logLine, type ServerSnapshot, type WorkspaceUpdateInfo } from '../api.ts';
+import { api, type AppStatus, DAY_MS, type LogEntry, logLine, type ServerSnapshot, type WorkspaceUpdateInfo } from '../api.ts';
 import { useCarga } from '../carga.ts';
 import { Ajuste, Grupo } from './Ajuste.tsx';
 import './AjustesServidor.css';
@@ -21,13 +21,16 @@ function uptime(seconds: number): string {
 }
 
 /** Si produce, cuánto disco queda y lo que haya que atender. */
-function Estado({ paused }: { paused: string }) {
-  const load = useCallback(() => api<ServerSnapshot>('/server'), []);
+function Estado() {
+  const load = useCallback(async () => {
+    const [server, { paused }] = await Promise.all([api<ServerSnapshot>('/server'), api<AppStatus>('/status')]);
+    return { ...server, paused };
+  }, []);
   const { value, error, retry } = useCarga(load, 15_000);
   return (
     <>
       {value?.warnings.map((warning) => (
-        <Mensaje key={warning} tone={warning === paused ? 'error' : 'advertencia'}>
+        <Mensaje key={warning} tone={warning === value.paused ? 'error' : 'advertencia'}>
           {warning}
         </Mensaje>
       ))}
@@ -35,7 +38,7 @@ function Estado({ paused }: { paused: string }) {
         {value ? (
           <>
             <Ajuste name="Producción">
-              <Insignia tone={paused ? 'error' : 'exito'}>{paused ? 'En pausa' : 'Activa'}</Insignia>
+              <Insignia tone={value.paused ? 'error' : 'exito'}>{value.paused ? 'En pausa' : 'Activa'}</Insignia>
             </Ajuste>
             <Ajuste name="Espacio en disco">
               <span className="cuerpo sq-ajustes-dato">
@@ -79,7 +82,7 @@ function Registros() {
   }, [level, since]);
   const { value, error, retry } = useCarga(load, 15_000);
   const count = value?.length ?? 0;
-  const detail = !value ? 'Contando los registros' : count === LIMIT ? `Los ${LIMIT} más recientes` : count === 1 ? '1 registro' : count ? `${count} registros` : 'No hay registros con estos filtros.';
+  const detail = count === LIMIT ? `Los ${LIMIT} más recientes` : count === 1 ? '1 registro' : count ? `${count} registros` : 'No hay registros con estos filtros.';
   return (
     <Grupo title="Registros">
       <Ajuste name="Nivel">
@@ -88,9 +91,13 @@ function Registros() {
       <Ajuste name="Desde">
         <Selector label="Desde" value={since} options={SINCE} onChange={setSince} />
       </Ajuste>
-      <Ajuste name="Copiar registros" detail={detail} error={value ? '' : error}>
-        {error && !value ? <Boton onClick={retry}>Reintentar</Boton> : <Copiar label="los registros" disabled={!count} text={(value ?? []).map(logLine).join('\n')} />}
-      </Ajuste>
+      {value ? (
+        <Ajuste name="Copiar registros" detail={detail}>
+          <Copiar label="los registros" disabled={!count} text={value.map(logLine).join('\n')} />
+        </Ajuste>
+      ) : (
+        <Carga label="Cargando los registros" error={error} onRetry={retry} shape="ajustes" rows={1} />
+      )}
     </Grupo>
   );
 }
@@ -149,9 +156,9 @@ function Actualizaciones() {
 }
 
 /** Cómo está el servidor, sus registros y lo que cambió cada actualización. */
-export const AjustesServidor = ({ paused }: { paused: string }) => (
+export const AjustesServidor = () => (
   <>
-    <Estado paused={paused} />
+    <Estado />
     <Registros />
     <Actualizaciones />
   </>

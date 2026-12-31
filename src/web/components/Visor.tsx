@@ -285,7 +285,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const nextFree = () =>
     act(async () => {
       const { at } = await api<{ at: string | null }>(inProfile(`/slots/next?except=${id}`, item.profile_id));
-      if (!at) throw new Error('No hay horarios definidos. Agrégalos en Ajustes, en Automatización.');
+      if (!at) throw new Error('No hay horarios definidos. Agrégalos en Ajustes, en el perfil.');
       await api(`/items/${id}`, 'PATCH', { scheduled_at: at, expected_scheduled_at: item.scheduled_at });
     });
   const toggleChannel = (option: ChannelKey, on: boolean) => {
