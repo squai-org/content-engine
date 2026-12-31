@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { channelId, composesOnPhoto, type CopyRef, formatIn, isSent, type Look, NETWORK_LABEL, type Slide, slideLines } from '../../server/domain.ts';
+import { channelId, composesOnPhoto, type CopyRef, formatIn, isSent, isUnresolved, type Look, NETWORK_LABEL, type Slide, slideLines } from '../../server/domain.ts';
 import { api, appBase, type Card, type ChannelKey, type FileLink, FORMAT_LABEL, inProfile, isBusy, isVideo, isVideoFormat, type ItemChannel, type ItemView, MAX_CAPTION, missingMaterial, spokenDate, type Status, takesBackdrop, upload } from '../api.ts';
 import { attempted, deliveryBadge, RECOVERY_LABEL, recover } from '../envios.ts';
 import { newGuardado } from '../guardado.ts';
@@ -228,7 +228,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   /** Desde que se intentó enviar, cada canal dice cómo quedó. */
   const told = attempted(item.active_channels);
   /** Algún canal no terminó de salir: se resuelve en su fila, y no se rehace la pieza. */
-  const unsent = status === 'error' && item.active_channels.some(({ status: state }) => state === 'error' || state === 'por-comprobar');
+  const unsent = status === 'error' && item.active_channels.some(isUnresolved);
   const editing = status === 'preproduccion' && spec !== null && allowed.content;
   const waited = status === 'esperando-material';
   /** La foto, la voz o la grabación. De un post la foto es opcional: se deja con lo demás que se consulta. */

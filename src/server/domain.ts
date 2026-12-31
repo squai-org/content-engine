@@ -1266,6 +1266,10 @@ export type Publication = {
 
 /** Si ya está en la red, está saliendo o pudo haber salido: no se cambia, no se quita y no se manda otra vez. */
 export const isSent = ({ status }: Pick<Publication, 'status'>): boolean => status === 'publicada' || status === 'publicando' || status === 'por-comprobar';
+/** Terminó sin salir, o sin saberse si salió: falta resolverlo. */
+export const isUnresolved = ({ status }: Pick<Publication, 'status'>): boolean => status === 'error' || status === 'por-comprobar';
+/** Lo que se dice de un destino que no se puede tocar porque salió, o porque pudo salir. */
+export const sentNotice = ({ status }: Pick<Publication, 'status'>): string => (status === 'por-comprobar' ? 'todavía no se sabe si salió' : 'ya salió');
 
 /** El formato con que sale la pieza por una publicación. */
 export const formatIn = (item: Pick<Item, 'format'>, publication: Pick<Publication, 'format'>): Format => publication.format ?? item.format;

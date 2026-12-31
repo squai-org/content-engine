@@ -12,8 +12,9 @@ Si la red se cortaba después de pedirle que publicara, o el servidor se reinici
 
 - **Un estado más, por comprobar.** Justo antes de la llamada que publica se guarda a qué cuenta y con qué referencia se pidió. Si después no llega la respuesta, no es un error: no se reintenta, no se quita y aprobar otra vez no lo repite.
 - **Lo dice la red.** El programador le pregunta, cada vez más espaciado durante dos horas, y la persona puede pedirlo en el momento. Instagram dice si el contenedor se publicó; una página de LinkedIn se busca entre sus publicaciones por el archivo o el texto. Que no aparezca solo cuenta a los dos minutos: una petición cortada todavía puede terminar.
-- **Si la red no lo deja ver, lo dice la persona.** Pasa con los perfiles personales de LinkedIn, que no dan permiso para leer sus publicaciones, y cuando ya se preguntó durante dos horas o cambió la cuenta. La app no lo adivina.
+- **Si la red no lo deja ver, lo dice la persona.** Pasa con los perfiles personales de LinkedIn, que no dan permiso para leer sus publicaciones, y cuando ya se preguntó durante dos horas, cambió la cuenta o sigue desconectada pasado ese tiempo. Tampoco se le pregunta antes de los dos minutos. La app no lo adivina.
 - **Un solo dato para el hilo y el detalle.** El servidor calcula de cada destino su estado, su enlace, el motivo y lo único que se puede hacer: reintentar, comprobar, reconectar, programar o indicar si salió. La tarjeta ofrece un paso a la vez.
+- **Un destino que no salió no deja encerrados a los demás.** La pieza queda con error, y los que esperaban su cuenta o su turno se pueden reintentar por su lado.
 - **Reconectar vuelve a la pieza y renueva la misma cuenta.** Lo pendiente se aprobó para ella. Si se autoriza otra, no se cambia nada y la pieza dice por qué.
 
 ## Alternativas

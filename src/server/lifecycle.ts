@@ -37,6 +37,8 @@ import {
   formatIn,
   isConnected,
   isSent,
+  isUnresolved,
+  sentNotice,
   type Item,
   type ItemVersion,
   type Propuesta,
@@ -82,7 +84,7 @@ import { compositionFolder } from './composicion.ts';
 import { SLIDES_SKILL } from './laminas.ts';
 import { missingSkills, missingSkillsMessage, normalizeProposal } from './preproduccion.ts';
 import { ChannelDisconnected, type Found, NoAnswer } from './networks.ts';
-import { CHECK_MINUTES, destinationsOf, isStale, recoveryOf } from './destinations.ts';
+import { ANSWER_MS, CHECK_MINUTES, destinationsOf, isStale, recoveryOf } from './destinations.ts';
 
 const RUNNABLE_FROM: Record<PieceAction, Status[]> = {
   produce: ['idea', 'preproduccion', 'revision', 'error'],
@@ -995,7 +997,7 @@ function publicationWaiting(ctx: Context, item: Item, publication: Publication):
  */
 function settle(ctx: Context, item: Item): void {
   const publications = ctx.store.listPublications(item.id);
-  const failed = publications.filter(({ status }) => status === 'error' || status === 'por-comprobar');
+  const failed = publications.filter(isUnresolved);
   if (failed.length) {
     const error = failed.map((publication) => about(ctx, item, publication, publication.error ?? '')).join('\n');
     enter(ctx, item, 'error', error);
@@ -1055,6 +1057,8 @@ export async function publishDue(ctx: Context): Promise<void> {
           mediaUrls: assets.map((asset) => sharedMediaUrl(ctx.config, asset, ctx.now())),
           files: assets.map(media.path),
         }, (ref) => {
+          // La borraron mientras se subía el archivo: todavía se puede no publicar.
+          if (!ctx.store.getItem(item.id)) throw new Error('La pieza se borró antes de enviarla.');
           submission = { ...submission, at: ctx.now().toISOString(), sent: true, ref };
           note({});
         });
@@ -1091,7 +1095,7 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
   const publication = publicationOf(ctx, id, profile, network);
   if (publication.status === 'publicando' || (publication.status === 'programada' && item.status === 'aprobada' && !publication.withdrawn)) return item;
   if (publication.status === 'por-comprobar') throw new LifecycleError(UNCERTAIN, 409);
-  if (publication.status !== 'error') throw new LifecycleError('Solo se reintenta una publicación con error.', 409);
+  if (publication.status !== 'error' && recoveryOf(ctx, item, publication) !== 'reintentar') throw new LifecycleError('Solo se reintenta una publicación que no salió.', 409);
   if (isStale(ctx, item)) throw new LifecycleError(EXPIRED, 409);
   const problems = missing(ctx, item, publication);
   if (problems.length) throw new LifecycleError(problems.join(' '), 409);
@@ -1109,9 +1113,6 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
   return ctx.store.getItem(id) as Item;
 }
 
-/** Una petición cortada todavía puede terminar en la red: antes de esto, que no aparezca no quiere decir que no salió. */
-const ANSWER_MS = 2 * 60_000;
-
 /** Le pregunta a la red, a su ritmo, por cada envío del que no llegó la respuesta. */
 async function checkUncertain(ctx: Context, unanswered: ReturnType<Context['store']['uncertainPublications']>): Promise<void> {
   for (const { item_id, profile_id, network } of unanswered) {
@@ -1125,8 +1126,8 @@ async function checkUncertain(ctx: Context, unanswered: ReturnType<Context['stor
   }
 }
 
-/** Averigua en la red si salió un envío y deja el destino como está allá. No publica nada. */
-async function checkPublication(ctx: Context, item: Item, publication: Publication, submission: Submission): Promise<void> {
+/** Averigua en la red si salió un envío y deja el destino como está allá. No publica nada. `asked`: lo pidió la persona, y no gasta las veces que se pregunta sola. */
+async function checkPublication(ctx: Context, item: Item, publication: Publication, submission: Submission, asked = false): Promise<void> {
   const { profile_id, network, copy, first_comment } = publication;
   const channel = channels.connected(ctx, profile_id, network) as Channel;
   const format = formatIn(item, publication);
@@ -1150,7 +1151,7 @@ async function checkPublication(ctx: Context, item: Item, publication: Publicati
     publicationFailed(ctx, item, publication, `${NETWORK_LABEL[network]} no la publicó: no salió.`);
   } else {
     ctx.store.updatePublication(item.id, profile_id, network, {
-      submission: { ...submission, checks: submission.checks + 1, ...(found?.state === 'ilegible' && { unreadable: true as const }) },
+      submission: { ...submission, checks: asked ? Math.max(submission.checks, 1) : submission.checks + 1, ...(found?.state === 'ilegible' && { unreadable: true as const }) },
     });
     return;
   }
@@ -1176,7 +1177,7 @@ export async function checkNow(ctx: Context, id: string, profile: string, networ
   if (!publication.submission || recoveryOf(ctx, item, publication) !== 'comprobar') {
     throw new LifecycleError('Desde aquí no se puede comprobar ahora si salió en ese canal.', 409);
   }
-  await checkPublication(ctx, item, publication, publication.submission);
+  await checkPublication(ctx, item, publication, publication.submission, true);
   return ctx.store.getItem(id) ?? item;
 }
 
@@ -1283,7 +1284,7 @@ export const isApproved = (item: Item, { withdrawn, assets }: Publication) =>
 function copyEditable(ctx: Context, id: string, profile: string, network: Network): { item: Item; publication: Publication } {
   const item = channelsEditable(ctx, id);
   const publication = publicationOf(ctx, id, profile, network);
-  if (isSent(publication)) throw new LifecycleError('La pieza ya salió en ese canal: su texto no cambia.', 409);
+  if (isSent(publication)) throw new LifecycleError(`${channels.where(ctx, publication)} ${sentNotice(publication)}: su texto no cambia.`, 409);
   return { item, publication };
 }
 
@@ -1762,7 +1763,7 @@ const RECOMPOSE_FROM: Status[] = ['revision', 'ajustes', 'aprobada'];
 const recomposes = (ctx: Context, item: Item): boolean =>
   RECOMPOSE_FROM.includes(item.status) ||
   (composesOnPhoto(item) && item.iteration > 0 && item.status === 'error' && ctx.store.latestJob(item.id)?.status === 'failed' &&
-    !ctx.store.listPublications(item.id).some(({ status }) => status === 'error'));
+    !ctx.store.listPublications(item.id).some(isUnresolved));
 
 /**
  * Guarda la foto de fondo de un post o de una story como material de la pieza. A diferencia del video grabado no cancela

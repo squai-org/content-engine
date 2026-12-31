@@ -47,6 +47,7 @@ import {
   type Reference,
   type Routine,
   type ThreadSession,
+  isUnresolved,
 } from './domain.ts';
 import * as editorial from './editorial.ts';
 import * as finalFiles from './final-files.ts';
@@ -96,7 +97,7 @@ function pendingReason(ctx: Context, item: ItemView): string | null {
   if (item.status === 'revision') return item.final_file && finalFiles.missing(ctx, item).length ? 'Completar los datos para publicarla' : 'Revisar la versión';
   if (item.status === 'preproduccion') return item.allowed.approve ? 'Aprobar la preproducción' : null;
   if (item.status === 'esperando-material') return 'Subir el material';
-  if (item.active_channels.some(({ status }) => status === 'error' || status === 'esperando-reconexion' || status === 'por-comprobar')) return 'Revisar la publicación';
+  if (item.active_channels.some((channel) => isUnresolved(channel) || channel.status === 'esperando-reconexion')) return 'Revisar la publicación';
   if (item.status !== 'idea') return null;
   const job = ctx.store.latestJob(item.id);
   return job?.status === 'queued' || job?.status === 'running' ? null : 'Producir la idea';

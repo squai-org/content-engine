@@ -21,6 +21,9 @@ const METRIC_SETS = ['reach,saved,shares,views', 'reach,saved'];
 const MEDIA_FIELDS =
   'id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count';
 
+/** Fallos de Meta y no de lo que se le pidió: puede haberlo hecho igual. */
+const PLATFORM_FAILURES = [-2, -1, 1, 2];
+
 type Payload = Record<string, unknown>;
 type Deps = { config: Config; store: Store; now: () => Date; log: Logger; fetch?: typeof fetch };
 
@@ -43,10 +46,11 @@ export function graphInstagram(deps: Deps): NetworkClient {
     });
     const body = (await response.json().catch(() => ({}))) as Payload;
     if (!response.ok || body.error) {
-      const error = body.error as { message?: string; error_user_msg?: string; code?: number } | string | undefined;
+      const error = body.error as { message?: string; error_user_msg?: string; code?: number; is_transient?: boolean } | string | undefined;
       const text = (typeof error === 'string' ? error : error?.error_user_msg || error?.message) ?? `HTTP ${response.status}`;
       if (typeof error === 'object' && error.code === 190) throw new ChannelDisconnected(`Instagram: ${text}`);
-      if (response.status >= 500) throw new NoAnswer(`Instagram: ${text}`);
+      const theirs = typeof error === 'object' && (error.is_transient || PLATFORM_FAILURES.includes(error.code ?? NaN));
+      if (response.status >= 500 || theirs) throw new NoAnswer(`Instagram: ${text}`);
       throw new Error(`Instagram: ${text}`);
     }
     return body;

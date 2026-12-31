@@ -29,7 +29,7 @@ const down = () => {
 };
 
 test('Instagram: si se corta al publicar, se sabe con qué contenedor buscarlo', async () => {
-  for (const [name, broken] of [['sin red', down], ['con un fallo de Meta', () => Response.json({ error: { message: 'Error inesperado', code: 2 } }, { status: 500 })]] as const) {
+  for (const [name, broken] of [['sin red', down], ['con un fallo de Meta', () => Response.json({ error: { message: 'Error inesperado', code: 100 } }, { status: 500 })], ['con un fallo pasajero que Meta responde como rechazo', () => Response.json({ error: { message: 'Servicio no disponible', code: 2, is_transient: true } }, { status: 400 })]] as const) {
     const refs: (string | null)[] = [];
     const { instagram } = api((path) => {
       if (path.endsWith('/media_publish')) return broken();

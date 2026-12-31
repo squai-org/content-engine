@@ -22,7 +22,9 @@ const PHONE: BrowserContextOptions = { viewport: { width: 390, height: 844 }, co
 async function confirmed(t: TestContext, context: BrowserContextOptions, answer: (linkedin: ReturnType<typeof fakeLinkedIn>) => void) {
   let piece = '';
   let networks!: { instagram: ReturnType<typeof fakeInstagram>; linkedin: ReturnType<typeof fakeLinkedIn> };
+  let advance!: (ms: number) => void;
   const { page, url, ctx } = await openApp(t, [], { locale: 'es-CO', ...context }, async (page, ctx, clock) => {
+    advance = clock.advance;
     clock.set(NOW.toISOString());
     await page.clock.setFixedTime(NOW);
     networks = ctx.networks as unknown as typeof networks;
@@ -63,7 +65,7 @@ async function confirmed(t: TestContext, context: BrowserContextOptions, answer:
   const inThread = () => words(card.getByRole('list', { name: 'Destinos' }).getByRole('listitem'));
   const inDetail = () => words(panel.getByRole('region', { name: 'Canales' }).getByRole('group'));
   const buttons = async () => (await card.getByRole('button').allInnerTexts()).map((text) => text.trim());
-  return { page, url, ctx, card, panel, publish, received, inThread, inDetail, buttons, piece, ...networks };
+  return { page, url, ctx, card, panel, advance, publish, received, inThread, inDetail, buttons, piece, ...networks };
 }
 
 const ONCE = [[[true, 'Para Instagram']], [[true, 'Para LinkedIn']]];
@@ -105,7 +107,7 @@ test('un destino falla: el hilo y el detalle dicen lo mismo, y con el teclado se
 });
 
 test('no se sabe si salió: en el teléfono y en oscuro se comprueba, lo dice la persona y solo entonces se reintenta', options, async (t) => {
-  const { page, card, panel, publish, received, inThread, buttons, linkedin } = await confirmed(t, PHONE, (linkedin) => {
+  const { page, card, panel, advance, publish, received, inThread, buttons, linkedin } = await confirmed(t, PHONE, (linkedin) => {
     linkedin.cut.squai = 'no-salio';
     linkedin.readable = false;
   });
@@ -114,6 +116,8 @@ test('no se sabe si salió: en el teléfono y en oscuro se comprueba, lo dice la
   await card.scrollIntoViewIfNeeded();
   await capture(page, '228-03-hilo-por-comprobar-telefono-oscuro');
   await card.getByRole('button', { name: 'Comprobar LinkedIn' }).tap();
+  await step('recién enviada todavía puede aparecer: no se le pregunta', ['Ver detalle'], buttons);
+  advance(3 * 60_000);
   const tell = card.getByRole('button', { name: 'Indicar si salió en LinkedIn' });
   await tell.tap();
   const dialog = page.getByRole('dialog', { name: '¿Salió en LinkedIn?' });
@@ -150,7 +154,7 @@ test('la cuenta perdió el acceso: se autoriza desde el detalle, se vuelve a la 
   await publish();
   await step('la tarjeta dice qué espera', [true, ['Reconectar LinkedIn', 'Ver detalle']], async () => [await card.getByText('Espera reconexión', { exact: true }).first().isVisible(), await buttons()]);
   await card.getByRole('button', { name: 'Ver detalle' }).click();
-  await step('en la fila, lo que falta y cómo resolverlo', 'Squai en LinkedIn Sin conectar Espera reconexión La cuenta está desconectada. Sale al reconectarla. Reconectar', async () => (await inDetail())[1]);
+  await step('en la fila, lo que falta y cómo resolverlo', 'Squai en LinkedIn Sin conectar Espera reconexión La cuenta está desconectada. Reconectar', async () => (await inDetail())[1]);
   await panel.getByRole('region', { name: 'Canales' }).scrollIntoViewIfNeeded();
   await capture(page, '228-06-detalle-reconectar-oscuro');
 

@@ -80,7 +80,7 @@ function Destinos({ channels }: { channels: ItemChannel[] }) {
 }
 
 /**
- * El envío de una pieza en su tarjeta del hilo: cómo quedó cada destino y lo siguiente que se puede hacer. Null mientras no
+ * Las publicaciones de una pieza en su tarjeta del hilo: cómo quedó cada destino y lo siguiente que se puede hacer. Null mientras no
  * se haya intentado enviar. La tarjeta pone cada parte en su lugar.
  */
 export function useEnvio(piece: CardPiece | null | undefined, onOpen: (item: string) => void, onDone: () => void): { rows: ReactNode; button: ReactNode } | null {

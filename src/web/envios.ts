@@ -33,7 +33,7 @@ export function underway(card: Card, now = new Date().toISOString()): boolean {
   const at = 'publication' in card ? card.publication?.at : null;
   const due = status === 'aprobada' && (attempted(channels) || (!!at && (at === 'ahora' || at <= now)));
   return channels.some((channel) =>
-    channel.status === 'publicando' || channel.recovery === 'comprobar' || (channel.status === 'programada' && due) || (channel.status === 'esperando-reconexion' && !channel.recovery));
+    channel.status === 'publicando' || channel.recovery === 'comprobar' || (channel.status === 'por-comprobar' && !channel.recovery) || (channel.status === 'programada' && due) || (channel.status === 'esperando-reconexion' && !channel.recovery && due));
 }
 
 /** Lo que la pieza sola no dice de su envío: que falta saber si salió, o que espera una cuenta. */

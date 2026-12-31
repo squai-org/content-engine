@@ -159,12 +159,16 @@ test('un reinicio a mitad del envío: lo que no se alcanzó a pedir no salió, y
 
 test('si la red no deja comprobarlo, lo dice la persona, y solo si no salió se puede reintentar', async () => {
   for (const sent of [true, false]) {
-    const { tick, seen, received, retry, check, outcome, linkedin, detail } = await scene();
+    const { tick, later, seen, received, retry, check, outcome, linkedin, detail } = await scene();
     linkedin.cut.squai = sent ? 'salio' : 'no-salio';
     linkedin.readable = false;
     await tick();
     assert.equal((await outcome('linkedin', sent)).status, 409, 'primero se le pregunta a la red');
     assert.equal((await check('linkedin')).status, 200);
+    // Recién enviada todavía puede aparecer: que no se vea en la cuenta no quiere decir nada.
+    assert.equal((await seen()).linkedin.recovery, null);
+    assert.equal((await outcome('linkedin', sent)).status, 409);
+    await later(3 * MINUTE);
     assert.equal((await seen()).linkedin.recovery, 'decidir');
     assert.match((await seen()).linkedin.reason ?? '', /aquí no se puede comprobar/);
     assert.equal((await retry('linkedin')).status, 409);
@@ -213,13 +217,64 @@ test('la tarjeta del hilo dice en qué va el envío y ofrece un solo paso a la v
 });
 
 test('lo que no se sabe si salió se dice así en la tarjeta, con cómo averiguarlo', async () => {
-  const { tick, card, check, linkedin } = await scene();
+  const { tick, later, card, check, linkedin } = await scene();
   linkedin.cut.squai = 'no-salio';
   linkedin.readable = false;
   await tick();
   assert.deepEqual(await card(), ['Por comprobar', 'Comprobar LinkedIn']);
   await check('linkedin');
+  assert.deepEqual(await card(), ['Por comprobar', null]);
+  await later(3 * MINUTE);
   assert.deepEqual(await card(), ['Por comprobar', 'Indicar si salió en LinkedIn']);
+});
+
+test('comprobar muchas veces no adelanta que se pueda reintentar', async () => {
+  const { tick, seen, check, outcome, retry, instagram } = await scene();
+  instagram.cut.squai = 'no-salio';
+  await tick();
+  for (let times = 0; times < 8; times += 1) assert.equal((await check('instagram')).status, 200);
+  assert.equal((await seen()).instagram.recovery, 'comprobar');
+  assert.deepEqual([(await outcome('instagram', false)).status, (await retry('instagram')).status], [409, 409]);
+});
+
+test('no se sabe si salió y la cuenta se desconectó: se puede reconectar, y si pasa el tiempo lo dice la persona', async () => {
+  const { tick, seen, outcome, later, call, instagram } = await scene();
+  instagram.cut.squai = 'salio';
+  await tick();
+  assert.equal((await call('DELETE', 'profiles/squai/channels/instagram')).status, 200);
+  assert.equal((await seen()).instagram.recovery, 'reconectar');
+  await later(3 * 60 * MINUTE);
+  assert.equal((await seen()).instagram.recovery, 'decidir');
+  assert.equal((await outcome('instagram', true)).status, 200);
+  assert.equal((await seen()).instagram.status, 'publicada');
+});
+
+test('un destino que no salió no deja encerrado al que esperaba su cuenta', async () => {
+  const { tick, seen, retry, received, instagram, linkedin, ctx } = await scene();
+  instagram.failure = 'Instagram: la imagen no se pudo leer.';
+  linkedin.revoked.push('squai');
+  await tick();
+  assert.deepEqual(Object.values(await seen()).map(({ recovery }) => recovery), ['reintentar', 'reconectar']);
+  linkedin.revoked = [];
+  ctx.store.saveChannel('squai', 'linkedin', linkedinAccount(ctx.now()));
+  await tick();
+  assert.equal((await seen()).linkedin.recovery, 'reintentar');
+  assert.equal((await retry('linkedin')).status, 200);
+  await tick();
+  assert.deepEqual(received(), { instagram: [], linkedin: ONCE.linkedin });
+  const { status, recovery } = (await seen()).instagram;
+  assert.deepEqual([status, recovery], ['error', 'reintentar']);
+});
+
+test('borrar la pieza mientras se sube el archivo cancela ese envío', async () => {
+  const { call, pieza, received, instagram, ctx, tick } = await scene();
+  const { publish } = instagram;
+  ctx.networks.instagram.publish = async (channel, publication, sending) => {
+    assert.equal((await call('DELETE', `items/${pieza}`)).status, 200);
+    return publish(channel, publication, sending);
+  };
+  await tick();
+  assert.deepEqual(received(), { instagram: [], linkedin: [] });
 });
 
 test('un envío vencido no se reintenta: hay que programarlo otra vez', async () => {

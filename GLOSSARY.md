@@ -155,7 +155,7 @@ Los archivos de una pieza: su material (el video grabado del reel o la foto de f
 _Avoid_: assets, adjuntos, material (material es solo el video grabado o la foto de fondo)
 
 **Limpieza**:
-Lo que se borra cuando la pieza sale en todos sus canales, incluidas las amplificaciones. En un motion, un reel o una story de video corre al confirmarse el último destino: se borran sus versiones, composiciones, capturas, transcripciones, grabación o voz e insumos, y queda el MP4 que recibió cada destino (uno solo si lo comparten), con sus textos, enlaces, métricas, costes, aprendizajes y la procedencia y licencia de sus sonidos. Un destino con error, por reintentar o esperando reconexión conserva todo. Los demás formatos esperan tres días y conservan sus registros de versiones. Nunca toca la Biblioteca ni un archivo que use otra pieza, y si se corta se retoma sola.
+Lo que se borra cuando la pieza sale en todos sus canales, incluidas las amplificaciones. En un motion, un reel o una story de video corre al confirmarse el último destino: se borran sus versiones, composiciones, capturas, transcripciones, grabación o voz e insumos, y queda el MP4 que recibió cada destino (uno solo si lo comparten), con sus textos, enlaces, métricas, costes, aprendizajes y la procedencia y licencia de sus sonidos. Un destino con error, por reintentar, por comprobar o esperando reconexión conserva todo. Los demás formatos esperan tres días y conservan sus registros de versiones. Nunca toca la Biblioteca ni un archivo que use otra pieza, y si se corta se retoma sola.
 _Avoid_: archivado, borrado de la pieza (borrar la quita entera)
 
 **Foto de fondo**:

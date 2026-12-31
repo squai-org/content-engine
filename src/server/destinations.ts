@@ -4,7 +4,7 @@
  */
 import * as channels from './channels.ts';
 import type { Context } from './context.ts';
-import { type CardPiece, type Item, type ItemChannel, NETWORK_LABEL, type Publication, type Recovery, STALE_MS } from './domain.ts';
+import { type CardPiece, isUnresolved, type Item, type ItemChannel, NETWORK_LABEL, type Publication, type Recovery, STALE_MS } from './domain.ts';
 
 type Deps = Pick<Context, 'store' | 'now'>;
 
@@ -15,18 +15,32 @@ export const CHECK_MINUTES = [0, 1, 3, 10, 30, 120];
 export const isStale = ({ now }: Pick<Context, 'now'>, { scheduled_at }: Pick<Item, 'scheduled_at'>): boolean =>
   scheduled_at !== null && now().getTime() - new Date(scheduled_at).getTime() > STALE_MS;
 
-export function recoveryOf(ctx: Deps, item: Item, { status, submission, profile_id, network }: Publication): Recovery | null {
-  if (status !== 'esperando-reconexion' && status !== 'por-comprobar' && status !== 'error') return null;
+/** Una petición cortada todavía puede terminar en la red: antes de esto, que no aparezca no quiere decir que no salió. */
+export const ANSWER_MS = 2 * 60_000;
+const CHECKING_MS = CHECK_MINUTES[CHECK_MINUTES.length - 1] * 60_000;
+
+/** Iba a salir y se quedó porque otro destino de la pieza no salió. */
+const isHeld = ({ store }: Deps, item: Item, { status, withdrawn }: Publication): boolean =>
+  item.status === 'error' && !withdrawn && (status === 'programada' || status === 'esperando-reconexion') && store.listPublications(item.id).some(isUnresolved);
+
+/** Lo único que la persona puede hacer con un destino; null si no hace falta, o si todavía no se puede. */
+export function recoveryOf(ctx: Deps, item: Item, publication: Publication): Recovery | null {
+  const { status, submission, profile_id, network } = publication;
   const channel = channels.connected(ctx, profile_id, network);
   if (status === 'por-comprobar') {
-    // Con otra cuenta no se puede mirar qué pasó en la que se usó.
-    const lost = !submission || submission.unreadable || submission.checks >= CHECK_MINUTES.length || (channel && channel.accountId !== submission.account);
-    if (lost) return 'decidir';
-    return channel ? 'comprobar' : 'reconectar';
+    const waited = submission ? ctx.now().getTime() - Date.parse(submission.at) : Infinity;
+    if (submission && !submission.unreadable) {
+      // Con otra cuenta no se puede mirar qué pasó en la que se usó.
+      if (channel?.accountId === submission.account && submission.checks < CHECK_MINUTES.length) return 'comprobar';
+      if (!channel && waited < CHECKING_MS) return 'reconectar';
+    }
+    return waited >= ANSWER_MS ? 'decidir' : null;
   }
+  const held = isHeld(ctx, item, publication);
+  if (status !== 'esperando-reconexion' && status !== 'error' && !held) return null;
   if (!channel) return 'reconectar';
   // La persona volvió a trabajar en ella: sale cuando la apruebe otra vez.
-  if (status === 'esperando-reconexion' || (item.status !== 'error' && item.status !== 'aprobada')) return null;
+  if (!held && (status !== 'error' || (item.status !== 'error' && item.status !== 'aprobada'))) return null;
   return isStale(ctx, item) ? 'programar' : 'reintentar';
 }
 
@@ -35,11 +49,13 @@ function reasonOf(ctx: Deps, { status, error, submission, profile_id, network }:
   const name = NETWORK_LABEL[network];
   const lines: Partial<Record<Publication['status'], string[]>> = {
     error: [error ?? ''],
-    'esperando-reconexion': [recovery ? 'La cuenta está desconectada. Sale al reconectarla.' : 'La cuenta ya está conectada.'],
+    programada: [recovery ? 'Quedó detenida porque otro destino no salió.' : ''],
+    'esperando-reconexion': [recovery === 'reconectar' ? 'La cuenta está desconectada.' : 'La cuenta ya está conectada.'],
     'por-comprobar': [
       error ?? '',
       recovery === 'comprobar' ? (submission?.checks ? `Pudo haber salido y todavía no aparece. Se sigue comprobando en ${name}.` : `Pudo haber salido: se comprueba en ${name} antes de reintentar.`)
         : recovery === 'reconectar' ? 'Pudo haber salido. Para comprobarlo hay que reconectar la cuenta.'
+          : !recovery ? 'Pudo haber salido y aquí no se puede comprobar. En un par de minutos se puede indicar si salió.'
           : `Pudo haber salido y aquí no se puede comprobar. Mírala en la cuenta de ${name}.`,
     ],
   };
