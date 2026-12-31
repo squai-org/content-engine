@@ -109,7 +109,7 @@ import { stageTemplates, unusedTemplates } from './plantillas-produccion.ts';
 import { linkResources, resourceRefs } from './resources.ts';
 import { REVIEW_SERVER, reviewServer } from './revision.ts';
 import { compositionPrint, lookLog, watchReads } from './looks.ts';
-import { keepDelivery, keepLook, printOf } from './output-review.ts';
+import { inspect, keepDelivery, keepLook, printOf } from './output-review.ts';
 import { CAPTURES, composeAndRender, compositionFolder, ENTRY, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
 import { weeklyReport } from './reports.ts';
 import { licensedPhoto } from './config.ts';
@@ -2443,7 +2443,7 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
   const looks = lookLog(folder.looks(item.id));
   const tools = [
     ...plantillas.tools,
-    ...slideTools({ measure, dir, render: ctx.renderSlides, signal: run.signal, onShown: (path) => looks.saw(printOf(path) ?? '') }),
+    ...slideTools({ measure, dir, render: ctx.renderSlides, signal: run.signal, onShown: (path) => looks.saw({ seen: printOf(path) ?? '' }) }),
     ...(hasBackdrop(item) || composesOnPhoto(item) ? [] : [photoTool(dir, (what) => findPhoto(run, item, agent, what, searching))]),
   ];
   const { server, close } = await serveTools(SLIDES_SERVER, tools, message);
@@ -3022,5 +3022,6 @@ export async function runJob({ ctx, job, signal }: Execution): Promise<void> {
   if (job.action === 'describe') return describeResources(run);
   const piece: PieceRun = { ...run, profile: requireItem(ctx, job).profile_id };
   await (job.action === 'produce' ? produce(piece) : revise(piece));
+  if (job.item_id) await inspect(ctx, job.item_id);
   await reviewCopies(piece);
 }

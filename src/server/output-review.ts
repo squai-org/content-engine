@@ -52,15 +52,17 @@ async function measure(ctx: Context, path: string): Promise<FileFacts> {
 }
 
 /**
- * Mide lo que todavía no se midió de esos bytes. Si falta la herramienta para medir, el archivo queda sin comprobar: no se da por
+ * Mide lo que todavía no se midió de esos bytes. Un archivo dañado se mide otra vez: pudo fallar la lectura y no el archivo. Si falta la herramienta para medir, el archivo queda sin comprobar: no se da por
  * dañado ni por bueno.
  */
-export async function measureFiles(ctx: Context, id: string, assets: string[]): Promise<void> {
+async function measureFiles(ctx: Context, id: string, assets: string[]): Promise<void> {
   for (const asset of new Set(assets)) {
     const path = mediaFolder(ctx.config).path(asset);
     try {
       const print = printOf(path);
-      if (!print || ctx.store.evidence.last(id, print, 'medidas')) continue;
+      if (!print) continue;
+      const known = ctx.store.evidence.last(id, print, 'medidas');
+      if (known && !('damaged' in known)) continue;
       const facts = await measure(ctx, path);
       if (printOf(path) === print) ctx.store.evidence.add(id, print, 'medidas', facts);
     } catch (error) {

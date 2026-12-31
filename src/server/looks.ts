@@ -10,8 +10,10 @@ import type { AgentEvent } from './agents.ts';
 import { hashFile } from './insumos.ts';
 
 /** Una captura: `second`, el instante del video, o null si es una hoja con varios. */
-type Capture = { file: string; second: number | null };
-type Entry = { print: string; captures: Capture[] } | { seen: string };
+type Capture = { path: string; file: string; second: number | null };
+/** Lo que vio: la huella de la imagen y, si es una captura, su instante y la composición. Dos instantes pueden verse igual. */
+type Seen = { seen: string; print?: string; second?: number | null };
+type Entry = { print: string; captures: Capture[] } | Seen;
 /** Lo que vio de un video antes de entregarlo. `outdated`: imágenes de una composición que después cambió. */
 export type DraftLooks = { seconds: number[]; sheets: number; outdated: number };
 
@@ -38,29 +40,34 @@ export function lookLog(path: string) {
         return [];
       }
     });
-  const seen = () => new Set(entries().flatMap((entry) => ('seen' in entry ? [entry.seen] : [])));
+  const seen = () => entries().filter((entry) => 'seen' in entry);
   return {
     /** La app dejó esas capturas de una composición. Todavía no las vio nadie. */
     captured: (print: string, captures: Capture[]) => add({ print, captures }),
-    /** El productor recibió la imagen con esa huella. */
-    saw: (file: string) => add({ seen: file }),
+    /** Lo último que se capturó en esa ruta, si sigue siendo lo que hay en ella. */
+    captureAt(path: string): Seen | null {
+      const last = entries().flatMap((entry) => ('captures' in entry ? entry.captures.map((capture) => ({ ...capture, print: entry.print })) : [])).findLast((capture) => !relative(capture.path, path));
+      return last && hashFile(path) === last.file ? { seen: last.file, print: last.print, second: last.second } : null;
+    },
+    /** El productor recibió esa imagen. */
+    saw: (look: Seen) => add(look),
     clear: () => rmSync(path, { force: true }),
 
     /** De las láminas que se entregan (`files`, sus huellas), cuáles vio tal cual, y cuántas imágenes vio que ya no son ninguna. */
     slides(files: string[]): { seen: string[]; outdated: number } {
-      const all = seen();
+      const all = new Set(seen().map((look) => look.seen));
       return { seen: files.filter((file) => all.has(file)), outdated: [...all].filter((file) => !files.includes(file)).length };
     },
 
     /** Lo que vio de la composición que se entrega. */
     video(print: string): DraftLooks {
-      const captures = entries().flatMap((entry) => ('captures' in entry ? entry.captures.map((capture) => ({ ...capture, current: entry.print === print })) : []));
-      const shown = [...seen()].map((file) => captures.filter((capture) => capture.file === file)).filter((each) => each.length);
-      const current = shown.flatMap((each) => each.filter((capture) => capture.current).slice(-1));
+      // Abrir dos veces la misma captura es una sola mirada.
+      const looks = [...new Map(seen().filter((look) => look.print).map((look) => [JSON.stringify([look.print, look.second ?? look.seen]), look])).values()];
+      const current = looks.filter((look) => look.print === print);
       return {
-        seconds: [...new Set(current.flatMap(({ second }) => (second === null ? [] : [second])))].sort((a, b) => a - b),
-        sheets: current.filter(({ second }) => second === null).length,
-        outdated: shown.length - current.length,
+        seconds: current.flatMap(({ second }) => (typeof second === 'number' ? [second] : [])).sort((a, b) => a - b),
+        sheets: current.filter(({ second }) => typeof second !== 'number').length,
+        outdated: looks.length - current.length,
       };
     },
   };
@@ -73,22 +80,24 @@ export function capturesIn(report: unknown): Capture[] {
   return [
     ...(Array.isArray(frames) ? frames : []).map(({ path, time }) => ({ path: String(path ?? ''), second: typeof time === 'number' ? time : null })),
     ...(Array.isArray(contactSheets) ? contactSheets : []).map((path) => ({ path: String(path), second: null })),
-  ].flatMap(({ path, second }) => (path && existsSync(path) ? [{ file: hashFile(path), second }] : []));
+  ].flatMap(({ path, second }) => (path && existsSync(path) ? [{ path, file: hashFile(path), second }] : []));
 }
 
 /** Anota cada captura de `dir` que el productor abre con `Read` y le llega. Un subagente que la abre no se la muestra a él. */
 export function watchReads(log: LookLog, dir: string, cwd: string): (event: AgentEvent) => void {
-  const opening = new Map<string, string>();
+  const opening = new Map<string, { path: string; look: Seen }>();
   return ({ kind, name, body, call, helper }) => {
     if (helper || !call) return;
     if (kind === 'tool' && name === 'Read') {
       const path = resolve(cwd, String((JSON.parse(body) as { file_path?: unknown }).file_path ?? ''));
       const inside = relative(join(dir, CAPTURES), path);
-      if (inside && !inside.startsWith('..') && existsSync(path)) opening.set(call, path);
+      // Se anota al abrirla de qué instante y composición es: después otra captura puede ocupar su ruta.
+      const look = inside && !inside.startsWith('..') && existsSync(path) ? log.captureAt(path) : null;
+      if (look) opening.set(call, { path, look });
     } else if (kind === 'tool_result') {
-      const path = opening.get(call);
+      const opened = opening.get(call);
       opening.delete(call);
-      if (path && !name && existsSync(path)) log.saw(hashFile(path));
+      if (opened && !name && existsSync(opened.path) && hashFile(opened.path) === opened.look.seen) log.saw(opened.look);
     }
   };
 }

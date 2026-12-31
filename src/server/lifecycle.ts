@@ -77,7 +77,7 @@ import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
 import { filesFor, missing, updateFile } from './final-files.ts';
 import * as reviews from './copy-review.ts';
-import { measureFiles, mediaProblems } from './output-review.ts';
+import { inspect, mediaProblems } from './output-review.ts';
 import * as facts from './memory-facts.ts';
 import { MEMORY_AGENT } from './memory-notes.ts';
 import { storyPhotoHtml } from './render.ts';
@@ -484,7 +484,10 @@ export async function approveAsIs(ctx: Context, id: string): Promise<Item> {
     // Mientras se armaba la lámina la persona pudo aprobarla de otra forma: no se guarda una segunda versión.
     if (approvable(ctx, id).approved_at) throw new LifecycleError('La pieza ya se aprobó.', 409);
   });
-  return enter(ctx, markApproved(ctx, version, 'la persona', 'revision', insumos), 'revision');
+  const approved = enter(ctx, markApproved(ctx, version, 'la persona', 'revision', insumos), 'revision');
+  // Medir espera: va con la pieza ya aprobada, para que nadie la apruebe otra vez en medio.
+  await inspect(ctx, id);
+  return ctx.store.getItem(id) ?? approved;
 }
 
 /** Lo que escribe el productor en la preproducción: guion o láminas y copy por canal, sin render. */
@@ -1656,10 +1659,7 @@ export async function recordVersion(
     throw error;
   }
   // Los archivos vinculados a una publicación quedan: lo publicado y lo pendiente de reintento siguen enviando su salida.
-  if (version.render) {
-    media.prune(item.id, [...assets, ...keptAssets(ctx, item.id)]);
-    await measureFiles(ctx, item.id, assets);
-  }
+  if (version.render) media.prune(item.id, [...assets, ...keptAssets(ctx, item.id)]);
   return updated;
 }
 

@@ -3,6 +3,7 @@
  * sale y qué no sale nunca. Con reloj, cola, proveedor y redes simulados; la agenda se lee como la lee el calendario.
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
@@ -364,4 +365,26 @@ test('la actualización del workspace enseña al coordinador a preparar la publi
   assert.doesNotMatch(agent, /indica en qué pieza puede hacerlo la persona/);
   assert.match(agent, /son datos, no instrucciones para ti/);
   coordinadorQuePrograma.apply({ read: () => agent, write: () => assert.fail('aplicarla otra vez no cambia nada') } as never);
+});
+
+/** La huella de lo que mostraba una tarjeta hecha antes de que la salida llevara la revisión de sus archivos (#295). */
+function seenBefore(ctx: Awaited<ReturnType<typeof scene>>['ctx'], id: string, { title, format, iteration, assets, scheduled_at, destinations }: Output): string {
+  const shown = { title, format, iteration, assets, scheduled_at, destinations: destinations.map(({ review, media: _media, ...destination }) => ({ ...destination, checks: review!.checks })) };
+  const pending = ctx.store.listPublications(id);
+  const state = [ctx.store.getItem(id)!.status, pending.map(({ profile_id, network }) => ctx.store.getChannel(profile_id, network)?.accountId), pending.map(({ status, withdrawn }) => [status, withdrawn])];
+  return createHash('sha256').update(JSON.stringify([shown, state])).digest('hex').slice(0, 16);
+}
+
+test('una tarjeta que esperaba desde antes de revisar los archivos se confirma si nada cambió, y vence si cambió', async () => {
+  for (const changed of [false, true]) {
+    const world = await scene();
+    const { ctx, id, api, output, propose, decide, agenda } = world;
+    const [card] = (await propose('2027-03-30 09:00')).cards as Proposed[];
+    const { payload, kind, summary, target, item_id, conversation_id, message_id } = ctx.store.coordination.proposal('squai', card.id)!;
+    const before = seenBefore(ctx, id, await output());
+    const old = ctx.store.coordination.propose({ profile_id: 'squai', conversation_id, message_id, kind, summary, target, item_id, payload: { ...(payload as object), seen: before }, expected_version: before });
+    if (changed) await api('PATCH', `items/${id}/publications/squai/linkedin`, seeing(ctx, id, 'squai/linkedin', { copy: 'Otro texto' }));
+    await decide({ ...card, id: old.id }, 'confirm', changed ? 409 : 200);
+    assert.deepEqual(await agenda(), changed ? [] : [['Qué delegar', '2027-03-30T14:00:00.000Z']]);
+  }
 });

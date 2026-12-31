@@ -14,6 +14,7 @@ import { type ActionProposal, type Assignment, type ChannelId, channelId, type C
 import { isWaiting, missing, needsJpeg, STORED_AS, TEXT_FIELDS, textNames, updateFile } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
+import { inspect } from './output-review.ts';
 import { requirePiece } from './pieces.ts';
 import { propose } from './proposals.ts';
 import { NOW, readWhen } from './scheduling.ts';
@@ -99,7 +100,10 @@ async function place(ctx: Context, item: Item, source: Source): Promise<Item> {
   if (!mediaFolder(ctx.config).has(asset)) throw new InputError('No se pudo guardar el archivo.');
   if (placed.status !== 'revision') ctx.store.setStatus(item.id, 'revision', null);
   ctx.store.addEvent(item.id, 'archivo', source.name);
-  return updateFile(ctx, item.id, { video: undefined, ...kept, jpeg: undefined, versions: undefined, making: undefined, attachment: source.attachment, name: source.name });
+  const updated = updateFile(ctx, item.id, { video: undefined, ...kept, jpeg: undefined, versions: undefined, making: undefined, attachment: source.attachment, name: source.name });
+  // Medir espera: hasta aquí la pieza ya dice todo lo del archivo nuevo, y nadie confirma con los datos del de antes.
+  await inspect(ctx, item.id);
+  return ctx.store.getItem(item.id) ?? updated;
 }
 
 /**

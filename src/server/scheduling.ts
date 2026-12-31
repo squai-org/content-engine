@@ -40,8 +40,13 @@ function refusal(ctx: Context, item: Item, destinations: Output['destinations'])
   return destinations.flatMap((destination) => technicalProblems(item, destination).map((problem) => `${place(destination)}: ${problem}`)).join(' ') || null;
 }
 
-/** Lo que falta por salir de la pieza, tal como está ahora. */
-export function output(ctx: Context, item: Item): Output {
+const printed = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
+
+/**
+ * Lo que falta por salir de la pieza, tal como está ahora. `before` es la huella que tendría sin la revisión de los archivos: la que
+ * llevan las tarjetas que ya esperaban cuando se añadió (#295).
+ */
+function read(ctx: Context, item: Item): { output: Output; before: string } {
   const profileName = (id: string) => ctx.store.getProfile(id)?.name ?? id;
   const pending = ctx.store.listPublications(item.id).filter((publication) => !lifecycle.isSent(publication));
   const accounts = pending.map(({ profile_id, network }) => ctx.store.getChannel(profile_id, network));
@@ -66,14 +71,26 @@ export function output(ctx: Context, item: Item): Output {
     })),
   };
   const state = [status, accounts.map((account) => account?.accountId), pending.map((publication) => [publication.status, publication.withdrawn])];
+  const earlier = { ...shown, destinations: destinations.map(({ review, media: _media, ...destination }) => ({ ...destination, checks: review.checks })) };
   return {
-    ...shown,
-    owner: profileName(item.profile_id),
-    file: item.final_file?.name ?? null,
-    timezone: ctx.config.timezone,
-    seen: createHash('sha256').update(JSON.stringify([seen, state])).digest('hex').slice(0, 16),
-    blocked: refusal(ctx, item, destinations),
+    output: {
+      ...shown,
+      owner: profileName(item.profile_id),
+      file: item.final_file?.name ?? null,
+      timezone: ctx.config.timezone,
+      seen: printed([seen, state]),
+      blocked: refusal(ctx, item, destinations),
+    },
+    before: printed([earlier, state]),
   };
+}
+
+export const output = (ctx: Context, item: Item): Output => read(ctx, item).output;
+
+/** La huella de ahora, para compararla con `seen`. Si la salida sigue como la mostró una tarjeta anterior a #295, es la misma. */
+function seenNow(ctx: Context, item: Item, seen: string): string {
+  const { output: { seen: now }, before } = read(ctx, item);
+  return seen === before ? before : now;
 }
 
 export const pieceOutput = (ctx: Context, id: string): Output => output(ctx, existing(ctx, id));
@@ -103,7 +120,7 @@ export function schedule(ctx: Context, id: string, { at, seen }: { at: string; s
   const item = existing(ctx, id);
   const now = ctx.now().toISOString();
   const current = output(ctx, item);
-  if (current.seen !== seen) {
+  if (seenNow(ctx, item, seen) !== seen) {
     if (repeated(ctx, item, at, now)) return item;
     throw new InputError(CHANGED, 409);
   }
@@ -167,9 +184,9 @@ export const confirmOutput: ActionKind<{ item: string; at: string; seen: string 
       },
     };
   },
-  version(ctx, profile, { item: id }) {
+  version(ctx, profile, { item: id, seen }) {
     const item = ownPiece(ctx, profile, id);
-    return item && output(ctx, item).seen;
+    return item && seenNow(ctx, item, seen);
   },
   validate: (ctx, { item }) => inspect(ctx, item),
   // La fecha también se mueve desde el calendario, y un cambio puede quitarle la aprobación.

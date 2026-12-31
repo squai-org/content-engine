@@ -161,6 +161,17 @@ test('un archivo dañado, ausente o de una medida que la red no recibe impide co
   assert.match((await output(id)).blocked ?? '', /La lámina 2 no está/);
 });
 
+test('un archivo que se dio por dañado se vuelve a medir: si ahora se abre, deja de impedir la confirmación', async () => {
+  const { make, report, output, ctx } = await scene((input) => writeAll(input.writable));
+  const { imageSize } = ctx.media;
+  ctx.media.imageSize = async () => null;
+  const id = await make();
+  assert.match((await output(id)).blocked ?? '', /no se puede abrir/);
+  ctx.media.imageSize = imageSize;
+  assert.equal((await output(id)).blocked, null);
+  assert.equal(of(await report(id), 'archivo').status, 'superada');
+});
+
 test('un formato que solo rechaza una red se bloquea en su destino y el otro sigue como estaba', async () => {
   const { make, output, ctx } = await scene((input) => writeAll(input.writable));
   ctx.media.imageSize = async () => ({ width: 1000, height: 3000 });
@@ -210,15 +221,15 @@ test('la mirada nueva se separa de lo que vio el productor y vale solo para lo q
 
 type Reviewed = ExecutorInput & { writable: string };
 /** La captura de `second` como la deja HyperFrames, por el servidor de revisión que recibió el productor. Devuelve su ruta. */
-async function snapshot(input: Reviewed, second: number, ok = true): Promise<string> {
+async function snapshot(input: Reviewed, second: number, bytes?: string): Promise<string> {
   const server = input.servers?.find(({ name }) => name === 'hyperframes') as { args: string[] };
   const { dir, looks } = JSON.parse(server.args[1]) as { dir: string; looks: string };
   const path = join(dir, '.capturas', `t-${second}.png`);
   const reviewer = {
     snapshot: async () => {
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, `png ${second} ${readFileSync(join(dir, 'index.html'), 'utf8')}`);
-      return { ok, report: { ok, frames: [{ path, time: second }], contactSheets: [] } };
+      writeFileSync(path, bytes ?? `png ${second} ${readFileSync(join(dir, 'index.html'), 'utf8')}`);
+      return { ok: true, report: { ok: true, frames: [{ path, time: second }], contactSheets: [] } };
     },
   } as unknown as FolderReviewer;
   await answerMcp(reviewer, dir, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'snapshot', arguments: { at: [second] } } }, false, looks);
@@ -262,6 +273,22 @@ test('una captura previa al último cambio no cuenta, y el audio revisado no sup
   assert.equal(of(shown, 'imagen').status, 'sin-comprobar');
   assert.match(of(shown, 'imagen').evidence, /No consta que viera la imagen del video entregado\. Vio una imagen de un borrador anterior/);
   assert.equal(of(shown, 'audio').status, 'superada');
+});
+
+test('dos instantes que se ven igual no se confunden: consta solo el que abrió, y de la composición que abrió', async () => {
+  const { make, report } = await scene(async (input) => {
+    compose(input.writable, 'Antes');
+    read(input, await snapshot(input, 1, 'igual'));
+    compose(input.writable, 'Después');
+    // El cambio no se nota en estos instantes: la captura tiene los mismos bytes.
+    await snapshot(input, 1, 'igual');
+    read(input, await snapshot(input, 3, 'igual'));
+    await snapshot(input, 6, 'igual');
+    return { revision: 'Miré uno.' };
+  });
+  const { evidence } = of(await report(await make('motion')), 'imagen');
+  assert.match(evidence, /Vio el instante 3 s de un borrador/);
+  assert.match(evidence, /Vio una imagen de un borrador anterior/);
 });
 
 test('un MP4 sin pista de audio no se bloquea; uno que no se abre, sí', async () => {
