@@ -40,6 +40,10 @@ _Avoid_: pase visual, plantilla llena
 La conversación de Claude con la que un agente hizo una pieza. Corregirla o reintentarla continúa esa misma conversación; si se perdió o cambiaron sus instrucciones, empieza otra desde lo guardado. Nunca pasa a otra pieza ni a otro perfil.
 _Avoid_: memoria (son las notas del perfil), hilo (que es lo que ve la persona)
 
+**Registro del hilo**:
+Lo que la persona decidió y lo que espera en un hilo que ya no cabe entero en una sesión: objetivo, decisiones confirmadas, pendientes y citas, cada una con su mensaje, su pieza y su versión. Se calcula de los mensajes, los encargos y las propuestas; no se guarda, así que lo corregido o retirado deja de estar. Lo recibe el coordinador al rehacer la sesión y se abre arriba del hilo. Ver [ADR 0041](docs/adr/0041-registro-del-hilo.md).
+_Avoid_: resumen del hilo (nadie lo redacta), memoria (son las notas del perfil)
+
 **Skill de un paso**:
 La skill con la que el productor hace un paso de un video. Los pasos son `preproduccion` (guion y propuesta), `composicion`, `sonido` y, si hay grabación, `grabacion`; qué skills usa cada uno lo dice su línea en la sección del productor del **manifiesto de contexto**. Una que cambia de nombre se cambia en esa línea; si solo cambió su carpeta, se encuentra por el nombre de su encabezado. Si el manifiesto nombra una que no existe, aprobar, producir o pedir ajustes se detiene con su nombre y cómo recuperarla; no hay otra vía que la sustituya. Un paso con la línea vacía no exige ninguna.
 _Avoid_: skill necesaria, skill obligatoria
@@ -242,6 +246,14 @@ _Avoid_: sugerencia, permiso
 **Cambio de un archivo**:
 La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución, y las notas de la **memoria del perfil**, que orientan y no son insumos. Las notas también se borran. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
 _Avoid_: edición, cambio de marca (para uno que no es de la marca)
+
+**Insumos**:
+Lo que la producción de una pieza aprobada lee de su perfil, fijado por huella al aprobarla (ADR 0004): documentos, agentes, manifiesto, el texto y los **auxiliares** de sus skills, plantillas y recursos. Lo que falta o no coincide con su huella se dice y no se completa con lo de ahora. La persona cambia agentes, skills y manifiesto de una pieza con **Renovar instrucciones**, que conserva la marca, las plantillas y lo ya producido, y suma los recursos que citen las nuevas. La app también las renueva sola, y lo avisa, al componer láminas de una pieza aprobada antes de componerlas en carpeta; las aprobadas con el motor de video anterior se fijan de nuevo por completo, y volver a aprobar también. Los insumos fijados antes de conservar auxiliares usan los de ahora, y la pieza lo avisa.
+_Avoid_: copia, caché
+
+**Auxiliar de una skill**:
+Un archivo de la carpeta de una skill distinto de su `SKILL.md`, que el agente abre cuando lo necesita. Se admite por tipo y tamaño; nunca se ejecuta.
+_Avoid_: adjunto, recurso
 
 **Componente de marca**:
 Subcomposición de HyperFrames (`componentes/<nombre>.html`) que un perfil o General guarda para que el productor la reutilice. Se crea, cambia, retira y recupera por chat; cita los recursos de Biblioteca por su versión.

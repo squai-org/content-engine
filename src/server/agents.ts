@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, posix, relative } from 'node:path';
 import type { Context } from './context.ts';
 import * as automations from './automations.ts';
 import * as channels from './channels.ts';
@@ -28,6 +28,8 @@ import {
   writtenNotes,
   type EditorialNote,
   FIGURES_EVENT,
+  UNPINNED_EVENT,
+  unpinnedWarning,
   FORMATS,
   formatsFor,
   materialChoice,
@@ -93,7 +95,7 @@ import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { prepareReferences, type References } from './referencias.ts';
 import { gsapPath } from './render.ts';
-import { agentDefinition, agentSettings, body, EFFECTS_DIR, VIDEO_ASSETS, withSkillTexts } from './workspace.ts';
+import { agentDefinition, agentSettings, body, EFFECTS_DIR, SKILLS, VIDEO_ASSETS, withSkillTexts } from './workspace.ts';
 import { jpegSize } from './pdf.ts';
 import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
 import { type McpServer, serveTools } from './mcp.ts';
@@ -115,7 +117,7 @@ import { storyPhotoHtml } from './render.ts';
 import { type Content, render, type Rendered, type RenderOptions, type Template, templatePages } from './rendering.ts';
 import type { AgentSkill, Step, TemplateInfo } from './workspace.ts';
 import { recentPieces } from './recientes.ts';
-import { offerSkills, type SkillFolder } from './skills-ofrecidas.ts';
+import { offerSkills, sameAttachments, type SkillFolder, skillsIdentity } from './skills-ofrecidas.ts';
 import { ausentes, leerReproduccion, perfilDePieza, type ProfileFiles } from './insumos.ts';
 
 /** Un adjunto que el agente ve como contenido del mensaje: una imagen o un PDF en base64, con la etiqueta que lo antecede. */
@@ -363,14 +365,6 @@ export function skillsBrief(ctx: PromptContext, profile: string, skills: AgentSk
     `Skills para este encargo. Aquí va solo de qué trata cada una: abre ${open === 'abrir' ? 'con `abrir`' : 'con `Skill`, o con `Read` en su ruta,'} las que te sirvan, cuando las necesites.`,
     ...listed.map(({ name, description, where }) => `<skill nombre="${name}">\n${[description, where].filter(Boolean).join('\n')}\n</skill>`),
   ];
-}
-
-/** La carpeta con las skills de un encargo: las mismas que nombra `contextBrief`. */
-function skillFolder({ ctx, job, profile }: Run, agent: string, key?: string): SkillFolder | null {
-  if (!profile) return null;
-  const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
-  const files = item?.profile_id === profile ? owner(ctx, item) : ctx.workspace.profile(profile);
-  return offerSkills(ctx, profile, files.agentContext(agent, key ?? (item ? contextKeys(item) : [])).skills).folder;
 }
 
 /**
@@ -849,25 +843,43 @@ function resourceServers({ ctx, job, profile }: Run): McpServer[] {
 }
 
 /**
- * El archivo del agente como quedó en los insumos de la pieza, si él o una skill General que precarga dicen otra cosa
- * ahora. De él salen la descripción, las instrucciones y las skills; el modelo, los topes y las herramientas son de la
- * ejecución y siempre son los vigentes.
+ * Con qué skills responde un agente: `folder`, la carpeta con las que se copian (las mismas que nombra `contextBrief`);
+ * `instructions`, las del agente si las de la pieza aprobada no son las de ahora, y `identity`, la huella del conjunto.
+ * De una pieza aprobada, una skill General que el agente precarga y cambió (texto o auxiliares) va con su versión fijada.
  */
-function pieceInstructions({ ctx, job, profile }: Run, agent: string): string | null {
+function runSkills({ ctx, job, profile }: Run, agent: string, key?: string): { instructions: string | null; folder: SkillFolder | null; identity: string; unpinned: string[] } {
+  if (!profile) return { instructions: null, folder: null, identity: '', unpinned: [] };
   const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
-  if (!item?.insumos || item.profile_id !== profile) return null;
+  const pinned = item?.profile_id === profile;
+  const [files, current] = [pinned ? owner(ctx, item) : ctx.workspace.profile(profile), ctx.workspace.files(null)];
+  const offeredByContext = files.agentContext(agent, key ?? (item ? contextKeys(item) : [])).skills;
   const file = `${agent}.md`;
-  const [own, current] = [owner(ctx, item), ctx.workspace.files(null)];
-  const kept = own.read('agents', file);
-  if (kept === null) return null;
+  const kept = pinned && item.insumos ? files.read('agents', file) : null;
   // Las del perfil ya llegan en el mensaje desde los insumos.
-  const general = agentDefinition(kept).skills.filter((name) => own.list('skills').includes(name) && own.scope('skills', name) === 'general');
-  const changed = general.flatMap((name) => {
-    const text = own.read('skills', name);
-    return text !== null && text !== current.read('skills', name) ? [{ name, text: body(text) }] : [];
+  const preloaded = kept === null ? [] : agentDefinition(kept).skills
+    .filter((name) => files.list('skills').includes(name) && files.scope('skills', name) === 'general')
+    .flatMap((name): AgentSkill[] => {
+      const markdown = files.read('skills', name);
+      if (markdown === null) return [];
+      const auxiliaries = files.skillFiles(name).files;
+      const unchanged = markdown === current.read('skills', name) && sameAttachments(current.skillFiles(name).files, auxiliaries);
+      return unchanged ? [] : [{ name, description: '', markdown, own: false, auxiliaries }];
+    });
+  const skills = [...offeredByContext, ...preloaded.filter(({ name }) => !offeredByContext.some((other) => other.name === name))];
+  const { offered, folder } = offerSkills(ctx, profile, skills);
+  const identity = skillsIdentity(skills);
+  // Las que usa la pieza y se aprobaron sin conservar auxiliares, con los que hay hoy.
+  const unpinned = kept === null || files.pinsSkillFiles() ? [] : [...new Set([...offeredByContext.map(({ name }) => name), ...agentDefinition(kept).skills])]
+    .filter((name) => files.list('skills').includes(name))
+    .map((name) => `${name} (${files.skillFiles(name).files.map(({ path }) => path).join(', ') || 'hoy ninguno'})`);
+  if (kept === null) return { instructions: null, folder, identity, unpinned };
+  if (!preloaded.length) return { instructions: kept === current.read('agents', file) ? null : kept, folder, identity, unpinned };
+  const texts = preloaded.map(({ name, markdown }) => {
+    // Las rutas que el texto da a su carpeta apuntan a la copia fijada.
+    const copy = posix.dirname(offered[skills.findIndex((each) => each.name === name)].path.replaceAll('\\', '/'));
+    return { name, text: body(markdown).replaceAll(`${SKILLS}/${name}/`, `${copy}/`) };
   });
-  if (changed.length) return withSkillTexts(kept, changed);
-  return kept === current.read('agents', file) ? null : kept;
+  return { instructions: withSkillTexts(kept, texts), folder, identity, unpinned };
 }
 
 /**
@@ -879,6 +891,8 @@ export type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string;
   definition?: string;
   /** Por qué esta respuesta no retoma la sesión que había. */
   rebuilt?: string;
+  /** Cuántos caracteres de lo guardado recibe a cambio. */
+  recovered?: number;
   /** Si responde alguien a quien se le pidió ayuda: con qué id se anota lo que hace. */
   helper?: string;
 };
@@ -888,15 +902,17 @@ export async function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, delegates, withoutMemory, web, session, media, onSession, onUsage, onTrace, onWriting, signal = run.signal, definition, skillsKey, drafts, limits, rebuilt, helper }: AskOptions = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, delegates, withoutMemory, web, session, media, onSession, onUsage, onTrace, onWriting, signal = run.signal, definition, skillsKey, drafts, limits, rebuilt, recovered = 0, helper }: AskOptions = {},
 ): Promise<T> {
   const folder = drafts === true ? draftsFolder(run) : drafts || null;
   const message = folder ? `${prompt}\n\n${draftsBrief(folder)}` : prompt;
   log(run, 'prompt', agent, message, { helper });
   if (rebuilt) log(run, 'step', 'Sesión rehecha', rebuilt);
   const available = [...(servers ?? []), ...resourceServers(run)];
-  const instructions = definition ?? pieceInstructions(run, agent);
-  const skills = noTools ? null : skillFolder(run, agent, skillsKey);
+  const offered = runSkills(run, agent, skillsKey);
+  const instructions = definition ?? offered.instructions;
+  const skills = noTools ? null : offered.folder;
+  if (!noTools) warnUnpinned(run, offered.unpinned);
   const settings = { ...(definition ? agentSettings(definition).settings : run.ctx.workspace.agentSettings(agent)), ...limits };
   const started = Date.now();
   let trace: AgentTrace | null = null;
@@ -907,7 +923,7 @@ export async function ask<T>(
     try {
       run.ctx.store.agentRuns.add(run.job.id, {
         agent, model: trace?.model || (settings.model ?? ''), effort: settings.effort ?? '', version: trace?.version ?? '',
-        session: !session ? 'sin-sesion' : session.resume ? 'retomada' : rebuilt ? 'rehecha' : 'nueva', reason: rebuilt ?? '', ok,
+        session: !session ? 'sin-sesion' : session.resume ? 'retomada' : rebuilt ? 'rehecha' : 'nueva', reason: rebuilt ?? '', recovered, ok,
         retries: trace?.retries ?? 0, cost_usd: used?.cost_usd ?? 0, duration_ms: used?.duration_ms || Date.now() - started, output_tokens: used?.output_tokens ?? 0, calls: trace?.calls ?? [],
       });
     } catch (error) {
@@ -983,10 +999,13 @@ type PieceSession = <T>(message: SessionMessage, schema: object, options?: AskOp
 function pieceSession(run: PieceRun, item: Pick<Item, 'id'>, agent: string, context: string, name = agent): PieceSession {
   const { sessions } = run.ctx.store;
   const owner = { item_id: item.id, profile_id: run.profile, agent: name };
-  const definition = pieceInstructions(run, agent) ?? run.ctx.workspace.files(null).read('agents', `${agent}.md`) ?? '';
-  const fingerprint = createHash('sha256').update(`${definition}\n${context}\n${run.ctx.store.memory.epoch(run.profile)}`).digest('hex');
+  const epoch = run.ctx.store.memory.epoch(run.profile);
   let told: string | null = null;
   return async <T>({ request, news }: SessionMessage, schema: object, options: AskOptions = {}) => {
+    // Con la misma clave que elige las skills de este turno: la huella es la de las que de verdad se ofrecen.
+    const { instructions, identity } = runSkills(run, agent, options.skillsKey);
+    const definition = instructions ?? run.ctx.workspace.files(null).read('agents', `${agent}.md`) ?? '';
+    const fingerprint = createHash('sha256').update(`${definition}\n${context}\n${epoch}${identity && `\n${identity}`}`).digest('hex');
     const turn = async (parts: (string | null | undefined)[], resume: ProviderSession | null, rebuilt?: string) => {
       const answer = await ask<T>(run, parts.filter(Boolean).join('\n\n'), schema, {
         ...options,
@@ -1548,9 +1567,16 @@ function approvedProposal(ctx: PromptContext, item: Item, spec: Spec): Proposal 
   };
 }
 
+/** Deja a la vista en la pieza qué auxiliares usa que no son los de cuando se aprobó; una vez mientras sean los mismos. */
+function warnUnpinned({ ctx, job }: Run, unpinned: string[]): void {
+  if (!job.item_id || !unpinned.length) return;
+  const detail = `Esta pieza se aprobó sin conservar los archivos auxiliares de sus skills: usa los de ahora, no los de cuando se aprobó, en ${unpinned.join('; ')}. Para fijarlos, renueva las instrucciones de la pieza.`;
+  if (unpinnedWarning(ctx.store.listEvents(job.item_id)) !== detail) ctx.store.addEvent(job.item_id, UNPINNED_EVENT, detail);
+}
+
 function warnInsumos(ctx: Context, item: Item): void {
   const missing = ausentes(ctx, item);
-  if (missing.length) ctx.store.addEvent(item.id, 'aviso', `Faltan en los insumos aprobados: ${missing.join(', ')}. No se sustituyen por la versión actual.`);
+  if (missing.length) ctx.store.addEvent(item.id, 'aviso', `Faltan en los insumos aprobados: ${missing.join(', ')}. No se sustituyen por la versión actual; para tomar la de ahora, renueva las instrucciones de la pieza.`);
 }
 
 /** La pieza con las skills de video que necesita; sin ellas la ejecución termina con cómo recuperarlas, sin reintentos. */

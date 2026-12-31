@@ -561,6 +561,8 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/items/:id/approve', (c) => c.json(lifecycle.view(ctx, lifecycle.approve(ctx, c.req.param('id')))));
   app.post('/api/items/:id/approve-as-is', async (c) => c.json(lifecycle.view(ctx, await lifecycle.approveAsIs(ctx, c.req.param('id')))));
 
+  app.post('/api/items/:id/renew-instructions', (c) => c.json(lifecycle.view(ctx, lifecycle.renewSkills(ctx, c.req.param('id')))));
+
   app.delete('/api/items/:id', async (c) => {
     await lifecycle.remove(ctx, c.req.param('id'));
     return c.json({ ok: true });

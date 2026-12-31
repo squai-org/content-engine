@@ -165,6 +165,12 @@ export const useGuide: ActionKind<{ profile: string; attachments: string[]; cont
     };
   },
   version: guideVersion,
+  attachments: ({ attachments }) => attachments,
+  standing(ctx, profile, { attachments }) {
+    const current = guideFiles(ctx, profile).map(({ id }) => id);
+    if (attachments.every((id) => current.includes(id))) return 'vigente';
+    return current.length ? 'corregida' : 'retirada';
+  },
   run(ctx, { profile, attachments, contents }) {
     const files = attachments.map((id) => readableFile(ctx, profile, id));
     lifecycle.keepInputs(ctx, profile);
