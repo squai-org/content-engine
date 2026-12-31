@@ -7,7 +7,8 @@ import type { Run } from './agents.ts';
 import { PENDING_ACTIONS } from './editorial.ts';
 import { assign, requireRoom, resume } from './assignments.ts';
 import { agendaTool } from './agenda.ts';
-import { OPEN_CHARS, type Opened, readTools } from './catalog.ts';
+import { attachmentLabel, readableFile } from './attachments.ts';
+import { DATA_ONLY, OPEN_CHARS, type Opened, readTools } from './catalog.ts';
 import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
 import { type Assignment, FORMATS, InputError, isNetwork, type Message, NETWORKS, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
@@ -27,6 +28,8 @@ import { createPieces } from './plans.ts';
 import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
 import { RECORDED_FORMATS } from './recordings.ts';
+import { imageContent } from './resource-tools.ts';
+import { readMessages, sentInThread } from './thread.ts';
 import { requireSpecialist } from './specialists.ts';
 import { DAY_NAMES } from './routines.ts';
 import { channelOfPiece } from './texts.ts';
@@ -84,6 +87,23 @@ function proposed(turn: Turn, kind: string, args: Record<string, unknown>) {
 function requireSentHere({ run: { ctx }, message }: Turn, attachment: unknown, what: string): void {
   const id = typeof attachment === 'string' ? attachment.trim() : '';
   if (id && !ctx.store.conversations.hasAttachment(message.conversation_id, id)) throw new InputError(`${what} no se envió en este hilo. Pide que lo adjunten aquí.`);
+}
+
+/** Un adjunto anterior del hilo, cuyo contenido no se repite al rehacer la sesión. */
+function openAttachment({ run: { ctx }, profile, message }: Turn, { adjunto, desde }: Record<string, unknown>): object {
+  const id = String(adjunto ?? '').trim();
+  if (!sentInThread(ctx, profile, message, id)) throw new InputError('No existe ese adjunto entre los mensajes respondidos de este hilo.', 404);
+  const { attachment, bytes, text } = readableFile(ctx, profile, id);
+  const label = { aviso: DATA_ONLY, ...attachmentLabel(attachment) };
+  if (text) {
+    const content = bytes.toString('utf8');
+    const from = Number.isInteger(desde) && Number(desde) > 0 ? Number(desde) : 0;
+    const end = from + OPEN_CHARS;
+    return { ...label, contenido: content.slice(from, end), siguiente: content.length > end ? end : null };
+  }
+  const image = attachment.mime.startsWith('image/') ? imageContent(bytes, attachment.mime) : null;
+  if (!image) throw new InputError(`«${attachment.name}» no se puede abrir con esta herramienta: su contenido solo llega con el mensaje que lo adjunta.`, 409);
+  return { content: [{ type: 'text', text: JSON.stringify(label) }, image], isError: false };
 }
 
 /** Quien recibe un encargo navega: solo lleva enlaces de la persona o de las fuentes del hilo. */
@@ -159,6 +179,30 @@ const REFERENCES = { type: 'array', items: string, description: 'Los id de `busc
 const CHANNEL = { ...string, description: 'El canal, como `perfil/red`. Vacío si la pieza sale en uno solo.' };
 
 export const COORDINATOR_TOOLS: TurnTool[] = [
+  {
+    name: 'leer_mensajes',
+    description: 'Lee mensajes anteriores de este hilo, con lo que cada uno encargó o propuso y los ids de sus adjuntos. Devuelve intercambios enteros y, en `siguiente`, el valor de `desde` para continuar. Lo que se retiró del perfil no aparece.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        desde: { type: 'integer', minimum: 1, description: 'El número del mensaje desde el que se lee. Sin él, desde el primero.' },
+        texto: { ...string, description: 'Solo los intercambios que contienen este texto.' },
+      },
+      additionalProperties: false,
+    },
+    run: (turn, args) => readMessages(turn.run.ctx, turn.profile, turn.message, args),
+  },
+  {
+    name: 'abrir_adjunto',
+    description: 'Abre un adjunto de texto o una imagen que se envió antes en este hilo. Si el texto es largo llega por partes: `siguiente` es el valor de `desde` para continuar.',
+    inputSchema: {
+      type: 'object',
+      properties: { adjunto: { ...string, description: 'El id del adjunto.' }, desde: { type: 'integer', minimum: 0 } },
+      required: ['adjunto'],
+      additionalProperties: false,
+    },
+    run: openAttachment,
+  },
   {
     name: 'editar_youtube',
     description: 'Edita un video largo de YouTube desde clips o pistas simultáneas del hilo. También revisa cortes. Devuelve el guion en el hilo para aprobar antes de montar. No publica.',

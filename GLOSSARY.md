@@ -40,6 +40,10 @@ _Avoid_: pase visual, plantilla llena
 La conversación de Claude con la que un agente hizo una pieza. Corregirla o reintentarla continúa esa misma conversación; si se perdió o cambiaron sus instrucciones, empieza otra desde lo guardado. Nunca pasa a otra pieza ni a otro perfil.
 _Avoid_: memoria (son las notas del perfil), hilo (que es lo que ve la persona)
 
+**Registro del hilo**:
+Lo que la persona decidió y lo que espera en un hilo que ya no cabe entero en una sesión: objetivo, decisiones confirmadas, pendientes y citas, cada una con su mensaje, su pieza y su versión. Se calcula de los mensajes, los encargos y las propuestas; no se guarda, así que lo corregido o retirado deja de estar. Lo recibe el coordinador al rehacer la sesión y se abre arriba del hilo. Ver [ADR 0041](docs/adr/0041-registro-del-hilo.md).
+_Avoid_: resumen del hilo (nadie lo redacta), memoria (son las notas del perfil)
+
 **Skill de un paso**:
 La skill con la que el productor hace un paso de un video. Los pasos son `preproduccion` (guion y propuesta), `composicion`, `sonido` y, si hay grabación, `grabacion`; qué skills usa cada uno lo dice su línea en la sección del productor del **manifiesto de contexto**. Una que cambia de nombre se cambia en esa línea; si solo cambió su carpeta, se encuentra por el nombre de su encabezado. Si el manifiesto nombra una que no existe, aprobar, producir o pedir ajustes se detiene con su nombre y cómo recuperarla; no hay otra vía que la sustituya. Un paso con la línea vacía no exige ninguna.
 _Avoid_: skill necesaria, skill obligatoria

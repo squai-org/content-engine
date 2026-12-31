@@ -161,6 +161,12 @@ export const confirmOutput: ActionKind<{ item: string; at: string; seen: string 
     const item = ownPiece(ctx, profile, id);
     return item && output(ctx, item).seen;
   },
+  // La fecha también se mueve desde el calendario, y un cambio puede quitarle la aprobación.
+  standing(ctx, profile, { item: id, at }) {
+    const item = ownPiece(ctx, profile, id);
+    if (!item?.scheduled_at || !['aprobada', 'publicando', 'publicada', 'error'].includes(item.status)) return 'corregida';
+    return (at === NOW ? item.scheduled_at <= ctx.now().toISOString() : item.scheduled_at === at) ? 'vigente' : 'corregida';
+  },
   run(ctx, { item, at, seen }) {
     schedule(ctx, item, { at, seen });
     return at !== NOW ? `Programada para el ${spokenDate(at, ctx.config.timezone)}.` : SOON;
