@@ -24,6 +24,11 @@
   white-space: nowrap;
 }
 
+.sq-segmento > svg {
+  display: block;
+  margin: auto;
+}
+
 .sq-segmento[aria-pressed='true'],
 .sq-segmento[aria-pressed='true']:hover {
   background: var(--segmento-activo);

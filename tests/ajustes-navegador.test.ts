@@ -1,0 +1,166 @@
+/**
+ * Ajustes en una sola ventana: cómo se abre y se cierra, lo que tiene cada sección y que cabe en cualquier ancho. Se
+ * ejecuta sola: `node --test tests/ajustes-navegador.test.ts`. Con `CE_CAPTURAS=<carpeta>` deja capturas de cada sección.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Page } from 'playwright-core';
+import * as credentials from '../src/server/credentials.ts';
+import { capture, openApp, options, step } from './web-support.ts';
+
+const DAY = 86_400_000;
+const account = (username: string, expiresAt: number | null = null) => ({ accountId: username, username, avatar: '', token: 'tok', expiresAt });
+const settings = (page: Page) => page.getByRole('dialog', { name: 'Ajustes', exact: true });
+const search = (page: Page) => async () => new URL(page.url()).search;
+const heading = (page: Page) => () => settings(page).getByRole('heading', { level: 3 }).textContent();
+
+test('la tuerca del pie del menú abre Ajustes, y volver atrás la cierra', options, async (t) => {
+  const { page } = await openApp(t);
+  page.setDefaultTimeout(15_000);
+  const menu = page.getByRole('navigation', { name: 'Menú' });
+  const gear = menu.getByRole('button', { name: 'Ajustes', exact: true });
+  await step('los dos íconos del pie van sin palabra', ['', ''], async () => [await gear.innerText(), await menu.getByRole('button', { name: 'Analítica', exact: true }).innerText()]);
+  await gear.click();
+  await step('abre en General, encima del Calendario', ['General', '?vista=calendario&ajustes=inicio'], async () => [await heading(page)(), await search(page)()]);
+  await step('sus secciones', ['General', 'Perfiles', 'Automatización', 'Credenciales', 'Servidor'], () => settings(page).getByRole('navigation', { name: 'Secciones' }).getByRole('button').allInnerTexts());
+  await step('ninguna lleva a otra pantalla', 0, () => settings(page).getByRole('button', { name: /^Abrir/ }).count());
+  await settings(page).getByRole('button', { name: 'Servidor' }).click();
+  await step('la sección queda en la URL', '?vista=calendario&ajustes=servidor', search(page));
+  await page.reload();
+  await step('recargar la conserva', 'Servidor', heading(page));
+  await page.goBack();
+  await step('volver atrás la cierra', [0, '?vista=calendario'], async () => [await settings(page).count(), await search(page)()]);
+
+  await gear.click();
+  await page.keyboard.press('Escape');
+  await step('Escape también', [0, '?vista=calendario'], async () => [await settings(page).count(), await search(page)()]);
+});
+
+test('un ajuste se encuentra por su nombre', options, async (t) => {
+  const { page, url } = await openApp(t, ['Ana Ruiz']);
+  page.setDefaultTimeout(15_000);
+  await page.goto(`${url}/?vista=calendario&ajustes=general`);
+  const box = settings(page).getByRole('searchbox', { name: 'Buscar un ajuste' });
+  await box.fill('titulos');
+  await settings(page).getByRole('button', { name: /^Títulos recientes/ }).click();
+  await step('lo de un perfil abre el activo, con lo avanzado a la vista', ['Squai', true], async () => [await heading(page)(), await settings(page).getByRole('spinbutton', { name: 'Títulos recientes' }).isVisible()]);
+  await box.fill('nada de esto existe');
+  await step('si no está, lo dice', true, () => settings(page).getByText('Ningún ajuste con ese nombre.').isVisible());
+});
+
+test('un perfil tiene sus canales y si se planea, y volver de conectar abre el suyo', options, async (t) => {
+  const { page, url, ctx } = await openApp(t, ['Ana Ruiz'], {}, async (_page, ctx, clock) => {
+    // El navegador cuenta los días con la hora real.
+    clock.set(new Date().toISOString());
+    ctx.store.saveChannel('squai', 'instagram', account('squai', Date.now() + 40.5 * DAY));
+    ctx.store.saveChannel('ana-ruiz', 'linkedin', account('Ana', Date.now() - DAY));
+    ctx.store.saveChannel('ana-ruiz', 'instagram', account('ana'));
+    ctx.store.setPlannerProfiles(['squai']);
+  });
+  page.setDefaultTimeout(15_000);
+  const window = settings(page);
+  await page.goto(`${url}/?vista=calendario&ajustes=perfiles`);
+  await step('la lista dice qué redes tiene cada uno', [true, true], () => Promise.all(['Empresa · Instagram', 'Persona · Instagram y LinkedIn'].map((text) => window.getByText(text, { exact: true }).isVisible())));
+  await step('y el menú, cuántas cuentas reconectar', '1 te espera', () => window.getByRole('navigation').getByText('1 te espera').textContent());
+  await capture(page, 'ajustes-perfiles');
+  await window.getByRole('button', { name: /^Squai/ }).click();
+  await step('la cuenta y cuándo vence', true, () => window.getByText('@squai · vence en 40 días').isVisible());
+  await step('el único que se planea no se puede apagar', [true, true], async () => [await window.getByRole('switch', { name: 'Planear cada semana' }).isChecked(), await window.getByRole('switch', { name: 'Planear cada semana' }).isDisabled()]);
+  await capture(page, 'ajustes-un-perfil');
+
+  await window.getByRole('button', { name: 'Volver a Perfiles' }).click();
+  await window.getByRole('button', { name: /^Ana Ruiz/ }).click();
+  await step('la vencida lo dice', true, () => window.getByText('Ana · venció').isVisible());
+  await window.getByRole('switch', { name: 'Planear cada semana' }).click();
+  await step('se planea también', ['squai', 'ana-ruiz'], async () => ctx.store.getPlannerProfiles());
+  await step('y se dice', true, () => window.getByText('Guardado', { exact: true }).isVisible());
+
+  await window.getByRole('button', { name: 'Desconectar Instagram' }).click();
+  await page.getByRole('dialog', { name: '¿Desconectar Instagram de Ana Ruiz?' }).getByRole('button', { name: 'Desconectar' }).click();
+  await step('sin cuentas no se planea', [true, true], async () => [await window.getByText('Conecta una cuenta para planearlo.').isVisible(), await window.getByRole('switch', { name: 'Planear cada semana' }).isDisabled()]);
+
+  await page.goto(`${url}/?conexion=error&motivo=${encodeURIComponent('LinkedIn no dio permiso.')}&profile=ana-ruiz`);
+  await step('al volver sin conectar dice por qué, en su perfil', ['Ana Ruiz', 'LinkedIn no dio permiso.'], async () => [await heading(page)(), await window.getByRole('alert').textContent()]);
+  await window.getByRole('button', { name: 'Cerrar Ajustes' }).click();
+  await step('cerrarla deja Estudio', [0, '?vista=principal'], async () => [await window.count(), await search(page)()]);
+});
+
+test('las automatizaciones se cambian en su fila', options, async (t) => {
+  const { page, url, ctx } = await openApp(t, [], {}, async (_page, ctx) => ctx.store.saveChannel('squai', 'instagram', account('squai')));
+  page.setDefaultTimeout(15_000);
+  const window = settings(page);
+  const hook = (id: string) => ctx.store.listHooks().find((each) => each.id === id)!;
+  await page.goto(`${url}/?vista=automatizacion`);
+  await window.getByRole('switch', { name: 'Escribir el informe' }).click();
+  await step('se apaga', false, async () => hook('informe-semanal').enabled);
+  await window.getByRole('button', { name: /^Día de Parrilla semanal:/ }).click();
+  await page.getByRole('option', { name: 'Jueves' }).click();
+  await step('cambia el día', 4, async () => hook('parrilla-semanal').weekday);
+  await step('y lo dice el botón', 'Día de Parrilla semanal: Jueves', () => window.getByRole('button', { name: /^Día de Parrilla semanal:/ }).getAttribute('aria-label'));
+  await capture(page, 'ajustes-automatizacion');
+  await page.route('**/api/hooks/*', (route) => route.fulfill({ status: 500, json: { error: 'No se pudo guardar.' } }));
+  await window.getByRole('switch', { name: 'Producir propuesta' }).click();
+  await step('lo que falla se lee en su fila y no cambia', ['No se pudo guardar.', true], async () => [await window.getByRole('alert').textContent(), await window.getByRole('switch', { name: 'Producir propuesta' }).isChecked()]);
+});
+
+test('una credencial se guarda al salir del campo y el secreto no se vuelve a mostrar', options, async (t) => {
+  const { page, url, ctx } = await openApp(t);
+  page.setDefaultTimeout(15_000);
+  const group = settings(page).getByRole('region', { name: 'LinkedIn de perfiles personales' });
+  const saved = async () => credentials.read(ctx.store, 'linkedin');
+  await page.goto(`${url}/?vista=ajustes`);
+  await group.getByRole('textbox', { name: 'Client ID' }).fill('abc');
+  await group.getByRole('textbox', { name: 'Client ID' }).blur();
+  await step('guarda el id', { clientId: 'abc' }, saved);
+  await group.getByRole('button', { name: 'Agregar Client Secret' }).click();
+  await page.keyboard.type('secreto');
+  await page.keyboard.press('Enter');
+  await step('guarda el secreto', { clientId: 'abc', clientSecret: 'secreto' }, saved);
+  await step('y solo dice que está', [true, 0], async () => [await group.getByText('Guardado', { exact: true }).isVisible(), await group.locator('input[type=password]').count()]);
+  await capture(page, 'ajustes-credenciales');
+  await group.getByRole('button', { name: 'Borrar Client Secret' }).click();
+  await page.getByRole('dialog', { name: '¿Borrar Client Secret?' }).getByRole('button', { name: 'Borrar' }).click();
+  await step('se borra', { clientId: 'abc' }, saved);
+});
+
+test('cada sección cabe en cualquier ancho, y en el teléfono se empieza por la lista', options, async (t) => {
+  const { page, url } = await openApp(t, ['Un perfil con un nombre bastante largo'], {}, async (_page, ctx, clock) => {
+    clock.set(new Date().toISOString());
+    ctx.store.saveChannel('squai', 'instagram', account('squai', Date.now() + 20 * DAY));
+  });
+  page.setDefaultTimeout(15_000);
+  const window = settings(page);
+  const wrong: string[] = [];
+  for (const section of ['general', 'perfiles', 'perfiles&ajustes-perfil=squai', 'automatizacion', 'credenciales', 'servidor']) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${url}/?vista=calendario&ajustes=${section}`);
+    await window.getByRole('heading', { level: 3 }).waitFor();
+    await page.waitForLoadState('networkidle');
+    for (const width of [1440, 1100, 904, 840, 760, 640, 601, 600, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const seen = await window.locator('.sq-ajustes-detalle').evaluate((detail) => {
+        const right = detail.getBoundingClientRect().right;
+        const rows = [...detail.querySelectorAll('.sq-ajuste')];
+        return {
+          wide: detail.scrollWidth - detail.clientWidth,
+          // Un control que se sale de su fila, o que deja a su texto sin sitio para leerse.
+          out: rows.filter((row) => [...row.querySelectorAll('button, input')].some((node) => node.getBoundingClientRect().right > right)).length,
+          thin: rows.filter((row) => (row.querySelector('.sq-ajuste-texto')?.clientWidth ?? 0) < 96).map((row) => row.textContent),
+        };
+      });
+      if (seen.wide > 0 || seen.out || seen.thin.length) wrong.push(`${section} a ${width}: ${JSON.stringify(seen)}`);
+      if ([1440, 760, 390].includes(width)) await capture(page, `ajustes-${section.replace(/\W+/g, '-')}-${width}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+
+  await page.goto(`${url}/?vista=calendario`);
+  await page.getByRole('button', { name: 'Mostrar el menú' }).click();
+  await page.getByRole('dialog', { name: 'Perfiles y chats' }).getByRole('button', { name: 'Ajustes', exact: true }).click();
+  await step('primero las secciones', [true, 0], async () => [await window.getByRole('navigation', { name: 'Secciones' }).isVisible(), await window.locator('.sq-ajustes-detalle').count()]);
+  await window.getByRole('button', { name: 'General' }).click();
+  await step('después la elegida, sin la lista', [true, 0], async () => [await window.getByRole('heading', { name: 'General' }).isVisible(), await window.getByRole('navigation').count()]);
+  await window.getByRole('button', { name: 'Volver a Ajustes' }).click();
+  await step('y se vuelve a ellas', true, () => window.getByRole('navigation', { name: 'Secciones' }).isVisible());
+});

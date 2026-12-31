@@ -9,7 +9,7 @@ Planea, produce, revisa y publica contenido de Instagram con agentes de Claude C
 3. Una persona revisa, anota ajustes y aprueba.
 4. El sistema publica en la fecha programada, solo las piezas aprobadas. Ninguna pieza se publica sin aprobación humana.
 
-Cada ejecución de un agente se ve como una conversación, y se puede cancelar o reejecutar: las de una pieza, en el hilo de la pieza; las que esperan o corren y las del planner, en Servidor. Lo que corre para un perfil se sigue junto al chat, en el panel Producción.
+Cada ejecución de un agente se ve como una conversación, y se puede cancelar o reejecutar: las de una pieza, en el hilo de la pieza; las que esperan o corren y las de la semana, en el panel Producción, junto al chat.
 
 ## Requisitos
 
@@ -56,7 +56,7 @@ Para una versión concreta: `content-engine-deploy <sha>`. Si el servicio no res
 
 El despliegue instala ffmpeg si falta y actualiza la unidad de systemd. Al arrancar, el servidor crea en `data/workspace` los archivos mínimos que falten y aplica en orden las actualizaciones numeradas de `src/server/workspace-updates/index.ts`. Cada número se registra una vez en SQLite. Si una actualización falla, el arranque se detiene y el error queda en los logs.
 
-En Servidor, la pestaña Actualizaciones indica qué cambios manuales se reemplazaron. «Revertir» o `npm run workspace:revert -- N` con el entorno del servidor restaura todos los archivos afectados en todos los perfiles, incluidos los binarios, incluso si hubo cambios posteriores. Las copias previas en SQLite son independientes de la retención del historial. El siguiente arranque respeta la reversión.
+Ajustes, en Servidor, indica qué cambios manuales reemplazó cada actualización. «Revertir» o `npm run workspace:revert -- N` con el entorno del servidor restaura todos los archivos afectados en todos los perfiles, incluidos los binarios, incluso si hubo cambios posteriores. Las copias previas en SQLite son independientes de la retención del historial. El siguiente arranque respeta la reversión.
 
 ## Operación
 
@@ -74,7 +74,7 @@ La cuenta debe ser Empresa o Creador. Usa Unified Login de Meta; no requiere pá
 2. En Instagram API, API setup with Unified login, crea una configuración y registra como Redirect URL la que muestra la pestaña Canales de cualquier perfil.
 3. En App roles, Roles, agrega la cuenta como Instagram Tester y acepta la invitación desde Instagram.
 4. En el servidor define `IG_APP_ID` y `IG_APP_SECRET` (App settings, Basic) e `IG_CONFIG_ID` (Configuration ID). Reinicia.
-5. En Perfiles, abre el perfil, ve a la pestaña Canales y pulsa Conectar. También puedes pedirlo en el chat del perfil: al volver de Instagram confirmas la cuenta en el hilo. Cada perfil conecta su propia cuenta.
+5. En Ajustes, abre Perfiles, elige el perfil y pulsa Conectar. También puedes pedirlo en el chat del perfil: al volver de Instagram confirmas la cuenta en el hilo. Cada perfil conecta su propia cuenta.
 
 Si Meta no asigna ninguna cuenta, edita la misma configuración en Facebook Login for Business, Configurations, agrega `business_management` y vuelve a conectar.
 
@@ -138,7 +138,7 @@ La primera transcripción compila whisper.cpp y descarga el modelo (unos 500 MB 
 
 ## Límites de Oracle
 
-La sección Servidor muestra procesador, memoria, disco y tráfico de salida frente a la capa gratuita: 4 OCPU, 24 GB de memoria, 200 GB de almacenamiento y 10 TB de salida al mes. Los agentes corren de uno en uno, el servicio queda limitado a 3,5 núcleos y 20 GB, cada pieza conserva solo los archivos de su última versión y los agentes se pausan si quedan menos de 2 GB libres.
+La capa gratuita da 4 OCPU, 24 GB de memoria, 200 GB de almacenamiento y 10 TB de salida al mes. Ajustes, en Servidor, muestra el espacio libre en disco y avisa si algo se acerca al límite. Los agentes corren de uno en uno, el servicio queda limitado a 3,5 núcleos y 20 GB, cada pieza conserva solo los archivos de su última versión y los agentes se pausan si quedan menos de 2 GB libres.
 
 ## Permisos de Meta
 

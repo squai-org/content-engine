@@ -132,7 +132,7 @@ export async function reconnect(ctx: Deps, profile: string, network: Network, co
   const current = ctx.store.getChannel(profile, network);
   const accounts = await authorize(ctx, profile, network, code);
   const same = accounts.find(({ accountId }) => accountId === current?.accountId);
-  if (!same) throw new InputError(`Se autorizó otra cuenta y no ${current?.username || 'la del canal'}. Vuelve a intentarlo con esa, o cámbiala en Perfiles.`);
+  if (!same) throw new InputError(`Se autorizó otra cuenta y no ${current?.username || 'la del canal'}. Vuelve a intentarlo con esa, o cámbiala en Ajustes, en su perfil.`);
   return setAccount(ctx, profile, network, same);
 }
 

@@ -1,0 +1,129 @@
+/* Un ajuste por fila y los grupos que los reúnen. */
+.sq-ajustes-grupo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sq-ajustes-grupo > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--espacio-12);
+  padding-bottom: var(--espacio-4);
+}
+
+.sq-ajuste,
+button.sq-ajuste:hover {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-12) var(--espacio-24);
+  width: 100%;
+  min-height: 60px;
+  padding: var(--espacio-8) 0;
+}
+
+.sq-ajuste + .sq-ajuste {
+  border-top: 1px solid var(--separador);
+}
+
+/* Una fila que se abre. */
+button.sq-ajuste,
+button.sq-ajuste:hover {
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-1);
+  text-align: left;
+  white-space: normal;
+}
+
+button.sq-ajuste + button.sq-ajuste {
+  border-top: 1px solid var(--separador);
+}
+
+button.sq-ajuste > svg {
+  flex: none;
+  color: var(--texto-2);
+}
+
+button.sq-ajuste:focus-visible {
+  border-radius: var(--radio-12);
+}
+
+/* El foco invierte los colores de la fila entera. */
+button.sq-ajuste:focus-visible :is(.sq-ajuste-texto > span, svg) {
+  color: inherit;
+}
+
+.sq-ajuste-texto {
+  display: grid;
+  flex: 1;
+  gap: var(--espacio-2);
+  min-width: 0;
+}
+
+.sq-ajuste-texto > span {
+  overflow-wrap: anywhere;
+}
+
+.sq-ajuste-texto > span + span {
+  color: var(--texto-2);
+}
+
+.sq-ajuste-texto > span.sq-ajuste-error {
+  color: var(--error);
+}
+
+.sq-ajuste-control {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--espacio-8);
+  max-width: 100%;
+}
+
+.sq-ajuste-control > .sq-selector {
+  background: var(--relleno-2);
+}
+
+.sq-ajuste-control > .sq-numerico {
+  width: 132px;
+}
+
+.sq-ajuste-control > .sq-campo-caja {
+  width: 280px;
+}
+
+.sq-ajuste-hallado {
+  border-radius: var(--radio-12);
+  background: var(--acento-tonal);
+  box-shadow: 0 0 0 var(--espacio-8) var(--acento-tonal);
+}
+
+/* Si la fila es angosta, su control baja y ocupa el ancho. */
+@container ajustes (max-width: 560px) {
+  .sq-ajuste-ancho {
+    flex-wrap: wrap;
+  }
+
+  .sq-ajuste-ancho > .sq-ajuste-texto {
+    flex-basis: 100%;
+  }
+
+  .sq-ajuste-ancho > .sq-ajuste-control {
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .sq-ajuste-ancho > .sq-ajuste-control > :is(.sq-campo-caja, .sq-segmentado) {
+    flex: 1;
+    width: 100%;
+  }
+}

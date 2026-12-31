@@ -15,7 +15,6 @@ import { useBoard } from './trabajo.ts';
 import { Icon } from './ui.tsx';
 import { type Aim, type Shell, VIEWS } from './views.tsx';
 import { GENERAL } from './views/Library.tsx';
-import type { LogsScope } from './views/Logs.tsx';
 
 function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
@@ -54,7 +53,7 @@ function Login({ onDone }: { onDone: () => void }) {
 }
 
 /** Lo que cada paso del historial recuerda: de qué vista se vino, cuántos pasos después y qué abrió. */
-type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' };
+type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' | 'settings' };
 /** Lo que se ve en Producción cuando no se mira un trabajo por dentro. */
 const LIST = 'lista';
 
@@ -63,11 +62,11 @@ export function App() {
   const [locked, setLocked] = useState(false);
   const returned = new URLSearchParams(window.location.search);
   const [place, setPlace] = useState(() => parsePlace(window.location.search));
-  // De vuelta de conectar una cuenta: se abre la pestaña Canales del perfil que la conectó.
-  const [connection] = useState(
+  // De vuelta de conectar una cuenta: Ajustes se abre en el perfil que la conectó y dice por qué no se pudo.
+  const [connection, setConnection] = useState(
     returned.has('conexion')
       ? {
-          profile: place.profile ?? SQUAI.id,
+          profile: place.settingsProfile ?? SQUAI.id,
           notice: returned.get('conexion') === 'error' ? (returned.get('motivo') ?? '') : '',
         }
       : undefined,
@@ -78,7 +77,6 @@ export function App() {
   const [itemsError, setItemsError] = useState('');
   /** Por qué la app no pudo arrancar. */
   const [bootError, setBootError] = useState('');
-  const [logs, setLogs] = useState<LogsScope | undefined>(undefined);
   const [file, setFile] = useState<FileLink | undefined>(undefined);
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [profilesError, setProfilesError] = useState('');
@@ -90,7 +88,6 @@ export function App() {
   const [pulse, setPulse] = useState('');
   const [changes, setChanges] = useState(0);
   const [drawer, setDrawer] = useState(false);
-  const [settings, setSettings] = useState(false);
   const size = useTamano();
   const layout = useDisposicion(size, place.piece !== undefined);
   // En Estudio y en el chat manda el perfil de la URL: un enlace o volver atrás también cambian el activo.
@@ -144,7 +141,6 @@ export function App() {
 
   useEffect(() => {
     const back = () => {
-      setLogs(undefined);
       setFile(undefined);
       // A dónde apuntaba lo último que se abrió ya no vale para lo que trae el historial.
       setAim(null);
@@ -203,11 +199,10 @@ export function App() {
     // Se recuerda de qué vista se viene, para que el chat ofrezca volver a ella. Abrir algo en la misma no lo cambia, y una
     // pieza abierta desde otra vista tampoco: al cerrarla se vuelve a esa vista, y lo que se abra desde ella viene de allí.
     const now = step();
-    const opened = next.piece && next.piece !== place.piece ? 'piece' : next.view === place.view && next.work && next.work !== place.work ? 'work' : undefined;
+    const opened = next.settings && !place.settings ? 'settings' : next.piece && next.piece !== place.piece ? 'piece' : next.view === place.view && next.work && next.work !== place.work ? 'work' : undefined;
     const kept = (next.view === place.view && opened) || (now.opened === 'piece' && now.from !== place.view);
     const from: Step = kept ? { from: now.from, depth: (now.depth ?? 0) + 1, opened } : { from: place.view, opened };
     if (href !== window.location.pathname + window.location.search) window.history.pushState(from, '', href);
-    setLogs(undefined);
     setFile(undefined);
     setPlace(next);
   };
@@ -218,9 +213,9 @@ export function App() {
     setPlace(next);
   };
   /** Cierra lo último que se abrió con un paso atrás: así el botón de volver del teléfono también lo cierra. */
-  const shut = (what: 'piece' | 'work') => {
+  const shut = (what: 'piece' | 'work' | 'settings') => {
     if (step().opened === what) return window.history.back();
-    adjust({ [what]: undefined });
+    adjust({ [what]: undefined, ...(what === 'settings' && { settingsProfile: undefined }) });
     window.history.replaceState({ ...step(), opened: undefined }, '');
   };
   /** Elegir en el menú la vista ya abierta cierra lo que tenga encima, no lo que muestra. */
@@ -235,11 +230,6 @@ export function App() {
     if (place.view === 'biblioteca') go({ view: 'biblioteca', profile: id });
     if (place.view === 'principal' || place.view === 'chat') go({ view: 'principal', profile: id });
   };
-  const showLogs = (scope: LogsScope) => {
-    go({ view: 'servidor' });
-    setLogs(scope);
-  };
-
   const showFile = (link: FileLink) => {
     go({ view: 'biblioteca', profile: link.kind === 'redes' ? GENERAL : (link.profile ?? SQUAI.id) });
     setFile(link);
@@ -304,7 +294,7 @@ export function App() {
     pulse: `${pulse}/${items.length}/${items[0]?.updated_at ?? ''}`,
     onView: choose,
     onThread: (owner, thread) => go({ view: 'chat', profile: owner, thread }),
-    onSettings: () => setSettings(true),
+    onSettings: () => go({ ...place, settings: 'inicio' }),
   };
   /** Si se vino del Calendario a un hilo, la flecha devuelve allí. */
   const { from, depth = 0 } = step();
@@ -333,11 +323,7 @@ export function App() {
     },
     showFile,
     refresh,
-    boot,
     adjust,
-    showLogs,
-    connection,
-    logs,
     library: { scope: library, file },
   };
 
@@ -378,8 +364,24 @@ export function App() {
         {VIEWS[place.view].render(shell)}
       </Disposicion>
       {drawer && <Cajon {...menu} onClose={() => setDrawer(false)} />}
-      {settings && (
-        <Ajustes size={size} status={status} profiles={profiles} review={items.filter((item) => item.status === 'revision').length} onView={choose} onClose={() => setSettings(false)} />
+      {place.settings && (
+        <Ajustes
+          size={size}
+          status={status}
+          profile={profile}
+          section={place.settings}
+          open={place.settingsProfile}
+          onPlace={(settings, settingsProfile) => adjust({ settings, settingsProfile })}
+          returned={connection}
+          onChanged={() => {
+            boot();
+            loadProfiles();
+          }}
+          onClose={() => {
+            setConnection(undefined);
+            shut('settings');
+          }}
+        />
       )}
       <Ayuda />
     </>
