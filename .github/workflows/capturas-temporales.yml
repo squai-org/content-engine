@@ -1,0 +1,25 @@
+name: Capturas temporales
+on:
+  push:
+    branches: [claude/biblioteca-capturas]
+permissions:
+  contents: read
+jobs:
+  capturas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npx playwright-core install --with-deps --only-shell chromium
+      - run: CE_CAPTURAS="$RUNNER_TEMP/capturas" node --test tests/galeria-navegador.test.ts tests/biblioteca-consulta-navegador.test.ts tests/marca-por-chat-navegador.test.ts
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: ${{ runner.temp }}/capturas
+          retention-days: 1
