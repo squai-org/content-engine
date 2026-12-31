@@ -174,8 +174,7 @@ test('la Biblioteca cabe en cualquier ancho, con el menú abierto o recogido y c
       }
       if (!query || tasks) continue;
       // En el teléfono el detalle ocupa el sitio de la lista y trae la flecha.
-      const box = await page.getByRole('article', { name: 'Voz y tono' }).boundingBox();
-      await step('el detalle ocupa todo el ancho', 390, async () => Math.round(box!.width));
+      await step('el detalle ocupa todo el ancho', 390, async () => Math.round((await page.getByRole('article', { name: 'Voz y tono' }).boundingBox())!.width));
       await page.getByRole('button', { name: 'Volver', exact: true }).click();
       await step('la flecha vuelve a la lista', true, () => page.locator('[data-entry="marca:skill/voz-y-tono"]').isVisible());
     }
