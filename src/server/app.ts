@@ -505,7 +505,7 @@ export function createApp(ctx: Context): Hono {
     for (const field of ['copy', 'first_comment'] as const) {
       if (typeof body[field] === 'string') text[field] = body[field] as string;
     }
-    return c.json(withChannels(lifecycle.editPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c), text, expectedRevision(body))));
+    return c.json(withChannels(lifecycle.editPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c), text, expectedRevision(body), body.keep === true)));
   });
 
   app.patch('/api/items/:id', async (c) => {

@@ -86,6 +86,14 @@ test('la API pide la revisión que se veía; repetir una escritura que ya entró
   assert.equal((await of()).revision, saved.revision, 'sin cambio efectivo la revisión es la misma');
 });
 
+test('quien pone lo suyo sobre lo de otra ventana deja lo anterior como versión', async () => {
+  const { edit, of, piece } = await scene();
+  await edit({ copy: 'Desde A' }, (await of()).revision);
+  await edit({ copy: 'Desde B', keep: true }, (await of()).revision);
+  assert.deepEqual(versions(await piece()).map(([number, copy]) => [number, copy]), [[1, BASE], [2, 'Desde A'], [3, 'Desde B']]);
+  assert.equal((await of()).copy, 'Desde B');
+});
+
 test('un canal no genera conflictos en el otro', async () => {
   const { edit, of, api, id } = await scene();
   const { revision } = await of('ana');

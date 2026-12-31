@@ -1321,9 +1321,10 @@ const unchanged = (publication: Publication, { revision, working }: Seen) =>
 /**
  * Guarda el copy y el primer comentario que escribió la persona en un canal. Lo que sigue escribiendo va a la misma
  * versión; un texto aprobado, o del agente, queda como estaba y el cambio abre otra. `expected` es la revisión que veía:
- * si ya es otra, no escribe nada. Sin ella se escribe sobre lo que haya.
+ * si ya es otra, no escribe nada. Sin ella se escribe sobre lo que haya. Con `keep`, lo que estaba en uso no se reescribe:
+ * queda como estaba, para poder volver.
  */
-export function editPublication(ctx: Context, id: string, profile: string, network: Network, text: Partial<CopyText>, expected?: number): Item {
+export function editPublication(ctx: Context, id: string, profile: string, network: Network, text: Partial<CopyText>, expected?: number, keep = false): Item {
   return ctx.store.atomic(() => {
     const { item, publication } = copyEditable(ctx, id, profile, network);
     const { copy, first_comment, copy_version } = { ...publication, ...text };
@@ -1332,7 +1333,7 @@ export function editPublication(ctx: Context, id: string, profile: string, netwo
     if (expected !== undefined && publication.revision !== expected) throw new LifecycleError(COPY_CHANGED, 409);
     const current = copy_version === null ? null : ctx.store.copies.find(publication, copy_version);
     const approved = isApproved(item, publication);
-    if (current?.author === 'persona' && !approved && !ctx.store.copies.continued(publication, current.number)) {
+    if (!keep && current?.author === 'persona' && !approved && !ctx.store.copies.continued(publication, current.number)) {
       ctx.store.copies.rewrite(publication, current.number, { copy, first_comment });
       return item;
     }
