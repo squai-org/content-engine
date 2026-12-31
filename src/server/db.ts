@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { ATTEMPTS_SCHEMA, createAttempts } from './attempts-store.ts';
 import {
   type Account,
   type Action,
@@ -405,7 +406,7 @@ const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'er
 export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
-const LOG_RETENTION_MS = 30 * DAY_MS;
+export const LOG_RETENTION_MS = 30 * DAY_MS;
 const LOG_LIMIT = 200;
 const LOG_LIMIT_MAX = 1000;
 
@@ -627,6 +628,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(CONVERSATIONS_SCHEMA);
   db.exec(SESSIONS_SCHEMA);
   db.exec(AGENT_RUNS_SCHEMA);
+  db.exec(ATTEMPTS_SCHEMA);
   db.exec(ATTACHMENTS_SCHEMA);
   db.exec(COORDINATION_SCHEMA);
   db.exec(RESEARCH_SCHEMA);
@@ -651,6 +653,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'conversation_messages', 'activity', 'TEXT');
   addColumn(db, 'agent_runs', 'recovered', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'agent_runs', 'requested', "TEXT NOT NULL DEFAULT ''");
+  // De qué intento fue cada respuesta: en las de antes solo se sabe si la ejecución tuvo uno.
+  addColumn(db, 'agent_runs', 'attempt', 'INTEGER', () => db.exec('UPDATE agent_runs SET attempt = 1 WHERE job_id IN (SELECT id FROM jobs WHERE attempts = 1)'));
+  addColumn(db, 'agent_runs', 'helper', 'TEXT');
+  addColumn(db, 'agent_runs', 'helpers', "TEXT NOT NULL DEFAULT '[]'");
+  // Una respuesta sin costo ni texto de salida se guardaba en cero porque no informó su uso.
+  addColumn(db, 'agent_runs', 'reported', 'INTEGER NOT NULL DEFAULT 1', () => db.exec('UPDATE agent_runs SET reported = 0 WHERE cost_usd = 0 AND output_tokens = 0'));
   addColumn(db, 'channels', 'scopes', 'TEXT');
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
   // De dónde salió una plantilla visual importada de una HTML: el original y el informe de la importación.
@@ -1439,6 +1447,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const limit = new Date(clock().getTime() - LOG_RETENTION_MS).toISOString();
       db.prepare('DELETE FROM logs WHERE at < ?').run(limit);
       db.prepare('DELETE FROM agent_runs WHERE at < ?').run(limit);
+      db.prepare('DELETE FROM job_attempts WHERE started_at < ?').run(limit);
     },
 
     addLearning(input: {
@@ -1697,6 +1706,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     conversations: createConversations(db, now),
     sessions: createSessions(db, now),
     agentRuns: createAgentRuns(db, now),
+    attempts: createAttempts(db, now),
     attachments: createAttachments(db, now),
     /** Lo que el coordinador delega y propone en esos hilos. */
     coordination: createCoordination(db, now),

@@ -111,6 +111,14 @@ _Avoid_: flujo, workflow, máquina de estados
 Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana, del coordinador para responder en una **conversación**, del agente `memoria` para ordenar las notas de los perfiles, o del informe semanal, que el servidor arma sin agente. Todas pasan por la cola de ejecuciones.
 _Avoid_: job, run, tarea
 
+**Intento**:
+Cada vez que la cola corre una **ejecución**: la primera, y las que siguen a un fallo o a un reinicio del servidor. Cierra de una sola forma y puede pedir varias respuestas a uno o más agentes.
+_Avoid_: reintento de Claude (los que hace Claude Code dentro de una respuesta)
+
+**Seguimiento**:
+Con qué se hizo un trabajo: sus **ejecuciones**, sus **intentos**, quién ayudó, cuánto se sabe que gastó y con qué se relaciona. No guarda textos, se conserva 30 días y puede tener huecos: nada se aprueba con él. Es del servidor y no se muestra en Producción.
+_Avoid_: traza, log, auditoría
+
 **Costo de la ejecución**:
 Lo que costó correr una ejecución: dólares, tokens (entrada, salida, lectura y escritura de caché), turnos y duración que informa Claude Code al terminar. Si la ejecución tuvo varios intentos, los suma; una ejecución fallida también conserva su costo. La pieza acumula el de sus ejecuciones y la semana, el de las ejecuciones creadas desde el lunes.
 _Avoid_: gasto, consumo, precio

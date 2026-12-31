@@ -2,6 +2,7 @@ import type { Hono } from 'hono';
 import { pending, waitingThreads } from '../chat.ts';
 import type { Context } from '../context.ts';
 import * as work from '../work.ts';
+import { traceOf } from '../work-trace.ts';
 import { profileOfRoute } from './request.ts';
 
 /** El trabajo de un perfil, para seguirlo junto al chat, detenerlo o repetirlo. */
@@ -11,6 +12,7 @@ export function register(app: Hono, ctx: Context): void {
     return c.json(work.board(ctx, id, pending(ctx, id), waitingThreads(ctx, id)));
   });
   app.get('/api/profiles/:id/work/:work', (c) => c.json(work.detail(ctx, profileOfRoute(ctx, c).id, c.req.param('work'))));
+  app.get('/api/profiles/:id/work/:work/trace', (c) => c.json(traceOf(ctx, profileOfRoute(ctx, c).id, c.req.param('work'))));
   app.post('/api/profiles/:id/work/:work/stop', async (c) => c.json(await work.stop(ctx, profileOfRoute(ctx, c).id, c.req.param('work'))));
   app.post('/api/profiles/:id/work/:work/messages', async (c) => c.json(work.write(ctx, profileOfRoute(ctx, c).id, c.req.param('work'), await c.req.json())));
   app.post('/api/profiles/:id/work/:work/retry', (c) => c.json(work.retry(ctx, profileOfRoute(ctx, c).id, c.req.param('work'))));

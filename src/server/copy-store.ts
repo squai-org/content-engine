@@ -62,7 +62,7 @@ export function createCopies(db: DatabaseSync, now: () => string) {
 
   return {
     ofItem: (item: string): CopyVersion[] => versions('item_id = ?', item).map(({ item_id: _item, ...version }) => version),
-    ofAssignment: (assignment: string): CopyVersion | null => versions('assignment_id = ?', assignment)[0] ?? null,
+    ofAssignment: (assignment: string): (CopyVersion & { item_id: string }) | null => versions('assignment_id = ?', assignment)[0] ?? null,
     find,
 
     /** Si otra versión partió de esta: entonces ya no se reescribe. */

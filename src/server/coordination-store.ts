@@ -196,6 +196,7 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
 
     /** La propuesta, solo si es de ese perfil. */
     proposal: (profile: string, id: string): ActionProposal | null => proposals('id = ? AND profile_id = ?', id, profile)[0] ?? null,
+    proposalsOfItem: (profile: string, item: string): ActionProposal[] => proposals('profile_id = ? AND item_id = ?', profile, item),
     proposals: (conversation: string): ActionProposal[] => proposals('conversation_id = ?', conversation),
     /** Lo que la persona confirmó en cualquier hilo del perfil, en el orden en que lo hizo. */
     confirmed(profile: string): ActionProposal[] {

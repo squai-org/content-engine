@@ -13,6 +13,7 @@ import * as lifecycle from './lifecycle.ts';
 import { reviewable } from './proposals.ts';
 import { LANES, laneOf, MAX_ATTEMPTS } from './queue.ts';
 import { exhaustedReason, readsNext, researchView } from './research.ts';
+import type { Store } from './db.ts';
 import { say } from './work-messages.ts';
 import { helpers, said, tell } from './work-steps.ts';
 
@@ -23,7 +24,18 @@ const SERVER_ONLY: Job['action'][] = ['report', 'video'];
 /** Los trabajos de toda la semana, que no son de un perfil: se ven en todos. */
 const WEEKLY: Partial<Record<Job['action'], string>> = { plan: 'Plan de la semana', report: 'Informe semanal' };
 
+export const NO_WORK = 'No existe ese trabajo.';
+
 type Subject = { id: string; job: Job; item: Item | null; assignment: Assignment | null };
+
+/** El id del trabajo al que pertenece una ejecución; null si es interna. */
+export function workOfJob(store: Store, job: Job): string | null {
+  if (INTERNAL.includes(job.action)) return null;
+  if (job.item_id) return `pieza-${job.item_id}`;
+  if (WEEKLY[job.action]) return `ejecucion-${job.id}`;
+  const assignment = store.coordination.assignmentOfJob(job.id);
+  return assignment && `encargo-${assignment.id}`;
+}
 
 /** De qué trabajo de este perfil es una ejecución; null si es de otro, es interna o ya la reemplazó otra del mismo encargo. */
 function subjectOf(ctx: Context, profile: string, job: Job): Subject | null {
@@ -38,7 +50,7 @@ function subjectOf(ctx: Context, profile: string, job: Job): Subject | null {
   return { id: `encargo-${assignment.id}`, job, item: ctx.store.getItem(assignment.target?.item_id ?? assignment.item_id ?? ''), assignment };
 }
 
-function statusOf({ status, error }: Job): Work['status'] {
+export function statusOf({ status, error }: Job): Work['status'] {
   if (status === 'running') return 'en-curso';
   // Lo que cortó un reinicio también vuelve a la cola, pero no falló.
   if (status === 'queued') return error ? 'reintento' : 'en-espera';
@@ -125,7 +137,7 @@ function find(ctx: Context, profile: string, id: string): Subject {
     : kind === 'encargo' ? ctx.store.getJob(ctx.store.coordination.assignment(profile, key)?.job_id ?? '')
     : kind === 'ejecucion' ? ctx.store.getJob(key) : null;
   const subject = job && subjectOf(ctx, profile, job);
-  if (subject?.id !== id) throw new InputError('No existe ese trabajo.', 404);
+  if (subject?.id !== id) throw new InputError(NO_WORK, 404);
   return subject;
 }
 

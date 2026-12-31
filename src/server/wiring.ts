@@ -3,7 +3,7 @@ import * as assignments from './assignments.ts';
 import { seedDefaults } from './automations.ts';
 import * as chat from './chat.ts';
 import type { Context } from './context.ts';
-import { SQUAI } from './domain.ts';
+import { type Job, SQUAI } from './domain.ts';
 import { importLegacy } from './learnings.ts';
 import { offerVersion, offerWhenReady } from './final-file-preparation.ts';
 import { makeVersion, versionStopped } from './final-video.ts';
@@ -11,6 +11,7 @@ import * as lifecycle from './lifecycle.ts';
 import * as memory from './memory-run.ts';
 import { RESTARTED } from './proposals.ts';
 import { createQueue } from './queue.ts';
+import { workOfJob } from './work.ts';
 
 /**
  * Arma el Context con su propia cola: las ejecuciones las corren los agentes y su resultado lo
@@ -22,11 +23,21 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
   importLegacy(parts);
   migrateInstagram(parts);
   parts.store.coordination.interruptConfirming(RESTARTED);
+  // Seguir los intentos nunca detiene la cola.
+  const track = (job: Job | null, write: () => void) => {
+    try { write(); } catch (error) { parts.log.error('cola.seguimiento', String(error), job ? { job_id: job.id } : {}); }
+  };
+  track(null, () => parts.store.attempts.interrupted());
   const ctx: Context = {
     ...parts,
     queue: createQueue({
       store: parts.store,
       now: parts.now,
+      opened: (job) => track(job, () => {
+        const work = workOfJob(parts.store, job);
+        if (work) parts.store.attempts.open(job, work);
+      }),
+      closed: (job, close) => track(job, () => parts.store.attempts.close(job, close)),
       run: (job, signal) => {
         if (job.action === 'chat') return chat.answerTurn({ ctx, job, signal });
         if (job.action === 'encargo') return assignments.runAssignment({ ctx, job, signal }).then(() => offerWhenReady(ctx, job));

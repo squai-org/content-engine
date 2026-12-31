@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { AgentRun, AgentSummary, ModelCall } from './domain.ts';
+import type { AgentHelper, AgentRun, AgentSummary, ModelCall } from './domain.ts';
 
 /**
  * Cómo respondió cada agente: una fila por respuesta, que se escribe una vez, al terminar. No guarda textos: esos están en
@@ -30,22 +30,34 @@ CREATE INDEX IF NOT EXISTS agent_runs_at ON agent_runs (at);
 /** Las llamadas que se guardan de una respuesta, desde la más reciente: el tope de turnos de un agente deja muchas menos. */
 const MAX_CALLS = 300;
 
-/** Una llamada como lista de números: en objetos ocuparía cinco veces más. */
-const pack = ({ at_ms, input, cache_read, cache_write, helper }: ModelCall) => [at_ms, input, cache_read, cache_write, ...(helper ? [1] : [])];
-const unpack = ([at_ms, input, cache_read, cache_write, helper]: number[]): ModelCall => ({ at_ms, input, cache_read, cache_write, ...(helper ? { helper: true as const } : {}) });
+/** De quién era la llamada de un ayudante que se guardó sin decir cuál. */
+const SOME_HELPER = 'ayudante';
+/** El nombre de un ayudante lo escribe el modelo: lo que no parece un nombre no se guarda. */
+const HELPER_NAME = /^[\p{L}\p{N}_:-]{1,60}$/u;
+const named = ({ id, agent }: AgentHelper): AgentHelper => ({ id, agent: HELPER_NAME.test(agent) ? agent : 'subagente' });
+
+/** Una llamada como lista de números: en objetos ocuparía cinco veces más. La de un ayudante termina con su puesto en `helpers`, desde 1. */
+const pack = (helpers: AgentHelper[]) => ({ at_ms, input, cache_read, cache_write, helper }: ModelCall) =>
+  [at_ms, input, cache_read, cache_write, ...(helper ? [helpers.findIndex(({ id }) => id === helper) + 1 || helpers.length + 1] : [])];
+const unpack = (helpers: AgentHelper[]) => ([at_ms, input, cache_read, cache_write, helper]: number[]): ModelCall =>
+  ({ at_ms, input, cache_read, cache_write, ...(helper ? { helper: helpers[helper - 1]?.id ?? SOME_HELPER } : {}) });
 
 type Row = Record<string, unknown>;
-const toRun = ({ ok, calls, ...row }: Row) => ({ ...row, ok: ok === 1, calls: (JSON.parse(String(calls)) as number[][]).map(unpack) }) as unknown as AgentRun;
+const toRun = ({ ok, reported, calls, helpers: saved, ...row }: Row) => {
+  const helpers = JSON.parse(String(saved)) as AgentHelper[];
+  return { ...row, ok: ok === 1, reported: reported === 1, helpers, calls: (JSON.parse(String(calls)) as number[][]).map(unpack(helpers)) } as unknown as AgentRun;
+};
 
 export function createAgentRuns(db: DatabaseSync, now: () => string) {
   return {
     add(jobId: string, run: Omit<AgentRun, 'id' | 'job_id' | 'at'>): void {
       db.prepare(
-        `INSERT INTO agent_runs (job_id, at, agent, requested, model, effort, version, session, reason, recovered, ok, retries, cost_usd, duration_ms, output_tokens, calls)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO agent_runs (job_id, at, agent, requested, model, effort, version, session, reason, recovered, ok, retries, cost_usd, duration_ms, output_tokens, calls, attempt, helper, helpers, reported)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         jobId, now(), run.agent, run.requested, run.model, run.effort, run.version, run.session, run.reason, run.recovered, run.ok ? 1 : 0, run.retries, run.cost_usd,
-        Math.round(run.duration_ms), run.output_tokens, JSON.stringify(run.calls.slice(-MAX_CALLS).map(pack)),
+        Math.round(run.duration_ms), run.output_tokens, JSON.stringify(run.calls.slice(-MAX_CALLS).map(pack(run.helpers))),
+        run.attempt, run.helper, JSON.stringify(run.helpers.map(named)), run.reported ? 1 : 0,
       );
     },
 

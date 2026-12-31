@@ -902,21 +902,22 @@ export async function ask<T>(
   if (!noTools) warnUnpinned(run, offered.unpinned);
   const settings = { ...(definition ? agentSettings(definition).settings : run.ctx.workspace.agentSettings(agent)), ...limits, ...choice };
   const started = Date.now();
+  // El seguimiento nunca cuesta una respuesta.
+  const track = (write: () => void) => {
+    try { write(); } catch (error) { run.ctx.log.error('agente.seguimiento', String(error), { job_id: run.job.id }); }
+  };
+  track(() => run.ctx.store.attempts.asked(run.job));
   let trace: AgentTrace | null = null;
   let used: Usage | null = null;
   const record = (ok: boolean) => {
     // Sin noticias de Claude no hay nada que contar: la ejecución ya guarda el error.
     if (!trace && !used) return;
-    try {
-      run.ctx.store.agentRuns.add(run.job.id, {
-        agent, requested: settings.model ?? '', model: trace?.model ?? '', effort: settings.effort ?? '', version: trace?.version ?? '',
-        session: !session ? 'sin-sesion' : session.resume ? 'retomada' : rebuilt ? 'rehecha' : 'nueva', reason: rebuilt ?? '', recovered, ok,
-        retries: trace?.retries ?? 0, cost_usd: used?.cost_usd ?? 0, duration_ms: used?.duration_ms || Date.now() - started, output_tokens: used?.output_tokens ?? 0, calls: trace?.calls ?? [],
-      });
-    } catch (error) {
-      // El seguimiento nunca cuesta una respuesta.
-      run.ctx.log.error('agente.seguimiento', String(error), { job_id: run.job.id });
-    }
+    track(() => run.ctx.store.agentRuns.add(run.job.id, {
+      agent, requested: settings.model ?? '', model: trace?.model ?? '', effort: settings.effort ?? '', version: trace?.version ?? '',
+      session: !session ? 'sin-sesion' : session.resume ? 'retomada' : rebuilt ? 'rehecha' : 'nueva', reason: rebuilt ?? '', recovered, ok,
+      retries: trace?.retries ?? 0, cost_usd: used?.cost_usd ?? 0, duration_ms: used?.duration_ms || Date.now() - started, output_tokens: used?.output_tokens ?? 0, calls: trace?.calls ?? [],
+      attempt: run.job.attempts, helper: helper ?? null, helpers: trace?.helpers ?? [], reported: used !== null,
+    }));
   };
   const answer = run.ctx.executor({
     agent,

@@ -603,8 +603,10 @@ export type Usage = {
   session_id: string;
 };
 
-/** Una llamada al modelo dentro de una respuesta de Claude Code: cuándo llegó y cuánto leyó, sin caché, de caché y para guardar en ella. */
-export type ModelCall = { at_ms: number; input: number; cache_read: number; cache_write: number; helper?: true };
+/** Una llamada al modelo dentro de una respuesta de Claude Code: cuándo llegó y cuánto leyó, sin caché, de caché y para guardar en ella. `helper`: el ayudante que la hizo, si no fue quien responde. */
+export type ModelCall = { at_ms: number; input: number; cache_read: number; cache_write: number; helper?: string };
+/** Un subagente que Claude Code abrió mientras respondía: la llamada con que se le pidió y su nombre. Lo que gasta va en el total de esa respuesta. */
+export type AgentHelper = { id: string; agent: string };
 /** Cómo respondió Claude Code, llamada por llamada. Sale de lo que ya informa mientras trabaja: no le pide nada más. */
 export type AgentTrace = {
   /** El modelo y la versión de Claude Code con que arrancó; vacíos si no llegó a arrancar. */
@@ -615,6 +617,7 @@ export type AgentTrace = {
   retries: number;
   /** Cuánto conserva la API lo que guardó en caché, en minutos. */
   cache_minutes: number;
+  helpers?: AgentHelper[];
 };
 
 /** Lo que un modelo recibe además de texto. */
@@ -652,10 +655,18 @@ export type AgentRun = {
   recovered: number;
   ok: boolean;
   retries: number;
+  /** 0 también si no se informó: lo dice `reported`. */
   cost_usd: number;
   duration_ms: number;
   output_tokens: number;
   calls: ModelCall[];
+  /** El intento de la ejecución en que se pidió; null en las de antes de anotarlo. */
+  attempt: number | null;
+  /** La ayuda que respondía, si se la pidió la app en nombre del agente. Gasta aparte. */
+  helper: string | null;
+  helpers: AgentHelper[];
+  /** Si Claude Code informó lo que gastó. */
+  reported: boolean;
 };
 /** Lo que hizo un agente en los últimos días, para ver de un vistazo si falla, tarda o gasta más. */
 export type AgentSummary = {
@@ -2671,6 +2682,55 @@ export type WorkDetail = Work & {
   can: { stop: boolean; retry: boolean; write: boolean };
   /** Con qué texto se abre la pieza terminada en el visor. */
   copy: CopyRef | null;
+};
+/** Cómo cerró un intento: bien, con un error, en un tope del agente, sin sesión del proveedor, cancelado o cortado por un reinicio del servidor. */
+export type AttemptClose = 'hecho' | 'error' | 'tope' | 'acceso' | 'cancelado' | 'reinicio';
+/** Lo que se leyó, sin caché y de caché, y lo que se escribió. */
+export type TraceTokens = { input: number | null; cached: number | null; output: number | null };
+/** Una respuesta de un agente, sin lo que se dijo. Lo que no se informó es null, nunca cero. */
+export type TraceAnswer = Pick<AgentRun, 'id' | 'at' | 'agent' | 'requested' | 'model' | 'effort' | 'session' | 'reason' | 'ok' | 'retries' | 'duration_ms'> & {
+  /** Si la app se la pidió a otro agente en nombre de quien trabaja. */
+  assist: boolean;
+  cost_usd: number | null;
+  tokens: TraceTokens;
+  /** Los subagentes que abrió. Su gasto ya está en `cost_usd`; `read` es lo que leyeron, también incluido en `tokens`. */
+  helpers: (AgentHelper & { calls: number; read: number })[];
+};
+export type TraceAttempt = {
+  /** null: respuestas de antes de anotar su intento. */
+  attempt: number | null;
+  /** `caducado`: pasó el plazo del seguimiento. `sin-registro`: el intento existió, pero no se pudo anotar. */
+  record: 'completo' | 'caducado' | 'sin-registro';
+  waited_ms: number | null;
+  worked_ms: number | null;
+  close: AttemptClose | null;
+  /** Las respuestas que se pidieron y de las que no quedó nada. */
+  missing: number;
+  answers: TraceAnswer[];
+};
+/** Una ejecución de un trabajo. `status` null: ya rotó y solo queda su seguimiento. `cost_usd` null: no se sabe. */
+export type TraceExecution = { job_id: string; kind: Action; status: WorkStatus | null; cost_usd: number | null; attempts: TraceAttempt[] };
+/** Con qué se hizo un trabajo, desde `since`. `related` es lo que hoy tiene su pieza: no dice que lo haya hecho este trabajo. */
+export type WorkTrace = {
+  id: string;
+  profile_id: string;
+  since: string;
+  /** Hubo trabajo, pero ya no queda ni su ejecución ni su seguimiento. */
+  expired: boolean;
+  /** El mensaje del hilo donde se pidió. */
+  origin: { conversation_id: string; message_id: number } | null;
+  executions: TraceExecution[];
+  /** `complete`: si se sabe todo lo que se gastó. */
+  total: { cost_usd: number | null; complete: boolean };
+  /** Lo que entregó un encargo; null si no entregó nada en una pieza. */
+  result: { item_id: string; title: string; copy: CopyRef | null } | null;
+  related: {
+    item_id: string;
+    title: string;
+    versions: number[];
+    proposals: Pick<ActionProposal, 'id' | 'kind' | 'status'>[];
+    publications: Pick<Publication, 'profile_id' | 'network' | 'status'>[];
+  } | null;
 };
 /** El trabajo de un perfil. `ended`: lo que terminó hoy y no espera a la persona. */
 /** `proposals`: los hilos donde la propuesta de una rutina espera a la persona. */
