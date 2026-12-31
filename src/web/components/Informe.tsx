@@ -1,57 +1,39 @@
-import type { CheckOrigin, CheckStatus, CopyReport, ReviewCheck } from '../../server/domain.ts';
+import type { CopyReport, ReviewCheck } from '../../server/domain.ts';
 import { Acordeon } from './Acordeon.tsx';
-import { Insignia, type Tono } from './Insignia.tsx';
 import './Informe.css';
 
 const ASPECT: Record<ReviewCheck['aspect'], string> = { limite: 'Largo', cifras: 'Cifras', tono: 'Tono' };
-const ORIGIN: Record<CheckOrigin, string> = { servidor: 'Lo midió la app', productor: 'Lo declaró quien lo escribió', juicio: 'Opinión de otra mirada' };
-const STATUS: Record<CheckStatus, [string, Tono]> = {
-  bloqueo: ['Impide confirmar', 'error'],
-  aviso: ['Por revisar', 'advertencia'],
-  superada: ['Comprobado', 'exito'],
-  'sin-comprobar': ['Sin comprobar', 'neutra'],
-  'no-aplica': ['No aplica', 'neutra'],
+
+type Props = {
+  /** `name` distingue el destino cuando hay varios. */
+  reports: { name?: string; report?: CopyReport }[];
+  /** Las cifras de la versión que no tienen respaldo, también las que están en las láminas; null si no hay. */
+  figures?: string | null;
 };
 
-/** Una opinión sin observaciones no certifica nada: no lleva la palabra ni el color de lo que se midió. */
-const badge = ({ origin, status }: ReviewCheck): [string, Tono] => (origin === 'juicio' && status === 'superada' ? ['Sin observaciones', 'neutra'] : STATUS[status]);
+/** El largo no va aquí: lo cuenta el campo del texto y, si no cabe, lo dice la confirmación. */
+const asks = ({ aspect, status, action }: ReviewCheck) => aspect !== 'limite' && status !== 'superada' && !!action;
 
-/** Lo que se comprobó del texto de un destino, quién lo sostiene y qué quedó sin comprobar. */
-export function Informe({ report }: { report: CopyReport }) {
-  const [first] = report.checks;
-  if (first?.status === 'no-aplica') return <p className="sq-informe-nota nota">Comprobaciones: no aplica. {first.rule}</p>;
+/** Lo que conviene mirar del texto antes de confirmar, plegado. Si nada pide atención, no ocupa lugar. */
+export function Informe({ reports, figures = null }: Props) {
+  const points = reports.flatMap(({ name, report }) =>
+    (report?.checks ?? []).filter(asks).map(({ aspect, evidence, rule }) => ({ about: [name, ASPECT[aspect]].filter(Boolean).join(' · '), evidence, rule })));
+  // Una cifra del texto ya sale con su fuente: no se repite.
+  const rest = (figures ?? '').split(', ').filter((figure) => figure && !points.some(({ evidence }) => evidence.includes(`«${figure}»`)));
+  if (rest.length) points.push({ about: 'Cifras', evidence: rest.join(', '), rule: 'Sin respaldo en la ficha del servicio ni en las bases.' });
+  if (!points.length) return null;
   return (
-    <section className="sq-informe" aria-label="Comprobaciones">
-      <h4 className="nota">Comprobaciones</h4>
-      <ul>
-        {report.checks.map((check, index) => {
-          const [word, tone] = badge(check);
-          return (
-            <li key={index}>
-              <p className="sq-informe-estado">
-                <span className="etiqueta">{ASPECT[check.aspect]}</span>
-                <Insignia tone={tone}>{word}</Insignia>
-              </p>
-              {check.evidence && <p className="cuerpo">{check.evidence}</p>}
-              <p className="nota">
-                {ORIGIN[check.origin]}. {check.rule}
-              </p>
-              {check.action && <p className="nota">{check.action}</p>}
-            </li>
-          );
-        })}
+    <Acordeon title="Por revisar" fact={points.length}>
+      <ul className="sq-informe">
+        {points.map(({ about, evidence, rule }, index) => (
+          <li key={index}>
+            <p className="cuerpo">
+              <span className="etiqueta">{about}</span> {evidence}
+            </p>
+            <p className="nota">{rule}</p>
+          </li>
+        ))}
       </ul>
-      {report.documents.length > 0 && (
-        <Acordeon title="Documentos consultados">
-          <ul>
-            {report.documents.map(({ name, version }) => (
-              <li key={name} className="nota">
-                {name} · versión {version.slice(0, 7)}
-              </li>
-            ))}
-          </ul>
-        </Acordeon>
-      )}
-    </section>
+    </Acordeon>
   );
 }

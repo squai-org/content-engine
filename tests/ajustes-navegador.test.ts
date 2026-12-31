@@ -52,14 +52,19 @@ test('un perfil tiene sus canales y si se planea, y volver de conectar abre el s
   const { page, url, ctx } = await openApp(t, ['Ana Ruiz'], {}, async (_page, ctx, clock) => {
     // El navegador cuenta los días con la hora real.
     clock.set(new Date().toISOString());
-    ctx.store.saveChannel('squai', 'instagram', account('squai', Date.now() + 40.5 * DAY));
+    ctx.store.saveChannel('squai', 'instagram', { ...account('squai', Date.now() + 40.5 * DAY), avatar: 'https://cdn.test/vencida.jpg' });
     ctx.store.saveChannel('ana-ruiz', 'linkedin', account('Ana', Date.now() - DAY));
     ctx.store.saveChannel('ana-ruiz', 'instagram', account('ana'));
     ctx.store.setPlannerProfiles(['squai']);
   });
   page.setDefaultTimeout(15_000);
   const window = settings(page);
+  await page.route('https://cdn.test/**', (route) => route.fulfill({ status: 403 }));
   await page.goto(`${url}/?vista=calendario&ajustes=perfiles`);
+  await step('una foto que ya no carga deja las iniciales', ['S', 0], async () => {
+    const row = window.getByRole('button', { name: /^Squai/ });
+    return [await row.locator('.sq-avatar').textContent(), await row.locator('img.sq-avatar').count()];
+  });
   await step('la lista dice qué redes tiene cada uno', [true, true], () => Promise.all(['Empresa · Instagram', 'Persona · Instagram y LinkedIn'].map((text) => window.getByText(text, { exact: true }).isVisible())));
   await step('y el menú, cuántas cuentas reconectar', '1 te espera', () => window.getByRole('navigation').getByText('1 te espera').textContent());
   await capture(page, 'ajustes-perfiles');

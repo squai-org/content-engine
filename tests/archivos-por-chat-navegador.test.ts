@@ -92,6 +92,6 @@ test('Un archivo General se cambia y se restaura desde el chat, y un adjunto que
   await card(save).getByRole('button', { name: 'Guardar en la Biblioteca' }).click();
   await step('queda guardada', [true], () => has(save, ['Confirmada']));
   await shot(page, '04-recurso');
-  await page.goto(`${url}/?vista=biblioteca&perfil=squai`);
+  await page.goto(`${url}/?vista=biblioteca&perfil=squai&seccion=recursos`);
   await page.locator('.sq-consulta').getByText('aula.png').first().waitFor();
 });

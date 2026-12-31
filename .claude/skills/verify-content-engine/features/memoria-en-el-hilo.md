@@ -13,7 +13,7 @@ A correction, or a rule the person dictates in the chat, leaves the card `Guarda
 
 - Use `launch --agentes-falsos` on a fresh instance.
 - **Whole journey.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/memoria-en-el-hilo.json`.
-- **Second view.** `GET api/aprendizajes?profile=squai` has the learning as `aprobado`.
+- **Second view.** `GET api/library?scope=squai` has the learning in the section `memoria`, no longer as `pendiente`.
 - Two profiles, corrections, repeated confirmation, promotion and retirement are covered by `tests/memoria-en-el-hilo.test.ts` and `tests/memoria-en-el-hilo-navegador.test.ts`.
 
 ## Gotchas

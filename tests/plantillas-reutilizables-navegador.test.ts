@@ -164,7 +164,7 @@ for (const format of ['post', 'carrusel'] as const) {
     await step('la aprobada sigue igual al final', approved, async () => [piece(first), bytes(first)]);
 
     // En la Biblioteca se lee para qué sirve, y se vuelve a la versión anterior desde el chat.
-    await page.goto(`${url}/?vista=biblioteca&perfil=acme`);
+    await page.goto(`${url}/?vista=biblioteca&perfil=acme&seccion=marca`);
     await page.getByText('Idea con contraste', { exact: true }).first().click();
     await step('la Biblioteca muestra su contexto y sus láminas', [true, true], async () => [
       await page.getByRole('heading', { name: 'Para qué sirve' }).isVisible(), await page.locator('iframe').first().isVisible(),

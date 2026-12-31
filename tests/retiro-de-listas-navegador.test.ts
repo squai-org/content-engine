@@ -9,6 +9,7 @@ import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Insights, InsightsView, Performance, PerformanceGroup } from '../src/server/domain.ts';
 import { migrateAll } from '../src/server/editorial.ts';
+import * as learnings from '../src/server/learnings.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { lists, saveLists } from './listas-editoriales.ts';
@@ -238,10 +239,10 @@ test('dos marcas recorren alta, encargo, campaña, corrección, aprendizaje y re
     });
 
     // Aprendizaje: se aprueba para el servicio, y solo está en esta marca.
-    await page.goto(`${url}/?vista=aprendizajes`);
-    await step(`${name}: el aprendizaje espera`, `Nombra el barrio de ${name}.`, () => page.getByRole('textbox', { name: 'Aprendizaje' }).inputValue());
-    await step(`${name}: con su servicio`, true, () => page.getByRole('button', { name: 'Alcance: Servicio Taller' }).isVisible());
-    await page.getByRole('button', { name: 'Aprobar', exact: true }).click();
+    await page.goto(`${url}/?vista=aprendizajes&perfil=${id}`);
+    await page.getByRole('button', { name: new RegExp(`^Nombra el barrio de ${name}\\.`) }).click();
+    await step(`${name}: el aprendizaje espera en su Memoria, con su servicio`, true, () => page.getByRole('article').getByText(`solo las piezas de ${name} del servicio Taller`).isVisible());
+    learnings.approve(ctx, ctx.store.listLearnings('pendiente').find(({ profile_id }) => profile_id === id)!.id, { scope: 'servicio', value: 'Taller' });
     await step(`${name}: queda activo`, ['aprobado'], async () => ctx.store.listLearnings().filter(({ profile_id }) => profile_id === id).map(({ status }) => status));
     await capture(page, `dos-marcas-${id}`);
   }
