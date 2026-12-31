@@ -24,7 +24,8 @@ import { describeTemplate, saveTemplate } from './plantillas-acciones.ts';
 import * as profiles from './profiles.ts';
 import { useRecording } from './recordings.ts';
 import { saveRoutine, switchRoutine } from './routines.ts';
-import { saveResource } from './resource-saving.ts';
+import { changeResource, saveResource } from './resource-saving.ts';
+import { changeSound } from './sound-saving.ts';
 import { confirmOutput, publicationOf } from './scheduling.ts';
 import { ofPiece } from './work.ts';
 import { installSkill } from './skill-install.ts';
@@ -299,7 +300,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, guia: useGuide, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate, especialista: createSpecialist, skill: installSkill, pendientes: resolvePending, rutina: saveRoutine, 'estado-de-rutina': switchRoutine };
+export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, guia: useGuide, recurso: saveResource, 'estado-de-recurso': changeResource, sonido: changeSound, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate, especialista: createSpecialist, skill: installSkill, pendientes: resolvePending, rutina: saveRoutine, 'estado-de-rutina': switchRoutine };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';

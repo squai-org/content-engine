@@ -401,9 +401,8 @@ export function isKind(value: string): value is Kind {
 const GENERAL_RESOURCES = 'recursos';
 
 export const VERSIONS_DIR = '.versiones';
-/** La biblioteca de sonidos, compartida entre perfiles: sus efectos y la lista de ánimos de los temas. */
+/** Los efectos de sonido de fábrica, compartidos entre perfiles. */
 export const EFFECTS_DIR = 'sonidos/efectos';
-const MOODS_FILE = 'sonidos/animos.json';
 
 /** Cómo se fechan las versiones y cuántas se conservan por archivo. */
 export type Versioning = { now: () => Date; keep: number };
@@ -1176,15 +1175,6 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     agentSettings(agent: string): AgentSettings {
       const definition = NAME.test(agent) ? files(null).read('agents', `${agent}.md`) : null;
       return definition ? agentSettings(definition).settings : { tools: [] };
-    },
-
-    /** Los ánimos posibles de un tema de la biblioteca de sonidos (vacía si no llegó ninguna lista). */
-    moods(): string[] {
-      return readJson<string[]>(join(root, MOODS_FILE), []);
-    },
-
-    setMoods(moods: string[], origin: VersionOrigin): void {
-      writeVersioned(root, MOODS_FILE, `${JSON.stringify(moods, null, 2)}\n`, origin, versioning);
     },
 
     /** Los archivos de efectos de sonido de la biblioteca, por nombre. */

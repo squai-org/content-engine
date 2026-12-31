@@ -118,10 +118,11 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     const section = resource.kind === 'logo' && owner === 'perfil' ? 'marca' : 'recursos';
     add(section, `resource/${resource.id}`, resource.name, owner, { type: 'resource', url: `${library}/${resourceKey(resource)}` }, resource.kind);
   }
-  const { music, imported } = sounds.library(ctx);
+  const { music, imported, effects } = sounds.library(ctx, new URL(ctx.config.publicUrl).pathname.replace(/\/$/, ''));
   for (const sound of [...music, ...imported]) {
-    add('recursos', `sound/${sound.id}`, sound.title, 'general', { type: 'audio', url: sound.url }, 'Sonido');
+    add('recursos', `sound/${sound.id}`, sound.title, 'general', { type: 'audio', url: sound.url, facts: sounds.facts(sound) }, 'Sonido');
   }
+  for (const { name, url } of effects) add('recursos', `efecto/${name}`, name, 'general', { type: 'audio', url, facts: [] }, 'Efecto de sonido');
 
   for (const name of profile ? files.list('memoria') : []) {
     const note = readNote(name, files.read('memoria', name) ?? '');

@@ -76,7 +76,8 @@ export type LibraryEntry = {
     /** `context`: para qué sirve la plantilla, si alguien lo escribió. */
     | { type: 'template'; name: string; context: string }
     | { type: 'resource'; url: string }
-    | { type: 'audio'; url: string }
+    /** `facts`: lo que se sabe del sonido, como su licencia y su origen. */
+    | { type: 'audio'; url: string; facts: [name: string, value: string][] }
     | { type: 'text'; text: string }
     /** Un disparador del servidor, igual para todos los perfiles. */
     | { type: 'routine'; hook: Hook }
@@ -1412,8 +1413,8 @@ export type Music = MusicTrack & { url: string };
 /** De dónde salió un sonido y con qué licencia, tal como lo conserva la pieza que lo publicó. */
 export type SoundCredit = Pick<MusicTrack, 'id' | 'title' | 'author' | 'source' | 'license' | 'attribution'>;
 export type SoundEffect = { name: string; url: string };
-/** La biblioteca de sonidos que ve la vista Sonidos: la lista de ánimos, los temas y los efectos. */
-export type SoundLibrary = { moods: string[]; music: Music[]; effects: SoundEffect[]; imported: Music[] };
+/** Los sonidos de la Biblioteca: los temas, los efectos de fábrica y los importados. */
+export type SoundLibrary = { music: Music[]; effects: SoundEffect[]; imported: Music[] };
 export type WorkspaceUpdateInfo = { number: number; title: string; applied: string; manual: string[]; reverted: string | null };
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
 export type FileVersion = {
