@@ -6,7 +6,8 @@ import { openApp, options, step } from './web-support.ts';
 const VIEWS: [view: string, request: RegExp, loading: string, arrived: string][] = [
   ['revision', /\/api\/items$/, 'Cargando las piezas', 'Aún no hay piezas.'],
   ['calendario', /\/api\/items$/, 'Cargando las piezas', ''],
-  ['aprendizajes', /\/api\/aprendizajes\?/, 'Cargando los aprendizajes', 'No hay aprendizajes pendientes.'],
+  ['biblioteca', /\/api\/items$/, 'Cargando las piezas', 'Todavía no hay piezas'],
+  ['biblioteca&seccion=memoria', /\/api\/library\?/, 'Cargando la Biblioteca', 'Todavía no hay memoria'],
   ['perfiles', /\/api\/profiles$/, 'Cargando los perfiles', 'Empresa · sin cuentas'],
   ['automatizacion', /\/api\/hooks$/, 'Cargando la automatización', 'Al cambiar una pieza'],
   ['ajustes', /\/api\/setup\/apps$/, 'Cargando las credenciales', 'LinkedIn de páginas de empresa'],
@@ -38,14 +39,14 @@ test('Las vistas muestran el esqueleto y no dicen que están vacías antes de ti
   }
 
   // Si falla, se dice y se puede reintentar.
-  const request = /\/api\/aprendizajes\?/;
+  const request = /\/api\/library\?/;
   await page.route(request, (route) => route.fulfill({ status: 500, json: { error: 'No responde.' } }));
-  await page.goto(`${url}/?vista=aprendizajes&perfil=squai`);
+  await page.goto(`${url}/?vista=biblioteca&perfil=squai&seccion=memoria`);
   const failure = page.locator('main').getByRole('alert').filter({ hasText: 'No responde.' });
-  await step('el fallo queda a la vista, sin decir que no hay nada', [true, 0], async () => [await failure.isVisible(), await page.getByText('No hay aprendizajes pendientes.').count()]);
+  await step('el fallo queda a la vista, sin decir que no hay nada', [true, 0], async () => [await failure.isVisible(), await page.getByText('Todavía no hay memoria').count()]);
   await page.unroute(request);
   await failure.getByRole('button', { name: 'Reintentar' }).click();
-  await page.getByText('No hay aprendizajes pendientes.').waitFor();
+  await page.getByText('Todavía no hay memoria').waitFor();
 
   // Antes de que responda el servidor ya está el marco de la app.
   const status = /\/api\/status$/;

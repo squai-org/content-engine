@@ -22,8 +22,6 @@ export type {
   ItemView,
   Job,
   JobEvent,
-  Learning,
-  LearningScope,
   LogEntry,
   MediaInsight,
   PerformanceDimension,
