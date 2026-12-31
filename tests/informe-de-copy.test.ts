@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { CopyReport, Figure, ItemView, Output, ReviewCheck } from '../src/server/domain.ts';
+import { captureInsumos } from '../src/server/insumos.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
@@ -235,6 +236,47 @@ test('cada cuenta se revisa con los documentos de su perfil, y su informe no dep
   await write(id, { copy: 'La marca cambió su texto.' });
   assert.deepEqual(statuses(await report(id, 'ana'), 'tono'), ['superada']);
   assert.equal(ctx.store.listPublications(id).find(({ profile_id }) => profile_id === 'ana')?.copy, 'Ana acompaña a 7 equipos. El 40 % espera.');
+});
+
+test('el informe se compara con los documentos de ahora, aunque la pieza conserve los insumos con que se aprobó', async () => {
+  const { create, report, critics, ctx } = await scene({
+    critic: true,
+    copy: 'El 40 % espera. Son 300 equipos.',
+    figures: [{ text: '40 %', source: 'ficha.md' }, { text: '300 equipos', source: 'ficha.md' }],
+  });
+  const id = await create();
+  ctx.store.updateItem(id, { insumos: captureInsumos(ctx, ctx.store.getItem(id)!).hash });
+  const before = await report(id);
+  assert.deepEqual([statuses(before, 'cifras'), statuses(before, 'tono')], [['superada', 'aviso'], ['superada']]);
+  ctx.workspace.files('squai').write('bases', 'ficha.md', '# Ficha\n\nSon 300 equipos.\n', 'archivos');
+  const after = await report(id);
+  assert.notEqual(after.fingerprint, before.fingerprint);
+  assert.deepEqual([statuses(after, 'cifras'), statuses(after, 'tono')], [['aviso', 'superada'], ['sin-comprobar']]);
+  assert.equal(critics.length, 1, 'cambiar un documento no llama a nadie');
+});
+
+test('una pieza aprobada sin criterios de tono usa los que el perfil recibe después', async () => {
+  const { create, report, ctx } = await scene({ critic: true });
+  const manifest = join(ctx.workspace.root, 'contexto/manifiesto.md');
+  const complete = readFileSync(manifest, 'utf8');
+  writeFileSync(manifest, complete.replace('- copy: revision-de-copy', ''));
+  const id = await create();
+  ctx.store.updateItem(id, { insumos: captureInsumos(ctx, ctx.store.getItem(id)!).hash });
+  assert.match(of(await report(id), 'tono')[0].evidence, /no tiene criterios/);
+  writeFileSync(manifest, complete);
+  const [tone] = of(await report(id), 'tono');
+  assert.equal(tone.status, 'sin-comprobar');
+  assert.match(tone.evidence, /Nadie ha revisado/);
+});
+
+test('un hallazgo que no se puede leer deja el tono sin comprobar, y los que sí se leen se muestran', async () => {
+  const good = { regla: 'No promete', documento: 'ficha.md', cita: 'Esperar cuesta.', motivo: 'Suena a venta' };
+  for (const [hallazgos, expected] of [[['Suena a venta'], ['sin-comprobar']], [[null, []], ['sin-comprobar']], [[good, 'otro'], ['aviso', 'sin-comprobar']]] as const) {
+    const { create, report } = await scene({ critic: true, judge: () => ({ hallazgos }) });
+    const shown = await report(await create());
+    assert.deepEqual(statuses(shown, 'tono'), expected);
+    assert.match(of(shown, 'tono').at(-1)!.evidence, /no se pud/);
+  }
 });
 
 test('un juicio que llega tarde no se aplica a otro texto ni a otra cuenta', async () => {

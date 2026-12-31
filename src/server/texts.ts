@@ -72,7 +72,7 @@ export async function write(run: Run, destination: ChannelKey, item: Item | null
     if (missing.length) return { question: `¿Qué fuente respalda estas cifras? ${missing.map(({ text }) => text).join(', ')}` };
   }
   if (problems.length) throw new InputError(`El texto no se puede usar: ${problems.join(' ')} Reinténtalo.`);
-  const piece = item ?? { id: '', profile_id, format: 'texto' as const, service: '', spec: null, insumos: null, final_file: null };
+  const piece = item ?? { id: '', profile_id, format: 'texto' as const, service: '', spec: null, final_file: null };
   const format = item ? (ctx.store.listPublications(item.id).find((entry) => channelId(entry) === channelId(destination))?.format ?? null) : null;
   const judgement = await judgeText(run, piece, { ...text, profile_id, network, format }, text.figures ? { figures: text.figures, inherited: false } : null);
   return { text, judgement, title: answer.title?.trim() ?? '', note: answer.motivo?.trim() ?? '', sources: webSources(run, answer.fuentes), lesson: { learning: answer.learning, learning_scope: answer.learning_scope } };

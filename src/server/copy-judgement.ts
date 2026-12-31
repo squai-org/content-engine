@@ -28,10 +28,14 @@ const JUDGEMENT_SCHEMA = {
 
 type Findings = { hallazgos?: unknown };
 
-function listed({ hallazgos }: Findings): Record<string, unknown>[] {
+/** Los hallazgos que se entienden y cuántos llegaron de otra forma: callarlos haría pasar por limpio un texto con reparos. */
+function listed({ hallazgos }: Findings): { findings: Record<string, unknown>[]; unread: number } {
   if (!Array.isArray(hallazgos)) throw new Error('La respuesta no trae hallazgos.');
-  return hallazgos.filter((entry) => entry && typeof entry === 'object');
+  const findings = hallazgos.filter((entry) => entry && typeof entry === 'object' && !Array.isArray(entry));
+  return { findings, unread: hallazgos.length - findings.length };
 }
+
+const UNREAD = 'Parte de la respuesta de la mirada nueva no se pudo leer.';
 
 async function judge(run: Run, text: ReviewedText, { reading, documents, criteria }: Draft): Promise<Judgement> {
   const material = documents.filter((document) => !criteria.some(({ name }) => name === document.name));
@@ -49,9 +53,10 @@ async function judge(run: Run, text: ReviewedText, { reading, documents, criteri
       'critico-copy',
       `Leer el texto de ${text.profile_id}/${text.network} con los documentos de su perfil y decir qué los contradice.`,
       async (helper) => listed(await ask<Findings>({ ...run, profile: text.profile_id }, prompt, JUDGEMENT_SCHEMA, { agent: CRITIC, noTools: true, withoutMemory: true, helper })),
-      (findings) => findings.map(({ regla, cita }) => `- ${String(regla ?? '')}: «${String(cita ?? '')}»`).join('\n') || 'No señaló nada.',
+      ({ findings, unread }) => [...findings.map(({ regla, cita }) => `- ${String(regla ?? '')}: «${String(cita ?? '')}»`), ...(unread ? [UNREAD] : [])].join('\n') || 'No señaló nada.',
     );
-    return { reading, tone: toneChecks(text, documents, answer) };
+    const { findings, unread } = answer;
+    return { reading, tone: [...(findings.length || !unread ? toneChecks(text, documents, findings) : []), ...(unread ? [unjudged(UNREAD)] : [])] };
   } catch (error) {
     if (run.signal?.aborted) throw error;
     log(run, 'step', 'Sin revisión del tono', String(error instanceof Error ? error.message : error));

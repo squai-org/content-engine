@@ -21,15 +21,14 @@ import {
   type ReviewCheck,
 } from './domain.ts';
 import { figuresIn, figureSources, guestSources, undeclaredNumbers, unsupportedFigures } from './figures.ts';
-import { perfilDePieza } from './insumos.ts';
 
 /** El agente que da la otra mirada. Viene apagado: su archivo lo enciende. */
 export const CRITIC = 'critico';
 /** La clave del manifiesto con los criterios editables para revisar un texto. */
 const CRITERIA = 'copy';
 
-/** La pieza de un texto; una que todavía no existe no tiene id ni insumos. */
-export type Piece = Pick<Item, 'id' | 'profile_id' | 'format' | 'service' | 'spec' | 'insumos' | 'final_file'>;
+/** La pieza de un texto; una que todavía no existe no tiene id. */
+export type Piece = Pick<Item, 'id' | 'profile_id' | 'format' | 'service' | 'spec' | 'final_file'>;
 export type ReviewedText = ChannelKey & CopyText & Partial<Pick<Publication, 'copy_version' | 'format'>>;
 type Document = { name: string; text: string };
 type Materials = { sources: Map<string, string>; documents: Document[]; criteria: Document[] };
@@ -37,10 +36,12 @@ type Materials = { sources: Map<string, string>; documents: Document[]; criteria
 const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const isStory = (piece: Piece, text: ReviewedText) => formatIn(piece as Item, text as Publication) === 'story';
 
-/** Lo que respalda y lo que instruye ese texto. En la cuenta de otro perfil, solo los documentos de ese perfil (ADR 0007). */
+/**
+ * Lo que respalda y lo que instruye ese texto, como está ahora en el perfil que firma y solo en ese (ADR 0007). No son los insumos
+ * con que se aprobó la pieza: el informe responde por lo que se va a confirmar hoy.
+ */
 function materialsOf(ctx: Context, piece: Piece, { profile_id, network }: ReviewedText): Materials {
-  const own = profile_id === piece.profile_id;
-  const files = own ? perfilDePieza(ctx, piece) : ctx.workspace.profile(profile_id);
+  const files = ctx.workspace.profile(profile_id);
   const today = localClock(ctx.now(), ctx.config.timezone).date;
   const read = (kind: 'bases' | 'redes', file: string, name = file) => ({ name, text: files.read(kind, file)?.trim() ?? '' });
   const { bases, skills } = files.agentContext(CRITIC, CRITERIA, [], { installed: false });
@@ -52,7 +53,7 @@ function materialsOf(ctx: Context, piece: Piece, { profile_id, network }: Review
     ...criteria,
   ].filter(({ text }) => text);
   return {
-    sources: own
+    sources: profile_id === piece.profile_id
       ? figureSources(files, profile_id, piece.service, today)
       : guestSources(files, profile_id, today, piece.spec, ctx.store.listPublications(piece.id).filter((entry) => entry.profile_id === piece.profile_id)),
     documents: all.filter(({ name }, index) => all.findIndex((other) => other.name === name) === index),
