@@ -64,7 +64,7 @@ export function Publicacion({ card, profile, onOpen, onDone }: Props) {
           )}
           {when && (
             <div>
-              <dt className="nota">Sale</dt>
+              <dt className="nota">Se publica el</dt>
               <dd>{when}</dd>
             </div>
           )}

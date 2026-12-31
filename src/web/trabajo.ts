@@ -75,7 +75,7 @@ function usePolled<T>(path: string | null, every: (value: T | null) => number | 
   return { value, error, set: (next: T) => path && setState({ path, value: next }), reload: () => setRound((current) => current + 1) };
 }
 
-/** Las tareas del perfil. */
+/** Lo que hay en Producción de un perfil. */
 export const useBoard = (profile: string | null, pulse: string) => usePolled<WorkBoard>(profile && `/profiles/${profile}/work`, () => BOARD_MS, pulse);
 
 /** Un trabajo por dentro, al segundo mientras corre. */

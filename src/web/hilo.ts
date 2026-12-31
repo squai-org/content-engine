@@ -42,7 +42,7 @@ export function useThread(url: string | null, pulse?: unknown) {
   return { thread, setThread, error, setError, waiting, reload: () => setRound((value) => value + 1) };
 }
 
-type Message = ConversationView['messages'][number];
+export type Message = ConversationView['messages'][number];
 
 /** Lo que la persona dijo citando una pieza y lo que se le respondió, desde lo más reciente. */
 export function exchangesAbout(messages: Message[], piece: string, last = 3): { said: Message; reply: Message | null }[] {

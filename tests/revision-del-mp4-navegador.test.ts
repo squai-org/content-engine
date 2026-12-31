@@ -14,7 +14,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import { RenderFailure } from '../src/server/composicion.ts';
 import type { Item } from '../src/server/domain.ts';
 import { activate, useTool, videoAnswer } from './support.ts';
-import { openApp, options, step } from './web-support.ts';
+import { closePiece, openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -114,18 +114,25 @@ for (const [kind, { seed, phone }] of Object.entries(KINDS)) {
       await mark.focus();
       await page.keyboard.press('Enter');
     }
-    await step('la cita dice el instante', true, () => page.locator('form').getByText('En 0:03.5', { exact: true }).isVisible());
+    const side = page.getByRole('complementary', { name: TITLE, exact: true });
+    await step('su chat se abre con el instante citado', true, () => side.locator('form').getByText('En 0:03.5', { exact: true }).isVisible());
     await shot('02-cita');
     turn = (prompt) => {
       const [, version] = /"version":(\d+)/.exec(prompt.slice(0, prompt.indexOf('"instante_citado"')).split('"id"').at(-1) ?? '') ?? [];
       const [, segundo] = /"instante_citado":\{"segundo":([\d.]+)/.exec(prompt) ?? [];
       return ['proponer_ajuste', { pieza: id, indicacion: '', laminas: [], instantes: [{ segundo: Number(segundo), cambio: 'Texto más grande' }], version: Number(version), guion: 'igual' }];
     };
-    await send('Aquí el texto más grande');
-    const change = feed.getByRole('region', { name: `Ajustar el video «${TITLE}»` });
-    await step('la tarjeta dice qué cambia y cuándo', true, () => change.getByText('En 0:03.5: Texto más grande').isVisible());
+    await side.getByRole('textbox', { name: 'Escribe sobre esta pieza' }).fill('Aquí el texto más grande');
+    await side.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await side.getByText('Aquí el texto más grande', { exact: true }).waitFor();
+    await ctx.queue.work('chat');
+    const adjust = { name: `Ajustar el video «${TITLE}»` };
+    await step('la tarjeta sale ahí mismo y dice qué cambia y cuándo', true, () => side.getByRole('region', adjust).getByText('En 0:03.5: Texto más grande').isVisible());
 
-    // Desde el mensaje se vuelve al mismo instante.
+    // En el hilo quedó igual, y desde el mensaje se vuelve al mismo instante.
+    await side.getByRole('button', { name: 'Cerrar panel' }).click();
+    await closePiece(page);
+    const change = feed.getByRole('region', adjust);
     await feed.getByRole('button', { name: /En 0:03\.5/ }).click();
     await step('la cita abre el video en ese instante', [true, true], async () => [await loaded(film), Math.abs((await seconds(film)) - 3.5) < 0.1]);
     await page.keyboard.press('Escape');

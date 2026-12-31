@@ -20,7 +20,7 @@ export type MenuProps = {
   /** El perfil activo. */
   profile: string;
   profiles: Profile[] | null;
-  /** Cuántas tareas esperan a la persona en cada perfil. */
+  /** Cuántas cosas esperan a la persona en cada perfil. */
   waiting: Record<string, number>;
   /** Al cambiar, los chats se vuelven a pedir. */
   pulse: unknown;
@@ -68,14 +68,14 @@ export function Menu({ rail, onRail, ...props }: MenuProps & { rail: boolean; /*
         <BotonIcono icon="lateral" label={rail ? 'Mostrar el menú' : 'Recoger el menú'} mirrored={rail} onClick={onRail} />
       </div>
       {PRIMERAS.map(({ view, label, icon }) => (
-        <button key={view} type="button" className="sq-menu-item" title={rail ? label : undefined} aria-current={place.view === view ? 'page' : undefined} onClick={() => onView(view)}>
+        <button key={view} type="button" className="sq-menu-item" data-ayuda={rail ? label : undefined} aria-current={place.view === view ? 'page' : undefined} onClick={() => onView(view)}>
           <Icono name={icon} size={20} />
           <span className={rail ? 'sq-chat-oculto' : 'sq-menu-texto'}>{label}</span>
           {view === 'principal' && <Numero count={waiting[profile] ?? 0} />}
         </button>
       ))}
       {rail ? <div className="sq-menu-carpetas" /> : <Carpetas {...props} />}
-      <button type="button" className="sq-menu-item" title={rail ? 'Ajustes' : undefined} onClick={onSettings}>
+      <button type="button" className="sq-menu-item" data-ayuda={rail ? 'Ajustes' : undefined} onClick={onSettings}>
         <Icono name="ajustes" size={20} />
         <span className={rail ? 'sq-chat-oculto' : 'sq-menu-texto'}>Ajustes</span>
       </button>
@@ -126,7 +126,7 @@ export function Pestanas({ place, waiting, tasks, onView, onTasks }: Pick<MenuPr
   return (
     <nav className="sq-pestanas" aria-label="Menú">
       {first}
-      {tab('tareas', 'Tareas', 'hecho', tasks, onTasks, waiting)}
+      {tab('tareas', 'Producción', 'hecho', tasks, onTasks, waiting)}
       {rest}
     </nav>
   );

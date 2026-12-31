@@ -36,20 +36,35 @@ test('Pedir un texto de LinkedIn, revisarlo en el lugar del chat, corregirlo y v
   const composer = page.getByRole('textbox', { name: 'Mensaje' });
   const feed = page.getByRole('log', { name: 'Mensajes' });
   const panel = page.getByRole('dialog', { name: 'Menos esperas' });
-  const text = panel.getByRole('region', { name: 'Texto' });
+  /** El texto en uso, que se corrige ahí mismo, y el que se compara o es de otra versión. */
+  const text = panel.getByRole('textbox', { name: 'Texto', exact: true });
+  const compared = panel.getByRole('region', { name: 'Texto', exact: true });
+  const side = page.getByRole('complementary', { name: 'Menos esperas', exact: true });
+  const about = side.getByRole('textbox', { name: 'Escribe sobre esta pieza' });
+  const answered = async () => {
+    await ctx.queue.work('chat');
+    await ctx.queue.work('encargo');
+  };
   const say = async (message: string, next: typeof turn) => {
     turn = next;
     await composer.fill(message);
-    await page.getByRole('button', { name: 'Enviar' }).click();
+    await page.getByRole('main').getByRole('button', { name: 'Enviar' }).click();
     await feed.getByText(message, { exact: true }).waitFor();
-    await ctx.queue.work('chat');
-    await ctx.queue.work('encargo');
+    await answered();
+  };
+  /** Lo mismo, desde el chat que la pieza abre al lado. */
+  const ask = async (message: string, next: typeof turn) => {
+    turn = next;
+    await about.fill(message);
+    await side.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await side.getByText(message, { exact: true }).waitFor();
+    await answered();
   };
   const choose = async (label: string, option: string | RegExp) => {
     await panel.getByRole('button', { name: new RegExp(`^${label}:`) }).click();
     await page.getByRole('option', { name: option }).click();
   };
-  const shown = () => panel.getByRole('button', { name: /^Versión:/ }).innerText();
+  const shown = () => panel.getByRole('button', { name: /^Versión del texto:/ }).innerText();
 
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await say('Un texto de LinkedIn sobre las esperas', { name: 'encargar_texto', args: { encargo: 'Cómo ahorrar tiempo', referencias: [] } });
@@ -64,7 +79,7 @@ test('Pedir un texto de LinkedIn, revisarlo en el lugar del chat, corregirlo y v
   const before = await place();
   await first.click();
   await step('el texto se abre en el lugar del chat, sobre la misma superficie', [BASE, false, true], async () => [
-    await text.innerText(),
+    await text.inputValue(),
     await composer.isVisible(),
     JSON.stringify(await panel.boundingBox()) === JSON.stringify(await page.locator('main').boundingBox()),
   ]);
@@ -81,25 +96,24 @@ test('Pedir un texto de LinkedIn, revisarlo en el lugar del chat, corregirlo y v
   await first.click();
   await shot(page, '218-01-visor-claro');
   await panel.getByRole('button', { name: 'Pedir un cambio' }).click();
-  await step('la pieza se cierra, la versión queda citada y se puede escribir', [0, 'Un borrador a medias', true], async () => [
-    await panel.count(),
-    await composer.inputValue(),
-    await composer.evaluate((node) => node === document.activeElement),
+  await step('su chat se abre al lado, con la versión citada y listo para escribir', [true, true, true], async () => [
+    await panel.isVisible(),
+    await side.locator('form').getByText('Versión 1', { exact: true }).isVisible(),
+    await about.evaluate((node) => node === document.activeElement),
   ]);
   const [{ id }] = ctx.store.listItems();
   written = OTHER;
-  await say('Mantén el argumento, cambia por completo la apertura', { name: 'corregir_texto', args: { pieza: id, canal: '', version: 0, pedido: 'Mantén el argumento, cambia por completo la apertura' } });
-  await openPiece(page, id);
-  await step('la pieza muestra la versión nueva', [OTHER, true], async () => [await text.innerText(), /Versión 2 · en uso/.test(await shown())]);
+  await ask('Mantén el argumento, cambia por completo la apertura', { name: 'corregir_texto', args: { pieza: id, canal: '', version: 0, pedido: 'Mantén el argumento, cambia por completo la apertura' } });
+  await step('la pieza muestra la versión nueva sin haberse cerrado', [OTHER, true], async () => [await text.inputValue(), /Versión 2 · en uso/.test(await shown())]);
 
   // Comparar y volver.
   await choose('Comparar con', 'Frente a la versión 1');
   await step('la comparación separa lo que entra de lo que sale', [['El lunes nadie sabía qué seguía.'], ['Esperar cuesta tiempo.']], async () => [
-    (await text.locator('ins').allInnerTexts()).map((line) => line.split('\n').at(-1)!.replace(/^.*Entra: /, '')),
-    (await text.locator('del').allInnerTexts()).map((line) => line.split('\n').at(-1)!.replace(/^.*Sale: /, '')),
+    (await compared.locator('ins').allInnerTexts()).map((line) => line.split('\n').at(-1)!.replace(/^.*Entra: /, '')),
+    (await compared.locator('del').allInnerTexts()).map((line) => line.split('\n').at(-1)!.replace(/^.*Sale: /, '')),
   ]);
   await shot(page, '218-02-comparar');
-  await choose('Versión', /^Versión 1/);
+  await choose('Versión del texto', /^Versión 1/);
   await panel.getByRole('button', { name: 'Usar esta versión' }).click();
   await step('la anterior vuelve a estar en uso y la otra se conserva', [true, BASE, 2], async () => [
     /Versión 1 · en uso/.test(await shown()),
@@ -116,7 +130,7 @@ test('Pedir un texto de LinkedIn, revisarlo en el lugar del chat, corregirlo y v
   ctx.store.updateItem(id, { scheduled_at: new Date(ctx.now().getTime() + 86_400_000).toISOString() });
   await approve();
   await panel.getByText('Programada', { exact: true }).waitFor();
-  await choose('Versión', /^Versión 2/);
+  await choose('Versión del texto', /^Versión 2/);
   await panel.getByRole('button', { name: 'Usar esta versión' }).click();
   await step('cambiar el texto aprobado lo deja por aprobar', ['revision', true], async () => [
     ctx.store.getItem(id)!.status,
@@ -132,7 +146,7 @@ test('Pedir un texto de LinkedIn, revisarlo en el lugar del chat, corregirlo y v
 
   // Un fallo se dice y no se pierde lo que se miraba.
   await page.route('**/restore', (route) => route.fulfill({ status: 409, json: { error: 'El texto cambió mientras lo mirabas.' } }));
-  await choose('Versión', /^Versión 1/);
+  await choose('Versión del texto', /^Versión 1/);
   await panel.getByRole('button', { name: 'Usar esta versión' }).click();
   await step('el error se lee en el visor', 'El texto cambió mientras lo mirabas.', () => panel.getByRole('alert').innerText());
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
@@ -159,5 +173,5 @@ test('Pedir un texto de LinkedIn, revisarlo en el lugar del chat, corregirlo y v
 
   // Un enlace al visor abre lo mismo.
   await page.goto(`${url}/?vista=chat&perfil=squai&pieza=${id}`);
-  await step('recargar con el visor abierto lo conserva', OTHER, () => text.innerText());
+  await step('recargar con el visor abierto lo conserva', OTHER, () => text.inputValue());
 });

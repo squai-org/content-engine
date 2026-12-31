@@ -44,7 +44,7 @@ type CardProps = {
   onOpen: (id: string) => void;
 };
 
-/** Lo que alguien está haciendo, en una línea, dentro del marco de su tarjeta. Abre su tarea en el panel de la derecha. */
+/** Lo que alguien está haciendo, en una línea, dentro del marco de su tarjeta. Se abre por dentro en el panel de la derecha. */
 export function TarjetaDeTrabajo({ work, opened, onOpen }: CardProps) {
   const [word, tone] = WORK_STATUS[work.status];
   return (

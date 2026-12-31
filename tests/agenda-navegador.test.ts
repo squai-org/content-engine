@@ -65,7 +65,8 @@ test('semana que cruza de mes: pendientes, huecos, ida al hilo y vuelta al mismo
   await capture(page, 'agenda-oscuro');
 
   await button(page, /^Cierre de marzo · /).click();
-  await button(page, 'Ver conversación').click();
+  await button(page, 'Más acciones').click();
+  await page.getByRole('menuitem', { name: 'Ver la conversación' }).click();
   await step('abre el hilo de origen', true, async () => page.getByRole('log').getByText('Prepara el cierre de marzo').isVisible());
   await button(page, /Calendario$/).last().click();
   await step('vuelve a la misma semana', WEEK, search(page));

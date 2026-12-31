@@ -85,7 +85,7 @@ type FrameProps = {
 };
 
 /** Lo de adentro de una propuesta o un encargo: de qué trata, en qué va y qué se puede hacer. */
-function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel = 'Abrir pieza', onOpen, onDone, children }: FrameProps) {
+function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel = 'Ver detalle', onOpen, onDone, children }: FrameProps) {
   const { act, busy, failure } = useAct(onDone);
   const problem = error ?? failure;
   const image = piece?.image;

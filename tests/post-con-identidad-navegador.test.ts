@@ -89,7 +89,7 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
   await page.keyboard.press('Enter');
   await step('el visor dice la cuenta y muestra el copy y la imagen, a la medida que dijo la composición', [true, COPY, [1080, 1080], true], async () => {
     const { size, corner } = await look(image);
-    return [await panel.getByText('Acme en Instagram', { exact: true }).isVisible(), await panel.getByRole('region', { name: 'Texto' }).innerText(), size, near(corner, CREAM)];
+    return [await panel.getByRole('switch', { name: 'Acme en Instagram' }).isVisible(), await panel.getByRole('textbox', { name: 'Texto', exact: true }).inputValue(), size, near(corner, CREAM)];
   });
   await step('la imagen se ve entera en el panel', true, async () => {
     const [box, frame] = [(await image.boundingBox())!, (await panel.boundingBox())!];
@@ -111,7 +111,7 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
   await step('cambia el fondo y el mensaje sigue igual', [true, TITLE, COPY], async () => [
     near((await look(image)).corner, NAVY),
     piece(ctx, id).spec?.slides[0].title ?? '',
-    await panel.getByRole('region', { name: 'Texto' }).innerText(),
+    await panel.getByRole('textbox', { name: 'Texto', exact: true }).inputValue(),
   ]);
   await closePiece(page);
 
@@ -163,7 +163,7 @@ test('Un perfil con plantillas adapta la suya en una pieza sin tocar la plantill
   const image = panel.getByRole('img', { name: 'Lámina 1' });
   await step('sale con el diseño de su plantilla y en su cuenta', [true, [1080, 1350], true], async () => {
     const { size, corner } = await look(image);
-    return [near(corner, [200, 30, 60]), size, await panel.getByText('Squai en Instagram', { exact: true }).isVisible()];
+    return [near(corner, [200, 30, 60]), size, await panel.getByRole('switch', { name: 'Squai en Instagram' }).isVisible()];
   });
 
   await closePiece(page);

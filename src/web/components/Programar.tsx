@@ -11,6 +11,8 @@ type Props = {
   item: string;
   /** Todo lo que falta por salir ya está confirmado: solo se mueve. */
   scheduled: boolean;
+  /** Empieza en «Ahora». */
+  now?: boolean;
   onClose: () => void;
   onScheduled: () => void;
 };
@@ -21,9 +23,9 @@ const WHEN = [
 ];
 
 /** Aprobar lo que sale de una pieza y decidir cuándo: se ve todo antes y nada cambia hasta confirmar. */
-export function Programar({ item, scheduled, onClose, onScheduled }: Props) {
+export function Programar({ item, scheduled, now: sooner, onClose, onScheduled }: Props) {
   const [output, setOutput] = useState<Output | null>(null);
-  const [when, setWhen] = useState('fecha');
+  const [when, setWhen] = useState(sooner ? 'ahora' : 'fecha');
   /** El día y la hora elegidos; null mientras no se toca la que ya tiene la pieza. */
   const [picked, setPicked] = useState<[string, string] | null>(null);
   const [saving, setSaving] = useState(false);

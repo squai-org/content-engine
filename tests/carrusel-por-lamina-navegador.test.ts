@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import type { ChannelKey, Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
@@ -58,11 +58,13 @@ async function scene(t: Parameters<typeof openApp>[0], profile: string, start: C
   const feed = page.getByRole('log', { name: 'Mensajes' });
   const work = async () => { while (await ctx.queue.work()); };
   const piece = (id: string) => ctx.store.getItem(id) as Item;
-  const ask = async (text: string, tool: string, args: Record<string, unknown>) => {
+  /** Lo pide en el hilo o, con `side`, en el chat de la pieza que está al lado. */
+  const ask = async (text: string, tool: string, args: Record<string, unknown>, side?: Locator) => {
     turn = [tool, args];
-    await page.getByRole('textbox', { name: 'Mensaje' }).fill(text);
-    await page.getByRole('button', { name: 'Enviar' }).click();
-    await feed.getByText(text, { exact: true }).waitFor();
+    const place = side ?? page.getByRole('main');
+    await place.getByRole('textbox', { name: side ? 'Escribe sobre esta pieza' : 'Mensaje' }).fill(text);
+    await place.getByRole('button', { name: 'Enviar' }).click();
+    await (side ?? feed).getByText(text, { exact: true }).waitFor();
     await ctx.queue.work('chat');
   };
   await page.goto(`${url}/?vista=chat&perfil=${profile}`);
@@ -97,7 +99,7 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
   const image = (number: number) => panel.getByRole('img', { name: `Lámina ${number}`, exact: true });
   const thumb = (number: number) => panel.getByRole('button', { name: `Ver la lámina ${number}` });
   const where = () => panel.getByText(/^Lámina \d+ de \d+$/).innerText();
-  const text = () => panel.getByRole('region', { name: 'Texto' }).innerText();
+  const text = () => panel.getByRole('textbox', { name: 'Texto', exact: true }).inputValue();
   const painted = async (number: number, color: number[]) => near((await look(image(number))).corner, color);
   /** La lámina que ocupa la tira, no solo la que está en la página. */
   const inView = (number: number) => image(number).evaluate((node) => {
@@ -130,9 +132,10 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
 
   // Corregir solo la que se mira.
   await panel.getByRole('button', { name: 'Pedir un cambio' }).click();
-  await step('la pieza se cierra, la lámina queda citada y se puede escribir', [true, true], async () => [
-    await page.getByRole('list', { name: 'Piezas citadas' }).getByText('Lámina 3', { exact: true }).isVisible(),
-    await page.getByRole('textbox', { name: 'Mensaje' }).evaluate((node) => node === document.activeElement),
+  const side = page.getByRole('complementary', { name: 'Delegar', exact: true });
+  const about = side.getByRole('textbox', { name: 'Escribe sobre esta pieza' });
+  await step('su chat se abre al lado de la pieza, con la lámina citada y listo para escribir', [true, true, true], async () => [
+    await side.locator('form').getByText('Lámina 3', { exact: true }).isVisible(), await about.evaluate((node) => node === document.activeElement), await panel.isVisible(),
   ]);
   const before = files(id);
   composes((dir) => {
@@ -140,15 +143,13 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
     writeFileSync(join(dir, 'lamina-3.html'), html(GOLD, 'Idea 3'));
     writeFileSync(join(dir, 'lamina-1.html'), html(SKY, 'Otra portada'));
   });
-  await ask('Fondo dorado', 'proponer_ajuste', { pieza: id, indicacion: 'Fondo dorado', laminas: [3] });
+  await ask('Fondo dorado', 'proponer_ajuste', { pieza: id, indicacion: 'Fondo dorado', laminas: [3] }, side);
   assert.match(prompts.at(-1)!, /"lamina_citada":3/);
-  const one = feed.getByRole('region', { name: 'Ajustar la lámina 3 de «Delegar»' });
-  await step('la tarjeta dice qué no se toca', true, () => one.getByText(/Las demás láminas y el copy siguen igual/).isVisible());
+  const one = side.getByRole('region', { name: 'Ajustar la lámina 3 de «Delegar»' });
+  await step('la tarjeta sale ahí mismo y dice qué no se toca', true, () => one.getByText(/Las demás láminas y el copy siguen igual/).isVisible());
   await one.getByRole('button', { name: 'Ajustar la pieza' }).click();
   await step('el ajuste se encola', 'ajustes', async () => piece(id).status);
   await work();
-  await openPiece(page, id);
-  await thumb(3).click();
   await step('cambia la tercera y nada más', ['Lámina 3 de 4', true, true], async () => [await where(), await inView(3), await painted(3, GOLD)]);
   await step('las demás láminas y el copy son los de antes', [true, false, COPY], async () => {
     const after = files(id);
@@ -184,7 +185,7 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
   await shot(page, '220-03-rehecho-oscuro');
 
   // El documento de LinkedIn.
-  await choose('Canal', 'Acme en LinkedIn');
+  await panel.getByRole('button', { name: 'LinkedIn', exact: true }).click();
   const link = panel.getByRole('link', { name: /^Documento PDF de 3 páginas/ });
   await step('el PDF de LinkedIn lleva las imágenes de Instagram en el mismo orden', ['application/pdf', 3, true], async () => {
     const response = await page.request.get(new URL((await link.getAttribute('href'))!, page.url()).href);
@@ -193,7 +194,7 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
     const ordered = positions.every((offset, index) => offset > (positions[index - 1] ?? -1));
     return [response.headers()['content-type'], pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)?.length ?? 0, ordered];
   });
-  await choose('Canal', 'Acme en Instagram');
+  await panel.getByRole('button', { name: 'Instagram', exact: true }).click();
   await step('en Instagram no hay documento', 0, () => link.count());
 
   // Volver a la primera versión.

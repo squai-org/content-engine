@@ -109,7 +109,7 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
   await create().focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
-  const open = () => card(plan).getByRole('button', { name: 'Abrir pieza «Sin planillas»' });
+  const open = () => card(plan).getByRole('button', { name: 'Ver detalle de «Sin planillas»' });
   await step('solo se crea la segunda, una vez, y ya no se puede elegir', [true, 0, ['Sin planillas']], async () => [await open().isVisible(), await box('2. Sin planillas').count(), pieces()]);
   await say('Crea la segunda', 'crear_piezas', { plan: ctx.store.coordination.assignments(ctx.store.conversations.list('squai')[0].id).at(-1)!.id, ideas: [{ numero: 2, formato: '', indicacion: '' }] });
   await step('pedirla otra vez en el chat no la repite', ['Sin planillas'], async () => pieces());
@@ -129,10 +129,9 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
   await page.setViewportSize({ width: 1440, height: 900 });
 
   await open().click();
-  await page.getByRole('dialog', { name: 'Sin planillas' }).getByRole('button', { name: 'Abrir pieza' }).click();
-  await page.getByText('Origen de la idea').click();
+  await page.getByRole('button', { name: 'Detalles avanzados' }).click();
+  await page.getByRole('button', { name: 'Origen de la idea' }).click();
   await step('la pieza dice por qué se propuso', true, () => page.getByRole('dialog').getByText('Es lo que más preguntan.').isVisible());
-  await page.keyboard.press('Escape');
   await closePiece(page);
 
   // La estrategia: un pilar por otro. La persona ve el cambio y confirma.

@@ -1,0 +1,46 @@
+/* El guion ocupa el lugar de la pieza mientras no hay pieza. */
+.sq-hoja {
+  display: grid;
+  grid-template-columns: minmax(0, 640px);
+  align-content: start;
+  justify-content: center;
+  gap: var(--espacio-24);
+}
+
+.sq-hoja-parte > * {
+  margin: 0;
+}
+
+.sq-hoja-parte > h3 {
+  margin-bottom: var(--espacio-4);
+  color: var(--texto-2);
+}
+
+.sq-hoja-parte > p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sq-hoja-lamina {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-8);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sq-hoja-lamina > legend {
+  margin-bottom: var(--espacio-8);
+  padding: 0;
+}
+
+/* Dentro de una sección de detalles se lee como el resto de sus datos. */
+.sq-acordeon-cuerpo > .sq-hoja {
+  gap: var(--espacio-16);
+}
+
+.sq-acordeon-cuerpo > .sq-hoja p {
+  font: 400 14px/20px var(--font-texto);
+}

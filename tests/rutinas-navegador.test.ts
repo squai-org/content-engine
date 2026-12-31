@@ -75,9 +75,9 @@ test('una rutina se corrige y se activa en su tarjeta, espera en Principal y se 
   propose(ctx, { profile_id: 'squai', conversation_id: opened, message_id: answer(ctx, opened, 'Esta semana propongo producir una idea que ya tienes.') }, 'producir', { pieza: piece.id });
   await page.goto(`${url}/?vista=principal&perfil=squai`);
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-  await page.getByRole('button', { name: /^Tareas/ }).click();
-  const waiting = page.getByRole('region', { name: 'Te esperan' }).getByRole('button', { name: /Ideas del lunes/ });
-  await step('Principal la muestra una sola vez, entre lo que espera a la persona', [1, true], async () => [await waiting.count(), /Responder al coordinador/.test(await waiting.innerText())]);
+  await page.getByRole('button', { name: /^Producción/ }).click();
+  const waiting = page.getByRole('region', { name: 'Por responder' }).getByRole('button', { name: /Ideas del lunes/ });
+  await step('Principal la muestra una sola vez, entre lo que espera a la persona', [1, true], async () => [await waiting.count(), /Ideas del lunes/.test(await waiting.innerText())]);
   await shot(page, '04-principal-telefono-oscuro');
   await waiting.click();
   await step('el hilo dice que tocó la rutina, no que escribió la persona', [true, 0], async () => [

@@ -1,34 +1,7 @@
-/* El panel Tareas: grupos que se abren y se cierran, y cada tarea por dentro como un chat. */
+/* El panel Producción: grupos que se abren y se cierran, y cada trabajo por dentro como un chat. */
 .sq-tareas-filtros {
-  display: flex;
   flex: none;
-  gap: var(--espacio-4);
-  padding: var(--espacio-4) var(--espacio-12) 0;
-}
-
-/* Segmentado del kit, sin su riel. */
-.sq-tareas-filtro,
-.sq-tareas-filtro:hover {
-  height: 36px;
-  padding: 0 var(--espacio-12);
-  border: 0;
-  border-radius: var(--radio-capsula);
-  background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: none;
-  color: var(--texto-2);
-  font: 600 14px/20px var(--font-texto);
-}
-
-.sq-tareas-filtro:hover {
-  background: var(--relleno-3);
-}
-
-.sq-tareas-filtro[aria-pressed='true'],
-.sq-tareas-filtro[aria-pressed='true']:hover {
-  background: var(--relleno-2);
-  color: var(--texto-1);
+  padding: var(--espacio-8) var(--espacio-12) 0;
 }
 
 /* En la lista, el margen lo pone cada fila. */
@@ -38,19 +11,22 @@
   --sq-difumina-arriba: var(--espacio-16);
 }
 
-.sq-panel-contenido > .sq-tareas-vacio {
+.sq-panel-contenido > .sq-tarea-nota {
   margin: 0;
   color: var(--texto-2);
 }
 
-.sq-tareas-filtros + .sq-panel-contenido > :is(.sq-tareas-vacio, .sq-tarea-error) {
-  padding: 0 var(--espacio-12);
+.sq-tareas-nueva {
+  padding: 0 var(--espacio-8);
 }
 
-.sq-panel-contenido > .sq-tarea-error {
-  margin: 0;
-  color: var(--error);
-  overflow-wrap: anywhere;
+.sq-grupo-icono {
+  display: grid;
+  flex: none;
+}
+
+.sq-grupo-icono:not([class*='sq-tono-']) {
+  color: var(--texto-2);
 }
 
 .sq-grupo-titulo,
@@ -75,12 +51,12 @@
   background: var(--relleno-3);
 }
 
-.sq-grupo-titulo > svg {
+.sq-grupo-titulo > svg:last-child {
   color: var(--texto-2);
   transition: rotate var(--duracion-2) var(--curva-estandar);
 }
 
-.sq-grupo-titulo[aria-expanded='false'] > svg {
+.sq-grupo-titulo[aria-expanded='false'] > svg:last-child {
   rotate: -90deg;
 }
 
@@ -99,99 +75,115 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* Fila de Lista del kit, compacta: la imagen a un lado y todo lo que la describe al otro. */
 .sq-fila,
 .sq-fila:hover {
   position: relative;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: flex-start;
   gap: var(--espacio-12);
   width: 100%;
   min-width: 0;
   height: auto;
-  min-height: 56px;
-  padding: var(--espacio-8) var(--espacio-12);
+  padding: var(--espacio-8);
   border: 0;
-  border-radius: var(--radio-12);
+  border-radius: var(--radio-16);
   background: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   box-shadow: none;
   color: var(--texto-1);
   text-align: left;
+  white-space: normal;
 }
 
-.sq-fila:is(button):hover,
-.sq-fila[aria-current] {
+.sq-fila:is(button):hover {
   background: var(--relleno-3);
 }
 
-.sq-fila-fin {
-  flex: none;
+.sq-fila[aria-current],
+.sq-fila[aria-current]:hover {
+  background: var(--acento-tonal);
+}
+
+.sq-fila-datos {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: center;
+  gap: var(--espacio-2);
+  min-width: 0;
+}
+
+/* Dos líneas como mucho. El alto fijo evita que una tercera asome bajo los datos. */
+.sq-fila-nombre {
+  display: -webkit-box;
+  max-height: 40px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sq-fila-pasa {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-8);
+  min-width: 0;
+}
+
+.sq-fila-pasa:not([class*='sq-tono-']) {
   color: var(--texto-2);
-  line-height: 20px;
-  font-variant-numeric: tabular-nums;
+}
+
+.sq-fila-pasa > span:not([class]) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sq-fila-pasa > .sq-actividad-tiempo {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.sq-fila > .sq-fila-reloj {
+  display: grid;
+  flex: none;
+  margin-right: var(--espacio-4);
+  /* El morado de lo programado, el del calendario. */
+  color: color-mix(in srgb, var(--purple) 72%, var(--texto-1));
 }
 
 .sq-fila-con-boton {
   display: flex;
   align-items: center;
-  gap: var(--espacio-4);
+  gap: var(--espacio-8);
+}
+
+.sq-fila-con-boton > .sq-fila {
+  flex: 1;
 }
 
 .sq-fila-con-boton > .sq-boton {
   flex: none;
-  margin-right: var(--espacio-12);
+  margin-right: var(--espacio-8);
 }
 
-/* El aro de estado. El kit no lo define: se aprobó con la composición (docs/adr/0031-composicion-en-tres-paneles.md). */
-.sq-aro {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  margin-top: var(--espacio-2);
-  border: 2px solid var(--advertencia);
-  border-right-color: transparent;
-  border-radius: var(--radio-capsula);
+/* El foco del kit para una fila: entera en acento. */
+.sq-fila:focus-visible,
+.sq-ayudante:focus-visible {
+  background: var(--acento);
+  box-shadow: none;
+  color: var(--sobre-acento);
+  transform: none;
 }
 
-.sq-aro-curso {
-  border-color: var(--acento);
-  border-right-color: transparent;
-  animation: sq-aro-gira 1.4s linear infinite;
-}
-
-.sq-aro-turno,
-.sq-aro-detenido {
-  border: 1.5px solid var(--control-contorno);
-}
-
-.sq-aro-idea {
-  border: 1.5px dashed var(--control-contorno);
-}
-
-.sq-aro-hecho,
-.sq-aro-fallido,
-.sq-aro-programada {
-  border: 0;
-  color: var(--exito);
-}
-
-.sq-aro-fallido {
-  color: var(--error);
-}
-
-/* El morado de lo programado, el del calendario. */
-.sq-aro-programada {
-  color: var(--purple);
-}
-
-@keyframes sq-aro-gira {
-  to {
-    rotate: 1turn;
-  }
+:is(.sq-fila, .sq-ayudante):focus-visible :is(span, svg):not(.sq-giro) {
+  color: inherit;
 }
 
 /* Lo que se encargó, lo que se dijo y lo que se respondió: los mensajes del Chat del kit, al tamaño del panel. */
@@ -280,9 +272,41 @@
   background: var(--relleno-3);
 }
 
-.sq-ayudantes > .sq-fila {
-  padding: var(--espacio-12) var(--espacio-16);
+.sq-ayudante,
+.sq-ayudante:hover {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--espacio-12);
+  width: 100%;
+  height: auto;
+  min-height: 56px;
+  padding: var(--espacio-8) var(--espacio-12) var(--espacio-8) var(--espacio-16);
+  border: 0;
   border-radius: var(--radio-16);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-1);
+  text-align: left;
+}
+
+.sq-ayudante:hover {
+  background: var(--relleno-2);
+}
+
+.sq-ayudante-estado {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+.sq-ayudante > svg {
+  flex: none;
+  color: var(--texto-2);
 }
 
 .sq-tarea-acciones {
@@ -292,8 +316,6 @@
 }
 
 @media (pointer: coarse) {
-  .sq-tareas-filtro,
-  .sq-tareas-filtro:hover,
   .sq-grupo-titulo,
   .sq-grupo-titulo:hover,
   .sq-pasos-abrir,

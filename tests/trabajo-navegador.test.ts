@@ -1,4 +1,4 @@
-/** Las tareas junto al chat: la tarjeta corta en el hilo y el panel de la derecha, en escritorio y en el teléfono. */
+/** Producción junto al chat: la tarjeta corta en el hilo y el panel de la derecha, en escritorio y en el teléfono. */
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -57,9 +57,9 @@ async function scene(t: TestContext, context: BrowserContextOptions = {}) {
   return { page, ctx, item, behind, feed, card, emit, finish: async (answer: unknown) => { release(answer); await settled; }, settled };
 }
 
-test('en escritorio las tareas van a la derecha: la lista, una por dentro, escribirle, detenerla y volver a correrla', options, async (t) => {
+test('en escritorio Producción va a la derecha: la lista, un trabajo por dentro, escribirle, detenerla y volver a correrla', options, async (t) => {
   const { page, ctx, item, behind, card, emit, settled } = await scene(t);
-  const list = page.getByRole('complementary', { name: 'Tareas', exact: true });
+  const list = page.getByRole('complementary', { name: 'Producción', exact: true });
   const detail = page.getByRole('complementary', { name: 'Año nuevo', exact: true });
   const group = (name: string) => list.getByRole('region', { name, exact: true });
   const composer = page.getByRole('textbox', { name: 'Mensaje' });
@@ -107,7 +107,7 @@ test('en escritorio las tareas van a la derecha: la lista, una por dentro, escri
   await helper.getByRole('button', { name: /^Trabajó/ }).click();
   await step('los pasos se abren en su sitio', true, () => helper.getByText('Leyó los materiales').isVisible());
   await helper.getByRole('textbox', { name: 'Escribe al productor sobre esto' }).fill('Hazlo más grande');
-  await helper.getByRole('button', { name: 'Enviar a la tarea' }).click();
+  await helper.getByRole('button', { name: 'Enviar', exact: true }).click();
   await helper.getByText('Hazlo más grande', { exact: true }).waitFor();
   await shot(page, 'trabajo-02b-subagente-claro');
   await helper.getByRole('button', { name: 'Volver', exact: true }).click();
@@ -133,7 +133,7 @@ test('en escritorio las tareas van a la derecha: la lista, una por dentro, escri
   await step('al recargar sigue abierta la misma tarea', true, () => detail.isVisible());
 
   // El ancho se arrastra, se mueve con el teclado y se recuerda.
-  const edge = page.getByRole('separator', { name: 'Ancho de Tareas' });
+  const edge = page.getByRole('separator', { name: 'Ancho de Producción' });
   const width = async () => Math.round((await detail.boundingBox())!.width);
   const box = (await edge.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -150,7 +150,7 @@ test('en escritorio las tareas van a la derecha: la lista, una por dentro, escri
   await step('con doble clic vuelve al de siempre', 400, width);
 
   await detail.getByRole('button', { name: 'Cerrar panel' }).click();
-  const reopen = page.getByRole('button', { name: /^Tareas/ });
+  const reopen = page.getByRole('button', { name: /^Producción/ });
   await step('cerrado, no se vuelve a abrir solo', [0, true], async () => [await page.getByRole('complementary').count(), await reopen.isVisible()]);
   await page.reload();
   await reopen.waitFor();
@@ -168,9 +168,9 @@ test('en escritorio las tareas van a la derecha: la lista, una por dentro, escri
   await shot(page, 'trabajo-07-menu-recogido');
 });
 
-test('en el teléfono Tareas es una pestaña, y volver atrás cierra lo que se abrió', options, async (t) => {
+test('en el teléfono Producción es una pestaña, y volver atrás cierra lo que se abrió', options, async (t) => {
   const { page, card, finish } = await scene(t, { viewport: { width: 390, height: 844 }, hasTouch: true });
-  const list = page.getByRole('complementary', { name: 'Tareas', exact: true });
+  const list = page.getByRole('complementary', { name: 'Producción', exact: true });
   const detail = page.getByRole('complementary', { name: 'Año nuevo', exact: true });
   const tab = (name: RegExp) => page.getByRole('navigation', { name: 'Menú' }).getByRole('button', { name });
   await card.waitFor();
@@ -182,7 +182,7 @@ test('en el teléfono Tareas es una pestaña, y volver atrás cierra lo que se a
   await shot(page, 'trabajo-05-telefono-detalle');
   await page.goBack();
   await step('volver atrás la cierra', 0, () => page.getByRole('complementary').count());
-  await tab(/^Tareas/).tap();
+  await tab(/^Producción/).tap();
   await list.waitFor();
   await tab(/^Estudio/).tap();
   await step('la otra pestaña lleva a su vista', 0, () => page.getByRole('complementary').count());
@@ -193,27 +193,29 @@ test('en el teléfono Tareas es una pestaña, y volver atrás cierra lo que se a
 
   await finish(structuredClone(reelProposal));
   await step('al terminar, la tarjeta pide la aprobación sin recargar', 1, () => card.getByRole('button', { name: 'Aprobar y producir' }).count());
-  await tab(/^Tareas 1 te espera$/).tap();
-  const waiting = list.getByRole('region', { name: 'Te esperan' });
-  await step('y Tareas la pone entre lo que espera a la persona', true, () => waiting.getByText(/Aprobar la preproducción/).isVisible());
+  await tab(/^Producción 1 te espera$/).tap();
+  const waiting = list.getByRole('region', { name: 'Guion por aprobar' });
+  await step('y Producción la pone entre lo que espera a la persona', true, () => waiting.getByRole('button', { name: /^Año nuevo.*(Reel|Motion)/s }).isVisible());
   await shot(page, 'trabajo-06-telefono-te-esperan');
 
-  // La pieza se revisa en el centro y se cierra donde se estaba.
+  // La pieza se abre en el centro desde su fila y se cierra donde se estaba.
   await waiting.getByRole('button', { name: /^Año nuevo/ }).tap();
-  await detail.getByRole('button', { name: 'Revisar' }).tap();
   const piece = page.getByRole('dialog', { name: 'Año nuevo' });
-  await step('muestra el guion y deja aprobarlo', [true, 1], async () => [await piece.getByText(reelProposal.script).isVisible(), await piece.getByRole('button', { name: 'Aprobar preproducción' }).count()]);
+  await step('muestra el guion y deja aprobarlo', [reelProposal.script, 1], async () => [await piece.getByRole('textbox', { name: 'Guion' }).inputValue(), await piece.getByRole('button', { name: /^Aprobar/ }).count()]);
   await shot(page, 'trabajo-08-telefono-pieza');
   await piece.getByRole('button', { name: 'Cerrar la pieza' }).tap();
-  await step('al cerrarla se sigue en la tarea', [0, true], async () => [await piece.count(), await detail.isVisible()]);
+  await step('al cerrarla se sigue en la lista', [0, true], async () => [await piece.count(), await list.isVisible()]);
 
-  // Sin nadie trabajando, lo que se escribe en la tarea le llega al coordinador en Estudio, con la pieza citada.
-  await detail.getByRole('textbox', { name: 'Escribe sobre esta tarea' }).fill('¿Cuánto dura?');
-  await detail.getByRole('button', { name: 'Enviar a la tarea' }).tap();
-  await step('queda en la tarea, esperando respuesta', true, () => detail.getByText('En Estudio, esperando respuesta').isVisible());
-  await page.goto(`${new URL(page.url()).origin}/?vista=principal&perfil=squai`);
+  // Sin nadie trabajando, lo que se escribe en su chat le llega al coordinador en el hilo que está en el centro, con la pieza citada.
+  await waiting.getByRole('button', { name: /^Año nuevo/ }).tap();
+  await piece.getByRole('button', { name: 'Pedir un cambio' }).tap();
+  await detail.getByRole('textbox', { name: 'Escribe sobre esta pieza' }).fill('¿Cuánto dura?');
+  await detail.getByRole('button', { name: 'Enviar', exact: true }).tap();
+  await step('queda en la tarea, esperando respuesta', true, () => detail.getByText('Esperando respuesta').isVisible());
+  const seen = new URL(page.url());
+  await page.goto(`${seen.origin}/?vista=chat&perfil=squai&hilo=${seen.searchParams.get('hilo')}`);
   const feed = page.getByRole('log', { name: 'Mensajes' });
-  await step('y en Estudio, con la pieza citada', [true, true], async () => [
+  await step('y en el hilo, con la pieza citada', [true, true], async () => [
     await feed.getByText('¿Cuánto dura?', { exact: true }).isVisible(), await feed.getByRole('list', { name: 'Piezas citadas' }).getByText('Año nuevo').isVisible(),
   ]);
 });
