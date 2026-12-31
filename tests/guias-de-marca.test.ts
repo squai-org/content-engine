@@ -57,7 +57,6 @@ test('una guía completa rige al confirmarla, conserva su original y llega al si
   assert.ok(next.includes(`${profileDir('squai')}/guia/${file.id}.md`), 'dice dónde abrir el original');
   assert.deepEqual(await guide('ana'), []);
   assert.equal(await read(), voice('Tono formal.'), 'no reescribe los documentos del perfil');
-  assert.equal((await call('PUT', `/files/bases/${GUIDE}?profile=squai`, { content: 'x' })).status, 403);
 });
 
 test('cancelar una guía nueva deja la anterior, y lo que está en marcha conserva la suya', async () => {

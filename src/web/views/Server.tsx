@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { type AgentSummary, api, duration, type ServerSnapshot, type Usage, usd } from '../api.ts';
 import { Icon, Ring, Segmented, Sparkline } from '../ui.tsx';
+import { Actualizaciones } from './Actualizaciones.tsx';
 import { Ejecuciones } from './Ejecuciones.tsx';
 import { Logs, type LogsScope } from './Logs.tsx';
 
@@ -188,7 +189,7 @@ function Agents() {
   );
 }
 
-type Tab = 'maquina' | 'ejecuciones' | 'agentes' | 'registros';
+type Tab = 'maquina' | 'ejecuciones' | 'agentes' | 'actualizaciones' | 'registros';
 
 export function Server({ logs, ...runs }: { logs?: LogsScope } & Parameters<typeof Ejecuciones>[0]) {
   const [tab, setTab] = useState<Tab>(logs ? 'registros' : 'maquina');
@@ -203,12 +204,13 @@ export function Server({ logs, ...runs }: { logs?: LogsScope } & Parameters<type
             { value: 'maquina', label: 'Máquina' },
             { value: 'ejecuciones', label: 'Ejecuciones' },
             { value: 'agentes', label: 'Agentes' },
+            { value: 'actualizaciones', label: 'Actualizaciones' },
             { value: 'registros', label: 'Registros' },
           ]}
           onChange={setTab}
         />
       </header>
-      {tab === 'maquina' ? <Machine /> : tab === 'ejecuciones' ? <Ejecuciones {...runs} /> : tab === 'agentes' ? <Agents /> : <Logs scope={logs} />}
+      {tab === 'maquina' ? <Machine /> : tab === 'ejecuciones' ? <Ejecuciones {...runs} /> : tab === 'agentes' ? <Agents /> : tab === 'actualizaciones' ? <Actualizaciones /> : <Logs scope={logs} />}
     </section>
   );
 }

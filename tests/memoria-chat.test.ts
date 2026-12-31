@@ -89,10 +89,10 @@ test('la persona dicta una nota nueva, y lo que había quitado vuelve si ella lo
   assert.match(results.at(-1) as string, /enlace/);
 });
 
-test('solo se borran notas: lo demás se cambia o se restaura', async () => {
+test('la marca no se borra: se cambia o se restaura', async () => {
   const { say, results } = await scene();
   await say('Borra la voz', ['proponer_cambio', change({ archivo: 'marca:bases/voz-y-tono.md', borrar: true })]);
-  assert.match(results[0], /Solo se borran las notas/);
+  assert.match(results[0], /Lo demás se cambia o se restaura/);
 });
 
 test('deshacer el último orden devuelve las notas a como estaban, salvo lo que la persona cambió o quitó después', async () => {
@@ -118,15 +118,6 @@ test('deshacer el último orden devuelve las notas a como estaban, salvo lo que 
   assert.match(index(ctx), /cierres\.md[\s\S]*vieja\.md/);
   await say('Otra vez', ['proponer_deshacer_memoria', { orden: 1 }]);
   assert.match(results.at(-1) as string, /ya se deshizo/);
-});
-
-test('una nota se corrige solo en el chat', async () => {
-  const { ctx, call } = await scene();
-  seed(ctx, { 'cierres.md': CLOSINGS });
-  for (const [method, path] of [['PUT', ''], ['DELETE', ''], ['POST', '/versions/1/restore']]) {
-    const { status } = await call(method, `/files/memoria/cierres.md${path}?profile=squai`, method === 'PUT' ? { content: 'x' } : undefined);
-    assert.equal(status, 403, `${method} ${path}`);
-  }
 });
 
 test('el hilo que recibió una nota borrada no retoma su sesión, ni la lee en lo que él mismo había contado', async () => {

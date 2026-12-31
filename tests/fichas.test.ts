@@ -15,7 +15,7 @@ const SECTIONS = [
   '## Lo que nunca se afirma',
 ];
 
-test('las fichas de servicio del workspace se editan desde Archivos', async () => {
+test('un perfil trae la ficha de cada servicio con todas sus secciones', async () => {
   const { ctx } = setup(async () => proposal);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
@@ -33,14 +33,6 @@ test('las fichas de servicio del workspace se editan desde Archivos', async () =
   assert.match(one, /vigente hasta 2026-12-31/);
   assert.doesNotMatch(one, /https?:\/\//);
 
-  const saved = await app.request('/api/files/servicios/one.md?profile=squai', {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ content: '# One editada' }),
-  });
-  assert.equal(saved.status, 200);
-  const edited = (await (await app.request('/api/files/servicios/one.md?profile=squai', { headers })).json()) as { content: string };
-  assert.equal(edited.content, '# One editada');
   const bases = (await (await app.request('/api/files/bases?profile=squai', { headers })).json()) as string[];
   assert.ok(!bases.some((name) => name.includes('servicios')));
 });
@@ -140,16 +132,9 @@ test('una pieza sin servicio o de un servicio sin ficha se produce igual, y un s
     assert.match(prompt, TODAY);
   }
 
-  await app.request('/api/files/servicios/squai-pro.md?profile=squai', {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ content: '# Squai Pro\n\nFicha de Pro: cupo de 10.' }),
-  });
-  await app.request('/api/files/servicios/elite.md?profile=squai', {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ content: '# Élite\n\nFicha de Élite.' }),
-  });
+  const files = ctx.workspace.profile('squai');
+  files.write('servicios', 'squai-pro.md', '# Squai Pro\n\nFicha de Pro: cupo de 10.', 'chat');
+  files.write('servicios', 'elite.md', '# Élite\n\nFicha de Élite.', 'chat');
   await produce('Squai Pro');
   assert.match(prompts.at(-1) as string, /Ficha de Pro: cupo de 10\./);
   await produce('Élite');

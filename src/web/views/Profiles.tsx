@@ -1,13 +1,9 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { BRAND_IN_CHAT, isBrandFile } from '../../server/domain.ts';
-import { ApiError, api, inProfile, type Profile, type ProfileType } from '../api.ts';
+import { api, type Profile, type ProfileType } from '../api.ts';
 import { Icon, Modal, Segmented } from '../ui.tsx';
 import { Channels } from './Channels.tsx';
-import { History } from './History.tsx';
-import { Learnings } from './Learnings.tsx';
-import { Templates } from './Templates.tsx';
+import { Boton } from '../components/Boton.tsx';
 import { Planificacion } from '../components/Planificacion.tsx';
-import { Recursos } from '../components/Recursos.tsx';
 import { Eleccion, Selector } from '../components/Selector.tsx';
 
 type Props = {
@@ -15,7 +11,8 @@ type Props = {
   open?: string;
   onOpen: (profile?: string) => void;
   timezone: string;
-  onOpenItem: (itemId: string) => void;
+  /** Abre la Biblioteca del perfil, donde se consultan su ficha, su estrategia y todo lo demás. */
+  onLibrary: (profile: string) => void;
   /** Al guardar la planificación de un perfil. */
   onPlanningSaved?: () => void;
   /** Al conectar o desconectar un canal (el Instagram de squai es el que publica y da la analítica). */
@@ -23,7 +20,7 @@ type Props = {
   /** De vuelta de conectar una cuenta: el perfil que la conectó (se abre en Canales) y el error, si lo hubo. */
   returned?: { profile: string; notice: string };
 };
-type Tab = 'ficha' | 'estrategia' | 'canales' | 'planificacion' | 'templates' | 'recursos' | 'aprendizajes';
+type Tab = 'canales' | 'planificacion';
 
 const TYPE_LABEL: Record<ProfileType, string> = { empresa: 'Empresa', persona: 'Persona' };
 
@@ -35,82 +32,6 @@ function Avatar({ profile }: { profile: Profile }) {
     <span className="profile-avatar">
       <Icon name={profile.type === 'persona' ? 'users' : 'globe'} size={28} />
     </span>
-  );
-}
-
-/** Un documento del perfil (su ficha o su estrategia), editable y con historial; `optional` si puede no existir. */
-function ProfileDoc({ profile, name, title, optional }: { profile: string; name: string; title: string; optional?: boolean }) {
-  const path = inProfile(`/files/bases/${name}`, profile);
-  const [content, setContent] = useState<string | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const [history, setHistory] = useState(false);
-
-  const load = useCallback(() => {
-    setError('');
-    api<{ content: string }>(path)
-      .then((file) => {
-        setContent(file.content);
-        setSaved(file.content);
-      })
-      .catch((failure) => {
-        if (failure instanceof ApiError && failure.status === 404) {
-          setContent(null);
-          setSaved(null);
-        } else setError((failure as Error).message);
-      });
-  }, [path]);
-
-  useEffect(load, [load]);
-
-  async function save() {
-    setError('');
-    try {
-      await api(path, 'PUT', { content: content ?? '' });
-      setSaved(content);
-    } catch (failure) {
-      setError((failure as Error).message);
-    }
-  }
-
-  const dirty = content !== saved;
-  const brand = isBrandFile('bases', name);
-  return (
-    <section className="view">
-      <header className="toolbar">
-        <h1 className="title">{title}</h1>
-        <div className="spacer" />
-        {error && <span className="error-text">{error}</span>}
-        {saved !== null && (
-          <button type="button" onClick={() => setHistory(true)}>
-            <Icon name="clock" size={14} />
-            Historial
-          </button>
-        )}
-        {brand && <span className="muted">{BRAND_IN_CHAT}</span>}
-        {content !== null && !brand && (
-          <button type="button" className="primary" disabled={!dirty} onClick={save}>
-            {dirty ? 'Guardar' : 'Guardado'}
-          </button>
-        )}
-      </header>
-      {content === null ? (
-        <div className="empty">
-          <p>{optional ? `Este perfil no tiene ${title.toLowerCase()}: es opcional.` : `Falta ${name}.`}</p>
-          {!brand && (
-            <button type="button" onClick={() => setContent(`# ${title}\n\n`)}>
-              <Icon name="plus" size={14} />
-              Escribir {title.toLowerCase()}
-            </button>
-          )}
-        </div>
-      ) : (
-        <textarea className="editor" aria-label={title} spellCheck readOnly={brand} value={content} onChange={(event) => setContent(event.target.value)} />
-      )}
-      {history && (
-        <History kind="bases" name={name} profile={profile} dirty={dirty} onClose={() => setHistory(false)} onRestored={load} />
-      )}
-    </section>
   );
 }
 
@@ -179,15 +100,12 @@ function Wizard({ profiles, onClose, onCreated }: { profiles: Profile[]; onClose
   );
 }
 
-/**
- * Perfiles: una tarjeta por perfil y la página de cada uno con su ficha, estrategia, canales, planificación,
- * templates y aprendizajes.
- */
-export function Profiles({ open, onOpen, timezone, onOpenItem, onPlanningSaved, onChannelsChanged, returned }: Props) {
+/** Perfiles: una tarjeta por perfil y la página de cada uno con sus canales y su planificación. */
+export function Profiles({ open, onOpen, timezone, onLibrary, onPlanningSaved, onChannelsChanged, returned }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   // La tarjeta y la página muestran el estado al día del perfil abierto (activo, foto).
   const current = profiles.find((profile) => profile.id === open);
-  const [tab, setTab] = useState<Tab>(returned ? 'canales' : 'ficha');
+  const [tab, setTab] = useState<Tab>('canales');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
 
@@ -211,24 +129,16 @@ export function Profiles({ open, onOpen, timezone, onOpenItem, onPlanningSaved, 
           <h1 className="title">{current.name}</h1>
           <span className="muted">{TYPE_LABEL[current.type]}</span>
           <div className="spacer" />
+          <Boton onClick={() => onLibrary(current.id)}>Biblioteca</Boton>
           <Segmented
             value={tab}
             options={[
-              { value: 'ficha', label: 'Ficha' },
-              { value: 'estrategia', label: 'Estrategia' },
               { value: 'canales', label: 'Canales' },
               { value: 'planificacion', label: 'Planificación' },
-              { value: 'templates', label: 'Templates' },
-              { value: 'recursos', label: 'Recursos' },
-              { value: 'aprendizajes', label: 'Aprendizajes' },
             ]}
             onChange={setTab}
           />
         </header>
-        {tab === 'ficha' && <ProfileDoc key={`${current.id}-ficha`} profile={current.id} name="ficha.md" title="Ficha" />}
-        {tab === 'estrategia' && (
-          <ProfileDoc key={`${current.id}-estrategia`} profile={current.id} name="estrategia.md" title="Estrategia" optional />
-        )}
         {tab === 'canales' && (
           <Channels
             key={current.id}
@@ -245,11 +155,6 @@ export function Profiles({ open, onOpen, timezone, onOpenItem, onPlanningSaved, 
             <Planificacion key={current.id} profile={current} timezone={timezone} onSaved={onPlanningSaved} />
           </div>
         )}
-        {tab === 'recursos' && <Recursos key={current.id} path={`/profiles/${current.id}/resources`} owner={current.name} />}
-        {tab === 'templates' && (
-          <Templates key={current.id} profile={current.id} />
-        )}
-        {tab === 'aprendizajes' && <Learnings key={current.id} onOpen={onOpenItem} profile={current.id} />}
       </section>
     );
   }
@@ -273,7 +178,7 @@ export function Profiles({ open, onOpen, timezone, onOpenItem, onPlanningSaved, 
               type="button"
               className="card"
               onClick={() => {
-                setTab('ficha');
+                setTab('canales');
                 onOpen(profile.id);
               }}
             >
@@ -297,7 +202,7 @@ export function Profiles({ open, onOpen, timezone, onOpenItem, onPlanningSaved, 
             setCreating(false);
             setProfiles((list) => [...list, profile]);
             load();
-            setTab('ficha');
+            setTab('canales');
             onOpen(profile.id);
           }}
         />

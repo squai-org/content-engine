@@ -36,7 +36,7 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 
 - [Navegación](./navegacion.md) covers the view and profile in the URL, Back, and direct links. Either mode.
 - [Crear idea](./crear-idea.md) covers creating a piece from Calendario and seeing it in Revisión. Either mode.
-- [Documentos](./documentos.md) covers editing a workspace document and checking its version history. Either mode.
+- [Biblioteca](./biblioteca.md) covers reading everything the agents use and asking for a change in the chat. `--agentes-falsos`.
 - [Automatización](./automatizacion.md) covers viewing, toggling, and firing the six default automations. Either mode.
 - [Revisión y ajustes](./revision-ajustes.md) covers annotations and `Pedir ajustes` through to version 2. `--agentes-falsos`.
 - [Aprobar y publicar](./aprobar-publicar.md) covers `Siguiente libre`, approving, going back to review, `Publicar ahora`, a failed publication, and `Reintentar`. `--agentes-falsos`.
@@ -46,8 +46,6 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 - [Marca por chat](./marca-por-chat.md) covers the read-only brand skills in Marca and changing the brand, or one piece, from the chat. `--agentes-falsos`.
 - [Chat por perfil](./chat-por-perfil.md) covers Principal, pending pieces, threads, drafts per profile, and a provider failure. `--agentes-falsos`.
 - [Agenda y vuelta al hilo](./agenda.md) covers the week agenda, moving a date with confirmation, and the thread a piece came from. `--agentes-falsos`.
-- [Templates](./templates.md) covers the template previews and the `Diseño` and `Código` tabs. `--agentes-falsos`.
-- [Sonidos](./sonidos.md) covers uploading a music track and the moods and effects. Either mode.
 - [Ajustes](./ajustes.md) covers storing the LinkedIn app credentials. Either mode.
 - [Servidor y registros](./servidor-registros.md) covers machine gauges and filtered logs. Either mode.
 - [Analítica y aprendizajes](./analitica-aprendizajes.md) covers the error state without Instagram and the empty learnings. Either mode.
@@ -58,7 +56,6 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 Added later, run on its own fresh instance:
 
 - [Selector de perfil y temas](./selector-perfil-temas.md) covers the theme and active profile menus. Either mode, with extra profiles.
-- [Recursos visuales](./recursos.md) covers search, versions, scope, retirement, and recovery of visual resources, and who can open `/media/*`. Driven by its browser test, with no recipe file.
 
 ## Not verified here
 

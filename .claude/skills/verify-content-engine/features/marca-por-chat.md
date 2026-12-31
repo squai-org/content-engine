@@ -7,7 +7,7 @@ Biblioteca, `Marca`, shows two read-only skills of a profile: `Identidad visual`
 - `brand-skills` covers the two entries and their current values. A missing value reads `Sin definir`.
 - `brand-change` covers the card `Cambiar <part> de <profile>`: before, after, scope, conflict and effect, with `Cambiar la marca` and `Descartar`.
 - `piece-only` covers the card `Ajustar «<piece>»`, which leaves the brand as it was.
-- `brand-locked` covers the documents, `tokens.css` and the Ficha tab without save, delete or restore. The API answers 403.
+- `brand-locked` covers that nothing in the Biblioteca edits the brand: the documents are shown read-only.
 
 ## Driving it with ce-verify
 

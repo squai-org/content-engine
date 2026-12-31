@@ -73,7 +73,7 @@ const parsed = (value: unknown) => (value ? JSON.parse(String(value)) : null);
 const toAssignment = (row: Row) =>
   ({ ...row, refs: parsed(row.refs), target: parsed(row.target), plan: parsed(row.plan), used: parsed(row.used) }) as unknown as Assignment;
 const toProposal = (row: Row) =>
-  ({ ...row, payload: JSON.parse(String(row.payload)), summary: JSON.parse(String(row.summary)) }) as unknown as ActionProposal;
+  ({ ...row, payload: JSON.parse(String(row.payload)), summary: JSON.parse(String(row.summary)), undo: parsed(row.undo) }) as unknown as ActionProposal;
 
 export function createCoordination(db: DatabaseSync, now: () => string) {
   // Lo que se guarda al terminar un encargo ya va en su transacción.
@@ -234,9 +234,14 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
       return changes === 1;
     },
 
-    /** Pasa de un estado a otro; no cambia nada si ya no está en `from`. `item_id` y `resource_id`: la pieza que creó y el recurso que guardó. */
-    settle(id: string, from: ActionProposal['status'], to: ActionProposal['status'], { error = null, outcome = null, item_id = null, resource_id = null }: Partial<Pick<ActionProposal, 'error' | 'outcome' | 'item_id' | 'resource_id'>> = {}): void {
-      db.prepare('UPDATE action_proposals SET status = ?, error = ?, outcome = ?, item_id = COALESCE(?, item_id), resource_id = ? WHERE id = ? AND status = ?').run(to, error, outcome, item_id, resource_id, id, from);
+    /** Pasa de un estado a otro; no cambia nada si ya no está en `from`. `item_id` y `resource_id`: la pieza que creó y el recurso que guardó. `undo`: con qué se deshace. */
+    settle(id: string, from: ActionProposal['status'], to: ActionProposal['status'], { error = null, outcome = null, item_id = null, resource_id = null, undo = null }: Partial<Pick<ActionProposal, 'error' | 'outcome' | 'item_id' | 'resource_id' | 'undo'>> = {}): void {
+      db.prepare('UPDATE action_proposals SET status = ?, error = ?, outcome = ?, item_id = COALESCE(?, item_id), resource_id = ?, undo = ? WHERE id = ? AND status = ?').run(to, error, outcome, item_id, resource_id, undo === null ? null : JSON.stringify(undo), id, from);
+    },
+
+    /** Anota que lo confirmado se deshizo: ya no se puede deshacer otra vez. */
+    undone(id: string, outcome: string): void {
+      db.prepare('UPDATE action_proposals SET undo = NULL, undone_at = ?, outcome = ? WHERE id = ?').run(now(), outcome, id);
     },
 
     /** Al arrancar: de lo que se estaba ejecutando no se sabe si terminó, así que no se repite solo. */

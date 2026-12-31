@@ -25,8 +25,7 @@ export function missingSkills(item: Pick<Item, 'format' | 'story_material' | 'fo
 export function missingSkillsMessage(missing: Missing[]): string {
   const list = missing.map(({ step, name }) => `«${name}» (paso ${step})`).join(', ');
   return `No se puede producir el video: ${missing.length > 1 ? 'faltan las skills' : 'falta la skill'} ${list}. ` +
-    'Si se borró, en Biblioteca → General → Skills créala con ese mismo nombre, abre su historial y restaura la versión anterior. ' +
-    'Si ahora tiene otro nombre, escríbelo en ese paso del Manifiesto de contexto. Después vuelve a intentarlo.';
+    'Si se retiró, pide en el chat recuperarla. Si ahora tiene otro nombre, pide corregirlo en ese paso del manifiesto de contexto. Después vuelve a intentarlo.';
 }
 
 /** El esquema de la propuesta en la respuesta del agente: las partes que pida la skill. */

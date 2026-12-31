@@ -173,16 +173,14 @@ test('una corrección que solo toca el copy no vuelve a componer', async () => {
   assert.ok(compositionFolder(ctx.config).delivery(item.id, 2), 'la versión nueva conserva su composición');
 });
 
-test('regenerar una lámina deja las demás como estaban, aunque el productor las haya tocado', async () => {
+test('corregir una lámina deja las demás como estaban, aunque el productor las haya tocado', async () => {
   const { ctx } = world((input, turn) => {
     if (turn === 1) return writeAll(input.writable);
     for (const number of [1, 2, 3, 4]) write(input.writable, number, `Tocada ${number}`);
     return { slides: proposal.slides.map((entry) => ({ ...entry, title: 'Otra' })), copies: proposal.copies, rules: [], revision: 'ok' };
   });
   const first = await make(ctx);
-  lifecycle.regenerate(ctx, first.id, 3);
-  await ctx.queue.work();
-  const item = ctx.store.getItem(first.id) as Item;
+  const item = await correct(ctx, first.id, [{ target: 3, text: 'Otra' }]);
   assert.equal(item.iteration, 2, item.error ?? '');
   assert.deepEqual(item.spec?.slides.map(({ title }) => title), ['La IA no piensa por ti', 'Qué delegar', 'Otra', 'Qué hace Squai']);
   const read = (file: string) => readFileSync(compositionFolder(ctx.config).deliveredFile(item.id, 2, file) as string, 'utf8');

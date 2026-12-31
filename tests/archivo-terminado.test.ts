@@ -461,6 +461,6 @@ test('nadie produce ni edita un archivo terminado', async () => {
   const file = await attach('final.jpg', JPG);
   const { pieza } = await say({ adjunto: file, destinos: [to('instagram')] }, [file]);
   const [{ allowed }] = await items();
-  assert.deepEqual([allowed.runs, allowed.footage, allowed.regenerate, allowed.moves], [[], false, false, ['aprobada']]);
+  assert.deepEqual([allowed.runs, allowed.footage, allowed.moves], [[], false, ['aprobada']]);
   assert.ok((await call('POST', `items/${pieza}/run`, { action: 'produce' })).status >= 400);
 });

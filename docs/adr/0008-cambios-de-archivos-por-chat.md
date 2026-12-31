@@ -4,7 +4,7 @@ Estado: aceptado (2026-12-26)
 
 ## Contexto
 
-El chat solo podía cambiar la marca, con una lista cerrada de documentos y aspectos y un tope de 6 cambios de 2.000 caracteres. Lo demás se editaba en Mantenimiento, que se retira en [#230](https://github.com/squai-org/content-engine/issues/230). Una herramienta por tipo de archivo obligaría a desplegar cada vez que aparece uno ([#248](https://github.com/squai-org/content-engine/issues/248)).
+El chat solo podía cambiar la marca, con una lista cerrada de documentos y aspectos y un tope de 6 cambios de 2.000 caracteres. Lo demás se editaba en Mantenimiento, que se retiró en [#230](https://github.com/squai-org/content-engine/issues/230). Una herramienta por tipo de archivo obligaría a desplegar cada vez que aparece uno ([#248](https://github.com/squai-org/content-engine/issues/248)).
 
 ## Decisión
 
@@ -22,6 +22,6 @@ El chat solo podía cambiar la marca, con una lista cerrada de documentos y aspe
 
 ## Consecuencias
 
-- Crear un agente o una skill no se hace con esta acción: es de [#214](https://github.com/squai-org/content-engine/issues/214) y [#212](https://github.com/squai-org/content-engine/issues/212). Borrar un archivo, tampoco, salvo una nota de la memoria ([ADR 0011](0011-memoria-por-perfil.md)) o un componente propio del perfil, que se retira y se recupera desde su historial ([#211](https://github.com/squai-org/content-engine/issues/211)). Retirarlo en la Biblioteca deja el mismo historial. Si hay un General con su nombre, al retirar el propio vuelve a regir el General; lo retirado se busca, se abre y se restaura con el id `retirado:componentes/<nombre>.html`, que apunta al historial del perfil y no toca el General. Desde un perfil no se retira un componente General. La tarjeta de un componente muestra su vista previa aislada, origen, alcance y versión en lugar de su código. Los sonidos y los recursos que ya están en la Biblioteca se siguen gestionando ahí: por chat solo se guarda uno nuevo.
-- Si un cambio deja al coordinador sin poder responder, el chat no sirve para deshacerlo. Mientras exista, se restaura en Mantenimiento; [#230](https://github.com/squai-org/content-engine/issues/230) necesita otra salida antes de retirarlo.
+- Crear un agente o una skill no se hace con esta acción: es de [#214](https://github.com/squai-org/content-engine/issues/214) y [#212](https://github.com/squai-org/content-engine/issues/212). Sí borra una nota de la memoria ([ADR 0011](0011-memoria-por-perfil.md)) y retira lo que el perfil agregó (un documento, una ficha, un research, una plantilla o un componente), que se recupera desde su historial. Los documentos con que nace un perfil, los agentes y el manifiesto se cambian, no se quitan. Si hay un General con el nombre de un componente retirado, vuelve a regir el General; lo retirado se busca, se abre y se restaura con el id `retirado:<tipo>/<nombre>`, que apunta al historial del perfil y no toca el General. Desde un perfil no se retira un componente General. La tarjeta de un componente muestra su vista previa aislada, origen, alcance y versión en lugar de su código. Los sonidos y los recursos tienen su propia acción ([ADR 0042](0042-todo-se-cambia-en-el-chat.md)).
+- Si un cambio deja al coordinador sin poder responder, se deshace con el botón de su tarjeta, que no lo necesita ([ADR 0042](0042-todo-se-cambia-en-el-chat.md)).
 - Las propuestas de marca que quedaron por confirmar en la versión anterior caducan: se piden otra vez.

@@ -42,12 +42,7 @@ test('las reglas de ficha llegan por la skill del manifiesto y editarla cambia e
   const first = await produce();
   assert.match(first, /<skill nombre="fichas-de-servicio">[\s\S]*vigencia ya venció/);
 
-  const saved = await app.request('/api/files/skills/fichas-de-servicio', {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ content: '# Fichas\n\nUsa solo los precios con vigencia.' }),
-  });
-  assert.equal(saved.status, 200);
+  ctx.workspace.files(null).write('skills', 'fichas-de-servicio', '# Fichas\n\nUsa solo los precios con vigencia.', 'chat');
   const second = await produce();
   assert.match(second, /# Fichas\n\nUsa solo los precios con vigencia\./);
   assert.doesNotMatch(second, /vigencia ya venció/);

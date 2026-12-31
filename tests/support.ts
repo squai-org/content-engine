@@ -214,9 +214,11 @@ export function setup(
     composes?: boolean;
     /** Las actualizaciones de las skills de video que trae el workspace de prueba; vacío, uno sin ellas. */
     updates?: number[];
+    /** Una carpeta de datos que se vuelve a abrir, como la de una instalación: la base queda en su archivo. */
+    dataDir?: string;
   } = {},
 ) {
-  const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
+  const dataDir = ports.dataDir ?? mkdtempSync(join(tmpdir(), 'ce-'));
   const rendered: RenderJob[] = [];
   /** Cada render de la carpeta de un productor, con el HTML de entrada tal como lo entregó. */
   const folderRenders: (FolderRender & { html: string })[] = [];
@@ -240,11 +242,12 @@ export function setup(
     },
   };
   const now = () => new Date(clock.current);
-  const store = createStore(':memory:', now);
+  const store = createStore(ports.dataDir ? join(dataDir, 'content.db') : ':memory:', now);
   const instagram = fakeInstagram(store, now);
   const linkedin = fakeLinkedIn(now);
   const output: string[] = [];
-  const workspace = fixtureWorkspace(join(dataDir, 'workspace'), { now, keep: config.versionsKept });
+  const root = join(dataDir, 'workspace');
+  const workspace = (existsSync(root) ? createWorkspace : fixtureWorkspace)(root, { now, keep: config.versionsKept });
   const ctx = createContext({
     now,
     config,

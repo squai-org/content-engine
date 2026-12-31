@@ -1,11 +1,11 @@
 # Perfiles
 
-A person manages the profiles content is made for: the company (`Squai`, type Empresa) and people (type Persona). Each profile has tabs for its Ficha, Estrategia, Canales, Planificación (planner numbers and publishing slots), Templates, and Aprendizajes.
+A person manages the profiles content is made for: the company (`Squai`, type Empresa) and people (type Persona). Each profile has tabs for its Canales and Planificación (planner numbers and publishing slots), and a `Biblioteca` button that opens the rest of what belongs to it.
 
 ## Sub-features
 
 - `prof-create` covers `Nuevo perfil` (Nombre, Persona or Empresa, optionally `Copiar configuración de`) and then `Crear perfil`.
-- `prof-tabs` covers the tabs `Ficha`, `Estrategia`, `Canales`, `Planificación`, `Templates`, and `Aprendizajes`.
+- `prof-tabs` covers the tabs `Canales` and `Planificación`.
 - `prof-channels` covers Canales: connection state per network, `Desconectar`/`Reconectar`, and the Meta redirect URL.
 - `prof-planning` covers the Planificación tab: spinbuttons such as `Piezas por semana`, each with `Restar 1: …` and `Sumar 1: …`, and publishing slots (buttons `Día: …` and `Hora: …`, `Agregar horario`, `Quitar Lunes, 12:00`).
 

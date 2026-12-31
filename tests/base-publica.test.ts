@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/server/app.ts';
+import type { LibraryEntry } from '../src/server/domain.ts';
 import { login, proposal, setup } from './support.ts';
 
 test('el prefijo público aísla la sesión, OAuth, medios y salud detrás del proxy', async () => {
@@ -16,8 +17,8 @@ test('el prefijo público aísla la sesión, OAuth, medios y salud detrás del p
   assert.equal((await root.request('/api/profiles', { headers: { cookie } })).status, 401);
   const headers = { cookie: current + '; ' + cookie };
   assert.equal((await next.request('/api/profiles', { headers })).status, 200);
-  const sounds = await (await next.request('/api/sonidos', { headers })).json();
-  for (const sound of [...sounds.effects, ...sounds.music]) assert.match(sound.url, /^\/v2\//);
+  const entries = (await (await next.request('/api/library', { headers })).json()) as LibraryEntry[];
+  for (const { open } of entries) if (open?.type === 'audio') assert.match(open.url, /^\/v2\//);
   const back = await next.request('/api/connections/instagram/callback?error=denied', { headers });
   assert.match(back.headers.get('location')!, /^\/v2\/\?conexion=error/);
   assert.match(back.headers.get('set-cookie')!, /^ce_oauth_v2=.*Path=\/v2/);
