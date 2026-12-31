@@ -3,6 +3,7 @@ import { type Activity, api, appBase, type ConversationView, type CopyRef } from
 import { Boton } from '../components/Boton.tsx';
 import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
 import { BotonIcono } from '../components/BotonIcono.tsx';
+import { Registro } from '../components/Registro.tsx';
 import type { OpenPiece } from '../components/Tarjetas.tsx';
 import { Visor } from '../components/Visor.tsx';
 import { useDraft } from '../drafts.ts';
@@ -70,9 +71,13 @@ type Props = {
 };
 
 /** Un hilo del perfil, o uno nuevo mientras no se envía el primer mensaje. */
-export function Chat({ profile, timezone, thread: id, main, message: target, header, changes, onPulse, piece, aim, onPiece, onClosePiece, work, onWork, onThread, onBack, onOpen }: Props) {
+export function Chat({ profile, timezone, thread: id, main, message: linked, header, changes, onPulse, piece, aim, onPiece, onClosePiece, work, onWork, onThread, onBack, onOpen }: Props) {
   const path = id ? `/profiles/${profile}/conversations/${id}` : null;
   const [count, setCount] = useState(PAGE);
+  /** El mensaje que se pidió ver desde el registro del hilo. */
+  const [sought, setSought] = useState<number>();
+  useEffect(() => setSought(undefined), [linked]);
+  const target = sought ?? linked;
   const query = `?ultimos=${count}${target ? `&mensaje=${target}` : ''}`;
   const { thread, setThread, error, setError, waiting, reload } = useThread(path && path + query, changes);
   const draft = useDraft(profile, id);
@@ -97,6 +102,14 @@ export function Chat({ profile, timezone, thread: id, main, message: target, hea
     draft.change(({ refs }) => ({ refs: [...refs.filter((ref) => ref.id !== item), { id: item, title, name: refs.find((ref) => ref.id === item)?.name, ...(version && { copy: version }), ...(seen && { slide: seen }) }] }));
     asked.current = true;
     onClosePiece();
+  }
+
+  /** Lleva al mensaje. Uno que no está cargado se pide, y la vista va a él cuando llega. */
+  function show(message: number) {
+    const found = document.querySelector<HTMLElement>(`[data-message="${message}"]`);
+    if (!found) return setSought(message);
+    found.scrollIntoView({ block: 'center' });
+    found.focus({ preventScroll: true });
   }
 
   async function act(action: 'retry' | 'stop', message: number) {
@@ -136,6 +149,7 @@ export function Chat({ profile, timezone, thread: id, main, message: target, hea
           {error}
         </Fallo>
       )}
+      {thread?.record && <Registro record={thread.record} onMessage={show} onOpen={open} />}
       {thread && thread.earlier > 0 && (
         <div className="sq-chat-antes">
           <Boton tone="texto" onClick={() => setCount(thread.messages.length + PAGE)}>

@@ -43,6 +43,9 @@ export const saveResource: ActionKind<Payload> = {
       },
     };
   },
+  adds: true,
+  // Guardado y después retirado de la Biblioteca, ya no está para usarse.
+  holds: (ctx, profile, _payload, { outcome }) => ctx.workspace.profile(profile).resources.list().some(({ name }) => outcome?.startsWith(`«${name}»`)),
   async run(ctx, { profile, attachment, kind, description }) {
     const uploads = await validateResources(attachmentForm(ctx, profile, attachment, { kind, description }), ctx.config.chromiumPath);
     const [saved] = ctx.workspace.profile(profile).resources.save(uploads.map((upload) => ({ ...upload, origin: { type: 'subida' } })));

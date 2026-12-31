@@ -43,6 +43,10 @@ export type ActionKind<P = unknown> = {
   prepare(ctx: Context, profile: string, input: Record<string, unknown>): Prepared<P>;
   /** La versión de ahora de aquello sobre lo que actúa; null si ya no existe para el perfil. Sin ella, no caduca. */
   version?(ctx: Context, profile: string, payload: P): string | null;
+  /** Si lo que hizo al confirmarse sigue en pie. Sin ella, dura mientras exista su pieza. */
+  holds?(ctx: Context, profile: string, payload: P, proposal: ActionProposal): boolean;
+  /** Confirmarla otra vez se suma a lo anterior en vez de sustituirlo. */
+  adds?: boolean;
   /** Validación sin escrituras. Si tarda, se vuelve a comprobar la versión antes de ejecutar. */
   validate?(ctx: Context, payload: P): Promise<void>;
   /**
@@ -94,6 +98,7 @@ const produce: ActionKind<{ item: string }> = {
 };
 
 const createProfile: ActionKind<{ name: string; type: string }> = {
+  adds: true,
   prepare(ctx, _profile, { nombre, tipo }) {
     const { name, type } = profiles.draft(ctx, { name: nombre, type: tipo });
     return {
@@ -299,7 +304,7 @@ export async function confirm(ctx: Context, profile: string, id: string, by: str
     const chosen = String(choice ?? choices?.value ?? '');
     if (choices && !choices.options.some(({ value }) => value === chosen)) throw new InputError('Esa opción no está en la propuesta.');
     // Una acción que ya no existe la dejó una versión anterior de la app: se pide otra vez.
-    if (!action || (action.version && action.version(ctx, profile, payload) !== expected_version)) {
+    if (stale(ctx, proposal)) {
       coordination.settle(id, 'propuesta', 'vencida', { error: STALE });
       throw new InputError(STALE, 409);
     }
@@ -373,8 +378,21 @@ export function reviewable(ctx: Context, item: Item): CopyRef | null {
 }
 
 /** Si la tarjeta de una publicación muestra algo que ya no es lo que saldría, o a algún destino le falta un dato. */
-const outdated = (ctx: Context, { kind, status, profile_id, payload, expected_version }: ActionProposal, item: Item | null): boolean =>
-  kind === 'publicar' && status === 'propuesta' && !!item && (missing(ctx, item).length > 0 || ACTION_KINDS[kind]?.version?.(ctx, profile_id, payload) !== expected_version);
+/** Si cambió aquello sobre lo que actúa, o la acción ya no existe: así no se puede confirmar. */
+export function stale(ctx: Context, { kind, profile_id, payload, expected_version }: ActionProposal): boolean {
+  const action = ACTION_KINDS[kind];
+  return !action || (!!action.version && action.version(ctx, profile_id, payload) !== expected_version);
+}
+
+/** Si lo que se confirmó sigue en pie. */
+export const holds = (ctx: Context, proposal: ActionProposal): boolean => ACTION_KINDS[proposal.kind]?.holds?.(ctx, proposal.profile_id, proposal.payload, proposal) ?? true;
+
+/** Si `later` es otra decisión sobre lo mismo y deja sin efecto la anterior. */
+export const corrects = (later: ActionProposal, { kind, target }: ActionProposal): boolean =>
+  later.kind === kind && target !== null && later.target === target && !ACTION_KINDS[kind]?.adds;
+
+const outdated = (ctx: Context, proposal: ActionProposal, item: Item | null): boolean =>
+  proposal.kind === 'publicar' && proposal.status === 'propuesta' && !!item && (missing(ctx, item).length > 0 || stale(ctx, proposal));
 
 export function card(ctx: Context, proposal: ActionProposal): Card {
   const { id, kind, summary, outcome, profile_id, item_id } = proposal;

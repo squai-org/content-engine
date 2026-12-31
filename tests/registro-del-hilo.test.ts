@@ -1,0 +1,261 @@
+/** Un hilo que ya no cabe entero: qué recupera el coordinador al perder la sesión, y qué ya no vuelve. */
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { ExecutorInput } from '../src/server/agents.ts';
+import { createApp } from '../src/server/app.ts';
+import type { Context } from '../src/server/context.ts';
+import { createStore } from '../src/server/db.ts';
+import { type ConversationView, SessionLostError } from '../src/server/domain.ts';
+import * as learnings from '../src/server/learnings.ts';
+import * as lifecycle from '../src/server/lifecycle.ts';
+import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
+import { guiasDeMarca } from '../src/server/workspace-updates/210-guias-de-marca.ts';
+import { registroDelHilo } from '../src/server/workspace-updates/291-registro-del-hilo.ts';
+import { createContext } from '../src/server/wiring.ts';
+import { login, proposal, setup, useTool } from './support.ts';
+
+const LONG = 'r'.repeat(7000);
+type Step = (input: ExecutorInput) => unknown;
+
+/** La app sobre un archivo de datos que sobrevive a un reinicio, con un coordinador que sigue los pasos que se le den. */
+async function scene() {
+  const path = join(mkdtempSync(join(tmpdir(), 'ce-registro-')), 'content.db');
+  const { ctx: base, clock } = setup(async () => proposal);
+  const asked: ExecutorInput[] = [];
+  const state: { step: Step | null; lost: boolean; down: boolean; reply: string } = { step: null, lost: false, down: false, reply: LONG };
+  let sessions = 0;
+  const boot = async () => {
+    const ctx: Context = createContext({
+      ...base,
+      store: createStore(path, base.now),
+      executor: async (input) => {
+        if (input.agent !== 'coordinador') return proposal;
+        asked.push(input);
+        if (state.lost && input.session?.resume) throw new SessionLostError('No conversation found');
+        if (state.down) throw new Error('caído');
+        input.onUsage?.({ cost_usd: 0.01, input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, turns: 1, duration_ms: 1, session_id: input.session?.resume ?? `sesion-${++sessions}` });
+        const { step } = state;
+        state.step = null;
+        await step?.(input);
+        return { respuesta: state.reply, piezas: [] };
+      },
+    });
+    const app = createApp(ctx);
+    const cookie = await login(app);
+    const call = async (method: string, route: string, data?: unknown, bytes?: Uint8Array) => {
+      const response = await app.request(`/api/profiles/${route}`, {
+        method, headers: { cookie, ...(bytes ? {} : { 'content-type': 'application/json' }) }, body: (bytes as BodyInit | undefined) ?? (data === undefined ? undefined : JSON.stringify(data)),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    /** Envía un mensaje a la conversación fija del perfil y deja que se responda. */
+    const say = async (text: string, step: Step | null = null, { profile = 'squai', attachments = [] as { id: string; use: string }[], refs = [] as object[] } = {}) => {
+      state.step = step;
+      const sent = await call('POST', `${profile}/conversations/principal-${profile}/messages`, { key: crypto.randomUUID(), text, refs, attachments });
+      assert.equal(sent.status, 200, JSON.stringify(sent.body));
+      await ctx.queue.work('chat');
+      clock.advance(1000);
+      return asked.at(-1) as ExecutorInput;
+    };
+    const view = async (profile = 'squai') => (await call('GET', `${profile}/conversations/principal-${profile}`)).body as ConversationView;
+    const fill = async (profile = 'squai', turns = 7) => {
+      for (let turn = 0; turn < turns; turn += 1) await say(`Relleno ${turn}`, null, { profile });
+    };
+    const attach = async (name: string, bytes: Uint8Array | string) => {
+      const id = crypto.randomUUID();
+      const { status, body } = await call('PUT', `squai/attachments/${id}?name=${encodeURIComponent(name)}`, undefined, Buffer.from(bytes));
+      assert.equal(status, 201, JSON.stringify(body));
+      return { id, use: 'referencia' };
+    };
+    /** Propone producir una pieza y, si `confirm`, la persona lo confirma. */
+    const decide = async (text: string, tool: string, args: Record<string, unknown>, { profile = 'squai', confirm = true, attachments = [] as { id: string; use: string }[] } = {}) => {
+      let result: { propuesta?: string } = {};
+      await say(text, async (input) => { result = await useTool(input, tool, args); }, { profile, attachments });
+      assert.ok(result.propuesta, JSON.stringify(result));
+      if (confirm) assert.equal((await call('POST', `${profile}/proposals/${result.propuesta}/confirm`)).body.status, 'confirmada');
+      clock.advance(1000);
+      return result.propuesta;
+    };
+    return { ctx, call, say, view, fill, attach, decide, restart: () => { ctx.store.close(); return boot(); } };
+  };
+  return { ...(await boot()), asked, state, clock };
+}
+
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+test('un hilo largo que pierde la sesión tras reiniciar recupera lo decidido, sin lo retirado ni lo de otro perfil', async () => {
+  const first = await scene();
+  first.ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  const piece = (title: string, profile_id = 'squai') => first.ctx.store.createItem({ title, format: 'post', profile_id });
+  const [kept, gone, hers] = [piece('Faro azul'), piece('Muelle rojo'), piece('Diario íntimo', 'ana')];
+  const chosen = await first.decide('Produce el faro', 'proponer_produccion', { pieza: kept.id });
+  const dropped = await first.decide('Produce el muelle', 'proponer_produccion', { pieza: gone.id });
+  const foreign = await first.decide('Produce el diario', 'proponer_produccion', { pieza: hers.id }, { profile: 'ana' });
+  await first.fill();
+  await lifecycle.remove(first.ctx, gone.id);
+
+  first.state.lost = true;
+  const next = await first.restart();
+  const { prompt } = await next.say('¿Qué habíamos decidido?');
+  assert.equal(count(prompt, chosen as string), 1, 'la decisión vigente está, una sola vez');
+  assert.ok(!prompt.includes(dropped as string) && !prompt.includes('Muelle rojo'), 'lo retirado no vuelve');
+  assert.ok(!prompt.includes(foreign as string) && !prompt.includes('Diario íntimo'), 'lo de otro perfil no cruza');
+  assert.doesNotMatch(prompt, /Relleno 0/);
+  assert.match(prompt, /Relleno 6/);
+
+  const { record } = await next.view();
+  assert.ok(record);
+  assert.deepEqual(record.decisions.map(({ id, piece }) => [id, piece?.id]), [[chosen, kept.id]]);
+  const { messages } = await next.view();
+  assert.equal(messages.find(({ id }) => id === record.decisions[0].message)?.text, 'Produce el faro', 'dice en qué mensaje se decidió');
+  next.ctx.store.close();
+});
+
+test('la guía que se corrige sustituye a la anterior, y al retirarla deja de estar decidida y la sesión no se retoma', async () => {
+  const { ctx, attach, decide, fill, view, say, state } = await scene();
+  applyWorkspaceUpdates(ctx, [guiasDeMarca]);
+  const guide = async (name: string) => {
+    const file = await attach(name, `# ${name}\n\nTono sereno.`);
+    return decide(`Usa ${name}`, 'proponer_guia', { adjuntos: [file.id], contenido: `Lo que dice ${name}.` }, { attachments: [file] });
+  };
+  const [before, after] = [await guide('Primera.md'), await guide('Segunda.md')];
+  await fill();
+  assert.deepEqual((await view()).record?.decisions.map(({ id }) => id), [after]);
+  state.lost = true;
+  const rebuilt = await say('¿Cuál es mi guía?');
+  assert.ok(!rebuilt.prompt.split('\n').some((line) => line.includes(before as string) && !line.includes('"vigente":false')), 'la anterior no se da por vigente');
+
+  state.lost = false;
+  ctx.workspace.profile('squai').write('bases', 'guia-de-marca.md', '# Guía\n\nSin original.\n', 'archivos');
+  const next = await say('¿Y ahora?');
+  assert.equal(next.session?.resume, null, 'la sesión que la leyó no se retoma');
+  assert.ok(!next.prompt.includes('como guía de marca'));
+  assert.deepEqual((await view()).record?.decisions, []);
+  ctx.store.close();
+});
+
+test('un recurso retirado deja de estar citado y la sesión que pudo leerlo no se retoma', async () => {
+  const { ctx, fill, view, say } = await scene();
+  const [resource] = ctx.workspace.profile('squai').resources.save([{ kind: 'imagen', name: 'Terraza.png', mime: 'image/png', bytes: Buffer.from('png'), origin: { type: 'subida' } }]);
+  await say('Usa esta', null, { refs: [{ kind: 'recurso', id: resource.id }] });
+  await fill();
+  assert.deepEqual((await view()).record?.cited.map(({ ref }) => ref.id), [resource.id]);
+  assert.ok((await say('¿Sigues?')).session?.resume, 'mientras está, la sesión sigue');
+  ctx.workspace.profile('squai').resources.retire(resource.id);
+  assert.equal((await say('¿Y ahora?')).session?.resume, null);
+  assert.deepEqual((await view()).record?.cited, []);
+  ctx.store.close();
+});
+
+test('un adjunto antiguo grande no vuelve solo ni desplaza el pedido, y se lee por referencia igual que los mensajes omitidos', async () => {
+  const { ctx, attach, fill, say, state } = await scene();
+  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  const big = await attach('Informe.txt', `Comienzo del informe. ${'dato '.repeat(30_000)}`);
+  const pdf = await attach('Plano.pdf', `%PDF-1.4\n${'x'.repeat(60_000)}\nstartxref\n0\n%%EOF`);
+  await say('Aquí va el informe', null, { attachments: [big, pdf] });
+  state.reply = 'Hecho.';
+  state.lost = true;
+  const request = `Pedido actual ${'a'.repeat(6000)} fin`;
+  const { prompt, media } = await say(request);
+  assert.deepEqual(media ?? [], [], 'el PDF grande tampoco vuelve solo');
+  assert.match(prompt, /Plano\.pdf[^\n]*un PDF solo llega con el mensaje que lo adjunta/);
+  assert.ok(prompt.includes(request));
+  assert.ok(!prompt.includes('Comienzo del informe'));
+  assert.ok(prompt.includes(big.id), 'queda su nombre y su id');
+
+  state.reply = LONG;
+  await fill();
+  let read: Record<string, any> = {};
+  let page: Record<string, any> = {};
+  let found: Record<string, any> = {};
+  const later = await say('¿Qué decía el informe?', async (input) => {
+    read = await useTool(input, 'leer_mensajes', {});
+    found = await useTool(input, 'leer_mensajes', { texto: 'relleno 3' });
+    page = await useTool(input, 'abrir_adjunto', { adjunto: big.id });
+  });
+  assert.doesNotMatch(later.prompt, /Aquí va el informe/);
+  assert.equal(read.mensajes[0].texto, 'Aquí va el informe');
+  assert.equal(read.mensajes[1].autor, 'coordinador', 'el intercambio va entero');
+  assert.ok(read.siguiente > read.mensajes.at(-1).mensaje);
+  assert.deepEqual(found.mensajes.map(({ texto }: { texto: string }) => texto.slice(0, 9)), ['Relleno 3', 'rrrrrrrrr']);
+  assert.match(page.contenido, /^Comienzo del informe/);
+  assert.ok(page.siguiente);
+  let foreign: Record<string, unknown> = {};
+  await say('Dame el de Squai', async (input) => { foreign = await useTool(input, 'abrir_adjunto', { adjunto: big.id }); }, { profile: 'ana' });
+  assert.match(String(foreign.error), /No existe ese adjunto/);
+  ctx.store.close();
+});
+
+test('un turno cortado se repite sin duplicar pendientes, sin consumir cambios y sin aplicar dos veces lo confirmado', async () => {
+  const { ctx, call, decide, fill, view, say, state } = await scene();
+  const [done, waiting] = ['Faro azul', 'Muelle rojo'].map((title) => ctx.store.createItem({ title, format: 'post', profile_id: 'squai' }));
+  const confirmed = await decide('Produce el faro', 'proponer_produccion', { pieza: done.id });
+  const pending = await decide('Prepara el muelle', 'proponer_produccion', { pieza: waiting.id }, { confirm: false });
+  await fill();
+  const before = (await view()).record;
+  assert.deepEqual(before?.pending.map(({ id }) => id), [pending]);
+
+  state.lost = true;
+  state.down = true;
+  const cut = await say('Sigue');
+  state.down = false;
+  const again = await say('Sigue otra vez');
+  for (const { prompt } of [cut, again]) assert.deepEqual([confirmed, pending].map((id) => count(prompt, id as string)), [1, 1]);
+  assert.deepEqual((await view()).record?.pending, before?.pending);
+
+  const jobs = ctx.store.listQueue().length;
+  assert.equal((await call('POST', `squai/proposals/${confirmed}/confirm`)).body.status, 'confirmada');
+  assert.equal(ctx.store.listQueue().length, jobs, 'confirmar de nuevo no la vuelve a pedir');
+
+  // Lo que cambió mientras un turno falla se avisa en el siguiente.
+  state.lost = false;
+  ctx.store.updateItem(waiting.id, { title: 'Muelle verde' });
+  state.down = true;
+  await say('Falla');
+  state.down = false;
+  assert.match((await say('¿Qué cambió?')).prompt, /Muelle verde/);
+  ctx.store.close();
+});
+
+test('un aprendizaje que se retira de la memoria sale del registro antes del siguiente turno', async () => {
+  const { ctx, decide, fill, view, say } = await scene();
+  const text = 'Los cierres llevan siempre una pregunta abierta.';
+  const saved = await decide('Guárdalo', 'proponer_aprendizaje', { propuesta: '', texto: text, alcance: 'global', valor: '', pieza: '', motivo: '', destino: '' });
+  const [{ id }] = ctx.store.listLearnings();
+  await fill();
+  assert.deepEqual((await view()).record?.decisions.map((each) => each.id), [saved]);
+  learnings.archive(ctx, id);
+  const next = await say('¿Qué recuerdas?');
+  assert.equal(next.session?.resume, null);
+  assert.ok(!next.prompt.includes(text));
+  assert.deepEqual((await view()).record?.decisions, []);
+  ctx.store.close();
+});
+
+test('el seguimiento anota el motivo y el tamaño recuperado sin el contenido, y un hilo corto no tiene registro', async () => {
+  const { ctx, fill, view, say, state } = await scene();
+  await say('Contraseña del faro');
+  assert.equal((await view()).record, null);
+  await fill();
+  state.lost = true;
+  await say('¿Sigues?');
+  const run = ctx.store.listJobs().flatMap(({ id }) => ctx.store.agentRuns.of(id)).find(({ session }) => session === 'rehecha');
+  assert.ok(run);
+  assert.match(run.reason, /ya no estaba disponible/);
+  assert.ok(run.recovered > 20_000 && run.recovered <= 40_000, String(run.recovered));
+  assert.doesNotMatch(JSON.stringify(run), /faro|Relleno|rrr/);
+  ctx.store.close();
+});
+
+test('la actualización 291 suma al coordinador cómo leer el registro, una vez, y respeta lo que ya decía', () => {
+  const { ctx } = setup(async () => null, {}, { updates: [131, 201] });
+  const files = ctx.workspace.files(null);
+  const before = files.read('agents', 'coordinador.md') as string;
+  for (let times = 0; times < 2; times += 1) applyWorkspaceUpdates(ctx, [registroDelHilo]);
+  const after = files.read('agents', 'coordinador.md') as string;
+  assert.ok(after.startsWith(before.trimEnd()));
+  assert.equal(count(after, '## Cuando el hilo es largo'), 1);
+});

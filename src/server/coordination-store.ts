@@ -207,6 +207,11 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
     /** La propuesta, solo si es de ese perfil. */
     proposal: (profile: string, id: string): ActionProposal | null => proposals('id = ? AND profile_id = ?', id, profile)[0] ?? null,
     proposals: (conversation: string): ActionProposal[] => proposals('conversation_id = ?', conversation),
+    /** Lo que la persona confirmó en cualquier hilo del perfil, en el orden en que lo hizo. */
+    confirmed(profile: string): ActionProposal[] {
+      const at = ({ confirmed_at, created_at }: ActionProposal) => confirmed_at ?? created_at;
+      return proposals("profile_id = ? AND status = 'confirmada'", profile).sort((a, b) => at(a).localeCompare(at(b)));
+    },
     /** Cuándo se confirmó lo siguiente que se pidió sobre la misma pieza, o null. */
     nextConfirmed({ item_id, confirmed_at }: ActionProposal): string | null {
       const row = db.prepare("SELECT MIN(confirmed_at) AS at FROM action_proposals WHERE item_id = ? AND confirmed_at > ? AND status IN ('confirmando', 'confirmada', 'fallida')").get(item_id, confirmed_at) as { at: string | null };

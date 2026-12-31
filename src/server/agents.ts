@@ -873,6 +873,8 @@ function pieceInstructions({ ctx, job, profile }: Run, agent: string): string | 
 type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'withoutMemory' | 'web' | 'session' | 'media' | 'onSession' | 'onUsage' | 'onTrace' | 'onWriting' | 'signal'> & {
   /** Por qué esta respuesta no retoma la sesión que había. */
   rebuilt?: string;
+  /** Cuántos caracteres de lo guardado recibe a cambio. */
+  recovered?: number;
   /** Si responde alguien a quien se le pidió ayuda: con qué id se anota lo que hace. */
   helper?: string;
 };
@@ -882,7 +884,7 @@ export async function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, withoutMemory, web, session, media, onSession, onUsage, onTrace, onWriting, signal = run.signal, skillsKey, drafts, limits, rebuilt, helper }: AskOptions = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, withoutMemory, web, session, media, onSession, onUsage, onTrace, onWriting, signal = run.signal, skillsKey, drafts, limits, rebuilt, recovered = 0, helper }: AskOptions = {},
 ): Promise<T> {
   const folder = drafts === true ? draftsFolder(run) : drafts || null;
   const message = folder ? `${prompt}\n\n${draftsBrief(folder)}` : prompt;
@@ -901,7 +903,7 @@ export async function ask<T>(
     try {
       run.ctx.store.agentRuns.add(run.job.id, {
         agent, model: trace?.model || (settings.model ?? ''), effort: settings.effort ?? '', version: trace?.version ?? '',
-        session: !session ? 'sin-sesion' : session.resume ? 'retomada' : rebuilt ? 'rehecha' : 'nueva', reason: rebuilt ?? '', ok,
+        session: !session ? 'sin-sesion' : session.resume ? 'retomada' : rebuilt ? 'rehecha' : 'nueva', reason: rebuilt ?? '', recovered, ok,
         retries: trace?.retries ?? 0, cost_usd: used?.cost_usd ?? 0, duration_ms: used?.duration_ms || Date.now() - started, output_tokens: used?.output_tokens ?? 0, calls: trace?.calls ?? [],
       });
     } catch (error) {
