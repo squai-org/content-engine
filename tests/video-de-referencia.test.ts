@@ -51,6 +51,7 @@ test('el explorador resume un MOV con lo que mide y transcribe el servidor, en l
   const [done] = await assignments();
   assert.deepEqual([done.status, done.note, done.piece], ['hecho', '## Tema\n\nUn saludo al equipo.', null]);
   const [{ agent, prompt, noTools, web, servers }] = drafts;
+  assert.match(prompt, /idioma «es»/);
   assert.deepEqual([agent, noTools, web ?? false, servers?.map(({ name }) => name).sort()], ['explorador', true, false, ['contenido', 'referencias']]);
   assert.match(prompt, /<skill nombre="resumen-de-video">/);
   assert.match(prompt, /0:01 Hola\n0:12 equipo/);
@@ -126,11 +127,14 @@ test('la actualización 277 instala las dos skills una vez, conserva lo propio y
   const installed = parseManifest(general.read('manifiesto', 'manifiesto.md')!);
   assert.deepEqual(installed.explorador['resumen-de-video'], ['resumen-de-video']);
   // Lo que el productor ya recibía sigue ahí.
-  assert.deepEqual(installed.productor.todos, parseManifest(manifest).productor?.todos ?? installed.productor.todos);
+  assert.deepEqual(installed.productor.todos, parseManifest(manifest).productor.todos);
 
   revertWorkspaceUpdate(ctx, 277);
   assert.deepEqual([skill('referencia-de-produccion'), general.read('agents', 'coordinador.md'), general.read('manifiesto', 'manifiesto.md')], [null, coordinator, manifest]);
   assert.match(skill('resumen-de-video')!, /A mi manera/);
+  // Al reiniciar, lo revertido no se vuelve a instalar.
+  applyWorkspaceUpdates(ctx, [videosDeReferencia]);
+  assert.equal(skill('referencia-de-produccion'), null);
 });
 
 test('las medidas de videos controlados: cortes conocidos, sin voz, largo y dañado', { timeout: 120_000 }, async (t) => {

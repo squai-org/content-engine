@@ -9,7 +9,7 @@ La persona quiere hacer otro video que aprenda de este. La ficha le dice cómo e
 
 ## Cómo mirarlo
 
-Primero el arranque: segundos 0, 0,5, 1, 2 y 3. Después un fotograma justo antes y otro justo después de cada corte detectado, para saber cómo se entra a cada plano y qué transición hay; si son muchos, los primeros, los del final y una muestra del medio. Dentro de un plano largo, mira varios instantes seguidos para ver si algo se mueve, entra o sale. Los cortes detectados son candidatos: un fundido puede faltar y un destello puede sobrar. Manda lo que ves.
+Primero el arranque: segundos 0, 0,5, 1, 2 y 3. Después un fotograma justo antes y otro justo después de cada corte detectado, para saber cómo se entra a cada plano y qué transición hay; si son muchos, los primeros, los del final y una muestra del medio. Dentro de un plano largo, mira varios instantes seguidos para ver si algo se mueve, entra o sale. Los cortes detectados son candidatos: puede faltar un fundido o un salto entre planos parecidos, y un destello puede sobrar. Manda lo que ves.
 
 ## De dónde sale cada dato
 

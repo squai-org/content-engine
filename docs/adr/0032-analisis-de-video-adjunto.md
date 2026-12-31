@@ -19,5 +19,5 @@ El coordinador podía mirar y escuchar un adjunto, pero solo dentro de su respue
 ## Consecuencias
 
 - Un video muy largo ocupa uno de los dos lugares de encargos mientras se transcribe, y un despliegue espera a que termine.
-- Un fundido puede no contarse como corte. Sobre música, la transcripción puede traer palabras que nadie dijo.
+- Un fundido o un salto entre planos parecidos puede no contarse como corte. Sobre música, la transcripción puede traer palabras que nadie dijo.
 - No se probó con Claude real.
