@@ -146,3 +146,46 @@ test('Dos ventanas escriben el mismo texto: se ve lo de la otra y lo propio no s
     ctx.store.updatePublication(id, 'squai', 'linkedin', { withdrawn: true });
   }
 });
+
+test('Lo que se escribe justo cuando termina de guardarse el otro texto no choca consigo mismo', options, async (t) => {
+  let id = '';
+  const { page, url, ctx } = await openApp(t, [], {}, async (_page, ctx) => {
+    ctx.store.saveChannel('squai', 'linkedin', linkedinAccount(ctx.now()));
+    id = lifecycle.createText(ctx, { title: TITLE, profile_id: 'squai' }, [{ profile_id: 'squai', network: 'linkedin' }], { copy: 'Esperar cuesta.', first_comment: 'Fuente' }, 'encargo').id;
+  });
+  page.setDefaultTimeout(10_000);
+  await page.goto(`${url}/?vista=chat&perfil=squai`);
+  await openPiece(page, id);
+  const { copy, comment, draft } = on(page);
+  await copy.waitFor();
+
+  // Entre la respuesta y el siguiente dibujo de React hay un instante: ahí se escribe el comentario.
+  await comment.evaluate((field) => {
+    const send = window.fetch;
+    window.fetch = async (...request) => {
+      const response = await send(...request);
+      if (request[1]?.method !== 'PATCH') return response;
+      window.fetch = send;
+      const read = response.json.bind(response);
+      response.json = async () => {
+        const body = await read();
+        void (async () => {
+          for (let turn = 0; turn < 50; turn += 1) await null;
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, 'Fuente nueva');
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        })();
+        return body;
+      };
+      return response;
+    };
+  });
+  await copy.fill('Escrito ahora');
+  await comment.focus();
+  await step('se guarda el texto', 'Escrito ahora', async () => ctx.store.listPublications(id)[0].copy);
+  await step('y el comentario está escrito', 'Fuente nueva', () => comment.inputValue());
+  await comment.blur();
+  await step('se guardan los dos, sin nada que decidir', ['Escrito ahora', 'Fuente nueva', 0], async () => {
+    const [saved] = ctx.store.listPublications(id);
+    return [saved.copy, saved.first_comment, await draft('Primer comentario').count()];
+  });
+});

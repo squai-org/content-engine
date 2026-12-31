@@ -137,7 +137,7 @@ test('el servidor muestra lo que mide la máquina y cómo estuvo el procesador',
   await step('el uso y la capacidad', ['Procesador <1 %6 núcleos', 'Memoria 25 %8 de 32 GB', 'Disco 25 %25 de 100 GB'], () => window.locator('.sq-medida').allTextContents());
   await step('en qué se va el disco', ['Piezas y videos 4 GB', 'Documentos 30 MB', 'Base de datos 28 MB', 'Sistema y otros 20,9 GB'], () => window.getByRole('list', { name: 'En qué se usa el disco' }).getByRole('listitem').allInnerTexts());
   await step('el tráfico, sin tope', true, () => window.getByText('20,7 GB', { exact: true }).isVisible());
-  await step('el momento de más uso, en la hora de la app', true, () => window.getByText('Máximo 62 % a las 04:15').isVisible());
+  await step('el momento de más uso, en la hora de la app', true, () => window.getByText('Máximo 62 % a las 04:15', { exact: true }).isVisible());
   await step('la curva se corta donde no hubo datos', 2, () => window.locator('.sq-curva g').count());
   await window.locator('.sq-curva').hover({ position: { x: 279, y: 20 } });
   await step('y dice cada momento', true, () => window.getByText('2 % a las 13:15', { exact: true }).isVisible());
@@ -146,6 +146,9 @@ test('el servidor muestra lo que mide la máquina y cómo estuvo el procesador',
     await page.emulateMedia({ colorScheme: theme });
     await capture(page, `ajustes-capacidad-${width}-${theme}`);
   }
+  history.splice(0, history.length - 1);
+  await page.reload();
+  await step('recién instalada dice desde cuándo hay datos', true, () => window.getByText('Máximo 2 % a las 13:15. Hay datos desde las 13:15', { exact: true }).isVisible());
 });
 
 test('una credencial se guarda al salir del campo y el secreto no se vuelve a mostrar', options, async (t) => {

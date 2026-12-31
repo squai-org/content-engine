@@ -107,6 +107,7 @@ export const undoMemory: ActionKind<{ profile: string; batch: number }> = {
           ...lines,
           ...(kept.length ? [`Se dejan como están ${titles(kept)}: cambiaron después o dicen algo que quitaste.`] : []),
         ].join('\n'),
+        short: `Lo que hizo Claude: ${batch.summary}`,
         confirm: 'Deshacer',
       },
     };

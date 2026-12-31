@@ -1,33 +1,9 @@
-.sq-tarjeta .sq-cambio,
-.sq-tarjeta .sq-cambio-colores {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.sq-cambio {
-  display: grid;
-  gap: var(--espacio-12);
-  margin-block: var(--espacio-4);
-}
-
-.sq-cambio > li {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  align-items: center;
-  gap: var(--espacio-12);
-}
-
 .sq-cambio-muestra {
   display: flex;
   align-items: center;
   justify-content: center;
-  align-self: start;
   height: 56px;
-  overflow: hidden;
-  border-radius: var(--radio-12);
   background: var(--relleno-3);
-  color: var(--texto-2);
 }
 
 .sq-cambio-color {
@@ -41,18 +17,10 @@
   line-height: 32px;
 }
 
-.sq-tarjeta .sq-cambio-titulo {
-  color: var(--texto-1);
-}
-
-.sq-cambio-linea {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-
 .sq-cambio-colores {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-wrap: wrap;
   gap: var(--espacio-4) var(--espacio-12);

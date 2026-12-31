@@ -35,6 +35,8 @@ function Medida({ name, share, detail }: { name: string; share: number; detail: 
 
 const WIDE = 280;
 const HIGH = 40;
+/** Lo que se aparta de los lados, para que el primer momento y el último no queden cortados. */
+const SIDE = 4;
 /** Entre dos tramos seguidos hay 15 minutos; con más, la app estuvo apagada y la curva se corta. */
 const GAP_MS = 20 * 60 * 1000;
 
@@ -43,7 +45,7 @@ function Curva({ history, timezone }: { history: ServerSnapshot['history']; time
   const [at, setAt] = useState<number | null>(null);
   if (!history.length) return null;
   const end = history[history.length - 1].at;
-  const x = (instant: number) => ((instant - (end - DAY_MS)) / DAY_MS) * WIDE;
+  const x = (instant: number) => SIDE + ((instant - (end - DAY_MS)) / DAY_MS) * (WIDE - 2 * SIDE);
   const y = (cpu: number) => HIGH - 1 - Math.min(1, cpu) * (HIGH - 2);
   const pieces = history.reduce<ServerSnapshot['history'][]>((all, sample) => {
     const last = all.at(-1);
@@ -52,16 +54,19 @@ function Curva({ history, timezone }: { history: ServerSnapshot['history']; time
     return all;
   }, []);
   const line = (piece: ServerSnapshot['history']) => piece.map((sample) => `${x(sample.at).toFixed(1)},${y(sample.cpu).toFixed(1)}`).join(' L');
-  const said = (sample: ServerSnapshot['history'][number]) => `${percent(sample.cpu)} a las ${localClock(new Date(sample.at), timezone).time}`;
+  const time = (instant: number) => localClock(new Date(instant), timezone).time;
+  const said = (sample: ServerSnapshot['history'][number]) => `${percent(sample.cpu)} a las ${time(sample.at)}`;
   const seen = history.find((sample) => sample.at === at);
   const most = history.reduce((top, sample) => (sample.cpu > top.cpu ? sample : top));
+  // El primer día la curva está casi vacía: se dice por qué.
+  const since = end - history[0].at < DAY_MS - GAP_MS ? `. Hay datos desde las ${time(history[0].at)}` : '';
   const point = ({ currentTarget, clientX }: PointerEvent<SVGSVGElement>) => {
     const { left, width } = currentTarget.getBoundingClientRect();
     const instant = end - DAY_MS + ((clientX - left) / width) * DAY_MS;
     setAt(history.reduce((near, sample) => (Math.abs(sample.at - instant) < Math.abs(near.at - instant) ? sample : near)).at);
   };
   return (
-    <Ajuste wide name="Procesador, últimas 24 horas" detail={seen ? said(seen) : `Máximo ${said(most)}`}>
+    <Ajuste wide name="Procesador, últimas 24 horas" detail={seen ? said(seen) : `Máximo ${said(most)}${since}`}>
       <svg className="sq-curva" viewBox={`0 0 ${WIDE} ${HIGH}`} preserveAspectRatio="none" aria-hidden="true" onPointerMove={point} onPointerDown={point} onPointerLeave={() => setAt(null)}>
         {pieces.map((piece) => (
           <g key={piece[0].at}>
