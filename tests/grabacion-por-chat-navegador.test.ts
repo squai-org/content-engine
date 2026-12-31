@@ -7,7 +7,7 @@ import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Item } from '../src/server/domain.ts';
 import { activate, reelProposal, useTool, videoAnswer } from './support.ts';
-import { closeMore, openApp, options, step } from './web-support.ts';
+import { closeMore, openApp, openMore, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;

@@ -53,7 +53,8 @@ test('la tarjeta de resultados muestra fuente, fechas, cifras y enlace, distingu
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: 'dark' });
-  assert.equal(await card.evaluate((node) => node.scrollWidth <= node.clientWidth), true);
+  // La app pasa a una columna un instante después de que cambia la ventana.
+  await step('la tarjeta cabe en el teléfono', true, () => card.evaluate((node) => node.clientWidth > 0 && node.scrollWidth <= node.clientWidth));
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
   await source.getByRole('button', { name: 'Pieza medida' }).click();
   await step('el título abre la pieza', true, () => page.getByRole('dialog', { name: 'Pieza medida' }).isVisible());

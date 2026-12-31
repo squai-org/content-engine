@@ -17,6 +17,11 @@
   color: var(--texto-1);
 }
 
+/* La casilla ya trae su alto para tocarla. */
+.sq-plan-idea-con-casilla {
+  gap: 0;
+}
+
 /* El detalle queda bajo el título y no bajo la casilla. */
 .sq-plan-idea-con-casilla > :not(.sq-casilla) {
   margin-left: var(--espacio-32);
