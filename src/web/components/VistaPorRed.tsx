@@ -16,10 +16,6 @@ export function destinationName(destination: OutputDestination, all: OutputDesti
 export const namedReports = (destinations: OutputDestination[]) =>
   destinations.map((destination) => ({ report: destination.review, ...(destinations.length > 1 && { name: destinationName(destination, destinations) }) }));
 
-/** La revisión de los archivos de cada destino, con su nombre. */
-export const namedMedia = (destinations: OutputDestination[]) =>
-  destinations.map((destination) => ({ report: destination.media, name: destinationName(destination, destinations) }));
-
 /** Lo que se verá en una red: la cuenta, el archivo y los textos, en el orden en que esa red los muestra. */
 function Publicacion({ output, destination }: { output: Output; destination: OutputDestination }) {
   const account = destination.username || destination.profile_name;

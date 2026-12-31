@@ -14,15 +14,14 @@ El productor mira capturas de su carpeta y recibe la medición del audio del MP4
 - **El registro de miradas vive junto a la carpeta de trabajo**, donde el productor no escribe. Sirve para reintentar y se borra al entregar.
 - **Un archivo ausente o que no se abre impide confirmar** en cada entrada: programar, aprobar, volver a aprobar y reintentar. Un MP4 cortado con el índice al principio se abre y dice su duración entera, así que también se comprueba que sus cajas quepan en el archivo. Si falta la herramienta para medirlo, queda sin comprobar. Uno dañado se mide otra vez en cada entrada.
 - **Los límites de una red bloquean imágenes y archivos terminados, y avisan en un video que compuso la app.** Lo segundo mantiene la decisión de #180, ratificada en la revisión de #328: a ese video lo acepta o lo rechaza la API de cada destino.
-- **Ninguna red exige audio**: un video sin pista se confirma y el informe lo dice.
+- **Ninguna red exige audio**: un video sin pista se confirma y la revisión lo dice.
 - **La legibilidad, el encuadre, el tono visual y los márgenes son de los documentos del perfil.** El código no tiene umbrales. La mirada nueva sigue apagada de fábrica y no se llama otra vez. Si no vio justo esos archivos, el informe lo dice.
 - **La confirmación cambia si cambian los bytes o aparece un bloqueo.** Medir después un archivo de antes no obliga a confirmar de nuevo. Una tarjeta que ya esperaba cuando se desplegó este cambio sigue valiendo si lo que mostraba no cambió.
 - **Medir espera, así que va después de guardar todo lo de la versión nueva**, incluidos los datos del archivo terminado. Nadie puede aprobar los datos de un archivo y enviar otro.
-
-- **Se muestra plegada, aparte de «Por revisar».** El interruptor del `critico` apaga la revisión del copy, no esta: lo que midió la app y lo que vio el productor existen sin él. Lo que es igual en varios destinos se dice una vez. Un bloqueo se nombra sin abrirla.
+- **Solo se ve en «Detalles avanzados» de la pieza, y con el agente `critico` encendido.** Lo pidió la persona en la revisión de #328: nada de avisos largos ni técnicos, y nada visible de lo apagado. La evidencia se sigue guardando con él apagado. Fuera de ahí solo se dice, en una frase, que un archivo impide confirmar y qué hacer. Los avisos de límites de red también van en «Detalles avanzados».
 
 ## Descartado
 
 - **Usar los eventos de la ejecución como evidencia**: caducan. Solo sirven en el momento de la captura.
 - **Guardar las capturas**: ocuparían espacio y dejarían enlaces rotos al limpiar. Basta con qué instante era y de qué composición.
-- **Decodificar el video entero al medirlo**: tarda en cada versión. El informe dice que no se recorre cada fotograma.
+- **Decodificar el video entero al medirlo**: tarda en cada versión. La revisión dice que no mira cada momento del video.

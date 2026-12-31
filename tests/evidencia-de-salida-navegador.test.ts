@@ -1,4 +1,4 @@
-/** La revisión de los archivos que salen (#295) en el visor y al programar: qué se midió, qué se vio y qué impide confirmar. */
+/** La revisión de los archivos que salen (#295): solo en Detalles avanzados y con el agente `critico` encendido. Un archivo dañado se dice al programar. */
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,14 +7,16 @@ import type { Locator } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
+import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { slidesRenderer } from '../src/server/render.ts';
-import { headlessShell, produceNew, proposal } from './support.ts';
+import { headlessShell, linkedinAccount, produceNew, proposal } from './support.ts';
 import { appTheme, capture, openApp, openPiece, options, step } from './web-support.ts';
 
+const CRITIC = '.claude/agents/critico.md';
 const checks = async (report: Locator) =>
   (await report.locator('.sq-informe-estado').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
 
-test('El visor separa lo medido, lo visto y lo declarado de cada archivo, y uno dañado no se puede confirmar', options, async (t) => {
+test('Detalles avanzados separa lo medido, lo visto y lo declarado de cada archivo, y uno dañado no se puede confirmar', options, async (t) => {
   let id = '';
   const { page, url, ctx } = await openApp(t, [], {}, async (_page, ctx) => {
     ctx.renderSlides = slidesRenderer(headlessShell());
@@ -30,6 +32,7 @@ test('El visor separa lo medido, lo visto y lo declarado de cada archivo, y uno 
     const item = await produceNew(ctx, lifecycle.create(ctx, { title: 'Una idea', format: 'carrusel', profile_id: 'squai' }).id);
     assert.equal(item.status, 'revision', item.error ?? '');
     id = item.id;
+    ctx.store.saveChannel('squai', 'instagram', linkedinAccount(ctx.now()));
   });
   page.setDefaultTimeout(15_000);
   const report = page.getByRole('region', { name: 'Revisión del archivo' });
@@ -37,6 +40,16 @@ test('El visor separa lo medido, lo visto y lo declarado de cada archivo, y uno 
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await openPiece(page, id);
+  const advanced = page.getByRole('button', { name: 'Detalles avanzados' });
+  await advanced.click();
+  await page.getByRole('button', { name: 'Historial' }).waitFor();
+  await step('con el crítico apagado no se ve', 0, () => page.getByText('Revisión del archivo').count());
+  const critic = join(ctx.workspace.root, CRITIC);
+  writeFileSync(critic, INITIAL_FILES[CRITIC].replace('enabled: false', 'enabled: true'));
+  await page.reload();
+  await advanced.waitFor();
+  await step('encendido, está dentro de Detalles avanzados y no fuera', false, () => fold.isVisible());
+  await advanced.click();
   const expected = ['Archivo Comprobado', 'Imagen Sin comprobar', 'Aspecto visual Declarado', 'Aspecto visual Sin comprobar'];
   await step('viene plegada', 'false', () => fold.getAttribute('aria-expanded'));
   await fold.focus();
@@ -54,14 +67,13 @@ test('El visor separa lo medido, lo visto y lo declarado de cada archivo, y uno 
   await capture(page, '295-02-visor-intermedio');
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // Con el teclado se llega a programar, y ahí está la misma revisión.
+  // Con el teclado se llega a programar, y ahí no hay nada de esto.
   const schedule = page.getByRole('button', { name: 'Programar…' });
   await schedule.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Aprobar y programar' });
-  const shown = dialog.getByRole('region', { name: 'Revisión del archivo' });
-  await shown.getByRole('button').click();
-  await step('al programar se ve la misma, una vez aunque haya varias redes', expected, () => checks(shown));
+  await dialog.getByRole('button', { name: 'Fecha' }).or(dialog.getByLabel('Fecha')).first().waitFor();
+  await step('al programar no se ve la revisión', 0, () => dialog.getByText('Revisión del archivo').count());
   await capture(page, '295-02-programar');
   await page.keyboard.press('Escape');
 
@@ -74,14 +86,13 @@ test('El visor separa lo medido, lo visto y lo declarado de cada archivo, y uno 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await schedule.click();
-  await shown.getByRole('button', { name: 'Revisión del archivo Impide confirmar' }).click();
-  await shown.getByText(/La lámina 1 no se puede abrir/).waitFor();
+  await dialog.getByText('La lámina 1 no se puede abrir: pide un cambio para volver a hacerla.', { exact: true }).waitFor();
   await capture(page, '295-03-telefono-programar');
   await page.keyboard.press('Escape');
   await page.reload();
-  await step('el visor lo dice sin abrirla', 'Revisión del archivo Impide confirmar', async () => (await fold.innerText()).replace(/\s+/g, ' ').trim());
+  await advanced.click();
   await fold.click();
-  await step('y al abrirla, qué lo impide', 'Archivo Impide confirmar', async () => (await checks(report))[0]);
+  await step('la revisión dice qué lo impide', 'Archivo Impide confirmar', async () => (await checks(report))[0]);
   await step('no se desborda', true, fits);
   await report.scrollIntoViewIfNeeded();
   await capture(page, '295-04-telefono-visor');

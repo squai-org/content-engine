@@ -20,7 +20,6 @@ import { dayAndTime, FORMAT_ICON, isLate, NETWORK_ICON, stateOf } from './Ficha.
 import { Icono } from './Icono.tsx';
 import { Insignia } from './Insignia.tsx';
 import { Informe } from './Informe.tsx';
-import { RevisionDeArchivos } from './RevisionDeArchivos.tsx';
 import { Interruptor } from './Interruptor.tsx';
 import { Laminas } from './Laminas.tsx';
 import { Medios } from './Medios.tsx';
@@ -716,7 +715,6 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
             {seen?.permalink && !results.any && <p className="sq-visor-enlaces cuerpo"><VerPublicacion of={seen} /></p>}
             {(!allowed.content || sent) && inUse && !compared && <TextoDeCanal key={`${here}-pendiente`} {...writing} publication={publication} editable={false} />}
             {!sent && inUse && !oldLook && <Informe reports={[{ report }]} figures={currentFigures(item.events ?? [])} />}
-            {mediaReport && <RevisionDeArchivos reports={[{ report: mediaReport }]} />}
             {(received.length > 0 || (item.format === 'carrusel' && publication.network === 'linkedin' && !oldLook && item.assets.length > 0)) && (
               <p className="sq-visor-enlaces cuerpo">
                 {received.map((asset) => (
@@ -736,6 +734,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
           timezone={timezone}
           guardado={guardado}
           run={run}
+          files={mediaReport}
           material={materialFirst ? undefined : material || undefined}
           fieldsShown={status === 'idea'}
           onSave={save}

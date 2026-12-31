@@ -369,7 +369,7 @@ test('la actualización del workspace enseña al coordinador a preparar la publi
 
 /** La huella de lo que mostraba una tarjeta hecha antes de que la salida llevara la revisión de sus archivos (#295). */
 function seenBefore(ctx: Awaited<ReturnType<typeof scene>>['ctx'], id: string, { title, format, iteration, assets, scheduled_at, destinations }: Output): string {
-  const shown = { title, format, iteration, assets, scheduled_at, destinations: destinations.map(({ review, media: _media, ...destination }) => ({ ...destination, ...(review && { checks: review.checks }) })) };
+  const shown = { title, format, iteration, assets, scheduled_at, destinations: destinations.map(({ review, ...destination }) => ({ ...destination, ...(review && { checks: review.checks }) })) };
   const pending = ctx.store.listPublications(id);
   const state = [ctx.store.getItem(id)!.status, pending.map(({ profile_id, network }) => ctx.store.getChannel(profile_id, network)?.accountId), pending.map(({ status, withdrawn }) => [status, withdrawn])];
   return createHash('sha256').update(JSON.stringify([shown, state])).digest('hex').slice(0, 16);

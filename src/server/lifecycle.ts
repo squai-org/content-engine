@@ -77,7 +77,7 @@ import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
 import { filesFor, missing, updateFile } from './final-files.ts';
 import * as reviews from './copy-review.ts';
-import { inspect, mediaProblems } from './output-review.ts';
+import { inspect, mediaProblem } from './output-review.ts';
 import * as facts from './memory-facts.ts';
 import { MEMORY_AGENT } from './memory-notes.ts';
 import { storyPhotoHtml } from './render.ts';
@@ -704,7 +704,7 @@ function requireComplete(ctx: Context, item: Item): void {
   }
   const pending = ctx.store.listPublications(item.id).filter((publication) => !isSent(publication));
   for (const publication of pending) {
-    const [problem] = mediaProblems(ctx, item, publication);
+    const problem = mediaProblem(ctx, item, publication);
     if (problem) throw new LifecycleError(about(ctx, item, publication, problem), 409);
   }
   if (item.final_file || item.format === 'story') return;
@@ -1104,8 +1104,8 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
   if (publication.status !== 'error' && recoveryOf(ctx, item, publication) !== 'reintentar') throw new LifecycleError('Solo se reintenta una publicación que no salió.', 409);
   if (isStale(ctx, item)) throw new LifecycleError(EXPIRED, 409);
   const text = item.final_file ? missing(ctx, item, publication) : reviews.technicalProblems(item, publication);
-  const problems = text.length ? text : mediaProblems(ctx, item, publication, publication.assets ?? undefined);
-  if (problems.length) throw new LifecycleError(problems.join(' '), 409);
+  const problem = text.join(' ') || mediaProblem(ctx, item, publication, publication.assets ?? undefined);
+  if (problem) throw new LifecycleError(problem, 409);
   // Con otro video elegido, reintentar sacaría el que ya no quiere: se confirma en su tarjeta.
   if (item.final_file && publication.assets && publication.assets.join() !== filesFor(item, publication).join()) {
     throw new LifecycleError('Cambió el video de ese destino. Confírmalo en su tarjeta del chat para que salga.', 409);

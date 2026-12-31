@@ -6,7 +6,8 @@
 import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import type { Context } from './context.ts';
-import { channelId, type ChannelKey, type FileFacts, formatIn, isSent, isVideo, type Item, type MediaReport, NETWORK_LABEL, type Publication, type ReviewCheck, spokenSlides } from './domain.ts';
+import { channelId, type ChannelKey, type FileFacts, formatIn, isSent, isVideo, type Item, type MediaReport, type Publication, type ReviewCheck, spokenSlides } from './domain.ts';
+import { reviewsCopy } from './copy-review.ts';
 import type { DeliveryEvidence } from './evidence-store.ts';
 import { fileReasons, filesFor, spokenSeconds } from './final-files.ts';
 import { hashFile } from './insumos.ts';
@@ -100,38 +101,39 @@ function filesOf(ctx: Context, item: Item, publication: Destination, assets: str
     const asset = assets[index];
     const name = isVideo(asset) ? 'El video' : assets.length > 1 ? `La lámina ${index + 1}` : 'La imagen';
     const facts = print ? ctx.store.evidence.last(item.id, print, 'medidas') : null;
-    const broken = !print ? `${name} no está: falta su archivo.` : facts && 'damaged' in facts ? `${name} no se puede abrir: el archivo está dañado.` : null;
+    const again = item.final_file ? 'adjunta el archivo otra vez' : `pide un cambio para volver a ${name === 'El video' ? 'hacerlo' : 'hacerla'}`;
+    const broken = !print ? `${name} ya no está: ${again}.` : facts && 'damaged' in facts ? `${name} no se puede abrir: ${again}.` : null;
     const limits = !facts || 'damaged' in facts ? [] : fileReasons(publication.network, story, facts, asset).map((reason) => (assets.length > 1 ? `${name}: ${reason}` : reason));
     const open = isVideo(asset) && !item.final_file;
     return { print, name, facts, problems: broken ? [broken] : open ? [] : limits, warnings: open ? limits : [] };
   });
 }
 
-/** Lo técnico que impide que salgan los archivos de ese destino, o `assets` si son los que ya se le aprobaron. Vacío si no consta un problema. */
-export const mediaProblems = (ctx: Context, item: Item, publication: Destination, assets = filesFor(item, publication)): string[] =>
-  filesOf(ctx, item, publication, assets).flatMap(({ problems }) => problems);
+/** Lo primero que impide que salgan los archivos de ese destino, o `assets` si son los que ya se le aprobaron. Null si no consta un problema. */
+export const mediaProblem = (ctx: Context, item: Item, publication: Destination, assets = filesFor(item, publication)): string | null =>
+  filesOf(ctx, item, publication, assets).flatMap(({ problems }) => problems)[0] ?? null;
 
-function technical(network: string, files: ReturnType<typeof filesOf>): ReviewCheck[] {
-  const base = { aspect: 'archivo', origin: 'servidor', rule: `La app abre lo que sale y compara sus medidas con lo que recibe ${network}.${files.some(({ facts }) => facts && !('damaged' in facts) && facts.video) ? ' No recorre cada fotograma.' : ''}` } as const;
+function technical(files: ReturnType<typeof filesOf>): ReviewCheck[] {
+  const video = files.some(({ facts }) => facts && !('damaged' in facts) && facts.video);
+  const base = { aspect: 'archivo', origin: 'servidor', rule: video ? 'No revisa cada momento del video.' : '' } as const;
   const problems = files.flatMap((file) => file.problems);
-  if (problems.length) return problems.map((evidence) => ({ ...base, status: 'bloqueo', evidence, action: 'Cambia el archivo: así no se puede confirmar en este destino.' }));
+  if (problems.length) return problems.map((evidence) => ({ ...base, status: 'bloqueo', evidence, action: '' }));
   const warnings = files.flatMap((file) => file.warnings);
-  if (warnings.length) return warnings.map((evidence) => ({ ...base, status: 'aviso', evidence, action: 'La red puede rechazarlo al enviarlo. No impide confirmar.' }));
+  if (warnings.length) return warnings.map((evidence) => ({ ...base, status: 'aviso', evidence, action: 'La red puede rechazarlo, pero puedes confirmar.' }));
   const unknown = files.filter(({ facts }) => !facts).map(({ name }) => name);
-  if (unknown.length) return [{ ...base, status: 'sin-comprobar', evidence: `Sin medir: ${unknown.join(', ')}.`, action: 'Ábrelo antes de confirmar.' }];
+  if (unknown.length) return [{ ...base, status: 'sin-comprobar', evidence: `Sin medir: ${unknown.join(', ')}.`, action: '' }];
   const facts = files.flatMap((file) => (file.facts && !('damaged' in file.facts) ? [file.facts] : []));
   const evidence = facts.map(({ size, video, seconds }) => (video ? `${measures(video)}, ${spokenSeconds(seconds ?? 0)}` : size ? measures(size) : ''));
   const same = new Set(evidence).size === 1;
   return [{ ...base, status: 'superada', evidence: `${same && files.length > 1 ? `${files.length} láminas de ${evidence[0]}` : evidence.join('; ')}.`, action: '' }];
 }
 
-const LOOK = 'Míralo antes de confirmar.';
 const outdatedNote = (count: number) =>
-  count ? ` Vio ${count === 1 ? 'una imagen' : `${count} imágenes`} de un borrador anterior al último cambio, que no ${count === 1 ? 'cuenta' : 'cuentan'} como el resultado final.` : '';
+  count ? ` Vio ${count === 1 ? 'una imagen' : `${count} imágenes`} de un borrador anterior, que no ${count === 1 ? 'cuenta' : 'cuentan'}.` : '';
 
 /** Qué recibió de verdad el productor. Una muestra de un video nunca cuenta como haberlo visto entero. */
 function watched(ctx: Context, item: Item, files: ReturnType<typeof filesOf>, delivery: DeliveryEvidence | null, video: boolean): ReviewCheck {
-  const base = { aspect: 'imagen', origin: 'productor' } as const;
+  const base = { aspect: 'imagen', origin: 'productor', rule: '', action: '' } as const;
   const outdated = outdatedNote(delivery?.outdated ?? 0);
   if (video) {
     const { seconds = [], sheets = 0 } = delivery ?? {};
@@ -140,41 +142,38 @@ function watched(ctx: Context, item: Item, files: ReturnType<typeof filesOf>, de
       sheets && (sheets === 1 ? 'una hoja de capturas' : `${sheets} hojas de capturas`),
     ].filter(Boolean);
     return {
-      ...base, status: 'sin-comprobar', rule: 'Una captura del borrador no es el MP4 entregado, y unos instantes no son todo el video.',
-      evidence: parts.length ? `Vio ${parts.join(' y ')} de un borrador con la misma composición. No vio el MP4 entregado.${outdated}` : `No consta que viera la imagen del video entregado.${outdated}`,
-      action: LOOK,
+      ...base, status: 'sin-comprobar',
+      evidence: parts.length ? `Vio ${parts.join(' y ')} de un borrador igual. No vio el video final.${outdated}` : `No consta que viera el video final.${outdated}`,
     };
   }
-  const rule = 'Cuenta solo la imagen que recibió si es la misma que sale, byte por byte.';
   const missing = files.flatMap(({ print }, index) => (print && ctx.store.evidence.last(item.id, print, 'vista') ? [] : [index + 1]));
-  if (!missing.length) return { ...base, status: 'superada', rule, evidence: files.length > 1 ? `Vio las ${files.length} láminas entregadas.` : 'Vio la imagen entregada.', action: '' };
+  if (!missing.length) return { ...base, status: 'superada', evidence: files.length > 1 ? `Vio las ${files.length} láminas finales.` : 'Vio la imagen final.' };
   const seen = files.map((_, index) => index + 1).filter((number) => !missing.includes(number));
-  const evidence = files.length === 1 ? 'No consta que viera la imagen entregada.'
-    : seen.length ? `Vio ${spokenSlides(seen)} de ${files.length}. No consta que viera ${spokenSlides(missing)}.` : 'No consta que viera ninguna de las láminas entregadas.';
-  return { ...base, status: 'sin-comprobar', rule, evidence: evidence + outdated, action: LOOK };
+  const evidence = files.length === 1 ? 'No consta que viera la imagen final.'
+    : seen.length ? `Vio ${spokenSlides(seen)} de ${files.length}. No consta que viera ${spokenSlides(missing)}.` : 'No consta que viera ninguna de las láminas finales.';
+  return { ...base, status: 'sin-comprobar', evidence: evidence + outdated };
 }
 
 function sound(files: ReturnType<typeof filesOf>, delivery: DeliveryEvidence | null): ReviewCheck[] {
   const [facts] = files.map((file) => file.facts);
   if (facts && !('damaged' in facts) && facts.video && !facts.video.audio) {
-    return [{ aspect: 'audio', origin: 'servidor', status: 'no-aplica', rule: 'Este destino no exige una pista de audio.', evidence: 'El video no trae pista de audio.', action: '' }];
+    return [{ aspect: 'audio', origin: 'servidor', status: 'no-aplica', rule: '', evidence: 'El video no trae audio.', action: '' }];
   }
   return [delivery?.heard
-    ? { aspect: 'audio', origin: 'productor', status: 'superada', rule: 'Recibió el nivel del audio del MP4 entregado, por tramos y de principio a fin. No lo escuchó.', evidence: `«${delivery.heard}»`, action: '' }
-    : { aspect: 'audio', origin: 'productor', status: 'sin-comprobar', rule: 'El audio se revisa sobre el MP4 entregado.', evidence: 'No consta que alguien lo revisara.', action: 'Escúchalo antes de confirmar.' }];
+    ? { aspect: 'audio', origin: 'productor', status: 'superada', rule: 'Recibió el volumen de todo el video, no lo escuchó.', evidence: `«${delivery.heard}»`, action: '' }
+    : { aspect: 'audio', origin: 'productor', status: 'sin-comprobar', rule: '', evidence: 'No consta que alguien lo revisara.', action: '' }];
 }
 
 /** Lo editorial: qué declaró el productor y qué opinó la mirada nueva, si vio justo estos archivos. */
 function editorial(ctx: Context, item: Item, print: string, files: number, delivery: DeliveryEvidence | null, video: boolean): ReviewCheck[] {
-  const rule = 'Cómo se lee y cómo se ve se compara con los documentos del perfil.';
   const look = ctx.store.evidence.last(item.id, print, 'mirada');
-  const scope = !look ? '' : video ? `Vio ${look.images} fotogramas del MP4 entregado, no todo el video.` : files > 1 ? `Vio las ${files} láminas entregadas.` : 'Vio la imagen entregada.';
-  const judgement = { aspect: 'visual', origin: 'juicio', rule } as const;
+  const scope = !look ? '' : video ? `Vio ${look.images} momentos del video final.` : files > 1 ? `Vio las ${files} láminas finales.` : 'Vio la imagen final.';
+  const judgement = { aspect: 'visual', origin: 'juicio', rule: '', action: '' } as const;
   return [
-    ...(delivery?.declared.trim() ? [{ aspect: 'visual' as const, origin: 'productor' as const, status: 'superada' as const, rule: 'Es lo que dice que revisó. La app no lo comprueba.', evidence: `«${delivery.declared.trim()}»`, action: '' }] : []),
-    ...(!look ? [{ ...judgement, status: 'sin-comprobar' as const, evidence: 'Ninguna otra mirada vio estos archivos. Es optativa.', action: LOOK }]
-      : look.notes.length ? look.notes.map((note) => ({ ...judgement, status: 'aviso' as const, evidence: `${note} (${scope})`, action: 'Decide si lo cambias. No impide confirmar.' }))
-        : [{ ...judgement, status: 'superada' as const, evidence: `No señaló nada. ${scope}`, action: '' }]),
+    ...(delivery?.declared.trim() ? [{ aspect: 'visual' as const, origin: 'productor' as const, status: 'superada' as const, rule: 'La app no lo comprueba.', evidence: `«${delivery.declared.trim()}»`, action: '' }] : []),
+    ...(!look ? [{ ...judgement, status: 'sin-comprobar' as const, evidence: 'Ninguna otra mirada vio estos archivos.' }]
+      : look.notes.length ? look.notes.map((note) => ({ ...judgement, status: 'aviso' as const, evidence: `${note} (${scope})` }))
+        : [{ ...judgement, status: 'superada' as const, evidence: `No señaló nada. ${scope}` }]),
   ];
 }
 
@@ -190,7 +189,7 @@ export function mediaReport(ctx: Context, item: Item, publication: Publication):
   return {
     fingerprint: print,
     checks: [
-      ...technical(NETWORK_LABEL[publication.network], files),
+      ...technical(files),
       // Un archivo que ya trajo hecho la persona no tiene productor que lo revise.
       ...(item.final_file ? [] : [watched(ctx, item, files, delivery, video)]),
       ...(video ? sound(files, delivery) : []),
@@ -199,9 +198,9 @@ export function mediaReport(ctx: Context, item: Item, publication: Publication):
   };
 }
 
-/** La revisión de los archivos de cada destino, por `perfil/red`. */
-export const mediaReportsOf = (ctx: Context, item: Item): Record<string, MediaReport> =>
-  Object.fromEntries(ctx.store.listPublications(item.id).flatMap((publication) => {
+/** La revisión de los archivos de cada destino, por `perfil/red`. Con el agente `critico` apagado no se muestra ninguna. */
+export const mediaReportsOf = (ctx: Context, item: Item): Record<string, MediaReport> | undefined =>
+  reviewsCopy(ctx) ? Object.fromEntries(ctx.store.listPublications(item.id).flatMap((publication) => {
     const report = mediaReport(ctx, item, publication);
     return report ? [[channelId(publication), report]] : [];
-  }));
+  })) : undefined;

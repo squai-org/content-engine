@@ -9,7 +9,7 @@ import { cardPiece } from './destinations.ts';
 import { type CardPublication, carouselProblem, formatIn, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
 import { filesFor, jpegFor, missing, versionFor } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
-import { inspect, mediaProblems, mediaReport } from './output-review.ts';
+import { inspect, mediaProblem, mediaReport } from './output-review.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
 import type { ActionKind } from './proposals.ts';
 
@@ -31,9 +31,12 @@ function refusal(ctx: Context, item: Item, destinations: Output['destinations'])
   if (unknown) return `${place(unknown)} no tiene cuenta. Conéctala en Ajustes, en su perfil, o quita ese canal de la pieza.`;
   const long = item.format === 'carrusel' ? carouselProblem(item.assets.length, destinations.map(({ network }) => network)) : '';
   if (long) return long;
-  const files = destinations.flatMap((destination) => mediaProblems(ctx, item, destination).map((problem) => `${place(destination)}: ${problem}`)).join(' ') || null;
-  if (item.final_file) return missing(ctx, item).join(' ') || files;
-  if (files) return files;
+  const files = destinations.map((destination) => mediaProblem(ctx, item, destination));
+  const first = files.findIndex((problem) => problem !== null);
+  // El destino se nombra solo si los demás no tienen el mismo problema.
+  const file = first < 0 ? null : files.every((problem) => problem === files[first]) ? files[first] : `${place(destinations[first])}: ${files[first]}`;
+  if (item.final_file) return missing(ctx, item).join(' ') || file;
+  if (file) return file;
   // Una story sale sin texto.
   const empty = item.format === 'story' ? [] : destinations.filter(({ copy }) => !copy.trim());
   if (empty.length) return `Falta el copy de ${empty.map(place).join(' y de ')}.`;
@@ -54,35 +57,33 @@ function read(ctx: Context, item: Item): { output: Output; before: string } {
     const { profile_id, network, copy, first_comment, copy_version } = publication;
     const account = accounts[index];
     const version = versionFor(item, publication);
-    const media = mediaReport(ctx, item, publication);
     const review = reportOf(ctx, item, publication);
-    return { profile_id, network, copy, first_comment, copy_version, format: formatIn(item, publication), profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()), ...(review && { review }), ...(media && { media }), ...(jpegFor(item, network) && { jpg: true as const }), ...(version && { video: { asset: version.asset, from: version.from, to: version.to } }) };
+    return { profile_id, network, copy, first_comment, copy_version, format: formatIn(item, publication), profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()), ...(review && { review }), ...(jpegFor(item, network) && { jpg: true as const }), ...(version && { video: { asset: version.asset, from: version.from, to: version.to } }) };
   });
   const { title, format, iteration, scheduled_at, status } = item;
   // Si todos reciben la misma copia o versión, se muestra esa: es exactamente lo que sale.
   const [first, ...rest] = pending.map((publication) => filesFor(item, publication));
   const assets = first && rest.every((files) => files.join() === first.join()) ? first : item.assets;
   const shown = { title, format, iteration, assets, scheduled_at, destinations };
-  // La huella y los documentos del informe no son lo que sale: solo cuenta que cambie algo de lo comprobado. De los archivos
-  // cuentan sus bytes y lo que impide confirmarlos: medir después lo que ya se veía no cambia qué se confirma.
-  const seen = {
-    ...shown,
-    destinations: destinations.map(({ review, media, ...destination }) => ({
-      ...destination, ...(review && { checks: review.checks }), ...(media && { files: media.fingerprint, blocks: media.checks.filter(({ status }) => status === 'bloqueo') }),
-    })),
-  };
   const state = [status, accounts.map((account) => account?.accountId), pending.map((publication) => [publication.status, publication.withdrawn])];
-  const earlier = { ...shown, destinations: destinations.map(({ review, media: _media, ...destination }) => ({ ...destination, ...(review && { checks: review.checks }) })) };
+  // La huella y los documentos del informe no son lo que sale: solo cuenta que cambie algo de lo comprobado.
+  const checked = destinations.map(({ review, ...destination }) => ({ ...destination, ...(review && { checks: review.checks }) }));
+  // De los archivos cuentan sus bytes y lo que impide confirmarlos: medir después lo que ya se veía no cambia qué se confirma.
+  const files = pending.map((publication) => mediaReport(ctx, item, publication));
+  const seen = checked.map((destination, index) => {
+    const media = files[index];
+    return { ...destination, ...(media && { files: media.fingerprint, blocks: media.checks.filter(({ status }) => status === 'bloqueo') }) };
+  });
   return {
     output: {
       ...shown,
       owner: profileName(item.profile_id),
       file: item.final_file?.name ?? null,
       timezone: ctx.config.timezone,
-      seen: printed([seen, state]),
+      seen: printed([{ ...shown, destinations: seen }, state]),
       blocked: refusal(ctx, item, destinations),
     },
-    before: printed([earlier, state]),
+    before: printed([{ ...shown, destinations: checked }, state]),
   };
 }
 

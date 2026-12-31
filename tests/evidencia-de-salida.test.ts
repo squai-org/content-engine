@@ -13,6 +13,7 @@ import type { Annotation, Item, ItemView, MediaReport, Output, ReviewCheck } fro
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
+import { mediaReport } from '../src/server/output-review.ts';
 import { UnreadableMedia } from '../src/server/render.ts';
 import { answerMcp } from '../src/server/revision.ts';
 import { linkedinAccount, login, produceNew, proposal, setup } from './support.ts';
@@ -49,14 +50,19 @@ async function scene(compose: Compose = () => {}, judge?: () => object) {
   };
   const item = (id: string) => ctx.store.getItem(id) as Item;
   const output = (id: string): Promise<Output> => api('GET', `items/${id}/output`);
-  const report = async (id: string) => (await output(id)).destinations[0].media as MediaReport;
+  /** Lo que consta de los archivos de cada destino, al día. Se lee aquí porque la vista solo lo trae con el `critico` encendido. */
+  const reports = async (id: string) => {
+    await output(id);
+    return ctx.store.listPublications(id).map((publication) => mediaReport(ctx, item(id), publication) as MediaReport);
+  };
+  const report = async (id: string) => (await reports(id))[0];
   const correct = async (id: string, annotations: Annotation[]) => {
     lifecycle.edit(ctx, id, { status: 'ajustes', annotations });
     await ctx.queue.work();
     assert.equal(item(id).status, 'revision', item(id).error ?? '');
   };
   const files = (id: string) => item(id).assets.map((asset) => mediaFolder(ctx.config).path(asset));
-  return { ...env, api, make, item, output, report, correct, files, turns: () => turns };
+  return { ...env, api, make, item, output, report, reports, correct, files, turns: () => turns };
 }
 
 const of = ({ checks }: MediaReport, aspect: ReviewCheck['aspect'], origin?: ReviewCheck['origin']) =>
@@ -89,7 +95,7 @@ test('un carrusel dice qué midió la app, qué láminas entregadas vio el produ
   assert.match(file.evidence, /4 láminas de 1080 × 1350/);
   const seen = of(shown, 'imagen');
   assert.deepEqual([seen.origin, seen.status], ['productor', 'superada']);
-  assert.match(seen.evidence, /las 4 láminas entregadas/);
+  assert.match(seen.evidence, /las 4 láminas finales/);
   assert.match(of(shown, 'visual', 'productor').evidence, /«Subí el contraste de la segunda\.»/);
   assert.deepEqual([of(shown, 'visual', 'juicio').status, of(shown, 'audio')], ['sin-comprobar', undefined]);
 });
@@ -105,7 +111,7 @@ test('una lámina omitida o cambiada después de mirarla no se da por vista', as
   const seen = of(shown, 'imagen');
   assert.equal(seen.status, 'sin-comprobar');
   assert.match(seen.evidence, /Vio la lámina 1 de 4\. No consta que viera las láminas 2, 3 y 4\./);
-  assert.match(seen.evidence, /un borrador anterior al último cambio/);
+  assert.match(seen.evidence, /un borrador anterior, que no cuent/);
   // Lo que dijo se muestra como dicho, aunque lo que consta sea otra cosa.
   assert.equal(of(shown, 'visual', 'productor').origin, 'productor');
 });
@@ -153,12 +159,12 @@ test('un archivo dañado, ausente o de una medida que la red no recibe impide co
   writeFileSync(files(id)[1], 'a medias');
   ctx.media.imageSize = async (path) => (path === files(id)[1] ? null : imageSize(path));
   const { blocked, seen } = await output(id);
-  assert.match(blocked ?? '', /La lámina 2 no se puede abrir/);
+  assert.equal(blocked, 'La lámina 2 no se puede abrir: pide un cambio para volver a hacerla.');
   assert.equal(of(await report(id), 'archivo').status, 'bloqueo');
   await api('POST', `items/${id}/schedule`, { at: AT, seen }, 409);
   await api('PATCH', `items/${id}`, { status: 'aprobada', scheduled_at: AT }, 409);
   rmSync(files(id)[1]);
-  assert.match((await output(id)).blocked ?? '', /La lámina 2 no está/);
+  assert.match((await output(id)).blocked ?? '', /^La lámina 2 ya no está: pide un cambio/);
 });
 
 test('un archivo que se dio por dañado se vuelve a medir: si ahora se abre, deja de impedir la confirmación', async () => {
@@ -173,15 +179,16 @@ test('un archivo que se dio por dañado se vuelve a medir: si ahora se abre, dej
 });
 
 test('un formato que solo rechaza una red se bloquea en su destino y el otro sigue como estaba', async () => {
-  const { make, output, ctx } = await scene((input) => writeAll(input.writable));
+  const { make, output, reports, ctx } = await scene((input) => writeAll(input.writable));
   ctx.media.imageSize = async () => ({ width: 1000, height: 3000 });
   const id = await make();
   lifecycle.activateChannel(ctx, id, 'squai', 'linkedin');
-  const { destinations, blocked } = await output(id);
-  const status = (network: string) => of(destinations.find((entry) => entry.network === network)!.media!, 'archivo').status;
-  assert.deepEqual([status('instagram'), status('linkedin')], ['bloqueo', 'superada']);
-  assert.match(blocked ?? '', /Instagram/);
-  assert.doesNotMatch(blocked ?? '', /en LinkedIn: La lámina/);
+  const status = (await reports(id)).map((entry) => of(entry, 'archivo').status);
+  assert.deepEqual(Object.fromEntries(ctx.store.listPublications(id).map(({ network }, index) => [network, status[index]])), { instagram: 'bloqueo', linkedin: 'superada' });
+  // Un solo problema, el de la primera lámina, y de qué cuenta es.
+  const { blocked } = await output(id);
+  assert.match(blocked ?? '', /^Squai en Instagram: La lámina 1: /);
+  assert.doesNotMatch(blocked ?? '', /LinkedIn|lámina 2/);
 });
 
 test('un video de la app que pasa el límite de una red avisa y no bloquea: lo decide su API', async () => {
@@ -213,7 +220,7 @@ test('la mirada nueva se separa de lo que vio el productor y vale solo para lo q
   // El productor entregó lo mismo después de leerla: la observación sigue siendo de estos archivos.
   const noted = of(await report(id), 'visual', 'juicio');
   assert.equal(noted.status, 'aviso');
-  assert.match(noted.evidence, /el título se pierde.*4 láminas entregadas/);
+  assert.match(noted.evidence, /el título se pierde.*4 láminas finales/);
   notes = [];
   await correct(id, [{ target: 1, text: 'Cambia' }]);
   assert.equal(of(await report(id), 'visual', 'juicio').status, 'superada');
@@ -258,7 +265,7 @@ test('de un MP4 se dice qué instantes del borrador vio, que es una muestra y qu
   assert.match(of(shown, 'archivo').evidence, /1080 × 1920, 20 s/);
   const seen = of(shown, 'imagen');
   assert.equal(seen.status, 'sin-comprobar');
-  assert.match(seen.evidence, /los instantes 1 s; 4,5 s de un borrador con la misma composición\. No vio el MP4 entregado/);
+  assert.match(seen.evidence, /los instantes 1 s; 4,5 s de un borrador igual\. No vio el video final/);
   assert.deepEqual([of(shown, 'audio').origin, of(shown, 'audio').status], ['productor', 'superada']);
 });
 
@@ -271,7 +278,7 @@ test('una captura previa al último cambio no cuenta, y el audio revisado no sup
   });
   const shown = await report(await make('motion'));
   assert.equal(of(shown, 'imagen').status, 'sin-comprobar');
-  assert.match(of(shown, 'imagen').evidence, /No consta que viera la imagen del video entregado\. Vio una imagen de un borrador anterior/);
+  assert.match(of(shown, 'imagen').evidence, /No consta que viera el video final\. Vio una imagen de un borrador anterior/);
   assert.equal(of(shown, 'audio').status, 'superada');
 });
 
@@ -300,11 +307,11 @@ test('un MP4 sin pista de audio no se bloquea; uno que no se abre, sí', async (
   assert.equal((await output(id)).blocked, null);
   ctx.media.videoFacts = async () => { throw new UnreadableMedia('moov atom not found'); };
   writeFileSync(files(id)[0], 'cortado');
-  assert.match((await output(id)).blocked ?? '', /El video no se puede abrir/);
+  assert.match((await output(id)).blocked ?? '', /^El video no se puede abrir: pide un cambio para volver a hacerlo\.$/);
 });
 
 test('cambiar solo el copy conserva el MP4 y su evidencia, y limpiar los temporales no la rompe ni la inventa', async () => {
-  const { make, report, correct, item, ctx, api } = await scene(async (input) => {
+  const { make, report, correct, item, ctx } = await scene(async (input) => {
     compose(input.writable, 'Escena');
     read(input, await snapshot(input, 2));
     return { revision: 'Miré el centro.' };
@@ -317,8 +324,6 @@ test('cambiar solo el copy conserva el MP4 y su evidencia, y limpiar los tempora
   assert.deepEqual(await report(id), before);
   for (const folder of ['composiciones', 'cache']) rmSync(join(ctx.config.dataDir, folder), { recursive: true, force: true });
   assert.deepEqual(await report(id), before);
-  const view = (await api('GET', `items/${id}`)) as ItemView;
-  assert.deepEqual(view.media_reports?.['squai/instagram'], before);
   assert.doesNotMatch(JSON.stringify(before), /\.capturas|composiciones|https?:/);
 });
 
@@ -335,4 +340,16 @@ test('una revisión interrumpida no deja evidencia de una entrega, y el reintent
   await ctx.queue.work();
   assert.equal(item(id).status, 'revision', item(id).error ?? '');
   assert.match(of(await report(id), 'imagen').evidence, /Vio la lámina 3 de 4/);
+});
+
+test('la vista trae la revisión solo con el agente critico encendido; un archivo dañado impide confirmar siempre', async () => {
+  for (const judge of [undefined, () => ({ observaciones: [] })]) {
+    const { make, report, output, files, api } = await scene((input) => writeAll(input.writable), judge);
+    const id = await make();
+    const view = (await api('GET', `items/${id}`)) as ItemView;
+    assert.deepEqual(view.media_reports, judge && { 'squai/instagram': await report(id) });
+    assert.doesNotMatch(JSON.stringify(await output(id)), /"aspect":"(archivo|imagen|visual)"/);
+    rmSync(files(id)[0]);
+    assert.match((await output(id)).blocked ?? '', /^La lámina 1 ya no está/);
+  }
 });

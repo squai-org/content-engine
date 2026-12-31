@@ -13,6 +13,7 @@ import type { MediaReport, ReviewCheck } from '../src/server/domain.ts';
 import { folderRenderer, folderReviewer, mediaTools } from '../src/server/engines.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
+import { mediaReport } from '../src/server/output-review.ts';
 import { inspect } from '../src/server/output-review.ts';
 import { slidesRenderer } from '../src/server/render.ts';
 import { answerMcp } from '../src/server/revision.ts';
@@ -43,7 +44,10 @@ const output = async (ctx: Context, id: string) => {
   await inspect(ctx, id);
   return pieceOutput(ctx, id);
 };
-const report = async (ctx: Context, id: string) => (await output(ctx, id)).destinations[0].media as MediaReport;
+const report = async (ctx: Context, id: string) => {
+  await output(ctx, id);
+  return mediaReport(ctx, ctx.store.getItem(id)!, ctx.store.listPublications(id)[0]) as MediaReport;
+};
 const of = ({ checks }: MediaReport, aspect: ReviewCheck['aspect']) => checks.find((check) => check.aspect === aspect) as ReviewCheck;
 
 test('las láminas que mostró la herramienta son las mismas que salen, y una cortada a la mitad impide confirmar', real, async () => {
@@ -80,7 +84,7 @@ test('de un MP4 real constan su medida, el instante visto en el borrador y el au
   const { id, files } = await make(ctx, 'motion');
   const shown = await report(ctx, id);
   assert.match(of(shown, 'archivo').evidence, /1080 × 1920, 3(,\d)? s/);
-  assert.match(of(shown, 'imagen').evidence, /el instante 1,5 s de un borrador con la misma composición\. No vio el MP4 entregado/);
+  assert.match(of(shown, 'imagen').evidence, /el instante 1,5 s de un borrador igual\. No vio el video final/);
   assert.match(of(shown, 'audio').evidence, /Se oye bien/);
   writeFileSync(files[0], readFileSync(files[0]).subarray(0, 200));
   assert.match((await output(ctx, id)).blocked ?? '', /El video no se puede abrir/);
