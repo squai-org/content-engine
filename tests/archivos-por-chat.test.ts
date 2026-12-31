@@ -36,14 +36,16 @@ test('un documento General dice que afecta a todos los perfiles y se cambia una 
   assert.equal(files.versions('redes', 'instagram.md').length, before + 1);
 });
 
-test('de un fragmento largo la tarjeta lee su comienzo, sin perder a quién afecta', async () => {
+test('la tarjeta lee la frase nueva, sin perder a quién afecta ni el texto exacto', async () => {
   const { ctx, say, cards } = await scene();
   const rules = ['Regla uno.', 'Regla dos.'].join('\n');
   ctx.workspace.files(null).write('redes', 'instagram.md', `# Instagram\n\n${rules}\n`, 'archivos');
   const [{ summary }] = await cards(await say('Una sola regla', change({ archivo: 'redes/instagram.md', anterior: rules, instruccion: 'Frases cortas.' })));
   assert.match(summary.detail, /Antes: Regla uno\.\nRegla dos\.\nDespués: Frases cortas\./);
-  assert.match(summary.short!, /Antes: Regla uno\.…\nDespués: Frases cortas\./);
-  assert.match(summary.short!, /todos los perfiles/);
+  const { rows, notes, texts } = summary.change!;
+  assert.deepEqual(rows.map(({ headline, line }) => [headline, line]), [['1 cambio', 'Frases cortas.']]);
+  assert.match(notes.join('\n'), /todos los perfiles/);
+  assert.deepEqual(texts.map(({ fragments }) => fragments), [[[rules, 'Frases cortas.']]]);
 });
 
 test('un documento del perfil dice que solo lo cambia a él, y el del otro perfil no se puede abrir ni cambiar', async () => {

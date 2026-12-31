@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { appBase, type Card, type CopyRef, type Status, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
+import { CambioDeArchivos, VerCambios } from './CambioDeArchivos.tsx';
 import { Conexion } from './Conexion.tsx';
 import { useEnvio } from './Destinos.tsx';
 import { Enlace } from './Enlace.tsx';
@@ -43,6 +44,8 @@ const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
   reemplazada: ['Reemplazada', 'neutra'],
 };
 
+const UNDONE: [string, Tono] = ['Deshecha', 'neutra'];
+
 /** Si algo del hilo sigue avanzando sin la persona. */
 export const working = (card: Card) =>
   card.type === 'preproduccion' ? card.status === 'escribiendo' || card.status === 'produciendo' : card.type === 'encargo' ? card.status === 'pendiente' : card.type === 'propuesta' && (card.status === 'confirmando' || !!card.work?.busy);
@@ -64,13 +67,15 @@ type FrameProps = {
   copy?: CopyRef | null;
   /** Qué dice el botón que abre la pieza. */
   openLabel?: string;
+  /** Otra acción de menor peso, después de las demás. */
+  more?: ReactNode;
   onOpen: OpenPiece;
   onDone: () => void;
   children: ReactNode;
 };
 
 /** Lo de adentro de una propuesta o un encargo: de qué trata, en qué va y qué se puede hacer. */
-function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel = 'Ver detalle', onOpen, onDone, children }: FrameProps) {
+function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel = 'Ver detalle', more, onOpen, onDone, children }: FrameProps) {
   const { act, busy, failure } = useAct(onDone);
   const sending = useEnvio(acts.length ? null : piece, onOpen, onDone);
   const problem = error ?? failure;
@@ -90,7 +95,7 @@ function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel
             {problem}
           </p>
         )}
-        {(acts.length > 0 || piece) && (
+        {(acts.length > 0 || piece || more) && (
           <div className="sq-tarjeta-acciones">
             {acts.map((each) => (
               <Boton key={each.path} tone={each.tone} disabled={busy || each.disabled} onClick={() => act([each.path], each.body)}>
@@ -103,6 +108,7 @@ function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel
                 {openLabel}
               </Boton>
             )}
+            {more}
           </div>
         )}
       </div>
@@ -172,7 +178,8 @@ function Contenido({ card, profile, onOpen, onSkill, onDone }: Pick<Props, 'prof
   const [choice, setChoice] = useState<string | null>(null);
   const [rhythm, setRhythm] = useState<Rhythm | null>(null);
   if (card.type === 'propuesta') {
-    const { id, kind, summary, status, error, outcome, piece, copy, work } = card;
+    const { id, kind, summary, status, error, outcome, undone, piece, copy, work } = card;
+    const { change } = summary;
     const done = piece && work && !work.busy;
     const path = `/profiles/${profile}/proposals/${id}`;
     // Se confirma lo que se ve: con una rutina, los días y la hora que quedaron en la tarjeta.
@@ -191,8 +198,8 @@ function Contenido({ card, profile, onOpen, onSkill, onDone }: Pick<Props, 'prof
           ? [{ path: `${path}/undo`, label: 'Deshacer', tone: 'neutro' }]
           : [];
     return (
-      <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
-        {!done && <Recorte text={said} start={start} />}
+      <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : undone ? UNDONE : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} more={change && change.texts.length > 0 && <VerCambios title={summary.title} change={change} />} onOpen={onOpen} onDone={onDone}>
+        {change ? <CambioDeArchivos change={change} open={status === 'propuesta'} /> : !done && <Recorte text={said} start={start} />}
         {summary.skill && (
           <span className="sq-recorte-mas">
             <Boton tone="texto" onClick={() => onSkill(id, summary.skill!.name)}>
