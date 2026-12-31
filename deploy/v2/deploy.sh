@@ -21,8 +21,34 @@ previous=$(basename "$(readlink "$base/current")")
 if [[ $candidate == "$previous" ]]; then exit 0; fi
 if [[ -f "$backups/failed-$candidate" ]]; then exit 0; fi
 # El mismo commit debe ser el último push de v2 con el workflow completo en verde.
-if ! curl -fsS --max-time 25 "$api?branch=v2&event=push&per_page=1&head_sha=$candidate" |
-  jq -e --arg sha "$candidate" '.workflow_runs[0] | .head_sha==$sha and .head_branch=="v2" and .event=="push" and .conclusion=="success" and .head_repository.full_name=="squai-org/content-engine"' >/dev/null; then
+headers=$(mktemp)
+trap 'rm -f -- "$headers"' EXIT
+ci_status() {
+  curl -fsS --max-time 15 --dump-header "$headers" -H 'Cache-Control: no-cache' \
+    "$api?branch=v2&event=push&per_page=1&head_sha=$candidate" |
+    jq -er --arg sha "$candidate" '
+      .workflow_runs[0] |
+      if .head_sha!=$sha or .head_branch!="v2" or .event!="push"
+        or .head_repository.full_name!="squai-org/content-engine" then "pending"
+      elif .status=="completed" and .conclusion=="success" then "success"
+      elif .status=="in_progress" and .run_started_at and (now - (.run_started_at | fromdateiso8601)) >= 120 then "poll"
+      else "pending" end'
+}
+status=$(ci_status) || exit 1
+# Solo acelerar la espera final de CI. Con poca cuota o sin cabeceras sigue el temporizador normal.
+for _ in {1..5}; do
+  [[ $status == poll ]] || break
+  # Reservar al menos una consulta por minuto hasta la renovación de la cuota.
+  awk -v now="$(date +%s)" '
+    tolower($1)=="x-ratelimit-remaining:" { remaining=$2+0 }
+    tolower($1)=="x-ratelimit-reset:" { reset=$2+0 }
+    END { exit !(reset > now && remaining > 20 && (remaining-1)*60 >= reset-now) }
+  ' "$headers" || break
+  sleep 12
+  [[ $(head_sha) == "$candidate" ]] || exit 0
+  status=$(ci_status) || exit 1
+done
+if [[ $status != success ]]; then
   echo "Sin CI aprobado para $candidate. Se conserva $previous."
   exit 0
 fi
