@@ -105,6 +105,7 @@ function draft(ctx: Context, profile: string, edits: Edit[]): Change[] {
       throw new InputError(`«${titleOf(file)}» es General: desde un perfil solo se retiran sus propios componentes.`);
     }
     const after = own.reduce((content, edit) => {
+      if (edit.restaurar) at.requireWhole(edit.kind, edit.name);
       if (edit.restaurar) return savedText(at, edit, edit.restaurar);
       if (edit.borrar) return '';
       return edit.anterior ? replace(content, edit) : append(content, edit);
@@ -163,7 +164,7 @@ function problemOf({ kind, name, before, after }: Omit<Change, 'edits'>, exists:
 }
 
 /** Los fragmentos que cambian entre dos contenidos, como pares de antes y después. */
-function fragments(before: string, after: string): [before: string, after: string][] {
+export function fragments(before: string, after: string): [before: string, after: string][] {
   const found: [string[], string[]][] = [];
   let open = false;
   for (const { op, text: line } of diffLines(before, after)) {
@@ -204,7 +205,7 @@ function componentText(ctx: Context, profile: string, change: Change): string[] 
 const SHORT_CHARS = 160;
 
 /** La primera línea de un fragmento, con puntos suspensivos si sigue. */
-function shortened(fragment: string): string {
+export function shortened(fragment: string): string {
   const [line] = fragment.trim().split('\n');
   const start = line.length > SHORT_CHARS ? line.slice(0, SHORT_CHARS).replace(/\s+\S*$/, '') : line;
   return start === fragment.trim() ? start : `${start}…`;
