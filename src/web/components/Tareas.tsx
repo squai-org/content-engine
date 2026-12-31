@@ -1,18 +1,30 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { api, type ConversationView, type CopyRef, FORMAT_LABEL, type Hook, type ItemView, type Pending, principalOf, WEEKDAYS, type Work, type WorkBoard, type WorkDetail, type WorkHelper } from '../api.ts';
-import { exchangesAbout, useThread } from '../hilo.ts';
-import { helperLine, isActive, useWorkDetail, WORK_STATUS, workLine, workTitle } from '../trabajo.ts';
+import { ACTION_LABEL, api, type ConversationView, FORMAT_LABEL, type Hook, type ItemView, type Pending, takesBackdrop, takesVoice, WEEKDAYS, type Work, type WorkBoard, type WorkDetail, type WorkHelper } from '../api.ts';
+import { type DraftReference, useDraft } from '../drafts.ts';
+import { exchangesAbout, type Message, useThread } from '../hilo.ts';
+import { joinCards } from '../publicaciones.ts';
+import { ASSIGNMENT_NAME, helperLine, isActive, useWorkDetail, WORK_STATUS, workLine, workTitle } from '../trabajo.ts';
 import { Markdown } from '../ui.tsx';
 import { spent } from '../writing.ts';
 import { Hecho } from './Actividad.tsx';
 import { Boton } from './Boton.tsx';
 import { CajaTarea } from './CajaTarea.tsx';
-import { Icono, type IconoName } from './Icono.tsx';
+import { cardsOf, Composer } from './Chat.tsx';
+import { Esqueleto } from './Esqueleto.tsx';
+import { Cuadro, dayAndTime, FORMAT_ICON, Meta, MetaDePieza } from './Ficha.tsx';
+import { Icono, IconoEstado, type IconoName } from './Icono.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
+import { Mensaje } from './Mensaje.tsx';
 import { PanelLateral } from './PanelLateral.tsx';
-import { Progreso } from './Progreso.tsx';
+import { Giro, Progreso } from './Progreso.tsx';
+import { Segmentado } from './Segmentado.tsx';
+import type { OpenPiece } from './Tarjetas.tsx';
 import './Tareas.css';
 import { Avance, Miniatura, Tiempo } from './Trabajo.tsx';
+import { Vacio } from './Vacio.tsx';
+
+/** Lo que se señaló de una pieza: su título y en qué texto, lámina o instante, y lo que queda escrito para empezar. */
+export type Cita = DraftReference & { text?: string };
 
 /** Una idea no espera a la persona: se le sugiere. */
 export const waits = ({ item }: Pending) => item.status !== 'idea';
@@ -20,63 +32,95 @@ export const waits = ({ item }: Pending) => item.status !== 'idea';
 /** Cuántas piezas y propuestas de una rutina esperan a la persona. */
 export const waitingIn = ({ pending, proposals }: WorkBoard) => pending.filter(waits).length + proposals.length;
 
-const WAITING: Partial<Record<ItemView['status'], [string, Tono]>> = {
-  preproduccion: ['Por aprobar', 'advertencia'],
-  'esperando-material': ['Falta material', 'advertencia'],
-  revision: ['Por aprobar', 'advertencia'],
-  error: ['Falló', 'error'],
+/** Cada cosa que espera a la persona va en un solo grupo, con lo que hay que hacer con ella. */
+const GRUPOS = [
+  { key: 'error', title: 'Con error', icon: <IconoEstado name="advertencia" />, tone: 'error' },
+  { key: 'aprobar', title: 'Por aprobar', icon: <Icono name="ojo" /> },
+  { key: 'guion', title: 'Guion por aprobar', icon: <Icono name="guion" /> },
+  { key: 'falta', title: 'Falta material', icon: <Icono name="subir" /> },
+] as const;
+type Grupo = (typeof GRUPOS)[number]['key'];
+const GRUPO_DE: Partial<Record<ItemView['status'], Grupo>> = { revision: 'aprobar', preproduccion: 'guion', 'esperando-material': 'falta' };
+const grupoDe = ({ status }: ItemView): Grupo => GRUPO_DE[status] ?? 'error';
+const ESTADO: Record<Grupo, [string, Tono]> = {
+  error: ['Con error', 'error'],
+  aprobar: ['Por aprobar', 'advertencia'],
+  guion: ['Guion por aprobar', 'advertencia'],
+  falta: ['Falta material', 'advertencia'],
 };
-const statusOf = ({ status }: ItemView): [string, Tono] => WAITING[status] ?? ['Por revisar', 'advertencia'];
+const statusOf = (item: ItemView) => ESTADO[grupoDe(item)];
 
-const shortDate = (iso: string, timeZone: string) =>
-  new Intl.DateTimeFormat('es', { timeZone, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+/** Lo que falta de la persona, dicho con su nombre. */
+const materialOf = (item: ItemView) => (takesBackdrop(item) ? 'Tu foto' : takesVoice(item) ? 'Tu voz en off' : 'Tu grabación');
+
+/** Lo que el título del grupo no dice de una pieza que espera; vacío si ya lo dice todo. */
+function pendingLine({ item, reason }: Pending): string {
+  if (item.status === 'error') return item.error ?? reason;
+  if (item.status === 'esperando-material') return materialOf(item);
+  return item.status === 'revision' && !item.final_file ? '' : item.status === 'preproduccion' ? '' : reason;
+}
+
+/** Con qué ícono se ve un trabajo que no es una pieza. */
+const KIND_ICON: Record<string, IconoName> = { investigacion: 'buscar', plan: 'lista', report: 'pagina', idea: 'idea', memoria: 'pagina', texto: 'texto', copy: 'texto', correccion: 'texto' };
 
 /** Hace cuánto, en corto. */
 function ago(iso: string): string {
   const minutes = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
-  if (minutes < 1) return 'ahora';
-  if (minutes < 60) return `${minutes} min`;
-  return minutes < 1440 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`;
+  if (minutes < 1) return 'Ahora';
+  if (minutes < 60) return `Hace ${minutes} min`;
+  return minutes < 1440 ? `Hace ${Math.floor(minutes / 60)} h` : `Hace ${Math.floor(minutes / 1440)} d`;
 }
 
-/** El aro de estado: gira mientras corre, queda abierto mientras espera a la persona y se cierra al terminar. Lo programado lleva un reloj. */
-type AroState = 'espera' | 'curso' | 'turno' | 'hecho' | 'fallido' | 'detenido' | 'idea' | 'programada';
-const ARO: Record<Work['status'], AroState> = { 'en-curso': 'curso', 'en-espera': 'turno', reintento: 'turno', hecho: 'hecho', fallido: 'fallido', detenido: 'detenido' };
-const ARO_ICON: Partial<Record<AroState, IconoName>> = { hecho: 'hecho', fallido: 'alerta', programada: 'reloj' };
-const Aro = ({ state }: { state: AroState }) => (
-  <span className={`sq-aro sq-aro-${state}`} aria-hidden="true">
-    {ARO_ICON[state] && <Icono name={ARO_ICON[state]} />}
-  </span>
-);
+type RowProps = {
+  image?: string | null;
+  icon: IconoName;
+  title: string;
+  /** Qué es, dónde sale y cuándo. */
+  meta?: ReactNode;
+  /** Qué pasa con ello, si el grupo no lo dice. */
+  line?: ReactNode;
+  tone?: Tono;
+  /** Se está haciendo ahora mismo: solo eso se mueve. */
+  running?: Pick<Work, 'seconds' | 'status'>;
+  end?: ReactNode;
+  current?: boolean;
+  onOpen?: () => void;
+};
 
-type RowProps = { aro: AroState; title: string; state?: [string, Tono]; line: string; end?: ReactNode; current?: boolean; onOpen: () => void };
-
-/** Una tarea en la lista: su aro, su nombre y qué pasa con ella en una línea. */
-const Fila = ({ aro, title, state, line, end, current, onOpen }: RowProps) => (
-  <button type="button" className="sq-fila" aria-current={current || undefined} onClick={onOpen}>
-    <Aro state={aro} />
-    <span className="sq-fila-texto">
-      <span className="sq-fila-titulo etiqueta">{title}</span>
-      <span className="sq-fila-linea cuerpo">
-        {state && (
-          <>
-            <span className={`sq-tono-${state[1]}`}>{state[0]}</span>
-            {line && <span aria-hidden="true"> · </span>}
-          </>
+/** Una fila: su imagen o el ícono de lo que es, su nombre, sus datos y qué pasa con ella. */
+function Fila({ image = null, icon, title, meta, line, tone, running, end, current, onOpen }: RowProps) {
+  const inside = (
+    <>
+      <Cuadro image={image} icon={icon} />
+      <span className="sq-fila-datos">
+        <span className="sq-fila-nombre etiqueta">{title}</span>
+        {meta}
+        {line && (
+          <span className={`sq-fila-pasa nota${tone ? ` sq-tono-${tone}` : ''}`}>
+            {running && <Giro />}
+            <span>{line}</span>
+            {running && <Tiempo work={running} />}
+          </span>
         )}
-        {line}
       </span>
-    </span>
-    {end && <span className="sq-fila-fin nota">{end}</span>}
-  </button>
-);
+      {end}
+    </>
+  );
+  if (!onOpen) return <div className="sq-fila sq-fila-quieta">{inside}</div>;
+  return (
+    <button type="button" className="sq-fila" aria-current={current || undefined} onClick={onOpen}>
+      {inside}
+    </button>
+  );
+}
 
-function Grupo({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+function Grupo({ title, icon, tone, count, children }: { title: string; icon: ReactNode; tone?: Tono; count: number; children: ReactNode }) {
   const [open, setOpen] = useState(true);
   if (!count) return null;
   return (
     <section className="sq-grupo" aria-label={title}>
       <button type="button" className="sq-grupo-titulo" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={`sq-grupo-icono${tone ? ` sq-tono-${tone}` : ''}`}>{icon}</span>
         {title}
         <span className="sq-grupo-cuenta">{count}</span>
         <Icono name="abajo" />
@@ -86,13 +130,11 @@ function Grupo({ title, count, children }: { title: string; count: number; child
   );
 }
 
-const Vacio = ({ children }: { children: ReactNode }) => <p className="sq-tareas-vacio cuerpo">{children}</p>;
-
 type Props = {
   profile: string;
   timezone: string;
   board: WorkBoard | null;
-  /** Si las tareas no se pudieron leer. */
+  /** Si no se pudo leer. */
   failure: string;
   /** Las piezas de todos los perfiles. */
   items: ItemView[];
@@ -100,51 +142,58 @@ type Props = {
   selected: string | null;
   /** La pieza abierta en el centro. */
   piece?: string;
+  /** Va encima del centro, no al lado. */
+  over?: boolean;
   /** Al cambiar, lo que se dijo de la pieza se vuelve a leer. */
   pulse: unknown;
   onSelect: (id: string | null) => void;
   /** Abre la pieza en el centro. */
-  onPiece: (item: string, copy?: CopyRef | null) => void;
+  onPiece: OpenPiece;
   /** Abre el hilo donde una rutina dejó su propuesta. */
   onThread: (id: string) => void;
-  /** Abre la pieza completa, para completarla o corregirla. */
-  onEdit: (item: string) => void;
+  /** Abre una idea nueva, en blanco, en el centro. */
+  onNew: () => void;
+  /** Lo que se señaló de una pieza para pedir un cambio: queda citado en la caja de su chat. */
+  cited: Cita | null;
+  /** Ya quedó citado: no se vuelve a citar. */
+  onCited: () => void;
+  /** El hilo que se ve en el centro: lo que se escribe de una pieza va a él. */
+  thread: string;
   /** Se detuvo, se repitió, se produjo o se escribió algo. */
   onChanged: () => void;
   onClose: () => void;
 };
 
-/** Lo que espera a la persona, lo que hacen los agentes y lo que viene, a la derecha. Al elegir una tarea se ve por dentro. */
+/** El panel Producción: lo que espera a la persona, lo que hacen los agentes y lo que viene, a la derecha. Un trabajo se ve por dentro al elegirlo. */
 export function Tareas({ selected, ...props }: Props) {
   return selected ? <Tarea key={selected} id={selected} {...props} /> : <Lista {...props} />;
 }
 
-const TABS = ['Todas', 'Sugeridas', 'Programadas'] as const;
+const TABS = [
+  { value: 'ahora', label: 'Ahora' },
+  { value: 'sugeridas', label: 'Sugeridas' },
+  { value: 'programadas', label: 'Programadas' },
+] as const;
+type Tab = (typeof TABS)[number]['value'];
 
 function Lista(props: Omit<Props, 'selected'>) {
   const { board, failure, onClose } = props;
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Todas');
+  const [tab, setTab] = useState<Tab>('ahora');
   return (
     <PanelLateral
-      title="Tareas"
+      title="Producción"
       onClose={onClose}
       filters={
-        <div className="sq-tareas-filtros" role="group" aria-label="Filtrar tareas">
-          {TABS.map((each) => (
-            <button key={each} type="button" className="sq-tareas-filtro" aria-pressed={each === tab} onClick={() => setTab(each)}>
-              {each}
-            </button>
-          ))}
+        <div className="sq-tareas-filtros">
+          <Segmentado label="Filtrar la producción" value={tab} options={[...TABS]} onChange={setTab} />
         </div>
       }
     >
       {!board ? (
-        <p className={failure ? 'sq-tarea-error cuerpo' : 'sq-tareas-vacio cuerpo'} role={failure ? 'alert' : 'status'}>
-          {failure || 'Cargando las tareas…'}
-        </p>
-      ) : tab === 'Todas' ? (
-        <Todas {...props} board={board} />
-      ) : tab === 'Sugeridas' ? (
+        failure ? <Mensaje tone="error">{failure}</Mensaje> : <Esqueleto label="Cargando la producción" />
+      ) : tab === 'ahora' ? (
+        <Ahora {...props} board={board} />
+      ) : tab === 'sugeridas' ? (
         <Sugeridas {...props} board={board} />
       ) : (
         <Programadas {...props} />
@@ -155,47 +204,64 @@ function Lista(props: Omit<Props, 'selected'>) {
 
 type ListProps = Omit<Props, 'selected' | 'board'>;
 
-function Todas({ board, timezone, onSelect, onThread }: ListProps & { board: WorkBoard }) {
+function Ahora({ board, items, piece: openedPiece, timezone, onSelect, onPiece, onThread }: ListProps & { board: WorkBoard }) {
   const pending = board.pending.filter(waits);
   const active = [...board.running, ...board.waiting];
-  if (!waitingIn(board) && !active.length && !board.ended.length) return <Vacio>No hay nada pendiente.</Vacio>;
-  const row = (work: Work) => (
-    <Fila
-      key={work.id}
-      aro={ARO[work.status]}
-      title={workTitle(work)}
-      state={work.status === 'hecho' || work.status === 'en-curso' ? undefined : WORK_STATUS[work.status]}
-      line={workLine(work)}
-      end={work.status === 'en-curso' ? <Tiempo work={work} /> : undefined}
-      onOpen={() => onSelect(work.id)}
-    />
-  );
+  if (!waitingIn(board) && !active.length && !board.ended.length) return <Vacio icon="hecho" title="No hay nada pendiente">Lo que pidas en Estudio aparece aquí mientras se hace.</Vacio>;
+  const row = (work: Work) => {
+    const item = items.find(({ id }) => id === work.piece?.id);
+    const running = work.status === 'en-curso' ? work : undefined;
+    const name = ASSIGNMENT_NAME[work.kind] ?? ACTION_LABEL[work.kind];
+    const [word, tone] = WORK_STATUS[work.status];
+    return (
+      <Fila
+        key={work.id}
+        image={work.piece?.image ?? item?.assets[0]}
+        icon={item ? FORMAT_ICON[item.format] : (KIND_ICON[work.kind] ?? 'chat')}
+        title={workTitle(work)}
+        meta={item ? <MetaDePieza item={item} timezone={timezone} dated={false} /> : work.title && name && <Meta icon={KIND_ICON[work.kind] ?? 'chat'} kind={name} timezone={timezone} />}
+        running={running}
+        tone={work.status === 'fallido' ? tone : undefined}
+        line={work.status === 'fallido' || work.status === 'detenido' || work.status === 'reintento' ? `${word}. ${workLine(work) === word ? '' : workLine(work)}`.trim() : workLine(work)}
+        onOpen={() => onSelect(work.id)}
+      />
+    );
+  };
   return (
     <>
-      <Grupo title="Te esperan" count={waitingIn(board)}>
+      {GRUPOS.map(({ key, title, icon, ...rest }) => {
+        const here = pending.filter(({ item }) => grupoDe(item) === key);
+        return (
+          <Grupo key={key} title={title} icon={icon} tone={'tone' in rest ? rest.tone : undefined} count={here.length}>
+            {here.map((each) => (
+              <Fila
+                key={each.item.id}
+                image={each.item.assets[0]}
+                icon={FORMAT_ICON[each.item.format]}
+                title={each.item.title}
+                meta={<MetaDePieza item={each.item} timezone={timezone} />}
+                line={pendingLine(each)}
+                tone={key === 'error' ? 'error' : 'advertencia'}
+                current={openedPiece === each.item.id}
+                onOpen={() => onPiece(each.item.id)}
+              />
+            ))}
+          </Grupo>
+        );
+      })}
+      <Grupo title="Por responder" icon={<Icono name="pregunta" />} count={board.proposals.length}>
         {board.proposals.map(({ id, title, updated_at }) => (
-          <Fila key={id} aro="espera" title={title} state={['Rutina', 'advertencia']} line="Responder al coordinador" end={ago(updated_at)} onOpen={() => onThread(id)} />
-        ))}
-        {pending.map(({ item, reason }) => (
-          <Fila
-            key={item.id}
-            aro="espera"
-            title={item.title}
-            state={statusOf(item)}
-            line={[reason, item.scheduled_at && shortDate(item.scheduled_at, timezone)].filter(Boolean).join(' · ')}
-            end={ago(item.updated_at)}
-            onOpen={() => onSelect(`pieza-${item.id}`)}
-          />
+          <Fila key={id} icon="repetir" title={title} meta={<Meta icon="repetir" kind="Rutina" timezone={timezone} />} line={`${ago(updated_at)}, el coordinador hizo una propuesta`} onOpen={() => onThread(id)} />
         ))}
       </Grupo>
-      <Grupo title="En curso" count={active.length}>{active.map(row)}</Grupo>
-      <Grupo title="Terminadas hoy" count={board.ended.length}>{board.ended.map(row)}</Grupo>
+      <Grupo title="En curso" icon={<Icono name="reproducir" />} count={active.length}>{active.map(row)}</Grupo>
+      <Grupo title="Terminadas hoy" icon={<IconoEstado name="exito" />} tone="exito" count={board.ended.length}>{board.ended.map(row)}</Grupo>
     </>
   );
 }
 
 /** Las ideas del perfil: producir una la pone en curso. */
-function Sugeridas({ board, timezone, onEdit, onChanged }: ListProps & { board: WorkBoard }) {
+function Sugeridas({ board, piece: openedPiece, timezone, onPiece, onNew, onChanged }: ListProps & { board: WorkBoard }) {
   const [busy, setBusy] = useState('');
   const [failure, setFailure] = useState('');
   const ideas = board.pending.filter((each) => !waits(each));
@@ -210,32 +276,37 @@ function Sugeridas({ board, timezone, onEdit, onChanged }: ListProps & { board: 
     setBusy('');
     onChanged();
   }
-  if (!ideas.length) return <Vacio>No hay ideas por producir.</Vacio>;
+  const create = <Boton onClick={onNew}><Icono name="mas" />Nueva idea</Boton>;
+  if (!ideas.length) return <Vacio icon="idea" title="No hay ideas por producir" action={create}>Escribe una, o pídesela al coordinador en Estudio.</Vacio>;
   return (
     <>
-      {failure && (
-        <p className="sq-tarea-error cuerpo" role="alert">
-          {failure}
-        </p>
-      )}
+      {failure && <Mensaje tone="error">{failure}</Mensaje>}
       <div className="sq-grupo-filas">
         {ideas.map(({ item }) => (
           <div key={item.id} className="sq-fila-con-boton">
-            <Fila aro="idea" title={item.title} line={[FORMAT_LABEL[item.format], item.scheduled_at && shortDate(item.scheduled_at, timezone)].filter(Boolean).join(' · ')} onOpen={() => onEdit(item.id)} />
+            <Fila icon="idea" title={item.title} meta={<MetaDePieza item={item} timezone={timezone} />} current={openedPiece === item.id} onOpen={() => onPiece(item.id)} />
             {item.allowed.runs.includes('produce') && (
-              <Boton disabled={busy !== ''} aria-label={`Producir «${item.title}»`} onClick={() => produce(item.id)}>
+              <Boton size="pequeno" disabled={busy !== ''} aria-label={`Producir «${item.title}»`} onClick={() => produce(item.id)}>
                 Producir
               </Boton>
             )}
           </div>
         ))}
       </div>
+      <div className="sq-tareas-nueva">{create}</div>
     </>
   );
 }
 
+const Reloj = () => (
+  <span className="sq-fila-reloj">
+    <Icono name="reloj" size={20} />
+    <span className="sq-chat-oculto">Programada</span>
+  </span>
+);
+
 /** Lo que va a salir y las rutinas de cada semana, en orden. */
-function Programadas({ items, profile, timezone, onPiece }: ListProps) {
+function Programadas({ items, profile, piece: openedPiece, timezone, onPiece }: ListProps) {
   const [routines, setRoutines] = useState<Hook[]>([]);
   useEffect(() => {
     let live = true;
@@ -247,20 +318,30 @@ function Programadas({ items, profile, timezone, onPiece }: ListProps) {
   const next = items
     .filter((item) => item.profile_id === profile && item.status === 'aprobada' && item.scheduled_at)
     .sort((a, b) => (a.scheduled_at as string).localeCompare(b.scheduled_at as string));
-  if (!next.length && !routines.length) return <Vacio>No hay nada programado.</Vacio>;
+  if (!next.length && !routines.length) return <Vacio icon="reloj" title="No hay nada programado">Lo que apruebes con fecha aparece aquí hasta que salga.</Vacio>;
   return (
     <div className="sq-grupo-filas">
       {next.map((item) => (
-        <Fila key={item.id} aro="programada" title={item.title} line={`${FORMAT_LABEL[item.format]} · ${shortDate(item.scheduled_at as string, timezone)}`} onOpen={() => onPiece(item.id)} />
+        <Fila
+          key={item.id}
+          image={item.assets[0]}
+          icon={FORMAT_ICON[item.format]}
+          title={item.title}
+          meta={<MetaDePieza item={item} timezone={timezone} />}
+          end={<Reloj />}
+          current={openedPiece === item.id}
+          onOpen={() => onPiece(item.id)}
+        />
       ))}
       {routines.map(({ id, name, weekday, time }) => (
-        <div key={id} className="sq-fila sq-fila-quieta">
-          <Aro state="programada" />
-          <span className="sq-fila-texto">
-            <span className="sq-fila-titulo etiqueta">{name}</span>
-            <span className="sq-fila-linea cuerpo">{[weekday !== null && `Cada ${WEEKDAYS[weekday].toLowerCase()}`, time].filter(Boolean).join(', ')}</span>
-          </span>
-        </div>
+        <Fila
+          key={id}
+          icon="repetir"
+          title={name}
+          meta={<Meta icon="repetir" kind="Rutina" timezone={timezone} />}
+          line={[weekday !== null && `Cada ${WEEKDAYS[weekday].toLowerCase()}`, time].filter(Boolean).join(', ')}
+          end={<Reloj />}
+        />
       ))}
     </div>
   );
@@ -291,12 +372,12 @@ function Pasos({ steps, active, seconds }: { steps: WorkDetail['steps']; active:
   );
 }
 
-function FilaPieza({ piece, line, current, onOpen }: { piece: { version: number; image: string | null }; line: string; current: boolean; onOpen: () => void }) {
+function FilaPieza({ piece, line, onOpen }: { piece: { version: number; image: string | null }; line: string; onOpen: () => void }) {
   return (
-    <button type="button" className="sq-curso" aria-current={current || undefined} onClick={onOpen}>
+    <button type="button" className="sq-curso" onClick={onOpen}>
       <Miniatura image={piece.image} />
       <span className="sq-fila-texto">
-        <span className="sq-fila-titulo etiqueta">{piece.version ? `Versión ${piece.version}` : 'Ver la pieza'}</span>
+        <span className="sq-fila-titulo etiqueta">{piece.version ? `Versión ${piece.version}` : 'Guion'}</span>
         {line && <span className="sq-fila-linea cuerpo">{line}</span>}
       </span>
       <Icono name="derecha" />
@@ -304,8 +385,10 @@ function FilaPieza({ piece, line, current, onOpen }: { piece: { version: number;
   );
 }
 
-/** Una tarea por dentro: lo que se encargó, lo que se hizo, lo que se dijo y una caja para escribir. */
-function Tarea({ id, profile, timezone, board, items, piece: openedPiece, pulse, onSelect, onPiece, onEdit, onChanged, onClose }: Omit<Props, 'selected' | 'failure' | 'onThread'> & { id: string }) {
+const LAST = '?ultimos=60';
+
+/** Un trabajo por dentro: lo que se encargó, lo que se hizo, lo que se dijo y una caja para escribir. */
+function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, pulse, cited, onCited, thread: hilo, onSelect, onPiece, onChanged, onClose }: Omit<Props, 'selected' | 'failure' | 'onThread' | 'onNew'> & { id: string }) {
   const listed = [...(board?.running ?? []), ...(board?.waiting ?? [])].some((work) => work.id === id);
   const { value: work, error, set } = useWorkDetail(profile, id, String(listed));
   const waiting = board?.pending.filter(waits).find(({ item }) => `pieza-${item.id}` === id);
@@ -315,9 +398,24 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, pulse,
   /** El subagente que se mira por dentro. */
   const [inside, setInside] = useState<string | null>(null);
   const pieceId = work?.piece?.id ?? item?.id;
-  const base = `/profiles/${profile}/conversations/${principalOf(profile)}`;
-  const { thread, setThread } = useThread(pieceId ? `${base}?ultimos=60` : null, pulse);
+  const base = `/profiles/${profile}/conversations/${hilo}`;
+  const { thread, setThread, waiting: answering, reload } = useThread(pieceId ? base + LAST : null, pulse);
   const said = pieceId && thread ? exchangesAbout(thread.messages, pieceId) : [];
+  const cards = thread ? joinCards(thread.messages) : null;
+  /** Lo que se propuso al responder y espera una decisión. Lo que ya está en marcha se ve en el avance, y una skill se instala desde su hilo. */
+  const proposed = (messages: (Message | null)[]) =>
+    cardsOf({
+      cards: messages.flatMap((message) => (message && cards?.get(message.id)) || []).filter((card) => !('progress' in card && card.progress) && !(card.type === 'propuesta' && card.summary.skill)),
+      profile,
+      work: id,
+      onWork: onSelect,
+      onOpen: onPiece,
+      onSkill: () => {},
+      onChanged: () => {
+        reload();
+        onChanged();
+      },
+    });
 
   async function act(run: () => Promise<WorkDetail | void>) {
     setBusy(true);
@@ -337,19 +435,17 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, pulse,
   const write = async (text: string, key: string, helper?: string) => {
     set(await api<WorkDetail>(`/profiles/${profile}/work/${id}/messages`, 'POST', { text, key, ...(helper && { helper }) }));
   };
-  /** Cuando nadie trabaja en ella, lo escrito le llega al coordinador en Estudio, con la pieza citada. */
-  const tell = async (text: string, key: string) => {
-    setThread(await api<ConversationView>(`${base}/messages?ultimos=60`, 'POST', { text, key, refs: [{ kind: 'pieza', id: pieceId }], attachments: [] }));
-    onChanged();
+  const stopAnswer = async () => {
+    const last = thread?.messages.at(-1);
+    if (last) setThread(await api<ConversationView>(`${base}/messages/${last.id}/stop${LAST}`, 'POST'));
   };
-  const back = () => onSelect(null);
+  // Encima de su pieza, volver es volver a ella.
+  const back = over && pieceId && pieceId === openedPiece ? onClose : () => onSelect(null);
 
   if (!work && !item) {
     return (
-      <PanelLateral title="Tarea" onBack={back} onClose={onClose}>
-        <p className={error ? 'sq-tarea-error cuerpo' : 'sq-tareas-vacio cuerpo'} role={error ? 'alert' : 'status'}>
-          {error || 'Cargando la tarea…'}
-        </p>
+      <PanelLateral title="Producción" onBack={back} onClose={onClose}>
+        {error ? <Mensaje tone="error">{error}</Mensaje> : <Esqueleto label="Cargando" rows={2} />}
       </PanelLateral>
     );
   }
@@ -374,11 +470,12 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, pulse,
   const seen = work?.piece ?? (item && { id: item.id, version: item.iteration, image: item.assets[0] ?? null });
   const show = () => seen && onPiece(seen.id, work?.copy);
   const material = item?.status === 'esperando-material';
-  const pieceRow = seen && item?.status !== 'idea' && (
+  // Con la pieza al lado no hace falta otra entrada a ella.
+  const shown = seen !== undefined && openedPiece === seen.id;
+  const pieceRow = seen && !shown && item?.status !== 'idea' && (
     <FilaPieza
       piece={seen}
-      line={item ? [FORMAT_LABEL[item.format], item.scheduled_at && shortDate(item.scheduled_at, timezone)].filter(Boolean).join(' · ') : ''}
-      current={openedPiece === seen.id}
+      line={item ? [FORMAT_LABEL[item.format], item.scheduled_at && dayAndTime(item.scheduled_at, timezone)].filter(Boolean).join(' · ') : ''}
       onOpen={show}
     />
   );
@@ -391,9 +488,23 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, pulse,
       follow={`${work?.steps.length ?? 0}-${work?.messages.length ?? 0}-${work?.helpers.length ?? 0}-${said.map(({ reply }) => reply?.id ?? 0).join()}`}
       footer={
         work?.can.write ? (
-          <CajaTarea label={id.startsWith('pieza-') ? 'Escribe al productor' : 'Escribe sobre esta tarea'} onSend={(text, key) => write(text, key)} onStop={work.can.stop && !busy ? () => ask('stop') : undefined} />
+          <CajaTarea label={id.startsWith('pieza-') ? 'Escribe al productor' : 'Escribe sobre esto'} onSend={(text, key) => write(text, key)} onStop={work.can.stop && !busy ? () => ask('stop') : undefined} />
         ) : (
-          pieceId && !active && <CajaTarea label="Escribe sobre esta tarea" onSend={tell} />
+          pieceId && !active && (
+            <CajaPieza
+              key={pieceId}
+              profile={profile}
+              thread={hilo}
+              piece={{ id: pieceId, title }}
+              cited={cited?.id === pieceId ? cited : null}
+              onCited={onCited}
+              onStop={answering ? () => void stopAnswer().catch((problem: Error) => setFailure(problem.message)) : undefined}
+              onSent={(sent) => {
+                setThread(sent);
+                onChanged();
+              }}
+            />
+          )
         )
       }
     >
@@ -408,23 +519,20 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, pulse,
       ))}
       {active && work && <div role="status"><Avance work={work} /></div>}
       {!active && pieceRow}
-      {!active && waiting && <Dicho from="agente">{waiting.reason}.</Dicho>}
-      {!active && !waiting && work && work.status !== 'fallido' && <p className="sq-tareas-vacio cuerpo">{workLine(work)}</p>}
-      {problem && (
-        <p className="sq-tarea-error cuerpo" role="alert">
-          {problem}
-        </p>
-      )}
+      {!active && waiting && <p className="sq-tarea-nota cuerpo">{material ? `Falta: ${materialOf(waiting.item).toLowerCase()}.` : `${waiting.reason}.`}</p>}
+      {!active && !waiting && work && work.status !== 'fallido' && <p className="sq-tarea-nota cuerpo">{workLine(work)}</p>}
+      {problem && <Mensaje tone="error">{problem}</Mensaje>}
       {said.map(({ said: message, reply }) => (
         <div key={message.id} className="sq-intercambio">
-          <Dicho from="persona" note={message.status === 'pendiente' ? 'En Estudio, esperando respuesta' : message.status === 'fallido' ? 'Sin respuesta' : undefined}>{message.text}</Dicho>
+          <Dicho from="persona" note={message.status === 'pendiente' ? 'Esperando respuesta' : message.status === 'fallido' ? 'Sin respuesta' : undefined}>{message.text}</Dicho>
           {reply && <Dicho from="agente"><Markdown source={reply.text} /></Dicho>}
+          {proposed([message, reply])}
         </div>
       ))}
-      {(work?.can.retry || (active && work?.can.stop && !work.can.write) || (waiting && !active)) && (
+      {(work?.can.retry || (active && work?.can.stop && !work.can.write) || (waiting && !active && !shown)) && (
         <div className="sq-tarea-acciones">
-          {waiting && !active && (
-            <Boton tone="principal" onClick={() => (material ? onEdit(waiting.item.id) : show())}>
+          {waiting && !active && !shown && (
+            <Boton tone="principal" onClick={show}>
               {material ? 'Subir material' : 'Revisar'}
             </Boton>
           )}
@@ -444,20 +552,52 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, pulse,
   );
 }
 
-/** Quienes ayudan en una tarea. Cada uno se abre como un chat, un nivel más adentro. */
+/** La caja de una pieza en la que nadie trabaja: lo escrito le llega al coordinador, siempre con la pieza citada. */
+function CajaPieza({ profile, thread, piece, cited, onCited, onStop, onSent }: { profile: string; thread: string; piece: { id: string; title: string }; cited: Cita | null; onCited: () => void; onStop?: () => void; onSent: (thread: ConversationView) => void }) {
+  const draft = useDraft(profile, `pieza-${piece.id}`);
+  /** Pide el foco para la caja cada vez que se cita algo. */
+  const [focus, setFocus] = useState(0);
+  useEffect(() => {
+    if (!cited) return;
+    const { text: proposed, ...reference } = cited;
+    draft.change(({ refs, text }) => ({
+      // Lo que ya se estaba escribiendo no se pisa.
+      text: text || (proposed ?? ''),
+      refs: [...refs.filter(({ id }) => id !== piece.id), { ...reference, name: refs.find(({ id }) => id === piece.id)?.name }],
+    }));
+    setFocus((count) => count + 1);
+    onCited();
+  }, [cited]);
+  return (
+    <div className="sq-chat sq-chat-en-panel">
+      <Composer label="Escribe sobre esta pieza" profile={profile} thread={thread} query={LAST} draft={draft} about={piece} focus={focus} onStop={onStop} onSent={onSent} />
+    </div>
+  );
+}
+
+const HELPER_ICON: Partial<Record<WorkHelper['status'], ReactNode>> = {
+  'en-curso': <Giro />,
+  hecho: <IconoEstado name="exito" />,
+  fallido: <IconoEstado name="error" />,
+};
+
+/** Quienes ayudan en un trabajo. Cada uno se abre como un chat, un nivel más adentro. */
 const Ayudantes = ({ helpers, onOpen }: { helpers: WorkHelper[]; onOpen: (id: string) => void }) => (
   <section className="sq-ayudantes" aria-label="Subagentes">
-    {helpers.map((helper) => (
-      <Fila
-        key={helper.id}
-        aro={ARO[helper.status]}
-        title={helper.title}
-        state={helper.status === 'en-curso' ? undefined : WORK_STATUS[helper.status]}
-        line={helper.status === 'en-curso' ? helperLine(helper) : ''}
-        end={<Tiempo work={helper} />}
-        onOpen={() => onOpen(helper.id)}
-      />
-    ))}
+    {helpers.map((helper) => {
+      const [word, tone] = WORK_STATUS[helper.status];
+      return (
+        <button key={helper.id} type="button" className="sq-ayudante" onClick={() => onOpen(helper.id)}>
+          <span className={`sq-ayudante-estado sq-tono-${tone}`}>{HELPER_ICON[helper.status]}</span>
+          <span className="sq-fila-texto">
+            <span className="sq-fila-titulo etiqueta">{helper.title}</span>
+            <span className="sq-fila-linea cuerpo">{helper.status === 'en-curso' ? helperLine(helper) : word}</span>
+          </span>
+          <Tiempo work={helper} />
+          <Icono name="derecha" />
+        </button>
+      );
+    })}
   </section>
 );
 
@@ -491,7 +631,7 @@ function Ayudante({ helper, said, active, onWrite, onBack, onClose }: { helper: 
           <Dicho from="agente"><Markdown source={found} /></Dicho>
         </section>
       )}
-      {(status === 'fallido' || status === 'detenido') && <p className="sq-tareas-vacio cuerpo">{helperLine(helper)}</p>}
+      {(status === 'fallido' || status === 'detenido') && <p className="sq-tarea-nota cuerpo">{helperLine(helper)}</p>}
       {said.map(({ key, text, read }) => (
         <Dicho key={key} from="persona" note={read ? 'Leído' : active ? 'Lo lee al terminar este paso' : 'Terminó antes de leerlo'}>
           {text}

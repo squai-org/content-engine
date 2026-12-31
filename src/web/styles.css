@@ -841,18 +841,6 @@ button.destructive:focus-visible {
   color: var(--text);
 }
 
-.annotations .row {
-  align-items: flex-start;
-  padding-top: 10px;
-  padding-bottom: 10px;
-}
-
-.annotations textarea {
-  flex: 1;
-  resize: vertical;
-  background: none;
-}
-
 .script,
 .prose pre,
 .msg pre {
@@ -1323,17 +1311,6 @@ button.destructive:focus-visible {
   color: var(--accent);
 }
 
-.item-runs .run-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.item-runs .chat {
-  max-height: 420px;
-  padding: 12px 4px 16px;
-}
-
 .run-dot {
   width: 9px;
   height: 9px;
@@ -1617,13 +1594,6 @@ button.destructive:focus-visible {
 
 .template-work.with-code .editor {
   border-right: 1px solid var(--separator);
-}
-
-.chat-ops {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12.5px;
-  color: var(--text-secondary);
 }
 
 .template-preview {
@@ -2179,14 +2149,6 @@ button.destructive:focus-visible {
 
 .footage .muted {
   font-size: 13px;
-}
-
-.footage-thumb {
-  width: 54px;
-  height: 68px;
-  flex: none;
-  object-fit: cover;
-  border-radius: 8px;
 }
 
 .player {

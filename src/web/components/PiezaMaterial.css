@@ -1,0 +1,48 @@
+.sq-material {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espacio-12) var(--espacio-16);
+  padding: var(--espacio-16);
+  border-radius: var(--radio-16);
+  background: var(--relleno-3);
+}
+
+.sq-material > :is(svg, img) {
+  flex: none;
+  color: var(--texto-2);
+}
+
+.sq-material > img {
+  width: 48px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: var(--radio-8);
+}
+
+.sq-material-datos {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.sq-material-datos > p {
+  margin: 0;
+}
+
+.sq-material-datos > .nota {
+  margin-top: var(--espacio-4);
+  color: var(--texto-2);
+}
+
+.sq-material-datos > .sq-material-error {
+  color: var(--error);
+}
+
+.sq-material-esperado {
+  background: var(--acento-tonal);
+}
+
+.sq-acordeon-cuerpo > .sq-material {
+  padding: 0;
+  background: none;
+}

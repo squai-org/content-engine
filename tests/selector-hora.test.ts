@@ -4,7 +4,7 @@ import type { BrowserContextOptions, Page } from 'playwright-core';
 import { toZonedInput } from '../src/server/domain.ts';
 import { openApp, options, step } from './web-support.ts';
 
-/** La app compilada, con una pieza de la agenda de hoy abierta en la zona de Madrid. */
+/** La app compilada, con el cambio de fecha de una pieza de la agenda de hoy abierto, en la zona de Madrid. */
 async function open(t: TestContext, scheduled_at: string | null, context: BrowserContextOptions = {}) {
   const { page, session, url, ctx } = await openApp(
     t,
@@ -26,26 +26,36 @@ async function open(t: TestContext, scheduled_at: string | null, context: Browse
   // Una pieza con fecha entra a preproducción y aquí no hay productor: sin cancelar el trabajo, sus campos siguen bloqueados.
   for (const job of (await read()).jobs) await session.request.post(`${url}/api/jobs/${job.id}/cancel`);
   const reopen = async () => {
-    await page.reload();
-    await page.getByText('Pieza').first().click();
-    await page.getByRole('dialog').getByRole('button', { name: /^Hora:/, disabled: false }).waitFor();
+    await page.goto(`${url}/?vista=principal&perfil=squai&pieza=${id}`);
+    await openDate(page);
   };
   await reopen();
   return { page, ctx, saved, reopen };
 }
 
-const field = (page: Page) => page.getByRole('button', { name: /^Hora:/ });
-const date = (page: Page) => page.getByRole('textbox', { name: 'Fecha' });
+/** Donde se cambia la fecha de la pieza, que se abre desde la que ella dice. */
+const change = (page: Page) => page.getByRole('dialog', { name: 'Reprogramar' });
+async function openDate(page: Page) {
+  await page.getByRole('dialog', { name: 'Pieza' }).getByRole('button', { name: /^(Sin fecha|\p{L}+ \d+ \p{L}+, \d+:\d\d)$/u }).click();
+  await field(page).waitFor();
+}
+const field = (page: Page) => page.getByRole('button', { name: /^(Nueva hora|Hora):/ });
+const date = (page: Page) => page.getByRole('textbox', { name: 'Nueva fecha' });
 /** Escribe el día "YYYY-MM-DD" en el campo de fecha y lo aplica. */
 async function writeDate(page: Page, day: string) {
   await date(page).fill(day.split('-').reverse().join('/'));
   await date(page).press('Enter');
 }
-const shown = (page: Page) => async () => field(page).getAttribute('aria-label');
-const picker = (page: Page) => page.getByRole('dialog', { name: 'Hora', exact: true });
+const shown = (page: Page) => async () => (await field(page).getAttribute('aria-label'))?.replace('Nueva hora', 'Hora');
+const picker = (page: Page) => page.getByRole('dialog', { name: /^(Nueva hora|Hora)$/ });
 const written = (page: Page) => picker(page).getByRole('textbox', { name: 'Hora' });
 const accept = (page: Page) => picker(page).getByRole('button', { name: 'Aceptar' });
-const save = (page: Page) => page.getByRole('button', { name: 'Guardar' }).click();
+/** Confirma el cambio, y el cuadro se cierra. */
+async function save(page: Page) {
+  await change(page).getByRole('button', { name: 'Confirmar' }).click();
+  await change(page).waitFor({ state: 'detached' });
+}
+const blocked = (page: Page) => async () => change(page).getByRole('button', { name: 'Confirmar' }).isDisabled();
 
 async function write(page: Page, time: string) {
   await field(page).click();
@@ -56,7 +66,7 @@ async function write(page: Page, time: string) {
 test('la hora de una pieza se corrige, se guarda como instante y vuelve igual al recargar', options, async (t) => {
   const { page, saved, reopen } = await open(t, '2027-01-15T10:00:00.000Z');
   await step('se ve la hora local', 'Hora: 11:00', shown(page));
-  await step('se ve la zona', true, async () => page.getByRole('dialog').getByText('HH:MM · Europe/Madrid').filter({ visible: true }).first().isVisible());
+  await step('se ve la zona', true, async () => change(page).getByText('HH:MM · Europe/Madrid').filter({ visible: true }).first().isVisible());
   assert.equal(await page.locator('input[type="time"], input[type="date"], input[type="datetime-local"]').count(), 0);
 
   await field(page).click();
@@ -67,7 +77,7 @@ test('la hora de una pieza se corrige, se guarda como instante y vuelve igual al
   await written(page).fill('08:15');
   await written(page).press('Escape');
   await step('Escape conserva la hora', 'Hora: 11:00', shown(page));
-  await step('Escape no cierra la pieza', true, async () => field(page).isVisible());
+  await step('Escape no cierra el cambio de fecha', true, async () => field(page).isVisible());
 
   await field(page).click();
   await written(page).fill('24:00');
@@ -135,64 +145,24 @@ for (const hasTouch of [true, false]) {
   });
 }
 
-test('una pieza no se edita hasta que carga', options, async (t) => {
-  const { page } = await open(t, '2027-01-15T10:00:00.000Z');
-  let release!: () => void;
-  const held = new Promise<void>((done) => (release = done));
-  await page.route('**/api/items/*', async (route) => {
-    if (route.request().method() === 'GET') await held;
-    await route.fallback();
-  });
-  await page.reload();
-  await page.getByText('Pieza').first().click();
-  const disabled = async () => [await field(page).isDisabled(), await date(page).isDisabled()];
-  await step('la hora y la fecha esperan', [true, true], disabled);
-  release();
-  await step('cargada, muestra su hora', 'Hora: 11:00', shown(page));
-  await step('y ya se puede editar', [false, false], disabled);
-});
-
 test('una hora pasada, inexistente o repetida se indica y no se guarda ajustada', options, async (t) => {
   const { page, ctx, saved } = await open(t, '2027-03-28T10:00:00.000Z');
-  const error = async () => page.getByRole('dialog').getByRole('alert').first().textContent();
+  const error = async () => change(page).getByRole('alert').first().textContent();
   await write(page, '02:30');
   await step('el salto se explica en el campo', 'Esa hora no existe ese día: el cambio de horario la salta.', error);
-  await save(page);
-  await step('no se guarda', '2027-03-28T10:00:00.000Z', saved);
+  await step('no se puede confirmar', true, blocked(page));
 
   await writeDate(page, '2027-10-31');
-  await step('la repetida avisa', true, async () => page.getByRole('dialog').getByText(/ocurre dos veces/).isVisible());
+  await step('la repetida avisa', true, async () => change(page).getByText(/ocurre dos veces/).isVisible());
   await save(page);
   await step('usa la primera', '2027-10-31T00:30:00.000Z', saved);
 
+  await openDate(page);
   await writeDate(page, toZonedInput(ctx.now().toISOString(), 'Europe/Madrid').slice(0, 10));
   await write(page, '00:01');
   await step('la pasada se indica', 'Esa hora ya pasó. Elige una futura.', error);
-  await save(page);
-  await step('no se guarda', '2027-10-31T00:30:00.000Z', saved);
-});
-
-test('lo que se edita mientras se guarda no se pierde al terminar de guardar', options, async (t) => {
-  const { page, saved } = await open(t, '2027-01-15T10:00:00.000Z');
-  let release: (() => void) | undefined;
-  await page.route('**/api/items/*', async (route) => {
-    if (route.request().method() !== 'PATCH') return route.fallback();
-    const response = await route.fetch();
-    await new Promise<void>((done) => (release = done));
-    await route.fulfill({ response });
-  });
-  await write(page, '12:00');
-  await save(page);
-  await step('el servidor ya guardó', '2027-01-15T11:00:00.000Z', saved);
-  await write(page, '13:00');
-  const reloaded = page.waitForResponse((response) => response.request().method() === 'GET' && /\/api\/items\/[^/]+$/.test(response.url()));
-  release!();
-  await reloaded;
-  await page.waitForTimeout(500);
-  await step('la edición sigue', 'Hora: 13:00', shown(page));
-  await page.unroute('**/api/items/*');
-  await save(page);
-  await step('y se guarda', '2027-01-15T12:00:00.000Z', saved);
+  await step('y tampoco se puede confirmar', true, blocked(page));
+  assert.equal(await saved(), '2027-10-31T00:30:00.000Z');
 });
 
 test('los horarios de la agenda de un perfil usan el mismo control', options, async (t) => {
