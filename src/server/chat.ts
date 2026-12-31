@@ -57,7 +57,7 @@ import { specialistsOf } from './specialists.ts';
 import * as preproduction from './preproduction-card.ts';
 import * as proposals from './proposals.ts';
 import { copiesForAgent, readCopyRef } from './texts.ts';
-import { recordFor, recover, workText } from './thread.ts';
+import { attachmentsIn, recordFor, recover, workText } from './thread.ts';
 
 export const COORDINATOR = 'coordinador';
 
@@ -400,9 +400,9 @@ function editorialTexts(ctx: Context, profile: string): string {
   return JSON.stringify([files.read('bases', 'estrategia.md'), ...files.list('servicios').map((name) => [name, files.read('servicios', name)])]);
 }
 
-/** Las piezas y los recursos que una sesión puede abrir. Si uno se retira, la que pudo leerlo no se retoma. */
-const sourcesOf = (ctx: Context, profile: string): string[] =>
-  [...owned(ctx, profile), ...ctx.workspace.profile(profile).resources.list()].map(({ id }) => id);
+/** Las piezas, los recursos y los adjuntos del hilo que una sesión puede leer. Si uno se retira, la que pudo leerlo no se retoma. */
+const sourcesOf = (ctx: Context, profile: string, conversation: string): string[] =>
+  [...[...owned(ctx, profile), ...ctx.workspace.profile(profile).resources.list()].map(({ id }) => id), ...attachmentsIn(ctx, profile, conversation)];
 
 /** Lo que rige una sesión, por partes: si una cambia, la sesión se rehace y queda dicho por cuál. */
 const RULES = {
@@ -426,7 +426,7 @@ function staleReason(session: ThreadSession, context: string, parts: Record<Rule
   if (ids.some((id) => !(id in prints))) return 'Una pieza ya no está en el perfil.';
   // Una de antes de anotarlo pudo leer algo ya retirado: se rehace una vez.
   if (!session.sources) return 'La sesión es de una versión anterior de la app.';
-  if (session.sources.some((id) => !sources.includes(id))) return 'Una pieza o un recurso que la sesión pudo leer ya no está en el perfil.';
+  if (session.sources.some((id) => !sources.includes(id))) return 'Una pieza, un recurso o un adjunto que la sesión pudo leer ya no está en el perfil.';
   if (Object.entries(prints).every(([id, own]) => own === session.pieces[id])) return null;
   if (session.tokens > SESSION_TOKENS) return 'Cambiaron piezas y la sesión ya era muy larga.';
   return now.toISOString() > session.warm_until ? 'Cambiaron piezas y la sesión llevaba un rato sin usarse.' : null;
@@ -439,7 +439,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
   const name = ctx.store.getProfile(profile)?.name ?? profile;
   const documents = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Marca del perfil', brand.sourcesText(ctx, profile))];
   const pieces = piecesOf(ctx, profile);
-  const sources = sourcesOf(ctx, profile);
+  const sources = sourcesOf(ctx, profile, id);
   // Cambiar de tarea cambia también el contexto de la sesión y las herramientas disponibles.
   const task = work.youtube ? assetText('268-coordinador-youtube.md') : '';
   const routine = message.author === 'rutina';
@@ -493,7 +493,9 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
       if (!(error instanceof PlainAnswerError) || /^(```|\{)|"respuesta"\s*:/.test(error.text)) throw error;
       return { respuesta: error.text, piezas: [] };
     });
-    return { reply, session: { context, spent_usd, pieces: pieces.prints, sources, tokens, warm_until: new Date(ctx.now().getTime() + cacheMinutes * 60_000).toISOString() } };
+    // Lo que apareció mientras respondía también lo pudo leer.
+    const seen = [...new Set([...sources, ...sourcesOf(ctx, profile, id)])];
+    return { reply, session: { context, spent_usd, pieces: pieces.prints, sources: seen, tokens, warm_until: new Date(ctx.now().getTime() + cacheMinutes * 60_000).toISOString() } };
   };
   let rebuilt = session ? staleReason(session, context, rules, pieces, sources, ctx.now()) : past.some(({ status }) => status === 'respondido') ? 'El hilo no tenía una sesión guardada.' : null;
   if (session && !rebuilt) {

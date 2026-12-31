@@ -1,7 +1,7 @@
 /**
  * Lo que un hilo devuelve al coordinador cuando su sesión se pierde: los intercambios recientes que caben, cómo va lo que
  * encargó y, si no cabe entero, el registro de lo decidido. Nada de esto se guarda: sale cada vez de los mensajes, los
- * encargos y las propuestas, así que lo que se corrige o se retira deja de estar. Ver ADR 0037.
+ * encargos y las propuestas, así que lo que se corrige o se retira deja de estar. Ver ADR 0040.
  */
 import * as assignments from './assignments.ts';
 import { attachmentLabel, deliver, pointerOf, weightOf } from './attachments.ts';
@@ -327,6 +327,10 @@ export function readMessages(ctx: Context, profile: string, { conversation_id, i
   }
   return { aviso: DATA_ONLY, mensajes, siguiente: null };
 }
+
+/** Los adjuntos del hilo que no se retiraron: lo que una sesión suya pudo leer de ellos. */
+export const attachmentsIn = (ctx: Context, profile: string, id: string): string[] =>
+  allowed(ctx, profile, ctx.store.conversations.messages(id)).flatMap(({ attachments }) => attachments.map((sent) => sent.id));
 
 /** Un adjunto que el agente puede volver a leer: de este hilo, ya respondido o del mensaje actual, y sin nada retirado. */
 export function sentInThread(ctx: Context, profile: string, { conversation_id, id }: Message, attachment: string): boolean {

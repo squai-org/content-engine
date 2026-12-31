@@ -2229,7 +2229,7 @@ export type ThreadSession = ProviderSession & {
   pieces: Record<string, string>;
   tokens: number;
   warm_until: string;
-  /** Las piezas y los recursos que el perfil tenía y la sesión pudo leer. Sin él si es de antes de guardarlo. */
+  /** Las piezas, los recursos y los adjuntos del hilo que la sesión pudo leer. Sin él si es de antes de guardarlo. */
   sources?: string[];
 };
 export type Conversation = {
@@ -2347,6 +2347,8 @@ export type ActionProposal = {
   error: string | null;
   outcome: string | null;
   item_id: string | null;
+  /** El recurso visual que guardó al confirmarse; null si no guardó ninguno, o si es de antes de anotarlo. */
+  resource_id: string | null;
   confirmed_by: string | null;
   confirmed_at: string | null;
   created_at: string;

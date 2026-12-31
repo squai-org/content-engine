@@ -41,7 +41,7 @@ La conversación de Claude con la que un agente hizo una pieza. Corregirla o rei
 _Avoid_: memoria (son las notas del perfil), hilo (que es lo que ve la persona)
 
 **Registro del hilo**:
-Lo que la persona decidió y lo que espera en un hilo que ya no cabe entero en una sesión: objetivo, decisiones confirmadas, pendientes y citas, cada una con su mensaje, su pieza y su versión. Se calcula de los mensajes, los encargos y las propuestas; no se guarda, así que lo corregido o retirado deja de estar. Lo recibe el coordinador al rehacer la sesión y se abre arriba del hilo. Ver [ADR 0037](docs/adr/0037-registro-del-hilo.md).
+Lo que la persona decidió y lo que espera en un hilo que ya no cabe entero en una sesión: objetivo, decisiones confirmadas, pendientes y citas, cada una con su mensaje, su pieza y su versión. Se calcula de los mensajes, los encargos y las propuestas; no se guarda, así que lo corregido o retirado deja de estar. Lo recibe el coordinador al rehacer la sesión y se abre arriba del hilo. Ver [ADR 0040](docs/adr/0040-registro-del-hilo.md).
 _Avoid_: resumen del hilo (nadie lo redacta), memoria (son las notas del perfil)
 
 **Skill de un paso**:

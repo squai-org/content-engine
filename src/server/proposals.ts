@@ -39,7 +39,7 @@ export type Prepared<P> = Pick<ActionProposal, 'summary'> & {
   /** La pieza que abre la tarjeta. */
   item_id?: string;
 };
-type Created = { outcome: string; item_id: string };
+type Created = { outcome: string } & ({ item_id: string } | { resource_id: string });
 /** Qué fue de algo confirmado: rige, se cambió después, o se quitó del perfil y no debe volver al agente. */
 export type Standing = 'vigente' | 'corregida' | 'retirada';
 /** Una acción confirmable. Se declara con métodos: así `ActionKind<P>` cabe en el registro sin conversiones. */
@@ -59,7 +59,7 @@ export type ActionKind<P = unknown> = {
   /** Validación sin escrituras. Si tarda, se vuelve a comprobar la versión antes de ejecutar. */
   validate?(ctx: Context, payload: P): Promise<void>;
   /**
-   * La ejecuta y devuelve qué pasó, en una frase, con la pieza que haya creado. `InputError` o `LifecycleError`
+   * La ejecuta y devuelve qué pasó, en una frase, con la pieza que haya creado o el recurso que haya guardado. `InputError` o `LifecycleError`
    * significan que no llegó a hacer nada y se puede confirmar otra vez. Con cualquier otro error no se sabe: no se repite. Un envío externo usa `id` como clave.
    * `choice` es lo que la persona eligió en la tarjeta, ya comprobado; vacío si no ofrece opciones.
    */

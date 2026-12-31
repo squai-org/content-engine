@@ -710,6 +710,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'assignments', 'target', 'TEXT');
   addColumn(db, 'assignments', 'plan', 'TEXT');
   addColumn(db, 'assignments', 'specialist', 'TEXT');
+  addColumn(db, 'action_proposals', 'resource_id', 'TEXT');
   for (const column of [...USAGE_SUMS, 'session_id']) {
     const type = column === 'session_id' ? "TEXT NOT NULL DEFAULT ''" : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
     addColumn(db, 'jobs', column, type);

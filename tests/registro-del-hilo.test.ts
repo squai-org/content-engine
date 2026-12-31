@@ -414,3 +414,57 @@ test('una sesión guardada antes de anotar qué pudo leer se rehace una vez', as
   assert.ok((await say('¿Y ahora?')).session?.resume);
   ctx.store.close();
 });
+
+const saveArgs = (adjunto: string) => ({ adjunto, tipo: 'imagen', descripcion: '' });
+
+test('de dos adjuntos con el mismo nombre se olvida solo el que se retira, y también si antes se reemplazó por otro archivo', async () => {
+  const { ctx, attach, decide, say, state } = await scene();
+  const library = ctx.workspace.profile('squai').resources;
+  const keep = async (seen: string) => {
+    const photo = await attach('Patio.png', PNG);
+    state.reply = `Se ven ${seen}.`;
+    await decide('Guárdala', 'proponer_recurso', saveArgs(photo.id), { attachments: [photo] });
+    const known = new Set(kept.map(({ id }) => id));
+    kept.push(library.list().find(({ id, kind }) => kind === 'imagen' && !known.has(id))!);
+  };
+  const kept: { id: string }[] = [];
+  await keep('glicinas moradas');
+  await keep('naranjos enanos');
+  state.reply = 'Hecho.';
+  state.lost = true;
+  library.retire(kept[0].id);
+  const one = (await say('¿Qué queda?')).prompt;
+  assert.doesNotMatch(one, /glicinas moradas/);
+  assert.match(one, /naranjos enanos/);
+
+  library.save([{ kind: 'imagen', name: 'Terraza nueva.png', mime: 'image/png', bytes: PNG, origin: { type: 'subida' } }], kept[1].id);
+  assert.match((await say('¿Y reemplazado?')).prompt, /naranjos enanos/, 'reemplazado sigue en el perfil');
+  library.retire(kept[1].id);
+  assert.doesNotMatch((await say('¿Y retirado?')).prompt, /naranjos enanos/);
+  ctx.store.close();
+});
+
+test('un recurso que se guarda y se retira entre dos mensajes tampoco sigue en la sesión, que se rehace una sola vez', async () => {
+  const { ctx, call, attach, say, state } = await scene();
+  const library = ctx.workspace.profile('squai').resources;
+  const saved = () => library.list().find(({ kind }) => kind === 'imagen');
+  const photo = await attach('Patio.png', PNG);
+  let card: { propuesta?: string } = {};
+  state.reply = 'Hecho.';
+  await say('Guárdala', async (input) => { card = await useTool(input, 'proponer_recurso', saveArgs(photo.id)); }, { attachments: [photo] });
+  assert.equal((await call('POST', `squai/proposals/${card.propuesta}/confirm`)).body.status, 'confirmada');
+  library.retire(saved()!.id);
+  assert.equal((await say('¿Sigues?')).session?.resume, null, 'la sesión leyó el adjunto');
+  assert.ok((await say('¿Y ahora?')).session?.resume, 'la rehecha ya no lo tiene');
+  ctx.store.close();
+});
+
+test('un recurso que aparece mientras se responde cuenta como leído por esa sesión', async () => {
+  const { ctx, say } = await scene();
+  const library = ctx.workspace.profile('squai').resources;
+  let id = '';
+  await say('¿Qué hay?', () => { [{ id }] = library.save([{ kind: 'imagen', name: 'Nueva.png', mime: 'image/png', bytes: PNG, origin: { type: 'subida' } }]); });
+  library.retire(id);
+  assert.equal((await say('¿Y ahora?')).session?.resume, null);
+  ctx.store.close();
+});

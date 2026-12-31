@@ -15,7 +15,7 @@ Al rehacer una sesión, el hilo volvía desde lo más reciente hasta 40.000 cara
 - **Lo que solo se dijo de pasada no se interpreta en el código.** El registro marca `confirmado: false` y el coordinador puede leer el mensaje con `leer_mensajes`. Cuándo preguntar va en su documento, al que la actualización 291 suma ese apartado si no lo tiene.
 - **Lo retirado no vuelve por ningún camino.** Si se quita una pieza, un recurso o la guía, los mensajes que los citaron o los trajeron, con su respuesta, sus encargos y sus adjuntos, no van en el contexto ni se leen con las herramientas. Lo que solo se reemplazó por otra decisión sí se puede leer, marcado como no vigente.
 - **Un solo tope para lo que vuelve:** encargos, registro, mensajes y adjuntos anteriores. El pedido actual va aparte y entero. Un intercambio vuelve completo o no vuelve. Un adjunto que no cabe queda con su nombre y con cómo leerlo: `abrir_adjunto` abre textos e imágenes.
-- **Una sesión no se retoma si se retiró una pieza o un recurso que pudo leer**, aunque no conste que lo abrió. Una de antes de anotar qué pudo leer se rehace una vez.
+- **Una sesión no se retoma si se retiró una pieza, un recurso o un adjunto del hilo que pudo leer**, aunque no conste que lo abrió. Una de antes de anotar qué pudo leer se rehace una vez.
 - **El seguimiento anota cuántos caracteres volvieron**, junto al motivo. No guarda el contenido.
 
 ## Alternativas descartadas
