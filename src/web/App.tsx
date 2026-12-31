@@ -9,12 +9,11 @@ import { Esqueleto } from './components/Esqueleto.tsx';
 import { Cajon, Menu, type MenuProps, Pestanas } from './components/Menu.tsx';
 import { type Cita, Tareas, waitingIn } from './components/Tareas.tsx';
 import { useDisposicion, useTamano } from './disposicion.ts';
-import { NEW_PIECE, parsePlace, type Place, placeHref, sameUnder, settled, type View } from './place.ts';
+import { GENERAL, NEW_PIECE, parsePlace, type Place, placeHref, sameUnder, settled, type View } from './place.ts';
 import { savedProfile, saveProfile } from './preferences.ts';
 import { useBoard } from './trabajo.ts';
 import { Icon } from './ui.tsx';
 import { type Aim, type Shell, VIEWS } from './views.tsx';
-import { GENERAL } from './views/Library.tsx';
 
 function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
@@ -92,8 +91,8 @@ export function App() {
   const [drawer, setDrawer] = useState(false);
   const size = useTamano();
   const layout = useDisposicion(size, place.piece !== undefined);
-  // En Estudio y en el chat manda el perfil de la URL: un enlace o volver atrás también cambian el activo.
-  const linked = place.view === 'principal' || place.view === 'chat' ? place.profile : undefined;
+  // En Estudio, en el chat y en la Biblioteca manda el perfil de la URL: un enlace o volver atrás también cambian el activo.
+  const linked = ['principal', 'chat', 'biblioteca'].includes(place.view) ? place.profile : undefined;
   const wanted = linked && profiles?.some(({ id }) => id === linked) ? linked : storedProfile;
   useEffect(() => {
     if (wanted === storedProfile) return;
@@ -102,13 +101,12 @@ export function App() {
   }, [wanted, storedProfile]);
   // El guardado puede ser de un perfil que ya no existe.
   const profile = profiles && !profiles.some(({ id }) => id === wanted) ? SQUAI.id : wanted;
-  // De qué perfil se ven las bases, fichas, research, templates y skills de la biblioteca.
-  // Fuera de la Biblioteca se recuerda el último ámbito elegido, para volver a él; si no hay, es el perfil activo.
-  const [lastLibrary, setLastLibrary] = useState<string>();
+  // La Biblioteca se abre en el perfil activo, o en la General si es la última que se vio.
+  const [lastGeneral, setLastGeneral] = useState(false);
   const chosenLibrary = place.view === 'biblioteca' ? place.profile : undefined;
-  const library = chosenLibrary ?? lastLibrary ?? profile;
+  const library = chosenLibrary ?? (lastGeneral ? GENERAL : profile);
   useEffect(() => {
-    if (chosenLibrary) setLastLibrary(chosenLibrary);
+    if (chosenLibrary) setLastGeneral(chosenLibrary === GENERAL);
   }, [chosenLibrary]);
   const refresh = useCallback(async () => {
     try {
@@ -229,10 +227,12 @@ export function App() {
     else go({ view, profile: view === 'biblioteca' ? library : view === 'principal' ? profile : undefined });
   };
   const chooseProfile = (id: string) => {
+    if (place.view === 'biblioteca') go({ view: 'biblioteca', profile: id, section: place.section });
+    // Lo General no es un perfil: el activo sigue siendo el que era.
+    if (id === GENERAL) return;
     saveProfile(id);
     setStoredProfile(id);
-    setLastLibrary(undefined);
-    if (place.view === 'biblioteca') go({ view: 'biblioteca', profile: id });
+    setLastGeneral(false);
     if (place.view === 'principal' || place.view === 'chat') go({ view: 'principal', profile: id });
   };
   const showFile = (link: FileLink) => {
@@ -278,7 +278,7 @@ export function App() {
     refresh();
     setChanges((count) => count + 1);
   };
-  const header = (own: Pick<CabeceraProps, 'title' | 'before'>) => (
+  const header = (own: Pick<CabeceraProps, 'title' | 'before' | 'search' | 'scope'>) => (
     <Cabecera
       {...own}
       profile={profile}
@@ -308,6 +308,7 @@ export function App() {
   const shell: Shell = {
     status,
     profile,
+    profiles,
     items,
     itemsLoaded: loaded !== null,
     itemsError,
@@ -365,7 +366,7 @@ export function App() {
         tabs={<Pestanas place={place} waiting={waitingHere} tasks={place.work !== undefined} onView={choose} onTasks={() => showTasks()} />}
       >
         {status.paused && <p className="banner error flush">{status.paused}</p>}
-        {!chatting && header({})}
+        {!chatting && place.view !== 'biblioteca' && header({})}
         {VIEWS[place.view].render(shell)}
       </Disposicion>
       {drawer && <Cajon {...menu} onClose={() => setDrawer(false)} />}

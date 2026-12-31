@@ -68,7 +68,7 @@ test('la corrección deja en su hilo una propuesta con origen, alcance y motivo,
   assert.match(card.summary.detail, /Alcance: .*carrusel/i);
   assert.match(card.summary.detail, /Motivo: .*Un cierre más cercano/);
   assert.equal(await receives(), false);
-  assert.deepEqual(await memory(), []);
+  assert.deepEqual((await memory()).map(({ title, open }) => [title, open?.type]), [[RULE, 'pendiente']], 'Memoria lo enseña como pendiente');
 });
 
 test('guardar lo lleva a Memoria con su procedencia y solo a los trabajos de su alcance y su perfil, aunque se confirme dos veces', async () => {
