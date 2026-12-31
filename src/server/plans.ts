@@ -10,7 +10,8 @@ import * as automations from './automations.ts';
 import type { Opened } from './catalog.ts';
 import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
-import { type Assignment, cardPiece, FORMATS, type Format, InputError, type Item, localClock, normalizeFormat, type Plan, type PlanIdea, type PlanView, type UsedReference, withoutAccents, zonedToUtc } from './domain.ts';
+import { cardPiece } from './destinations.ts';
+import { type Assignment, FORMATS, type Format, InputError, type Item, localClock, normalizeFormat, type Plan, type PlanIdea, type PlanView, type UsedReference, withoutAccents, zonedToUtc } from './domain.ts';
 import { type Cited, IDEA, planningBrief, REFERENCES_SCHEMA, schemaOf, usedOf } from './ideas.ts';
 import { answersOnly, type Materials, SOURCES_SCHEMA } from './web-sources.ts';
 
@@ -233,7 +234,7 @@ export function planView(ctx: Context, { profile_id, conversation_id }: Assignme
       when: at && moment.format(new Date(at)),
       reason,
       clashes,
-      piece: piece && cardPiece(piece),
+      piece: piece && cardPiece(ctx, piece),
     };
   });
   const taken = ideas.map(({ idea }) => minute(idea.scheduled_at));

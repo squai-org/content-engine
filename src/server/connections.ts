@@ -5,8 +5,8 @@
 import { randomBytes } from 'node:crypto';
 import * as channels from './channels.ts';
 import type { Context } from './context.ts';
-import { accountName, type Card, type Connection, type ConnectionCard, InputError, isConnected, type Network, NETWORK_LABEL } from './domain.ts';
-import { approvedFor, STALE_MS } from './lifecycle.ts';
+import { accountName, type Card, type Connection, type ConnectionCard, InputError, isConnected, type Network, NETWORK_LABEL, STALE_MS } from './domain.ts';
+import { approvedFor } from './lifecycle.ts';
 
 /** Cuánto tiene la persona para volver de la red. */
 export const STATE_SECONDS = 600;

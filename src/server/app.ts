@@ -479,6 +479,16 @@ export function createApp(ctx: Context): Hono {
     c.json(withChannels(lifecycle.retryPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
   );
 
+  // Un envío del que no llegó la respuesta: se le pregunta a la red, o lo dice la persona si la red no deja.
+  app.post(`${PUBLICATION}/check`, async (c) =>
+    c.json(withChannels(await lifecycle.checkNow(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
+  );
+  app.post(`${PUBLICATION}/outcome`, async (c) => {
+    const { sent } = (await c.req.json()) as { sent?: unknown };
+    if (typeof sent !== 'boolean') throw new InputError('Falta decir si salió.');
+    return c.json(withChannels(lifecycle.decideOutcome(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c), sent)));
+  });
+
   app.put(PUBLICATION, async (c) => {
     // Una imagen terminada que esa red no recibe necesita antes su copia en JPG.
     await convertFor(ctx, c.req.param('id'), [networkOf(c)]);

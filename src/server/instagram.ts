@@ -2,7 +2,7 @@ import type { Config } from './config.ts';
 import type { Store } from './db.ts';
 import type { Logger } from './logger.ts';
 import { type Account, type Channel, InputError, type Insights, isVideo, isVideoFormat, type MediaInsight } from './domain.ts';
-import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
+import { ChannelDisconnected, type Found, type NetworkClient, NoAnswer, type PublishRequest, type Published, type Sent, since } from './networks.ts';
 
 /** Qué falta para conectar cuentas mientras el servidor no tenga la app de la red. */
 const SETUP = 'Define IG_APP_ID, IG_APP_SECRET e IG_CONFIG_ID en el servidor y reinícialo para conectar Instagram.';
@@ -31,17 +31,22 @@ export function graphInstagram(deps: Deps): NetworkClient {
 
   /**
    * El único cliente HTTP de la Graph API: un error de Meta llega como `Instagram: <mensaje>`. Si Meta rechaza
-   * el token (código 190: vencido o revocado), el error dice que el canal se desconectó.
+   * el token (código 190: vencido o revocado), el error dice que el canal se desconectó. Sin respuesta, o con un fallo
+   * de su lado, es un `NoAnswer`.
    */
   async function graph(path: string, params: Record<string, string>, method: 'GET' | 'POST' = 'GET'): Promise<Payload> {
     const url = `${config.igGraphUrl}/${path}`;
     const query = new URLSearchParams(params);
-    const response = method === 'GET' ? await request(`${url}?${query}`) : await request(url, { method, body: query });
+    const response = await (method === 'GET' ? request(`${url}?${query}`) : request(url, { method, body: query })).catch((error: Error) => {
+      log.error('instagram.sin-respuesta', `Instagram no respondió en ${path}: ${error.message}`);
+      throw new NoAnswer('Instagram no respondió.');
+    });
     const body = (await response.json().catch(() => ({}))) as Payload;
     if (!response.ok || body.error) {
       const error = body.error as { message?: string; error_user_msg?: string; code?: number } | string | undefined;
       const text = (typeof error === 'string' ? error : error?.error_user_msg || error?.message) ?? `HTTP ${response.status}`;
       if (typeof error === 'object' && error.code === 190) throw new ChannelDisconnected(`Instagram: ${text}`);
+      if (response.status >= 500) throw new NoAnswer(`Instagram: ${text}`);
       throw new Error(`Instagram: ${text}`);
     }
     return body;
@@ -77,7 +82,7 @@ export function graphInstagram(deps: Deps): NetworkClient {
     return isVideo(url) ? { video_url: url } : { image_url: url };
   }
 
-  async function publish(channel: Channel, publication: PublishRequest): Promise<Published> {
+  async function publish(channel: Channel, publication: PublishRequest, sending: (ref: string | null) => void = () => {}): Promise<Published> {
     const [first] = publication.mediaUrls;
     if (!first) throw new Error('La pieza no tiene archivos para publicar.');
     let creationId: string;
@@ -100,7 +105,9 @@ export function graphInstagram(deps: Deps): NetworkClient {
     } else {
       creationId = await container(channel, { image_url: first, caption: publication.caption });
     }
+    sending(creationId);
     const published = await api(channel, `${channel.accountId}/media_publish`, { creation_id: creationId }, 'POST');
+    if (!published.id) throw new NoAnswer('Instagram no dijo si la publicó.');
     const id = String(published.id);
     const warnings: string[] = [];
     const details = await api(channel, id, { fields: 'permalink' }).catch((error: Error) => {
@@ -116,6 +123,24 @@ export function graphInstagram(deps: Deps): NetworkClient {
     }
     if (warnings.length) result.warning = warnings.join(' ');
     return result;
+  }
+
+  /**
+   * El contenedor de un envío dice si llegó a publicarse. Cuál de las publicaciones de la cuenta es se reconoce por su hora
+   * y su texto; si no se encuentra, igual salió y queda sin enlace.
+   */
+  async function find(channel: Channel, sent: Sent): Promise<Found | null> {
+    if (sent.ref) {
+      const { status_code: status } = await api(channel, sent.ref, { fields: 'status_code' });
+      if (status === 'FINISHED' || status === 'ERROR' || status === 'EXPIRED') return { state: 'no-salio' };
+      if (status !== 'PUBLISHED') return null;
+    }
+    const story = sent.format === 'story';
+    const list = await api(channel, `${channel.accountId}/${story ? 'stories' : 'media'}`, { fields: 'id,caption,permalink,timestamp', limit: String(MEDIA_LIMIT) });
+    const posts = since(((list.data as Payload[] | undefined) ?? []).map((post) => ({ ...post, at: Date.parse(String(post.timestamp)) })) as (Payload & { at: number })[], sent);
+    const post = posts.find(({ caption }) => !story && String(caption ?? '').trim() === sent.caption.trim()) ?? (sent.ref && posts.length === 1 ? posts[0] : undefined);
+    if (post) return { state: 'salio', id: String(post.id), permalink: post.permalink ? String(post.permalink) : null };
+    return sent.ref ? { state: 'salio', id: null, permalink: null } : { state: 'ilegible' };
   }
 
   async function metrics(channel: Channel, id: string): Promise<Record<string, number>> {
@@ -239,6 +264,7 @@ export function graphInstagram(deps: Deps): NetworkClient {
     },
 
     publish,
+    find,
     insights,
   };
 }
