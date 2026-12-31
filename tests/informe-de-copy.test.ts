@@ -256,6 +256,17 @@ test('una story sale sin copy: su informe dice que no aplica y no llama a nadie'
   assert.equal(critics.length, 0);
 });
 
+test('un perfil creado después de la actualización trae sus criterios, y cambiarlos no toca los de otro', async () => {
+  const { ctx } = await scene();
+  profiles.create(ctx, { name: 'Bea', type: 'persona' });
+  const criteria = (id: string) => ctx.workspace.profile(id).agentContext('critico', 'copy').skills.map(({ name, markdown }) => [name, markdown]);
+  const before = criteria('ana');
+  assert.deepEqual(criteria('bea').map(([name]) => name), ['revision-de-copy']);
+  ctx.workspace.files('bea').write('skills', 'revision-de-copy', '# Los de Bea', 'archivos');
+  assert.deepEqual(criteria('bea'), [['revision-de-copy', '# Los de Bea']]);
+  assert.deepEqual(criteria('ana'), before);
+});
+
 test('la actualización 294 da a cada perfil sus criterios una vez y respeta lo que ya eligió la persona', async () => {
   const { ctx } = await scene();
   const update = WORKSPACE_UPDATES.filter(({ number }) => number === 294);

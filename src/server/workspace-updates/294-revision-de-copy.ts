@@ -1,8 +1,7 @@
 import { INITIAL_FILES } from '../initial-files.ts';
-import { profileDir } from '../domain.ts';
 import { MANIFEST, parseManifest, withSectionEntry } from '../workspace.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
-import { COPY_REVIEW, copyReview } from './criterios-del-perfil.ts';
+import { COPY_REVIEW, copyReview, copyReviewPath } from './criterios-del-perfil.ts';
 
 const AGENT = 'critico';
 const ENTRY = `- copy: ${COPY_REVIEW}`;
@@ -13,8 +12,8 @@ export const revisionDeCopy: WorkspaceUpdate = {
   title: 'Cada perfil tiene un documento con los criterios para revisar el tono de sus textos',
   apply({ profiles, read, write }) {
     for (const { id } of profiles) {
-      const path = `${profileDir(id)}/skills/${COPY_REVIEW}/SKILL.md`;
-      if (read(path) === null) write(path, copyReview(read));
+      const path = copyReviewPath(id);
+      if (read(path) === null) write(path, copyReview());
     }
     const path = `contexto/${MANIFEST}`;
     const before = read(path) ?? INITIAL_FILES[path];

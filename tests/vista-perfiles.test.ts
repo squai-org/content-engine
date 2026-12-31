@@ -54,6 +54,7 @@ test('crear un perfil por la API crea su carpeta solo con los archivos mínimos 
     'skills/investigacion-semanal/SKILL.md',
     'skills/llamada-a-la-accion/SKILL.md',
     'skills/rendimiento/SKILL.md',
+    'skills/revision-de-copy/SKILL.md',
     'skills/revision-visual/SKILL.md',
     'templates/tokens.css',
     'voz-y-tono.md',
