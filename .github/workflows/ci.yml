@@ -102,7 +102,7 @@ jobs:
         run: |
           set -o pipefail
           # Si el PR toca la web, las pruebas dejan sus capturas para revisar la interfaz.
-          if [[ $GITHUB_EVENT_NAME == pull_request ]] && git diff --name-only HEAD^1 HEAD | grep -qE '^(src/web/|\.github/workflows/ci\.yml$)'; then
+          if [[ $GITHUB_EVENT_NAME == pull_request ]] && git diff --name-only HEAD^1 HEAD | grep -E '^(src/web/|\.github/workflows/ci\.yml$)' > /dev/null; then
             export CE_CAPTURAS="$RUNNER_TEMP/capturas"
           fi
           npm test 2>&1 | tee test-output.txt
