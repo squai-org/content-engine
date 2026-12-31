@@ -146,5 +146,5 @@ test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con tecla
 
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto(`${url}/?vista=calendario&perfil=squai`);
-  await step('y está en la agenda', true, async () => /16:00/.test(await page.getByRole('button', { name: /Taller/ }).last().innerText()));
+  await step('y está en el Calendario', true, () => page.getByRole('button', { name: /^Taller\. Programada, .*16:00\. / }).isVisible());
 });

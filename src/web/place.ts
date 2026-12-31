@@ -6,7 +6,6 @@ const VIEW_IDS = [
   'principal',
   'chat',
   'calendario',
-  'revision',
   'biblioteca',
 ] as const;
 export type View = (typeof VIEW_IDS)[number];
@@ -32,6 +31,9 @@ const MOVED: Record<string, SettingsSection> = {
 /** Lo que va en el lugar del id de una pieza mientras se escribe una idea nueva. */
 export const NEW_PIECE = 'nueva';
 
+/** Lo que va en el lugar del id de un trabajo cuando se mira la lista de Producción entera. */
+export const LIST = 'lista';
+
 /** Dónde está el usuario. Es lo que guarda la URL: recargar, compartir el enlace o volver atrás llevan al mismo sitio. */
 export type Place = {
   view: View;
@@ -42,7 +44,7 @@ export type Place = {
   message?: number;
   /** La pieza abierta en el centro, en el lugar de la vista, o `NEW_PIECE`. */
   piece?: string;
-  /** El trabajo que se mira en Producción, el panel de la derecha: su id, o `lista`. */
+  /** El trabajo que se mira en Producción, el panel de la derecha: su id, o `LIST`. */
   work?: string;
   /** El día consultado en el Calendario (YYYY-MM-DD), y si se mira por semana en vez de por mes. */
   day?: string;
@@ -88,7 +90,7 @@ export function parsePlace(search: string): Place {
   const settingsProfile = settings === 'perfiles' ? id(params.get(moved ? 'perfil' : 'ajustes-perfil')) : undefined;
   const message = Number(params.get('mensaje'));
   const piece = id(params.get('pieza'));
-  const work = id(params.get('trabajo'));
+  const work = id(params.get('trabajo')) ?? (asked === 'revision' ? LIST : undefined); // Revisión tuvo su vista: lo que listaba está en Producción.
   const day = params.get('dia') ?? '';
   const section = retired?.section ?? LIBRARY_SECTIONS.find((each) => each === params.get('seccion'));
   return settled({

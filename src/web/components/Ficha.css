@@ -41,3 +41,19 @@
 .sq-meta-redes > span {
   display: inline-grid;
 }
+
+.sq-estado {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+}
+
+/* El morado de lo programado, el de su insignia. */
+.sq-tono-programada {
+  color: var(--purple);
+}
+
+.sq-tono-neutra {
+  color: var(--texto-2);
+}
