@@ -1,6 +1,6 @@
-/* Ver más o ver menos: un texto junto al título, sin ocupar una fila. */
-.sq-ajustes-mas,
-.sq-ajustes-mas:hover {
+/* Ver más o ver menos: un texto, no un botón. */
+.sq-ver-mas,
+.sq-ver-mas:hover {
   position: relative;
   flex: none;
   height: auto;
@@ -14,13 +14,13 @@
   color: var(--acento-texto);
 }
 
-.sq-ajustes-mas:hover {
+.sq-ver-mas:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
 /* El área que se toca. */
-.sq-ajustes-mas::after {
+.sq-ver-mas::after {
   position: absolute;
   inset: -12px;
   content: '';
