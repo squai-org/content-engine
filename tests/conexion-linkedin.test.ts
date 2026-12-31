@@ -197,7 +197,35 @@ test('reconectar otra cuenta de LinkedIn avisa qué cambia, conserva el historia
   await lifecycle.publishDue(ctx);
   assert.deepEqual(published, ['abc'], 'lo aprobado para la cuenta anterior no sale en la nueva sin confirmarlo');
   assert.equal(ctx.store.listPublications(first)[0].status, 'publicada');
-  assert.equal(ctx.store.channelPosts(ctx.store.getChannel('ana', 'linkedin')!).length, 0, 'lo publicado en la anterior no se le atribuye a la nueva');
+  const posts = (account: string) => ctx.store.channelPosts({ ...ctx.store.getChannel('ana', 'linkedin')!, accountId: account }).map(({ item_id }) => item_id);
+  assert.deepEqual([posts('abc'), posts('def')], [[first], []], 'lo publicado sigue siendo de la cuenta anterior');
+});
+
+test('renovar, desconectar y cancelar en una instancia no cambia la cuenta ni la agenda de la otra', async () => {
+  const consents = { ana: { person: ['abc', 'Ana Funda'] }, renueva: { person: ['abc', 'Ana Funda'] } } satisfies Record<string, Consent>;
+  const root = await instance(structuredClone(consents) as Record<string, Consent>);
+  const v2 = await instance(structuredClone(consents) as Record<string, Consent>, { PUBLIC_URL: 'https://ce.test/v2' });
+  for (const app of [root, v2]) {
+    const thread = await app.ask();
+    await app.back({ code: 'ana', state: await thread.leave() });
+    await thread.act('confirm', { account: 'abc', replaces: null });
+    const { id } = (await app.call('/items', 'POST', { profile_id: 'ana', title: 'Lo que aprendí', format: 'texto' })).body as { id: string };
+    await app.call(`/items/${id}/run`, 'POST', { action: 'produce' });
+    await app.ctx.queue.work();
+    await app.call(`/items/${id}`, 'PATCH', { status: 'aprobada', scheduled_at: new Date(app.ctx.now().getTime() + DAY).toISOString() });
+  }
+  const agenda = () => root.ctx.store.listItems().map(({ id, status, scheduled_at }) => [id, status, scheduled_at, root.ctx.store.listPublications(id)]);
+  const before = structuredClone([await root.linkedin(), agenda()]);
+
+  const thread = await v2.ask();
+  assert.equal(await v2.back({ error: 'user_cancelled_authorize', state: await thread.leave() }), `/v2${thread.place}`);
+  await v2.back({ code: 'renueva', state: await thread.leave() });
+  assert.equal((await thread.act('confirm', { account: 'abc', replaces: 'abc' })).status, 200);
+  assert.deepEqual(await v2.linkedin(), { connected: true, username: 'Ana Funda' });
+  await v2.call('/profiles/ana/channels/linkedin', 'DELETE');
+  assert.equal((await v2.linkedin()).connected, false);
+  assert.equal((await thread.card()).status, 'por-reconectar');
+  assert.deepEqual([await root.linkedin(), agenda()], before);
 });
 
 test('los tokens de LinkedIn no llegan al chat, al agente ni a la API, y la vuelta de otra instancia no autoriza nada', async () => {

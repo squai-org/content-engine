@@ -41,8 +41,7 @@ export function card(ctx: Context, { id, profile_id, network, pending, error }: 
     choices: (pending ?? []).map(({ accountId, username }) => ({
       id: accountId, name: accountName({ network, username }), outgoing: outgoing(accountId), held: waiting.length - outgoing(accountId),
     })),
-    // En LinkedIn una persona conecta su perfil y una empresa, una de sus páginas.
-    holder: network !== 'linkedin' ? '' : company ? 'Página de empresa' : 'Perfil personal',
+    holder: client.holder?.(company) ?? '',
     grants: (client.grants?.(company) ?? []).map(({ name, needs }) => ({ name, granted: scopes ? needs.every((scope) => scopes.includes(scope)) : null })),
     outgoing: channel ? outgoing(channel.accountId) : 0,
     setup: client.configured(company) ? '' : client.setup,

@@ -259,6 +259,8 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
   return {
     configured,
     grants,
+    // Una persona conecta su perfil y una empresa, una de sus páginas.
+    holder: (company) => (company ? 'Página de empresa' : 'Perfil personal'),
     setup: SETUP,
     redirectUri: callbackUrl,
 
