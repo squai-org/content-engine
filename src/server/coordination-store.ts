@@ -207,6 +207,11 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
     /** La propuesta, solo si es de ese perfil. */
     proposal: (profile: string, id: string): ActionProposal | null => proposals('id = ? AND profile_id = ?', id, profile)[0] ?? null,
     proposals: (conversation: string): ActionProposal[] => proposals('conversation_id = ?', conversation),
+    /** Lo que la persona confirmó en cualquier hilo del perfil, en el orden en que lo hizo. */
+    confirmed(profile: string): ActionProposal[] {
+      const at = ({ confirmed_at, created_at }: ActionProposal) => confirmed_at ?? created_at;
+      return proposals("profile_id = ? AND status = 'confirmada'", profile).sort((a, b) => at(a).localeCompare(at(b)));
+    },
     /** Cuándo se confirmó lo siguiente que se pidió sobre la misma pieza, o null. */
     nextConfirmed({ item_id, confirmed_at }: ActionProposal): string | null {
       const row = db.prepare("SELECT MIN(confirmed_at) AS at FROM action_proposals WHERE item_id = ? AND confirmed_at > ? AND status IN ('confirmando', 'confirmada', 'fallida')").get(item_id, confirmed_at) as { at: string | null };
@@ -239,9 +244,9 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
       return changes === 1;
     },
 
-    /** Pasa de un estado a otro; no cambia nada si ya no está en `from`. `item_id`: la pieza que creó. `undo`: con qué se deshace. */
-    settle(id: string, from: ActionProposal['status'], to: ActionProposal['status'], { error = null, outcome = null, item_id = null, undo = null }: Partial<Pick<ActionProposal, 'error' | 'outcome' | 'item_id' | 'undo'>> = {}): void {
-      db.prepare('UPDATE action_proposals SET status = ?, error = ?, outcome = ?, item_id = COALESCE(?, item_id), undo = ? WHERE id = ? AND status = ?').run(to, error, outcome, item_id, undo === null ? null : JSON.stringify(undo), id, from);
+    /** Pasa de un estado a otro; no cambia nada si ya no está en `from`. `item_id` y `resource_id`: la pieza que creó y el recurso que guardó. `undo`: con qué se deshace. */
+    settle(id: string, from: ActionProposal['status'], to: ActionProposal['status'], { error = null, outcome = null, item_id = null, resource_id = null, undo = null }: Partial<Pick<ActionProposal, 'error' | 'outcome' | 'item_id' | 'resource_id' | 'undo'>> = {}): void {
+      db.prepare('UPDATE action_proposals SET status = ?, error = ?, outcome = ?, item_id = COALESCE(?, item_id), resource_id = ?, undo = ? WHERE id = ? AND status = ?').run(to, error, outcome, item_id, resource_id, undo === null ? null : JSON.stringify(undo), id, from);
     },
 
     /** Anota que lo confirmado se deshizo: ya no se puede deshacer otra vez. */

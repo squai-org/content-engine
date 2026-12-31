@@ -5,7 +5,8 @@
  */
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
-import { cardPiece, durationKey, guionText, InputError, type Item, type Message, materialNeed, missingMaterial, type PreproductionCard, storyMaterial } from './domain.ts';
+import { cardPiece } from './destinations.ts';
+import { durationKey, guionText, InputError, type Item, type Message, materialNeed, missingMaterial, type PreproductionCard, storyMaterial } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { requirePiece } from './pieces.ts';
 import { asksPreproduction, reviewable } from './proposals.ts';
@@ -46,7 +47,7 @@ export function card(ctx: Context, item: Item): PreproductionCard | null {
   return {
     type: 'preproduccion',
     id: `preproduccion-${item.id}`,
-    piece: cardPiece(item),
+    piece: cardPiece(ctx, item),
     kind: storyMaterial(item) ? 'story de video' : (item.format as 'motion' | 'reel'),
     version: createHash('sha256').update(JSON.stringify(shown)).digest('hex').slice(0, 16),
     status,

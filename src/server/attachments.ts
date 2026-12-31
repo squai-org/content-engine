@@ -303,6 +303,26 @@ export function readableFile(ctx: Context, profile: string, id: string): { attac
 /** Los datos de un adjunto que van con su mensaje en el hilo, sin el contenido. */
 export const attachmentLabel = ({ id, name, use }: Attachment) => ({ id, nombre: name, uso: use });
 
+/** Lo que ocupa una imagen para el agente, en caracteres de texto. */
+const IMAGE_CHARS = 6000;
+
+/** Cuánto ocupa el contenido de un adjunto al entregarlo, en caracteres. De un PDF no se saben las páginas: cuentan sus bytes. */
+export function weightOf(attachment: Attachment): number {
+  const reads = typeOf(attachment)?.reads;
+  if (reads === 'text') return Math.min(attachment.size, TURN_TEXT);
+  return reads === 'media' ? (attachment.mime.startsWith('image/') ? IMAGE_CHARS : attachment.size) : 0;
+}
+
+/** Con qué se lee un adjunto cuyo contenido no se entrega. */
+export function pointerOf(attachment: Attachment): string {
+  if (attachment.kind === 'enlace') return 'Se lee con `abrir_enlace`.';
+  const reads = typeOf(attachment)?.reads;
+  if (!reads) return noticeOf(attachment) ?? '';
+  if (reads === 'watch') return 'Se mira y se escucha con `mirar_video`.';
+  // El resultado de una herramienta lleva texto e imágenes, no un PDF.
+  return attachment.mime === 'application/pdf' ? 'No va aquí por su tamaño: un PDF solo llega con el mensaje que lo adjunta.' : 'No va aquí: se lee con `abrir_adjunto`.';
+}
+
 /**
  * Lo que el agente recibe de unos adjuntos: una línea por cada uno y, aparte, el contenido que interpreta. El orden es el
  * de prioridad: lo que no cabe en el turno queda con su aviso. El texto va como JSON, sin forma de salirse de su campo.
@@ -313,10 +333,10 @@ export function deliver(ctx: Context, attachments: Attachment[]): { lines: strin
   let characters = 0;
   const lines = attachments.map((attachment) => {
     const line = { ...attachmentLabel(attachment), tipo: attachment.kind === 'enlace' ? 'enlace' : attachment.mime };
-    if (attachment.kind === 'enlace') return { ...line, contenido: 'Se lee con `abrir_enlace`.' };
+    if (attachment.kind === 'enlace') return { ...line, contenido: pointerOf(attachment) };
     const reads = typeOf(attachment)?.reads;
     if (!reads) return { ...line, aviso: noticeOf(attachment) };
-    if (reads === 'watch') return { ...line, contenido: 'Se mira y se escucha con `mirar_video`.' };
+    if (reads === 'watch') return { ...line, contenido: pointerOf(attachment) };
     const path = join(folderOf(ctx, attachment.profile_id), fileOf(attachment));
     if (!existsSync(path)) return { ...line, aviso: 'El archivo ya no está en el servidor.' };
     if (reads === 'text') {

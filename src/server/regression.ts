@@ -112,7 +112,7 @@ function publicationOf(fixture: Fixture): Publication {
     status: 'programada',
     permalink: null,
     error: null,
-    attempts: 0,
+    attempts: 0, external_id: null, submission: null,
     assets: null, copy_version: null, withdrawn: false, format: null, approved_account: null,
     created_at: AT,
     updated_at: AT,

@@ -38,6 +38,7 @@
 
 .sq-dialogo-acciones {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--espacio-8);
   margin-top: var(--espacio-8);

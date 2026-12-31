@@ -97,13 +97,25 @@ export const saveResource: ActionKind<Saving> = {
     };
   },
   version: (ctx, profile, { replaces }) => (replaces ? stateOf(ctx, profile, replaces) : null),
+  adds: true,
+  attachments: ({ attachment }) => [attachment],
+  standing(ctx, profile, _payload, { outcome, resource_id }) {
+    const { resources } = ctx.workspace.profile(profile);
+    if (resource_id) return resources.list().some(({ id }) => id === resource_id) ? 'vigente' : 'retirada';
+    // Una confirmada antes de anotar su recurso solo dice cómo se llamaba.
+    const saved = ({ name }: { name: string }) => !!outcome?.startsWith(`«${name}»`);
+    if (resources.list().some(saved)) return 'vigente';
+    return resources.retired().some(saved) ? 'retirada' : 'corregida';
+  },
   async run(ctx, { profile, scope = 'perfil', attachment, kind, description, replaces }) {
     const uploads = await validateResources(attachmentForm(ctx, profile, attachment, { kind, description }), ctx.config.chromiumPath);
     const [saved] = libraryOf(ctx, profile, scope).save(uploads.map((upload) => ({ ...upload, origin: { type: 'subida' } })), replaces);
     queueReading(ctx);
-    return replaces
-      ? `«${saved.name}» es la versión ${saved.version} en la Biblioteca de ${ownerOf(ctx, profile, scope)}.`
-      : `«${saved.name}» ya está en la Biblioteca de ${ownerOf(ctx, profile, scope)}, como ${KIND_NAME[kind]}.`;
+    const owner = ownerOf(ctx, profile, scope);
+    return {
+      outcome: replaces ? `«${saved.name}» es la versión ${saved.version} en la Biblioteca de ${owner}.` : `«${saved.name}» ya está en la Biblioteca de ${owner}, como ${KIND_NAME[kind]}.`,
+      resource_id: saved.id,
+    };
   },
 };
 
@@ -144,6 +156,11 @@ export const changeResource: ActionKind<State> = {
     };
   },
   version: (ctx, profile, { id }) => stateOf(ctx, profile, id),
+  standing(ctx, profile, { id, retire }) {
+    const found = find(ctx, profile, id);
+    if (retire) return !found || found.retired ? 'vigente' : 'corregida';
+    return !found || found.retired ? 'retirada' : 'vigente';
+  },
   run(ctx, { profile, scope, id, retire, version }) {
     const library = libraryOf(ctx, profile, scope);
     const owner = ownerOf(ctx, profile, scope);

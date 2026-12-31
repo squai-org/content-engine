@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
 import { type ActionProposal, type Annotation, type Assignment, type Choices, InputError, type Item, type Learning } from './domain.ts';
 import * as learnings from './learnings.ts';
-import type { ActionKind } from './proposals.ts';
+import type { ActionKind, Standing } from './proposals.ts';
 import { requirePiece } from './pieces.ts';
 import { fileTitle } from './routes/library.ts';
 
@@ -58,6 +58,13 @@ function promoteTo(ctx: Context, learning: Learning, choice: string): string {
   return `«${learning.text}»\nGuardado en «${fileTitle(kind as 'bases' | 'skills', name.join('/'))}». Rige desde el siguiente encargo.`;
 }
 
+/** Si lo que guardó sigue en Memoria o en el documento al que pasó. Se compara el texto que quedó, no el que la tarjeta mostró de antes. */
+function standingOf(ctx: Context, profile: string, { learning: id }: { learning: number }, { outcome }: ActionProposal): Standing {
+  const own = ctx.store.listLearnings().filter(({ profile_id }) => profile_id === profile);
+  if (own.some(({ status, text }) => (status === 'aprobado' || status === 'promovido') && outcome?.startsWith(`«${text}»\n`))) return 'vigente';
+  return own.some((learning) => learning.id === id && learning.status === 'archivado') ? 'retirada' : 'corregida';
+}
+
 /** Guardar un aprendizaje pendiente: en Memoria, con su alcance, o escrito en un documento o una skill del perfil. */
 export const saveLearning: ActionKind<{ learning: number }> = {
   prepare(ctx, profile, { aprendizaje, destino }) {
@@ -75,6 +82,7 @@ export const saveLearning: ActionKind<{ learning: number }> = {
     };
   },
   version: versionOf,
+  standing: standingOf,
   run(ctx, { learning: id }, _proposal, choice) {
     const learning = ctx.store.getLearning(id) as Learning;
     const twin = learnings.twinOf(ctx, learning);
@@ -121,6 +129,8 @@ export const changeLearning: ActionKind<Change> = {
     };
   },
   version: versionOf,
+  standing: (ctx, profile, payload, proposal) =>
+    payload.action === 'retirar' ? (ctx.store.getLearning(payload.learning)?.status === 'archivado' ? 'vigente' : 'corregida') : standingOf(ctx, profile, payload, proposal),
   run(ctx, { learning: id, action, text }, _proposal, choice) {
     const learning = ctx.store.getLearning(id) as Learning;
     if (action === 'promover') return promoteTo(ctx, learning, choice);

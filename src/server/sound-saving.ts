@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import { attachmentFile } from './attachments.ts';
 import type { Context } from './context.ts';
-import { InputError, SOUND_KINDS, type SoundKind } from './domain.ts';
+import { InputError, type Music, SOUND_KINDS, type SoundKind } from './domain.ts';
 import type { ActionKind } from './proposals.ts';
 import { importFromSource, importSound, removable, removeMusic, soundSource, tagMusic } from './sounds.ts';
 
@@ -95,6 +95,11 @@ export const changeSound: ActionKind<Payload> = {
     const track = ctx.store.getMusic(payload.sound);
     return track && JSON.stringify(track);
   },
+  attachments: (payload) => (payload.type === 'save' && payload.attachment ? [payload.attachment] : []),
+  standing(ctx, _profile, payload, { resource_id }) {
+    if (payload.type === 'remove') return 'vigente';
+    return ctx.store.getMusic(payload.type === 'save' ? resource_id ?? '' : payload.sound) ? 'vigente' : 'retirada';
+  },
   async run(ctx, payload) {
     if (payload.type === 'remove') {
       const { title } = trackOf(ctx, payload.sound);
@@ -103,9 +108,10 @@ export const changeSound: ActionKind<Payload> = {
     }
     if (payload.type === 'edit') return `Los datos de «${tagMusic(ctx, payload.sound, payload.data).title}» quedaron corregidos.`;
     const { profile, attachment: id, url, kind, data } = payload;
-    if (url) return `«${(await importFromSource(ctx, url, { ...data, kind })).title}» ya está en los sonidos.`;
+    const saved = ({ id, title }: Music) => ({ outcome: `«${title}» ya está en los sonidos.`, resource_id: id });
+    if (url) return saved(await importFromSource(ctx, url, { ...data, kind }));
     const { folder, file, attachment } = attachmentFile(ctx, profile, id);
     const audio = Readable.toWeb(createReadStream(join(folder, file))) as ReadableStream;
-    return `«${(await importSound(ctx, { ...data, kind, name: attachment.name }, audio)).title}» ya está en los sonidos.`;
+    return saved(await importSound(ctx, { ...data, kind, name: attachment.name }, audio));
   },
 };

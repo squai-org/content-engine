@@ -83,6 +83,16 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
     done: ({ titulo }) => `Leyó ${text(titulo) ? quote(titulo) : 'un material'}`,
     looks: true,
   }),
+  leer_mensajes: ({ texto }) => ({
+    doing: text(texto) ? `Buscando ${quote(texto)} en el hilo` : 'Leyendo mensajes anteriores',
+    done: () => (text(texto) ? `Buscó ${quote(texto)} en el hilo` : 'Leyó mensajes anteriores'),
+    looks: true,
+  }),
+  abrir_adjunto: () => ({
+    doing: 'Abriendo un adjunto del hilo',
+    done: ({ nombre }) => `Leyó ${text(nombre) ? quote(nombre) : 'un adjunto del hilo'}`,
+    looks: true,
+  }),
   ver_agenda: ({ desde, hasta }) => ({
     doing: `Revisando la agenda${days(desde, hasta)}`,
     done: ({ piezas }) => `Revisó la agenda${days(desde, hasta)}${Array.isArray(piezas) ? `: ${count(piezas.length, 'pieza con fecha', 'piezas con fecha')}` : ''}`,
