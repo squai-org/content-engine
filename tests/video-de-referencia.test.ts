@@ -92,7 +92,7 @@ test('un video sin sonido no se transcribe, para no inventar voz', async () => {
   await ask(RESUMEN, await attach('mudo.mp4', MP4));
   await work();
   assert.equal(heard.length, 0);
-  assert.match(drafts[0].prompt, /no hay voz que citar/);
+  assert.match(drafts[0].prompt, /no tiene sonido que transcribir/);
 });
 
 test('un archivo dañado, o sin la skill, deja el encargo fallido con el motivo', async () => {

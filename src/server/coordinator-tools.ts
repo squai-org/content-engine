@@ -181,11 +181,11 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   },
   videoAnalysis(
     'resumen-de-video', 'encargar_resumen_de_video',
-    'Encarga resumir de qué trata un video adjunto en este hilo, con los minutos donde comprobarlo. El resultado aparece solo en el hilo cuando termine, también con un video largo: no lo esperes ni lo inventes.',
+    'Encarga resumir de qué trata un video adjunto en este hilo, con los minutos donde comprobarlo. El resultado aparece solo en el hilo cuando termine, también con un video largo.',
   ),
   videoAnalysis(
     'ficha-de-produccion', 'encargar_ficha_de_produccion',
-    'Encarga analizar cómo está hecho un video adjunto en este hilo, para usarlo de referencia al crear otro. El resultado aparece solo en el hilo cuando termine, también con un video largo: no lo esperes ni lo inventes.',
+    'Encarga analizar cómo está hecho un video adjunto en este hilo, para usarlo de referencia al crear otro. El resultado aparece solo en el hilo cuando termine, también con un video largo.',
   ),
   briefed(
     'idea', 'encargar_idea',
@@ -292,7 +292,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   {
     name: 'abrir_enlace',
     description:
-      'Lee la página de un enlace que la persona envió en este hilo. Solo abre esos. Si es larga llega por partes: `siguiente` es el valor de `desde` para continuar. De un video de YouTube solo da el título y el canal, no lo que se ve ni lo que se dice: dilo y no supongas su contenido. Si la persona necesita que trabajes con él, puede adjuntar aquí el archivo si el video es suyo (YouTube Studio deja descargarlo), o pegar la transcripción que YouTube muestra en la descripción.',
+      'Lee la página de un enlace que la persona envió en este hilo. Solo abre esos. Si es larga llega por partes: `siguiente` es el valor de `desde` para continuar. De un video de YouTube solo da el título y el canal, no lo que se ve ni lo que se dice.',
     inputSchema: {
       type: 'object',
       properties: { url: string, desde: { type: 'integer', minimum: 0 } },

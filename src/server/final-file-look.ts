@@ -90,8 +90,8 @@ async function look(ctx: Context, { path, seconds }: { path: string; seconds: nu
     const words = await ctx.media.transcribe(path, signal ? AbortSignal.any([signal, limit]) : limit).catch((error: Error) => {
       signal?.throwIfAborted();
       ctx.log.error('archivo.transcripcion', error.message);
-      if (limit.aborted) throw new InputError('El video es muy largo para transcribirlo en esta respuesta: no supongas qué se dice. Mira los fotogramas.');
-      throw new InputError('No se pudo transcribir el audio: no supongas qué se dice. Mira los fotogramas.');
+      if (limit.aborted) throw new InputError('El video es muy largo para transcribirlo en esta respuesta. Los fotogramas sí se pueden ver.');
+      throw new InputError('No se pudo transcribir el audio. Los fotogramas sí se pueden ver.');
     });
     return { duracion: seconds, voz: words.length ? spokenLines(words) : 'No se oye a nadie hablar.' };
   }
