@@ -12,7 +12,6 @@ import { CajaTarea } from './CajaTarea.tsx';
 import { cardsOf, Composer } from './Chat.tsx';
 import { Esqueleto } from './Esqueleto.tsx';
 import { Cuadro, dayAndTime, FORMAT_ICON, Meta, MetaDePieza } from './Ficha.tsx';
-import { Fuentes } from './Fuentes.tsx';
 import { Icono, IconoEstado, type IconoName } from './Icono.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import { Mensaje } from './Mensaje.tsx';
@@ -516,7 +515,6 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, 
       {work?.brief && <Dicho from="persona">{work.brief}</Dicho>}
       {active && pieceRow}
       {work && <Pasos steps={work.steps} active={active} seconds={work.seconds} />}
-      {work?.research && <Fuentes research={work.research} />}
       {work && work.helpers.length > 0 && <Ayudantes helpers={work.helpers} onOpen={setInside} />}
       {work?.messages.map(({ key, about, text, read }) => (
         <Dicho key={key} from="persona" about={about} note={read ? 'Leído' : active ? 'Lo lee al terminar este paso' : 'Terminó antes de leerlo'}>

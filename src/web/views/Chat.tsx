@@ -3,7 +3,6 @@ import { type Activity, api, appBase, type ConversationView } from '../api.ts';
 import { Boton } from '../components/Boton.tsx';
 import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
 import { BotonIcono } from '../components/BotonIcono.tsx';
-import { Registro } from '../components/Registro.tsx';
 import { ContenidoDeSkill } from '../components/ContenidoDeSkill.tsx';
 import { Esqueleto } from '../components/Esqueleto.tsx';
 import type { OpenPiece } from '../components/Tarjetas.tsx';
@@ -73,11 +72,7 @@ type Props = {
 export function Chat({ profile, thread: id, main, message: linked, header, changes, onPulse, center, onOpen, work, onWork, onThread, onBack }: Props) {
   const path = id ? `/profiles/${profile}/conversations/${id}` : null;
   const [count, setCount] = useState(PAGE);
-  /** El mensaje que se pidió ver desde el registro del hilo. */
-  const [sought, setSought] = useState<number>();
-  useEffect(() => setSought(undefined), [linked]);
-  const target = sought ?? linked;
-  const query = `?ultimos=${count}${target ? `&mensaje=${target}` : ''}`;
+  const query = `?ultimos=${count}${linked ? `&mensaje=${linked}` : ''}`;
   const { thread, setThread, error, setError, waiting, reload } = useThread(path && path + query, changes);
   const draft = useDraft(profile, id);
   const last = thread?.messages.at(-1);
@@ -88,13 +83,6 @@ export function Chat({ profile, thread: id, main, message: linked, header, chang
   /** La skill propuesta cuyo contenido se está leyendo. Lo que se abra en el centro va en su lugar. */
   const [skill, setSkill] = useState<{ proposal: string; name: string } | null>(null);
 
-  /** Lleva al mensaje. Uno que no está cargado se pide, y la vista va a él cuando llega. */
-  function show(message: number) {
-    const found = document.querySelector<HTMLElement>(`[data-message="${message}"]`);
-    if (!found) return setSought(message);
-    found.scrollIntoView({ block: 'center' });
-    found.focus({ preventScroll: true });
-  }
 
   async function act(action: 'retry' | 'stop', message: number) {
     try {
@@ -109,7 +97,7 @@ export function Chat({ profile, thread: id, main, message: linked, header, chang
     <ChatSurface
       follow={last ? `${last.id}-${last.status}-${waiting && activity ? [activity.text, activity.steps].map(({ length }) => length) : ''}` : ''}
       start={thread?.messages[0]?.id}
-      target={thread?.messages.some((entry) => entry.id === target) ? target : undefined}
+      target={thread?.messages.some((entry) => entry.id === linked) ? linked : undefined}
       header={header(
         thread?.title ?? (main ? 'Estudio' : id ? 'Conversación' : 'Chat nuevo'),
         onBack && <BotonIcono icon="volver" label="Volver a Calendario" onClick={onBack} />,
@@ -132,7 +120,6 @@ export function Chat({ profile, thread: id, main, message: linked, header, chang
           {error}
         </Fallo>
       )}
-      {thread?.record && <Registro record={thread.record} onMessage={show} onOpen={onOpen} />}
       {thread && thread.earlier > 0 && (
         <div className="sq-chat-antes">
           <Boton tone="texto" onClick={() => setCount(thread.messages.length + PAGE)}>

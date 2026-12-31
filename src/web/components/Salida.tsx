@@ -1,8 +1,6 @@
 import { channelId, clockTime, NETWORK_LABEL, type Output } from '../../server/domain.ts';
 import { FORMAT_LABEL } from '../api.ts';
-import { Informe } from './Informe.tsx';
 import { Medios } from './Medios.tsx';
-import { namedReports } from './VistaPorRed.tsx';
 import './Salida.css';
 
 /** Lo que recibirá cada cuenta si se confirma: el archivo, su versión y el texto completo. */
@@ -49,7 +47,6 @@ export function Salida({ output: { owner, iteration, format: shared, file, asset
           </li>
         ))}
       </ul>
-      <Informe reports={namedReports(destinations)} />
     </div>
   );
 }

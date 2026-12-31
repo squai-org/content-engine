@@ -1,11 +1,12 @@
 import { type ReactNode, useEffect, useState } from 'react';
+import { currentFigures, UNPINNED_EVENT, UNPINNED_WARNING, type CopyReport } from '../../server/domain.ts';
 import { api, type Card, type FileLink, type ItemEvent, type ItemView, ruleFile, STATUS_LABEL, type Status, usd } from '../api.ts';
-import { UNPINNED_EVENT, UNPINNED_WARNING } from '../../server/domain.ts';
 import type { Guardado } from '../guardado.ts';
 import { ItemRuns } from '../views/ItemRuns.tsx';
 import { Acordeon } from './Acordeon.tsx';
 import { Enlace } from './Enlace.tsx';
 import { dayAndTime } from './Ficha.tsx';
+import { Informe } from './Informe.tsx';
 import './PiezaAvanzado.css';
 import { CamposDePieza, type Forma } from './PiezaCampos.tsx';
 import { Guion } from './PiezaGuion.tsx';
@@ -46,6 +47,8 @@ type Props = {
   guardado: Guardado;
   /** La ejecución que se vino a ver. */
   run?: string;
+  /** El informe del texto del canal que se ve, mientras todavía se pueda corregir. */
+  report?: CopyReport;
   /** La foto, la voz o la grabación, si la pieza la lleva y no está ya a la vista. */
   material?: ReactNode;
   /** Los campos de la pieza ya se ven fuera de aquí. */
@@ -57,7 +60,7 @@ type Props = {
 };
 
 /** Todo lo que se consulta de una pieza sin tener que decidir nada, en un solo lugar y cerrado. */
-export function DetallesAvanzados({ item, timezone, guardado, run, material, fieldsShown, onSave, onFormat, onAct, onFile }: Props) {
+export function DetallesAvanzados({ item, timezone, guardado, run, report, material, fieldsShown, onSave, onFormat, onAct, onFile }: Props) {
   const { spec, jobs = [], events = [], cost } = item;
   const origin = useOrigin(item.id, item.profile_id, item.message_id !== null);
   const rules = spec?.rules ?? [];
@@ -68,6 +71,8 @@ export function DetallesAvanzados({ item, timezone, guardado, run, material, fie
   const made = spec && item.iteration > 0;
   return (
     <Acordeon title="Detalles avanzados" opened={run !== undefined}>
+      {item.perfil_actual && <p className="nota">Si la cambias, se usará el perfil de hoy.</p>}
+      <Informe reports={[{ report }]} figures={currentFigures(events)} />
       {made && (
         <Acordeon title={spec.slides.length ? 'Contenido de las láminas' : 'Guion y propuesta'}>
           <Guion spec={spec} />
