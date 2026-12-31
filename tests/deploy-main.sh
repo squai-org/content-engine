@@ -72,7 +72,14 @@ case "${0##*/}" in
     ;;
   systemctl)
     case "$1 $2" in
-      'show -p') echo inactive ;;
+      'show -p')
+        if [[ ${!#} == content-engine.service && ! -e "$HOME/v1-stopped" ]]; then echo active; else echo inactive; fi
+        ;;
+      'disable --now')
+        [[ $3 == content-engine.service ]]
+        test -e "$HOME/verified"
+        touch "$HOME/v1-stopped"
+        ;;
       'stop content-engine-v2') touch "$HOME/stopped" ;;
       'start content-engine-v2') rm -f "$HOME/stopped" ;;
       'reload caddy') touch "$HOME/reloaded" ;;
@@ -80,11 +87,24 @@ case "${0##*/}" in
     esac
     ;;
   curl)
+    if [[ ${!#} == http://127.0.0.1:8787/api/health ]]; then
+      test ! -e "$HOME/v1-stopped"
+      printf '{"ok":true,"busy":%s}\n' "${V1_BUSY:-false}"
+      exit 0
+    fi
     release=$(basename "$(readlink "$base/current")")
     prefix=/v2
     if [[ $release == main-* ]]; then prefix=/; fi
     if [[ $release == "${BAD_RELEASE:-}" ]]; then prefix=/incorrecta; fi
-    printf '{"ok":true,"busy":false,"base":"%s","commit":"%s"}\n' "$prefix" "${release#main-}"
+    if [[ ${!#} == https://contenido.squai.io/api/health ]]; then
+      test ! -e "$HOME/v1-stopped"
+      test -e "$HOME/reloaded"
+      cmp "$config/Caddyfile.main" "$etc/caddy/Caddyfile"
+      if [[ ${BAD_PROXY:-false} == true ]]; then exit 1; fi
+      touch "$HOME/verified"
+    fi
+    printf '{"ok":true,"busy":false,"base":"%s","commit":"%s","deploymentPaused":%s}\n' \
+      "$prefix" "${release#main-}" "${PAUSED:-true}"
     ;;
   sqlite3) echo 0 ;;
   sleep|runuser) exit 0 ;;
@@ -106,9 +126,20 @@ reject "main:$side"
 reject "main:$old"
 reject "manual:$old"
 reject "manual:$sha"
+PAUSED=false reject "main:$sha"
+V1_BUSY=true reject "main:$sha"
 test "$(readlink "$base/current")" = "releases/$sha"
 test ! -e "$HOME/reloaded"
+BAD_PROXY=true reject "main:$sha"
+test -e "$HOME/reloaded"
+test ! -e "$HOME/v1-stopped"
+test ! -e "$HOME/stopped"
+cmp "$config/Caddyfile" "$etc/caddy/Caddyfile"
+test "$(readlink "$base/current")" = "releases/$sha"
+rm "$tmp/var/backups/content-engine-v2/failed-main-$sha"
 request "main:$sha"
+test -e "$HOME/v1-stopped"
+export PAUSED=false
 test "$(readlink "$base/current")" = "releases/main-$sha"
 cmp "$config/Caddyfile.main" "$etc/caddy/Caddyfile"
 test -e "$HOME/reloaded"

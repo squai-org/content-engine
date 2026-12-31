@@ -50,6 +50,9 @@ if [[ $branch == main && $previous != main-* ]]; then
   config=/usr/local/libexec/content-engine-v2
   cmp "$config/Caddyfile" /etc/caddy/Caddyfile
   [[ $(systemctl show -p ActiveState --value content-engine-v2-deploy.timer) == inactive ]]
+  curl -fsS --max-time 5 "$health" | jq -e '.base=="/v2" and .deploymentPaused==true' >/dev/null
+elif [[ $branch == main ]]; then
+  [[ $(systemctl show -p ActiveState --value content-engine.service) == inactive ]]
 fi
 if [[ $release == "$previous" ]]; then exit 0; fi
 if [[ -f "$backups/failed-$release" ]]; then
@@ -107,14 +110,14 @@ if [[ $branch == main ]]; then
 fi
 # Dejar pasar publicaciones cercanas o en curso. El siguiente ciclo reintenta.
 idle() {
-  curl -fsS --max-time 5 "$health" | jq -e '.ok and (.busy==false)' >/dev/null || return 1
+  curl -fsS --max-time 5 "$1" | jq -e '.ok and (.busy==false)' >/dev/null || return 1
   local count
-  count=$(sqlite3 -readonly "$state/content.db" "select count(*) from items where status='publicando' or
+  count=$(sqlite3 -readonly "$2/content.db" "select count(*) from items where status='publicando' or
     (status='aprobada' and datetime(scheduled_at)<=datetime('now','+3 minutes'))") || return 1
   [[ $count == 0 ]]
 }
 deadline=$((SECONDS + 600))
-until idle; do
+until idle "$health" "$state"; do
   if [[ $mode == timer ]]; then exit 0; fi
   if (( SECONDS >= deadline )); then
     echo 'No hay una ventana segura para el despliegue. Se conserva la versión activa.' >&2
@@ -126,10 +129,11 @@ if [[ $mode != manual ]] && [[ $(head_sha) != "$candidate" ]]; then
   if [[ $mode == timer ]]; then exit 0; fi
   exit 1
 fi
-if [[ $promoting == true ]]; then
-  # La pausa y la conciliación de producción pertenecen al corte aprobado de #194.
-  [[ $(systemctl show -p ActiveState --value content-engine.service) == inactive ]]
-fi
+v1_idle() {
+  [[ $(systemctl show -p ActiveState --value content-engine.service) == active ]] || return 1
+  idle http://127.0.0.1:8787/api/health /var/lib/content-engine
+}
+if [[ $promoting == true ]]; then v1_idle; fi
 switch_to() {
   ln -sfn "releases/$1" "$base/next" || return 1
   mv -Tf "$base/next" "$base/current"
@@ -138,7 +142,9 @@ healthy() {
   local expected=/v2
   if [[ $1 == main-* ]]; then expected=/; fi
   for _ in {1..30}; do
-    if curl -fs --max-time 3 "$health" | jq -e --arg sha "${1#main-}" --arg base "$expected" '.ok and .base==$base and .commit==$sha' >/dev/null; then return 0; fi
+    if curl -fs --max-time 3 "${@:2}" | jq -e --arg sha "${1#main-}" --arg base "$expected" --argjson cut "$promoting" '
+      .ok and .base==$base and .commit==$sha and ($cut==false or .deploymentPaused==true)
+    ' >/dev/null; then return 0; fi
     sleep 1
   done
   return 1
@@ -147,16 +153,19 @@ use_proxy() {
   install -o root -g root -m 644 "$1" /etc/caddy/Caddyfile || return 1
   systemctl reload caddy
 }
+proxy_changed=false
 recover() {
   trap - ERR
   echo "Error al activar $candidate. Intentando recuperar el código anterior $previous." >&2
+  if [[ $proxy_changed == true ]]; then
+    use_proxy "$config/Caddyfile" || echo 'ERROR: revisar Caddy de inmediato.' >&2
+  fi
   touch "$backups/failed-$release"
   systemctl stop "$service"
   switch_to "$previous"
   # No restaurar a ciegas una cola que podría contener envíos ya aceptados.
   systemctl start "$service"
-  if [[ $promoting == true ]]; then use_proxy "$config/Caddyfile"; fi
-  healthy "$previous"
+  healthy "$previous" "$health"
   exit 1
 }
 systemctl stop "$service"
@@ -167,9 +176,18 @@ mv -f "$backups/predeploy.tmp" "$backups/predeploy.tar"
 echo "${previous#main-}" > "$backups/predeploy.sha"
 switch_to "$release"
 systemctl start "$service"
-healthy "$release"
-if [[ $promoting == true ]]; then use_proxy "$config/Caddyfile.main"; fi
+healthy "$release" "$health"
+if [[ $promoting == true ]]; then
+  v1_idle
+  cmp "$config/Caddyfile" /etc/caddy/Caddyfile
+  proxy_changed=true
+  use_proxy "$config/Caddyfile.main"
+  healthy "$release" --resolve contenido.squai.io:443:127.0.0.1 https://contenido.squai.io/api/health
+  v1_idle
+fi
 trap - ERR
+# La raíz ya responde por Caddy. Si falla la parada, mantener V2 en pausa y la raíz disponible.
+if [[ $promoting == true ]]; then systemctl disable --now content-engine.service; fi
 echo "$branch activa en $candidate"
 # Conservar dos releases. La limpieza se ejecuta sin privilegios y solo dentro de releases.
 runuser -u builder-v2 -- find "$base/releases" -mindepth 1 -maxdepth 1 -type d \

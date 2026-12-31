@@ -47,10 +47,14 @@ jobs:
         shell: bash
         run: |
           for attempt in {1..15}; do
-            if curl -fsS --max-time 5 -H 'Cache-Control: no-cache' https://contenido.squai.io/api/health |
-              jq -e --arg sha "$SHA" '.ok == true and .base == "/" and .commit == $sha' >/dev/null
+            if health=$(curl -fsS --max-time 5 -H 'Cache-Control: no-cache' https://contenido.squai.io/api/health) &&
+              jq -e --arg sha "$SHA" '.ok == true and .base == "/" and .commit == $sha' <<< "$health" >/dev/null
             then
-              echo "Producción activa en $SHA" >> "$GITHUB_STEP_SUMMARY"
+              echo "Raíz verificada en $SHA" >> "$GITHUB_STEP_SUMMARY"
+              if jq -e '.deploymentPaused == true' <<< "$health" >/dev/null; then
+                echo "::warning::Envíos en pausa. Completar la conciliación del corte antes de reanudar."
+                echo 'Envíos en pausa. Ver deploy/v2/promocion.md.' >> "$GITHUB_STEP_SUMMARY"
+              fi
               exit 0
             fi
             sleep 2

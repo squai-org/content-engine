@@ -10,16 +10,28 @@ En el ensayo aislado comprobar la configuración de Caddy, los destinos de OAuth
 
 ## Solo durante el corte autorizado
 
-1. Congelar integraciones, comprobar que ambos despliegues están inactivos y detener el temporizador de despliegue de V2. Pausar y conciliar los envíos de las dos instancias según #230, respaldar ambas y verificar las copias. Conservar V1 y sus datos para la reversión. No ejecutar `clone-once.sh`.
-2. Instalar los archivos desde la copia revisada con la llave y el usuario SSH actuales. El marcador es el último paso. Mantener una copia de los archivos anteriores fuera de los checkouts.
+1. Congelar integraciones, ediciones y automatizaciones. Elegir una ventana sin publicaciones próximas ni trabajos en curso. V1 sigue atendiendo la raíz y es la única que puede publicar mientras se prepara el corte. Revisar su agenda hasta el fin de la ventana. Verificar que V2 ya ejecuta el código con soporte para `DEPLOY_PAUSED`. Comprobar que ambos despliegues están inactivos y detener el temporizador de V2. Conservar ambos workspaces. No ejecutar `clone-once.sh`.
+
+```bash
+set -euo pipefail
+sudo systemctl disable --now content-engine-v2-deploy.timer
+test "$(systemctl show -p ActiveState --value content-engine-v2-deploy.service)" = inactive
+sudo systemctl is-active content-engine.service
+sudo install -d /etc/systemd/system/content-engine-v2.service.d
+printf '[Service]\nEnvironment=DEPLOY_PAUSED=1\n' | sudo tee /etc/systemd/system/content-engine-v2.service.d/corte.conf >/dev/null
+sudo systemctl daemon-reload
+sudo systemctl restart content-engine-v2
+curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:8788/api/health |
+  jq -e '.ok and .base=="/v2" and .busy==false and .deploymentPaused==true'
+```
+
+2. Con V2 en pausa, [conciliar los envíos](../../docs/ensayo-del-corte.md), respaldar ambas instalaciones y verificar las copias. Instalar los archivos desde la copia revisada con la llave y el usuario SSH actuales. El marcador es el último paso. Mantener una copia de los archivos anteriores fuera de los checkouts.
 
 ```bash
 set -euo pipefail
 bin=/usr/local/libexec/content-engine-v2
 forced=/usr/local/sbin/content-engine-deploy
 rules=/etc/sudoers.d/content-engine-deploy
-sudo systemctl disable --now content-engine-v2-deploy.timer
-test "$(systemctl show -p ActiveState --value content-engine-v2-deploy.service)" = inactive
 sudo test ! -e /etc/content-engine-main.enabled
 sudo cmp deploy/v2/Caddyfile /etc/caddy/Caddyfile
 sudo caddy validate --adapter caddyfile --config "$PWD/deploy/v2/Caddyfile.main"
@@ -37,11 +49,23 @@ sudo install -o root -g root -m 440 "$save/new-sudoers" "$rules"
 sudo install -o root -g root -m 644 /dev/null /etc/content-engine-main.enabled
 ```
 
-3. Confirmar V1 detenida y sin reinicio automático durante el corte. V2 debe responder a su comprobación local de salud. Mantener los envíos en pausa. Fusionar en `main`. El workflow **Deploy** espera el CI verde del push y envía `main:<SHA>`. El comando anterior rechaza esa orden. El nuevo exige la punta de `main`, compila en una carpeta independiente, reutiliza Chromium y respalda antes de cambiar la versión. Si hay trabajo en curso espera hasta diez minutos y cancela sin interrumpirlo. En la primera promoción exige V1 y el temporizador inactivos, comprueba la salud local de la raíz y recarga Caddy.
-4. Verificar que `https://contenido.squai.io/api/health` devuelve `ok: true`, `base: "/"` y el SHA completo de la fusión. Comprobar los retornos de proveedores y las rutas acordadas. Establecer la variable de repositorio `V2_PROMOTED=true` para retirar la confirmación temporal. Reanudar un solo programador tras la conciliación. La retirada definitiva de V1 tiene su propia aprobación.
+3. Fusionar en `main`. **Deploy** espera el CI verde del push y envía `main:<SHA>`. La VM comprueba la punta de `main`, compila en otra carpeta, reutiliza Chromium y respalda antes de cambiar la versión. Espera hasta diez minutos si V2 está ocupada. V1 sigue activa durante CI, compilación y verificación local. El primer corte exige V2 en pausa, el temporizador inactivo y V1 libre de trabajos y envíos cercanos. Solo después de verificar la raíz por Caddy con el SHA correcto y la pausa activa, detiene V1 y deshabilita su arranque.
+4. Confirmar en `https://contenido.squai.io/api/health` la raíz, el SHA completo y `deploymentPaused: true`. Comprobar las rutas y los retornos de proveedores. Conciliar otra vez con el estado final de V1 antes de reanudar. Si hay dudas sobre un envío, mantener la pausa. Una vez resueltas, retirar la pausa de V2 y verificar la salud con el mismo SHA. Establecer `V2_PROMOTED=true` en las variables del repositorio para retirar la confirmación temporal. La eliminación de V1 requiere aprobación aparte.
+
+```bash
+set -euo pipefail
+test "$(systemctl show -p ActiveState --value content-engine.service)" = inactive
+test "$(systemctl is-enabled content-engine.service)" = disabled
+sudo rm /etc/systemd/system/content-engine-v2.service.d/corte.conf
+sudo systemctl daemon-reload
+sudo systemctl restart content-engine-v2
+curl -fsS --retry 10 --retry-connrefused https://contenido.squai.io/api/health |
+  jq -e --arg sha "$(basename "$(readlink /opt/content-engine-v2/current)" | sed 's/^main-//')" \
+    '.ok and .base=="/" and .commit==$sha and .deploymentPaused!=true'
+```
 
 ## Siguientes despliegues y reversión
 
 Cada push aprobado a `main` usa la misma ruta SSH. La opción manual acepta referencias de la línea principal que ya contienen la configuración de promoción. No permite realizar el primer corte. Un fallo local de activación intenta recuperar el código previo y, durante la primera promoción, la configuración anterior de Caddy. Un fallo de la verificación pública marca el workflow en rojo y requiere comprobar el destino antes de reintentar.
 
-Para deshacer el corte, mantener pausados los envíos. Recuperar el enlace de V2 a su versión previa si se llegó a activar la raíz, verificar su base y salud, restaurar los archivos guardados (incluidos el comando forzado y sudoers), quitar el marcador y recargar Caddy con la configuración anterior. No reactivar V1 ni el temporizador hasta verificar el destino de cada workflow, reconciliar los envíos y revertir la variable de repositorio. No restaurar datos automáticamente ni mezclar los dos workspaces.
+Para deshacer el corte, mantener o volver a poner V2 en pausa. Si V1 sigue activa, comprobar que Caddy le entrega la raíz. Si se detuvo, conciliar primero los envíos, habilitarla con `sudo systemctl enable --now content-engine.service` y confirmar su salud local antes de recargar Caddy con la configuración anterior. Recuperar el enlace de V2 a su versión previa, reiniciarla en pausa y verificar su base y salud. Restaurar los archivos guardados, incluidos el comando forzado y sudoers. Quitar el marcador, revertir la variable de repositorio y verificar los destinos antes de reactivar el temporizador. No restaurar datos automáticamente ni mezclar los dos workspaces.

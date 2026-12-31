@@ -142,7 +142,10 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/health', (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.json({ ok: true, busy: ctx.queue.busy(), base: prefix || '/', commit: config.commit });
+    return c.json({
+      ok: true, busy: ctx.queue.busy(), base: prefix || '/', commit: config.commit,
+      ...(config.deploymentPaused && { deploymentPaused: true }),
+    });
   });
 
   app.post('/api/login', async (c) => {
@@ -170,6 +173,9 @@ export function createApp(ctx: Context): Hono {
 
   app.use('/api/*', async (c, next) => {
     if (!(await hasSession(c))) return c.json({ error: 'No autorizado.' }, 401);
+    if (config.deploymentPaused && !['GET', 'HEAD'].includes(c.req.method)) {
+      return c.json({ error: 'Escrituras en pausa durante el despliegue.' }, 503);
+    }
     await next();
   });
 
