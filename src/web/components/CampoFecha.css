@@ -12,7 +12,7 @@
 }
 
 .sq-fecha-etiqueta,
-.sq-fecha-ayuda {
+.sq-fecha-nota {
   color: var(--texto-2);
 }
 
@@ -40,6 +40,7 @@
   border: 0;
   border-radius: 0;
   background: none;
+  box-shadow: none;
   color: var(--texto-1);
   caret-color: var(--acento-texto);
   font: 400 16px/24px var(--font-texto);
