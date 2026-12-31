@@ -3,8 +3,8 @@ Description=Buscar una actualización validada de la rama v2
 
 [Timer]
 OnBootSec=2min
-OnUnitInactiveSec=2min
-AccuracySec=10s
+OnUnitInactiveSec=1min
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target

@@ -1,0 +1,47 @@
+name: Despliegue V2
+
+on:
+  push:
+    branches: [v2]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: content-engine-v2
+  cancel-in-progress: true
+
+# La VM exige que CI haya terminado. Esperarla dentro de CI bloquearía el despliegue.
+jobs:
+  confirmar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: v2
+      url: https://contenido.squai.io/v2/
+    steps:
+      - name: Esperar CI del mismo push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"
+          while true; do
+            result=$(gh api "$api?branch=v2&event=push&head_sha=$GITHUB_SHA&per_page=1" \
+              --jq '.workflow_runs[0].conclusion // "pending"')
+            case "$result" in
+              success) break ;;
+              pending) sleep 15 ;;
+              *) echo "::error::CI terminó con $result para $GITHUB_SHA"; exit 1 ;;
+            esac
+          done
+      - name: Confirmar la versión pública
+        run: |
+          url=https://contenido.squai.io/v2/api/health
+          until curl -fsS --max-time 8 -H 'Cache-Control: no-cache' "$url" |
+            jq -e --arg sha "$GITHUB_SHA" '.ok == true and .base == "/v2" and .commit == $sha' >/dev/null
+          do
+            echo "Esperando que V2 sirva $GITHUB_SHA"
+            sleep 10
+          done
+          echo "V2 activa en $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
