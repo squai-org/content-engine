@@ -202,7 +202,11 @@ test('nada se sale de su sitio en los anchos intermedios, con el menú abierto o
         if (await fold.isVisible()) await fold.click();
         for (const width of [1440, 1280, 1180, 1024, 900, 768, 640]) {
           await page.setViewportSize({ width, height: 820 });
-          await page.waitForTimeout(150);
+          // La forma cambia al medirse el Calendario, no en el mismo cuadro que la ventana.
+          await page.waitForFunction(() => {
+            const box = document.querySelector('.sq-agenda')!;
+            return box.classList.contains('sq-agenda-compacta') === box.clientWidth < 720 && document.querySelectorAll('.sq-agenda-controles').length === (box.clientWidth < 980 ? 1 : 0);
+          });
           const at = `${view}, ${width}, menú ${folded === 'si' ? 'recogido' : 'abierto'}${beside && ', con Producción'}`;
           const out = await page.evaluate(() => {
             const seen: string[] = [];
