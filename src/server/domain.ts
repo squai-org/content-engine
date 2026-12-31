@@ -343,6 +343,9 @@ export const FIN_DE_VIDA_MS = 3 * 24 * 60 * 60 * 1000;
  */
 export type InsumoRecurso = { resource: VisualResource; sha256: string; listed: boolean };
 
+/** Un archivo auxiliar de una skill tal como quedó en los insumos: su huella, de quién era y su versión en el historial. */
+export type SkillFile = { sha256: string; origin: 'perfil' | 'general'; version: number | null };
+
 /**
  * Los insumos de producción de una pieza aprobada (ADR 0004): lo que lee la producción del perfil dueño, fijado por
  * huella SHA-256 en la carpeta de insumos de la pieza, que no rota con el historial de edición. Su huella es la de este documento, así
@@ -354,6 +357,11 @@ export type Insumos = {
   files: Record<string, string>;
   /** Las skills de las plantillas del perfil, para distinguirlas de las genéricas de formato. */
   profile_skills: string[];
+  /**
+   * Los auxiliares de cada skill, por nombre de skill y ruta relativa a su carpeta. No existe en los insumos fijados antes
+   * de conservarlos: esos no tienen auxiliares.
+   */
+  skill_files?: Record<string, Record<string, SkillFile>>;
   /** Los recursos de la biblioteca y los que nombran las plantillas, por `<id>-v<n>`. */
   resources: Record<string, InsumoRecurso>;
   /** Las plantillas que cita la pieza, cada una en su versión, por `plantilla:<id>-v<n>`. */
@@ -706,6 +714,8 @@ export type Allowed = {
   approve: boolean;
   /** La preproducción de una story con su foto se aprueba tal cual: se publica la foto sola, sin producirla. */
   as_is: boolean;
+  /** Las instrucciones fijadas de la pieza se pueden cambiar por las de ahora. */
+  renew: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */

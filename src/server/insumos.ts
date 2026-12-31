@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { Context } from './context.ts';
-import { FinalError, InputError, type Insumos, type InsumoRecurso, type Item, RESOURCE_KINDS, resourceKey, type Reproduccion } from './domain.ts';
+import { FinalError, InputError, type Insumos, type InsumoRecurso, type Item, RESOURCE_KINDS, resourceKey, type Reproduccion, type SkillFile } from './domain.ts';
 import { savedTemplate, type TemplateCite, templateCites } from './plantillas.ts';
 import { resourceRefs } from './resources.ts';
 import type { Workspace } from './workspace.ts';
@@ -56,11 +56,14 @@ export function insumosFolder(config: { dataDir: string }, id: string) {
     root,
     put(content: string | Uint8Array): string {
       const hash = sha256(content);
-      if (!existsSync(path(hash))) atomic(path(hash), (tmp) => writeFileSync(tmp, content));
+      // Uno dañado se vuelve a escribir: así renovar las instrucciones lo recupera.
+      if (!this.get(hash)) atomic(path(hash), (tmp) => writeFileSync(tmp, content));
       return hash;
     },
     get(hash: string): Buffer<ArrayBuffer> | null {
-      return HASH.test(hash) && existsSync(path(hash)) ? readFileSync(path(hash)) : null;
+      if (!HASH.test(hash) || !existsSync(path(hash))) return null;
+      const bytes = readFileSync(path(hash));
+      return sha256(bytes) === hash ? bytes : null;
     },
     /** Copia un archivo (nunca lo mueve ni lo toca) y devuelve su nombre: la huella con su extensión. */
     putFile(source: string): string {
@@ -114,6 +117,16 @@ function resourceOf(value: unknown): InsumoRecurso {
 }
 
 /** Los insumos guardados bajo `hash`, validados al leerlos del almacén. */
+/** El inventario de auxiliares; ninguna ruta sale de la carpeta de su skill. */
+function skillFiles(value: unknown): NonNullable<Insumos['skill_files']> {
+  return Object.fromEntries(Object.entries(record(value)).map(([name, files]) => [name, Object.fromEntries(Object.entries(record(files)).map(([path, entry]) => {
+    const { sha256, origin, version } = record(entry);
+    const safe = /^[a-z0-9][a-z0-9-]*$/i.test(name) && !/[\\:\0]/.test(path) && path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+    if (!safe || typeof sha256 !== 'string' || !HASH.test(sha256) || (origin !== 'perfil' && origin !== 'general') || (version !== null && typeof version !== 'number')) invalid();
+    return [path, { sha256, origin, version } as SkillFile];
+  }))]));
+}
+
 function readInsumos(folder: Folder, hash: string): Insumos {
   const bytes = folder.get(hash);
   if (!bytes) throw new InputError(`Faltan los insumos aprobados de la pieza (${hash.slice(0, 12)}).`, 409);
@@ -131,6 +144,7 @@ function readInsumos(folder: Folder, hash: string): Insumos {
     profile: value.profile as string,
     files: hashes(value.files),
     profile_skills: skills as string[],
+    ...(value.skill_files !== undefined && { skill_files: skillFiles(value.skill_files) }),
     resources: Object.fromEntries(Object.entries(resources).map(([key, entry]) => [key, resourceOf(entry)])),
     ...(value.templates !== undefined && { templates: hashes(value.templates) }),
   };
@@ -174,12 +188,12 @@ function extendInsumos(ctx: CaptureContext, item: Item, hash: string): { hash: s
  * Idempotente: el mismo contenido da la misma huella. `missing` son las versiones de recurso nombradas que el perfil
  * no tiene. Una pieza que ya los tiene los conserva: solo suma los recursos que cita.
  */
-export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string; missing: string[] } {
+export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string; missing: string[]; rejected?: string[] } {
   if (item.insumos) return extendInsumos(ctx, item, item.insumos);
   const folder = insumosFolder(ctx.config, item.id);
   const put = (content: string | Uint8Array) => folder.put(content);
   const live = ctx.workspace.profile(item.profile_id);
-  const { files, profile_skills } = live.snapshot(put);
+  const { files, profile_skills, skill_files, rejected } = live.snapshot(put);
   const { templates, texts: cited } = captureTemplates(ctx, item);
   const texts = [JSON.stringify([item.spec, item.message, item.annotations]), ...cited, ...Object.values(files).map((hash) => folder.get(hash)?.toString('utf8') ?? '')];
   const library = new Set(live.resources.list().map(resourceKey));
@@ -193,8 +207,8 @@ export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string;
       missing.push(key);
     }
   }
-  const insumos: Insumos = { profile: item.profile_id, files, profile_skills, resources, ...(templates && { templates }) };
-  return { hash: put(JSON.stringify(insumos)), missing };
+  const insumos: Insumos = { profile: item.profile_id, files, profile_skills, skill_files, resources, ...(templates && { templates }) };
+  return { hash: put(JSON.stringify(insumos)), missing, rejected };
 }
 
 /**
@@ -204,10 +218,10 @@ export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string;
 export function renewInstructions(ctx: CaptureContext, item: Item & { insumos: string }): string {
   const folder = insumosFolder(ctx.config, item.id);
   const insumos = readInsumos(folder, item.insumos);
-  const { files, profile_skills } = ctx.workspace.profile(item.profile_id).snapshot((content) => folder.put(content));
+  const { files, profile_skills, skill_files } = ctx.workspace.profile(item.profile_id).snapshot((content) => folder.put(content));
   const instructs = ([file]: [string, string]) => /^(?:agents|skills|manifiesto)\//.test(file);
   const kept = Object.entries(insumos.files).filter((entry) => !instructs(entry));
-  return folder.put(JSON.stringify({ ...insumos, files: Object.fromEntries([...kept, ...Object.entries(files).filter(instructs)]), profile_skills }));
+  return folder.put(JSON.stringify({ ...insumos, files: Object.fromEntries([...kept, ...Object.entries(files).filter(instructs)]), profile_skills, skill_files }));
 }
 
 /** Lo que alcanza para leer una pieza: el workspace y, si la pieza tiene insumos, la carpeta de datos con su almacén. */
@@ -249,6 +263,12 @@ export function citedTemplate(ctx: PiezaContext, item: PiezaRef, cite: TemplateC
   return (hash && blob(hash)?.toString('utf8')) || null;
 }
 
+/** Las skills fijadas sin sus auxiliares, de las que hoy sí tienen. */
+function sinInventario(ctx: PiezaContext, profile: string, fixed: string[]): string[] {
+  const current = ctx.workspace.profile(profile);
+  return fixed.filter((key) => key.startsWith('skills/') && current.skillFiles(key.slice(7)).files.length).map((key) => `${key} (sus auxiliares no se conservaron)`);
+}
+
 /** Lo que falta en el almacén de los insumos de la pieza, nombrado para avisarlo: nunca se sustituye por lo actual. */
 export function ausentes(ctx: PiezaContext, item: PiezaRef): string[] {
   if (!item.insumos) return [];
@@ -256,6 +276,9 @@ export function ausentes(ctx: PiezaContext, item: PiezaRef): string[] {
   const gone = (hash: string) => blob(hash) === null;
   return [
     ...Object.entries(insumos.files).filter(([, hash]) => gone(hash)).map(([file]) => file),
+    ...Object.entries(insumos.skill_files ?? {}).flatMap(([name, files]) =>
+      Object.entries(files).filter(([, entry]) => gone(entry.sha256)).map(([path]) => `skills/${name}/${path}`)),
+    ...(insumos.skill_files ? [] : sinInventario(ctx, item.profile_id, Object.keys(insumos.files))),
     ...Object.entries(insumos.resources).filter(([, entry]) => gone(entry.sha256)).map(([key]) => `recurso:${key}`),
   ];
 }

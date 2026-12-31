@@ -5,10 +5,10 @@
  * recibe ese encargo.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { profileDir } from './domain.ts';
-import { type AgentSkill, filesUnder, SKILLS, type Workspace } from './workspace.ts';
+import { type AgentSkill, type SkillAttachment, SKILLS, type Workspace } from './workspace.ts';
 
 /** Una skill como la ve el agente: `path` es relativa al workspace o, si se copió para el encargo, absoluta. */
 type OfferedSkill = { name: string; description: string; path: string };
@@ -42,30 +42,40 @@ function writeFolder(base: string, skills: Copied[]): string {
   return folder;
 }
 
+export const sameAttachments = (a: SkillAttachment[], b: SkillAttachment[]) =>
+  a.length === b.length && a.every((file, index) => file.path === b[index].path && file.content.equals(b[index].content));
+
+/** La huella de unas skills con todo su conjunto: cambia aunque solo cambie un auxiliar. Sin auxiliares no añade nada. */
+export function skillsIdentity(skills: AgentSkill[]): string {
+  const hash = createHash('sha256');
+  const extended = skills.filter(({ auxiliaries }) => auxiliaries.length);
+  for (const { name, markdown, auxiliaries } of extended) {
+    hash.update(`${name}\0${markdown}\0`);
+    for (const { path, content } of auxiliaries) hash.update(`${path}\0`).update(content).update('\0');
+  }
+  return extended.length ? hash.digest('hex') : '';
+}
+
 /** Deja `skills` a mano de un encargo de `profile`. Sin carpeta de datos (el set de regresión) solo se nombran las del workspace. */
 export function offerSkills(ctx: { workspace: Workspace; config: { dataDir?: string } }, profile: string, skills: AgentSkill[]): { offered: OfferedSkill[]; folder: SkillFolder | null } {
-  const { root } = ctx.workspace;
   const general = ctx.workspace.files(null);
   const current = ctx.workspace.files(profile);
   const copied: Copied[] = [];
   const off: string[] = [];
-  const listed = skills.map((skill) => {
-    const { name, description, markdown, own } = skill;
+  const listed = skills.map(({ name, description, markdown, own, auxiliaries }) => {
     const shared = general.read('skills', name);
-    if (!own && shared === markdown) return { name, description, path: `${SKILLS}/${name}/SKILL.md` };
+    // Las del workspace solo sirven si todo el conjunto, texto y auxiliares, es el de este encargo.
+    const unchanged = (own ? current : general).read('skills', name) === markdown && sameAttachments((own ? current : general).skillFiles(name).files, auxiliaries);
+    if (!own && unchanged) return { name, description, path: `${SKILLS}/${name}/SKILL.md` };
     const dir = `${own ? `${profileDir(profile)}/skills` : SKILLS}/${name}`;
     if (!ctx.config.dataDir) return { name, description, path: `${dir}/SKILL.md` };
     // Con dos skills del mismo nombre, Claude Code se queda con la del workspace: la de este encargo lleva otro.
     const alias = shared === null ? name : `${name}-${own ? 'del-perfil' : 'aprobada'}`;
     if (shared !== null) off.push(name);
-    const files = new Map<string, Buffer | string>([['SKILL.md', alias === name ? markdown : renamed(markdown, alias)]]);
-    // Los insumos de una pieza solo guardan el texto de la skill; sus referencias se copian si sigue siendo la misma.
-    if (current.read('skills', name) === markdown) {
-      for (const file of filesUnder(root, dir)) {
-        const rel = file.slice(dir.length + 1);
-        if (rel !== 'SKILL.md') files.set(rel, readFileSync(join(root, file)));
-      }
-    }
+    // Las rutas que el texto da a su propia carpeta apuntan a la copia, no a lo que hay ahora en el workspace.
+    const text = markdown.replaceAll(`${dir}/`, '');
+    const files = new Map<string, Buffer | string>([['SKILL.md', alias === name ? text : renamed(text, alias)]]);
+    for (const { path, content } of auxiliaries) files.set(path, content);
     copied.push({ name: alias, files });
     return { name: alias, description, path: null };
   });

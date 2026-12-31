@@ -314,6 +314,10 @@ export function ItemModal({
       await api(`/items/${itemId}/${asIs ? 'approve-as-is' : 'approve'}`, 'POST');
     });
 
+  const renew = () => run(async () => {
+    await api(`/items/${itemId}/renew-instructions`, 'POST');
+  });
+
   async function create() {
     setError('');
     try {
@@ -1152,6 +1156,12 @@ export function ItemModal({
             {can?.moves.includes('preproduccion') && (
               <button type="button" onClick={() => save('preproduccion')}>
                 Volver a preproducción
+              </button>
+            )}
+            {can?.renew && !activeJob && (
+              <button type="button" title="La pieza usa las skills e instrucciones de ahora, con la marca con que se aprobó" onClick={renew}>
+                <Icon name="refresh" size={14} />
+                Renovar instrucciones
               </button>
             )}
             {can?.approve && (
