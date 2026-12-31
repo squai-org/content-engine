@@ -29,6 +29,7 @@ import {
   type EditorialNote,
   FIGURES_EVENT,
   UNPINNED_EVENT,
+  UNPINNED_WARNING,
   unpinnedWarning,
   FORMATS,
   formatsFor,
@@ -828,8 +829,8 @@ function resourceServers({ ctx, job, profile }: Run): McpServer[] {
  * `instructions`, las del agente si las de la pieza aprobada no son las de ahora, y `identity`, la huella del conjunto.
  * De una pieza aprobada, una skill General que el agente precarga y cambió (texto o auxiliares) va con su versión fijada.
  */
-function runSkills({ ctx, job, profile }: Run, agent: string, key?: string): { instructions: string | null; folder: SkillFolder | null; identity: string; unpinned: string[] } {
-  if (!profile) return { instructions: null, folder: null, identity: '', unpinned: [] };
+function runSkills({ ctx, job, profile }: Run, agent: string, key?: string): { instructions: string | null; folder: SkillFolder | null; identity: string; unpinned: boolean } {
+  if (!profile) return { instructions: null, folder: null, identity: '', unpinned: false };
   const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
   const pinned = item?.profile_id === profile;
   const [files, current] = [pinned ? owner(ctx, item) : ctx.workspace.profile(profile), ctx.workspace.files(null)];
@@ -849,10 +850,9 @@ function runSkills({ ctx, job, profile }: Run, agent: string, key?: string): { i
   const skills = [...offeredByContext, ...preloaded.filter(({ name }) => !offeredByContext.some((other) => other.name === name))];
   const { offered, folder } = offerSkills(ctx, profile, skills);
   const identity = skillsIdentity(skills);
-  // Las que usa la pieza y se aprobaron sin conservar auxiliares, con los que hay hoy.
-  const unpinned = kept === null || files.pinsSkillFiles() ? [] : [...new Set([...offeredByContext.map(({ name }) => name), ...agentDefinition(kept).skills])]
-    .filter((name) => files.list('skills').includes(name))
-    .map((name) => `${name} (${files.skillFiles(name).files.map(({ path }) => path).join(', ') || 'hoy ninguno'})`);
+  // La pieza usa alguna skill y se aprobó sin conservar auxiliares.
+  const unpinned = kept !== null && !files.pinsSkillFiles()
+    && [...offeredByContext.map(({ name }) => name), ...agentDefinition(kept).skills].some((name) => files.list('skills').includes(name));
   if (kept === null) return { instructions: null, folder, identity, unpinned };
   if (!preloaded.length) return { instructions: kept === current.read('agents', file) ? null : kept, folder, identity, unpinned };
   const texts = preloaded.map(({ name, markdown }) => {
@@ -1544,11 +1544,10 @@ function approvedProposal(ctx: PromptContext, item: Item, spec: Spec): Proposal 
   };
 }
 
-/** Deja a la vista en la pieza qué auxiliares usa que no son los de cuando se aprobó; una vez mientras sean los mismos. */
-function warnUnpinned({ ctx, job }: Run, unpinned: string[]): void {
-  if (!job.item_id || !unpinned.length) return;
-  const detail = `Esta pieza se aprobó sin conservar los archivos auxiliares de sus skills: usa los de ahora, no los de cuando se aprobó, en ${unpinned.join('; ')}. Para fijarlos, renueva las instrucciones de la pieza.`;
-  if (unpinnedWarning(ctx.store.listEvents(job.item_id)) !== detail) ctx.store.addEvent(job.item_id, UNPINNED_EVENT, detail);
+/** Deja a la vista en la pieza que usa auxiliares que no son los de cuando se aprobó; una vez mientras el aviso rija. */
+function warnUnpinned({ ctx, job }: Run, unpinned: boolean): void {
+  if (!job.item_id || !unpinned || unpinnedWarning(ctx.store.listEvents(job.item_id))) return;
+  ctx.store.addEvent(job.item_id, UNPINNED_EVENT, UNPINNED_WARNING);
 }
 
 function warnInsumos(ctx: Context, item: Item): void {

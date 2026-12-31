@@ -9,6 +9,8 @@ import { createStore, type ItemSeed, type Store } from '../src/server/db.ts';
 import {
   carriesMusic,
   type Channel,
+  channelId,
+  type CopyText,
   InputError,
   type SoundSource,
   type Insights,
@@ -360,6 +362,11 @@ export function offeredSkill({ prompt, cwd }: Pick<ExecutorInput, 'prompt' | 'cw
 export function withOpenSkills(input: Pick<ExecutorInput, 'prompt' | 'cwd'>): string {
   const names = [...input.prompt.matchAll(/<skill nombre="([^"]+)">/g)].map((match) => match[1]);
   return [input.prompt, ...names.map((name) => offeredSkill(input, name))].join('\n\n');
+}
+
+/** El texto de un canal como lo manda quien ve lo que hay ahora. */
+export function seeing({ store }: Pick<Context, 'store'>, item: string, channel: string, text: Partial<CopyText>) {
+  return { ...text, revision: store.listPublications(item).find((entry) => channelId(entry) === channel)?.revision ?? 0 };
 }
 
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {

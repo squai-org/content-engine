@@ -572,11 +572,13 @@ export function currentFigures(events: ItemEvent[]): string | null {
 /** La pieza usa auxiliares de skills que no son los de cuando se aprobó, porque entonces no se conservaban. */
 export const UNPINNED_EVENT = 'auxiliares';
 export const RENEWED_EVENT = 'renovacion';
+export const UNPINNED_WARNING = 'Si la cambias, se usarán las referencias de hoy.';
 
 /** El aviso de auxiliares sin fijar que todavía rige, o null. Aprobar otra vez o renovar las instrucciones lo cierra. `events` va del más nuevo al más viejo. */
 export function unpinnedWarning(events: ItemEvent[]): string | null {
   const last = events.find(({ kind }) => kind === UNPINNED_EVENT || kind === RENEWED_EVENT || kind === 'aprobacion');
-  return last?.kind === UNPINNED_EVENT ? last.detail : null;
+  // Los avisos guardados antes traen un texto largo: se dice siempre la línea de ahora.
+  return last?.kind === UNPINNED_EVENT ? UNPINNED_WARNING : null;
 }
 
 /** Los eventos de la preproducción: llegar a ella, aprobarla y pasar de etapa. */
@@ -1280,6 +1282,8 @@ export type Publication = {
   assets: string[] | null;
   /** Cuál de las versiones guardadas del texto es `copy`; null si el canal todavía no tiene texto. */
   copy_version: number | null;
+  /** Cambia con cada cambio del texto en uso o de su aprobación, también si sigue en la misma versión. Quien escribe dice cuál veía. */
+  revision: number;
   /** Con qué formato sale por aquí un archivo terminado, si no es el de la pieza. */
   format: Format | null;
   /** Lo que sale por aquí cambió, o se sumó, después de aprobarse la pieza: no sale hasta que se apruebe otra vez. */
@@ -2381,10 +2385,11 @@ export type Assignment = {
   /** Los materiales del catálogo. En montaje, ids de adjuntos del hilo o la propuesta confirmada. */
   refs: string[];
   /**
-   * El texto que corrige, si corrige uno: la pieza, la versión de la que parte y cuál estaba en uso al pedirlo. Con
+   * El texto que corrige, si corrige uno: la pieza, la versión de la que parte y cuál estaba en uso al pedirlo, con su
+   * revisión; lo que se encargó antes de guardarla no la trae. Con
    * `fields`, los textos que escribe por primera vez para ese canal; entonces no parte de ninguna versión.
    */
-  target: (CopyRef & { item_id: string; working: number | null; fields?: TextField[] }) | null;
+  target: (CopyRef & { item_id: string; working: number | null; revision?: number; fields?: TextField[] }) | null;
   status: 'pendiente' | 'aclaracion' | 'hecho' | 'fallido' | 'cancelado';
   job_id: string;
   /** Lo que el especialista necesita saber para seguir. */

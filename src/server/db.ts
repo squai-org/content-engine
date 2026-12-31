@@ -48,11 +48,13 @@ import { createSessions, SESSIONS_SCHEMA } from './session-store.ts';
 import { CONNECTIONS_SCHEMA, createConnections } from './connections-store.ts';
 import { createRoutines, ROUTINES_SCHEMA } from './routines-store.ts';
 import { COORDINATION_SCHEMA, createCoordination } from './coordination-store.ts';
+import { COPY_CHANGES_SCHEMA, createCopyChanges, watchCopies } from './copy-changes.ts';
 import { COPY_SCHEMA, createCopies, firstCopies } from './copy-store.ts';
 import { createEvidence, EVIDENCE_SCHEMA } from './evidence-store.ts';
 import { createMemory, MEMORY_SCHEMA } from './memory-store.ts';
 import { readSpec } from './preproduccion.ts';
 import { type Lane, laneActions } from './queue.ts';
+import { transaction } from './transaction.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
 
@@ -621,6 +623,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(CONNECTIONS_SCHEMA);
   db.exec(COPY_SCHEMA);
   db.exec(EVIDENCE_SCHEMA);
+  db.exec(COPY_CHANGES_SCHEMA);
   addColumn(db, 'copy_versions', 'figures', 'TEXT');
   db.exec(MEMORY_SCHEMA);
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
@@ -709,6 +712,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'publications', 'format', 'TEXT');
   addColumn(db, 'publications', 'external_id', 'TEXT');
   addColumn(db, 'publications', 'submission', 'TEXT');
+  addColumn(db, 'publications', 'revision', 'INTEGER NOT NULL DEFAULT 0');
+  watchCopies(db);
   addColumn(db, 'items', 'final_file', 'TEXT');
   addColumn(db, 'conversations', 'session_state', 'TEXT');
   addColumn(db, 'assignments', 'target', 'TEXT');
@@ -1677,6 +1682,10 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     copies: createCopies(db, now),
     /** Lo que consta de los archivos de cada pieza, por la huella de sus bytes. */
     evidence: createEvidence(db, now),
+    /** Qué textos y aprobaciones cambiaron en las piezas de cada perfil, para las ventanas abiertas. */
+    copyChanges: createCopyChanges(db),
+    /** Lo que `run` escribe queda todo o nada. No puede esperar nada. */
+    atomic: <T>(run: () => T): T => transaction(db, run),
     /** Los hechos, lo quitado y los órdenes de la memoria de cada perfil. */
     memory: createMemory(db, now),
 

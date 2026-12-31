@@ -6,7 +6,7 @@ import { createApp } from '../src/server/app.ts';
 import type { Item, ItemView, Publication } from '../src/server/domain.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { login, reach, reelProposal, setup } from './support.ts';
+import { login, reach, reelProposal, setup, seeing } from './support.ts';
 
 const ANA = { accountId: '2', username: 'ana.funda', avatar: '', token: 'tok-ana', expiresAt: null };
 const DAY = 86400000;
@@ -135,7 +135,7 @@ test('cambiar solo el copy conserva el archivo aprobado de cada destino', async 
   const approved = item.assets;
   assert.ok(approved.length);
   const call = await api(ctx);
-  const edited = await call(`/items/${item.id}/publications/ana/linkedin`, 'PATCH', { copy: 'Copy nuevo de Ana' });
+  const edited = await call(`/items/${item.id}/publications/ana/linkedin`, 'PATCH', seeing(ctx, item.id, 'ana/linkedin', { copy: 'Copy nuevo de Ana' }));
   assert.equal(edited.status, 200);
   assert.deepEqual((edited.body as ItemView).publications?.map((publication) => publication.assets), [approved, approved, approved]);
   // El texto nuevo no sale hasta que la persona lo confirma: aprobarlo no cambia el archivo.

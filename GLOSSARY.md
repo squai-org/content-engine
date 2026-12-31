@@ -345,6 +345,10 @@ _Avoid_: nota, comentario, feedback
 El copy y el primer comentario de una pieza en un canal, tal como quedaron en un momento. Se numeran por canal desde 1 y se guardan todas; una sola está en uso. Cada una recuerda de cuál partió, quién la escribió y qué se pidió. Una corrección, otra dirección creativa o lo que escribe la persona sobre un texto del agente o aprobado abre una versión nueva en ese canal y no toca los demás. Volver a una anterior la pone en uso sin borrar las otras. Cambiar un texto aprobado retira la aprobación de ese canal: no sale hasta aprobarlo otra vez y, si ningún otro canal aprobado queda por salir, la pieza vuelve a revisión. Lo que ya se publicó conserva el texto con que salió.
 _Avoid_: borrador, variante, iteración (esa es la versión de la pieza entera)
 
+**Revisión de escritura**:
+El número que identifica cómo está el texto de un canal en un momento: cambia con cada cambio del copy, del primer comentario, de la versión en uso o de la aprobación, también mientras la persona sigue escribiendo la misma **versión de un texto**. Quien escribe dice cuál veía; si ya es otra, no se guarda. No se muestra.
+_Avoid_: versión, número de versión
+
 **Visor**:
 El detalle de una pieza, en el lugar del chat, o a pantalla completa en el teléfono. Es el único: se abre igual desde el chat, **Producción**, el calendario o un enlace, y al cerrarlo se vuelve a donde se estaba. Ahí está todo lo de la pieza, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Las láminas se pasan de una en una, y el cambio que se pide desde ahí cita la que se mira. En una story muestra la imagen o el video y no su copy, que no se publica. Se abre desde un texto, desde una lámina citada, desde la **tarjeta de una publicación** o desde la de una pieza producida o ajustada en el hilo. Si el hilo propone publicarla, muestra primero todo lo que va a salir, con la fecha, y ahí se confirma. Ver [ADR 0036](docs/adr/0036-la-pieza-entera-en-el-centro.md).
 _Avoid_: modal, vista previa
