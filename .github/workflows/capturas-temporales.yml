@@ -18,8 +18,6 @@ jobs:
       - run: npx playwright-core install --with-deps --only-shell chromium
       - run: CE_CAPTURAS="$RUNNER_TEMP/capturas" node --test tests/galeria-navegador.test.ts tests/biblioteca-consulta-navegador.test.ts tests/marca-por-chat-navegador.test.ts
         continue-on-error: true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: capturas
-          path: ${{ runner.temp }}/capturas
-          retention-days: 1
+      - run: |
+          pip install -q pillow
+          python3 .github/hojas.py "$RUNNER_TEMP/capturas"
