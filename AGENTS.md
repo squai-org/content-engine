@@ -6,6 +6,10 @@ La app conecta a la IA con la publicación y la orquestación de piezas. Todo lo
 - Nunca en código: instrucciones de cómo producir una pieza, criterios creativos o de revisión, márgenes, tono ni valores de respaldo de ellos. La descripción de una herramienta, un error o un reintento dice qué dato se entrega o falta, no cómo producir la pieza ni con qué criterio.
 - Si la IA produce algo mal, se corrige primero el documento. Se toca el código solo si faltó un dato o una herramienta.
 - Antes de abrir un PR, revisar en el diff cada texto que recibe la IA.
+- Si solo cambia cómo produce la IA, se edita el documento desde la app, sin PR.
+- Antes de escribir una actualización del workspace para llevar ese cambio a otros espacios, preguntar.
+- Del código, a la IA solo le llegan datos, formato de respuesta y límites técnicos o de seguridad. Cómo interpretarlos va en la skill o en el documento del agente.
+- Cada PR, o cada hotfix, lista los textos nuevos que recibe la IA y por qué no van en un documento.
 
 ## Agent skills
 
