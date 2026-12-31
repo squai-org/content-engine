@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { api, ApiError, DEFAULT_TIME, localClock, type Output, readSchedule, spokenDate, toZonedInput } from '../api.ts';
+import { api, ApiError, DEFAULT_TIME, localClock, type Output, readSchedule, toZonedInput } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { CampoFecha } from './CampoFecha.tsx';
 import { Dialogo } from './Dialogo.tsx';
-import { Salida } from './Salida.tsx';
-import { Selector } from './Selector.tsx';
+import { Mensaje } from './Mensaje.tsx';
+import { Eleccion, Selector } from './Selector.tsx';
 import { SelectorHora } from './SelectorHora.tsx';
+import { destinationName, VistaPorRed } from './VistaPorRed.tsx';
+import './Programar.css';
 
 type Props = {
   item: string;
@@ -22,7 +24,33 @@ const WHEN = [
   { value: 'ahora', label: 'Ahora' },
 ];
 
-/** Aprobar lo que sale de una pieza y decidir cuándo: se ve todo antes y nada cambia hasta confirmar. */
+/** La hora elegida como la dice el título: «lunes 4 de enero a las 9:00». El año, solo si la fecha está lejos. */
+function said(iso: string, timeZone: string): string {
+  const at = new Date(iso);
+  const far = at.getTime() - Date.now() > 300 * 86_400_000;
+  const day = new Intl.DateTimeFormat('es', { timeZone, weekday: 'long', day: 'numeric', month: 'long', ...(far && { year: 'numeric' }) }).format(at);
+  const time = new Intl.DateTimeFormat('es', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).format(at);
+  return `${day.replace(',', '')} ${time.startsWith('1:') ? 'a la' : 'a las'} ${time}`;
+}
+
+/** Lo que conviene resolver antes de confirmar, de cualquiera de las redes, aunque se esté viendo otra. */
+function warnings({ destinations }: Output): string[] {
+  return destinations.flatMap((destination) => {
+    const name = destinationName(destination, destinations);
+    const checks = destination.review?.checks ?? [];
+    return [
+      ...(destination.connected ? [] : [`${name}: cuenta sin conectar. Sale cuando la conectes.`]),
+      // Una cifra sin comprobar solo pide algo si hay números que mirar.
+      ...checks
+        .filter(({ aspect, status, action }) => aspect === 'cifras' && status !== 'superada' && action)
+        .map(({ status, evidence }) =>
+          status === 'aviso' ? `${name}: ${evidence}` : evidence ? `${name}: nadie declaró de dónde salen ${evidence}.` : `${name}: no se pudieron comprobar las cifras.`),
+      ...(checks.some(({ aspect, status }) => aspect === 'tono' && status === 'aviso') ? [`${name}: hay observaciones de tono en la ficha de la pieza.`] : []),
+    ];
+  });
+}
+
+/** Aprobar lo que sale de una pieza y decidir cuándo: se ve como saldrá y nada cambia hasta confirmar. */
 export function Programar({ item, scheduled, now: sooner, onClose, onScheduled }: Props) {
   const [output, setOutput] = useState<Output | null>(null);
   const [when, setWhen] = useState(sooner ? 'ahora' : 'fecha');
@@ -58,47 +86,46 @@ export function Programar({ item, scheduled, now: sooner, onClose, onScheduled }
     }
   }
 
+  const title = !output ? 'Programar publicación' : now ? 'Se publica al confirmar' : next.at ? `Se publica el ${said(next.at, timezone)}` : 'Elige cuándo se publica';
+
   return (
-    <Dialogo title={scheduled ? 'Cambiar horario' : 'Aprobar y programar'} onClose={onClose}>
+    <Dialogo title={title} label={scheduled ? 'Cambiar horario' : 'Aprobar y programar'} wide onClose={onClose}>
       {/* Solo el botón confirma: Enter en la fecha la aplica, y la persona ve cómo queda antes de decidir. */}
       <form onSubmit={(event) => event.preventDefault()}>
         {output ? (
           <>
-            <p className="cuerpo">{output.title}</p>
-            <Salida output={output} />
-            <div>
-              <Selector label="Cuándo sale" value={when} options={WHEN} onChange={setWhen} />
+            <VistaPorRed output={output} />
+            <div className="sq-programar-cuando">
+              <Eleccion label="Cuándo sale">
+                <Selector label="Cuándo sale" value={when} options={WHEN} onChange={setWhen} />
+              </Eleccion>
+              {!now && (
+                <>
+                  <CampoFecha
+                    label="Fecha"
+                    value={day || null}
+                    today={localClock(new Date(), timezone).date}
+                    onChange={(value) => setPicked([value ?? '', value ? time || DEFAULT_TIME : ''])}
+                    // Con algo inválido escrito no se confirma la fecha de antes.
+                    onInvalid={() => setPicked(['', ''])}
+                  />
+                  <SelectorHora
+                    label="Hora"
+                    value={time || null}
+                    onChange={(value) => setPicked([day, value ?? ''])}
+                    onInvalid={() => setPicked([day, ''])}
+                    warning={next.warning}
+                    error={next.error}
+                  />
+                </>
+              )}
             </div>
-            {!now && (
-              <>
-                <CampoFecha
-                  label="Fecha"
-                  value={day || null}
-                  today={localClock(new Date(), timezone).date}
-                  onChange={(value) => setPicked([value ?? '', value ? time || DEFAULT_TIME : ''])}
-                  // Con algo inválido escrito no se confirma la fecha de antes.
-                  onInvalid={() => setPicked(['', ''])}
-                />
-                <SelectorHora
-                  label="Hora"
-                  zone={timezone}
-                  value={time || null}
-                  onChange={(value) => setPicked([day, value ?? ''])}
-                  onInvalid={() => setPicked([day, ''])}
-                  warning={next.warning}
-                  error={next.error}
-                />
-              </>
-            )}
-            {output.blocked ? (
-              <p className="sq-dialogo-error cuerpo" role="alert">
-                {output.blocked}
-              </p>
-            ) : (
-              <p className="cuerpo" role="status">
-                {now ? 'Se publicará al confirmar.' : next.at ? `Saldrá el ${spokenDate(next.at, timezone)}.` : 'Elige la fecha y la hora.'}
-              </p>
-            )}
+            {warnings(output).map((warning) => (
+              <Mensaje key={warning} tone="advertencia">
+                {warning}
+              </Mensaje>
+            ))}
+            {output.blocked && <Mensaje tone="error">{output.blocked}</Mensaje>}
           </>
         ) : (
           !error && (
@@ -107,11 +134,7 @@ export function Programar({ item, scheduled, now: sooner, onClose, onScheduled }
             </p>
           )
         )}
-        {error && (
-          <p className="sq-dialogo-error cuerpo" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <Mensaje tone="error">{error}</Mensaje>}
         <div className="sq-dialogo-acciones">
           <Boton tone="texto" onClick={onClose}>
             Cancelar

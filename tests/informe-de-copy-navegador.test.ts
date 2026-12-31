@@ -45,10 +45,11 @@ test('El visor separa lo comprobado de lo que nadie comprobó, y un copy que no 
   await step('en oscuro también se lee', 'oscuro', appTheme(page));
   await capture(page, '294-02-visor-oscuro');
 
-  // La misma revisión está en lo que se confirma.
+  // Al confirmar se avisa en una línea de lo que falta por comprobar; el informe entero se queda en el visor.
   await page.getByRole('button', { name: 'Programar…' }).click();
-  const dialog = page.getByRole('dialog').filter({ hasText: 'Aprobar y programar' });
-  await step('al programar se ve el mismo informe', 4, async () => (await checks(dialog.getByRole('region', { name: 'Comprobaciones' }))).length);
+  const dialog = page.getByRole('dialog', { name: 'Aprobar y programar' });
+  await dialog.getByText('LinkedIn: nadie declaró de dónde salen «35».').waitFor();
+  assert.equal(await dialog.getByRole('region', { name: 'Comprobaciones' }).count(), 0);
   await page.keyboard.press('Escape');
 
   // Al cambiar el texto, el informe es el del texto nuevo; si no cabe, lo dice y no se confirma.
