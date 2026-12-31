@@ -4,7 +4,7 @@
  */
 import { ask, helped, log, type Run } from './agents.ts';
 import type { Declared } from './copy-store.ts';
-import { CRITIC, type Draft, draft, draftOf, type Judgement, keep, type Piece, type ReviewedText, toneChecks, unjudged } from './copy-review.ts';
+import { CRITIC, type Draft, draft, draftOf, type Judgement, keep, type Piece, type ReviewedText, reviewsCopy, toneChecks, unjudged } from './copy-review.ts';
 import { NETWORK_LABEL } from './domain.ts';
 import { isSent } from './lifecycle.ts';
 import { body } from './workspace.ts';
@@ -66,6 +66,7 @@ async function judge(run: Run, text: ReviewedText, { reading, documents, criteri
 
 /** El juicio de un texto que todavía no se guarda, o null si no se puede pedir. */
 export async function judgeText(run: Run, piece: Piece, text: ReviewedText, declared: Declared): Promise<Judgement | null> {
+  if (!reviewsCopy(run.ctx)) return null;
   const pending = draft(run.ctx, piece, text, declared);
   return pending.pending ? judge(run, text, pending) : null;
 }
@@ -77,7 +78,7 @@ export async function judgeText(run: Run, piece: Piece, text: ReviewedText, decl
 export async function reviewCopies(run: Run): Promise<void> {
   const { ctx, job } = run;
   const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
-  if (!item || item.iteration === 0 || item.status === 'preproduccion') return;
+  if (!item || item.iteration === 0 || item.status === 'preproduccion' || !reviewsCopy(ctx)) return;
   for (const publication of ctx.store.listPublications(item.id).filter((entry) => !isSent(entry))) {
     const pending = draftOf(ctx, item, publication);
     const judgement = pending.pending ? await judge(run, publication, pending) : null;
