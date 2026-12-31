@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import * as automations from '../src/server/automations.ts';
+import * as channels from '../src/server/channels.ts';
 import { createStore } from '../src/server/db.ts';
-import type { InsightsView, MediaInsight, Planning } from '../src/server/domain.ts';
+import type { Channel, MediaInsight, Planning } from '../src/server/domain.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { login, proposal, setup } from './support.ts';
 
@@ -104,8 +105,7 @@ test('el rendimiento usa la ventana, el ranking y la muestra configurados en el 
   assert.doesNotMatch(prompt, /· vieja/);
   assert.match(prompt, /Títulos recientes:\n(reciente|otra|vieja)\n\n/);
 
-  const app = await call('/insights?refresh=1&profile=squai');
-  const { performance } = app.body as InsightsView;
+  const performance = channels.performance(ctx, ctx.store.getChannel('squai', 'instagram') as Channel, instagram.stats);
   assert.equal(performance.days, 7);
   assert.equal(performance.pieces, 2);
   assert.equal(performance.best.length, 1);

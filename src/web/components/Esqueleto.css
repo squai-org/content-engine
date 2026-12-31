@@ -129,12 +129,6 @@
   border-radius: var(--radio-16);
 }
 
-/* El tamaño de una pieza en la agenda. */
-.sq-esqueleto-chip > i {
-  height: 40px;
-  border-radius: 11px;
-}
-
 @keyframes sq-esqueleto-brilla {
   to {
     translate: 100%;

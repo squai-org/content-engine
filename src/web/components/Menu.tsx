@@ -30,6 +30,7 @@ export type MenuProps = {
   onView: (view: View) => void;
   onThread: (profile: string, thread?: string) => void;
   onSettings: () => void;
+  onAnalytics: () => void;
 };
 
 /** Los chats, en una carpeta por perfil. */
@@ -64,7 +65,7 @@ function Carpetas({ place, profiles, profilesError, pulse, onThread }: Pick<Menu
 
 /** El menú de la izquierda (`NavAdaptable` del kit). Con `rail`, solo sus íconos. */
 export function Menu({ rail, onRail, ...props }: MenuProps & { rail: boolean; /** Lo recoge o lo muestra; en una ventana mediana lo abre encima. */ onRail: () => void }) {
-  const { place, profile, waiting, onView, onSettings } = props;
+  const { place, profile, waiting, onView, onSettings, onAnalytics } = props;
   return (
     <nav className={`sq-menu${rail ? ' sq-menu-rail' : ''}`} aria-label="Menú">
       <div className="sq-menu-marca">
@@ -81,14 +82,14 @@ export function Menu({ rail, onRail, ...props }: MenuProps & { rail: boolean; /*
       {rail ? <div className="sq-menu-carpetas" /> : <Carpetas {...props} />}
       <div className="sq-menu-pie">
         <BotonIcono icon="ajustes" label="Ajustes" aria-haspopup="dialog" onClick={onSettings} />
-        <BotonIcono icon="barras" label="Analítica" aria-current={place.view === 'analitica' ? 'page' : undefined} onClick={() => onView('analitica')} />
+        <BotonIcono icon="barras" label="Analítica" aria-haspopup="dialog" onClick={onAnalytics} />
       </div>
     </nav>
   );
 }
 
 /** El menú encima de lo demás, donde no cabe al lado: perfiles, chats y el pie. Elegir algo lo cierra. */
-export function Cajon({ onClose, onView, onThread, onSettings, ...props }: MenuProps & { onClose: () => void }) {
+export function Cajon({ onClose, onView, onThread, onSettings, onAnalytics, ...props }: MenuProps & { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const node = dialog.current;
@@ -111,7 +112,7 @@ export function Cajon({ onClose, onView, onThread, onSettings, ...props }: MenuP
       // Tocar fuera lo cierra: el velo es parte del diálogo.
       onClick={(event) => event.target === dialog.current && onClose()}
     >
-      <Menu {...props} rail={false} onRail={onClose} onView={then(onView)} onThread={then(onThread)} onSettings={then(onSettings)} />
+      <Menu {...props} rail={false} onRail={onClose} onView={then(onView)} onThread={then(onThread)} onSettings={then(onSettings)} onAnalytics={then(onAnalytics)} />
     </dialog>
   );
 }

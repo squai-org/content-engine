@@ -1,6 +1,7 @@
 import { type Dispatch, type KeyboardEvent, type SetStateAction, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Guardado } from '../guardado.ts';
 import './Campo.css';
+import { Etiqueta, helpId } from './Etiqueta.tsx';
 
 type Props = {
   label: string;
@@ -16,6 +17,7 @@ type Props = {
   /** Lo más que admite la red: se cuenta a la vista. */
   max?: number;
   placeholder?: string;
+  /** Sale en la etiqueta, no debajo. */
   help?: string;
   numeric?: boolean;
   disabled?: boolean;
@@ -97,7 +99,7 @@ export function Campo({ label, value, onSave, guardado, borrador, kind = 'linea'
     placeholder,
     readOnly: disabled,
     'aria-invalid': !!problem || undefined,
-    'aria-describedby': `${id}-pie`,
+    'aria-describedby': [helpId(id, help), `${id}-pie`].filter(Boolean).join(' '),
     onChange: ({ target }: { target: HTMLInputElement | HTMLTextAreaElement }) => {
       setText(target.value);
       setState('');
@@ -116,9 +118,7 @@ export function Campo({ label, value, onSave, guardado, borrador, kind = 'linea'
   const over = max !== undefined && shown.length > max;
   return (
     <div className={`sq-campo${problem ? ' sq-campo-error' : ''}`}>
-      <label htmlFor={id} className={quiet ? 'sq-chat-oculto' : 'etiqueta'}>
-        {label}
-      </label>
+      <Etiqueta field={id} label={label} help={help} className={quiet ? 'sq-chat-oculto' : 'etiqueta'} />
       {kind === 'linea' ? (
         <input type="text" inputMode={numeric ? 'decimal' : undefined} className="sq-campo-caja" {...props} />
       ) : kind === 'corto' ? (
@@ -153,7 +153,7 @@ export function Campo({ label, value, onSave, guardado, borrador, kind = 'linea'
         </div>
       )}
       <div id={`${id}-pie`} className="sq-campo-pie nota">
-        <span role={problem ? 'alert' : undefined}>{problem || help}</span>
+        <span role={problem ? 'alert' : undefined}>{problem}</span>
         <span role="status">{state === 'guardando' ? 'Guardando' : state === 'guardado' ? 'Guardado' : ''}</span>
         {max !== undefined && (
           <span className={over ? 'sq-campo-pasado' : undefined}>

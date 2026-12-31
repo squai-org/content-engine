@@ -5,8 +5,9 @@
  * archivo siga sirviendo y que nadie gane permisos con él.
  */
 import { createHash } from 'node:crypto';
+import { brandSubject, type Changed, changeCard } from './change-card.ts';
 import type { Context } from './context.ts';
-import { BRAND_SOURCES, type BrandSource, diffLines, FORMATS, InputError, isBrandFile, localClock } from './domain.ts';
+import { BRAND_SOURCES, type BrandSource, diffLines, type FilesChange, FORMATS, InputError, isBrandFile, localClock } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { saveByPerson } from './memory.ts';
 import { contentProblem, isNoteName, MAX_NOTES } from './memory-notes.ts';
@@ -205,23 +206,17 @@ function componentText(ctx: Context, profile: string, change: Change): string[] 
   return [`Origen: ${origin}.`, `Versión: ${version}.`, ...general, ...(about ? [`Descripción: ${about}`] : [])];
 }
 
-/** Cuánto de un fragmento se lee en la tarjeta sin abrirlo. */
-const SHORT_CHARS = 160;
-
-/** La primera línea de un fragmento, con puntos suspensivos si sigue. */
-export function shortened(fragment: string): string {
-  const [line] = fragment.trim().split('\n');
-  const start = line.length > SHORT_CHARS ? line.slice(0, SHORT_CHARS).replace(/\s+\S*$/, '') : line;
-  return start === fragment.trim() ? start : `${start}…`;
+/** A qué versión vuelve un archivo y de cuándo es. */
+function backText(ctx: Context, profile: string, { kind, name, own }: File, id: number): string {
+  const at = filesOf(ctx, profile, own ? { kind, name, own } : undefined).versions(kind, name).find((version) => version.id === id)?.at;
+  const clock = at && localClock(new Date(at), ctx.config.timezone);
+  return `Vuelve a la versión ${id}${clock ? `, del ${clock.date} ${clock.time}` : ''}`;
 }
 
-/** El cambio como lo lee la persona: los recursos citados, por su nombre. Con `short`, cada fragmento se queda en su primera línea. */
-function changesText(ctx: Context, { profile, scope }: Payload, changes: Change[], short = false): string {
-  const { resources, versions } = filesOf(ctx, profile);
-  const named = (value: string) => {
-    const whole = withResourceNames(value, resources);
-    return short ? shortened(whole) : whole;
-  };
+/** El cambio completo, como queda anotado en la propuesta: los recursos citados, por su nombre. */
+function changesText(ctx: Context, { profile, scope }: Payload, changes: Change[]): string {
+  const { resources } = filesOf(ctx, profile);
+  const named = (value: string) => withResourceNames(value, resources);
   const pair = (before: string, after: string, section = '') =>
     before ? [`Antes: ${named(before)}`, after ? `Después: ${named(after)}` : 'Se quita.'] : after ? [`Se añade${section && ` en «${section}»`}: ${named(after)}`] : [];
   const lines = changes.flatMap((change) => {
@@ -235,9 +230,7 @@ function changesText(ctx: Context, { profile, scope }: Payload, changes: Change[
     if (borrar && kind !== 'memoria') return [title, 'Deja de usarse. Se conserva en el historial y se puede recuperar.'];
     if (borrar) return [title, ...pair(before ?? '', '')];
     if (!restaurar) return [title, ...edits.flatMap(({ anterior, instruccion, seccion }) => pair(anterior, instruccion, seccion))];
-    const at = versions(kind, name).find(({ id }) => id === restaurar)?.at;
-    const clock = at && localClock(new Date(at), ctx.config.timezone);
-    const back = `Vuelve a la versión ${restaurar}${clock ? `, del ${clock.date} ${clock.time}` : ''}.`;
+    const back = `${backText(ctx, profile, change, restaurar)}.`;
     // De una plantilla se ve cómo queda, no su código.
     if (isTemplate(change)) return [back, `Contexto: ${sheetOf(templateId(name), after).context || 'sin escribir'}`];
     const differences = fragments(before ?? '', after).flatMap(([removed, added]) => pair(removed, added));
@@ -247,11 +240,14 @@ function changesText(ctx: Context, { profile, scope }: Payload, changes: Change[
 }
 
 /** El modelo y los topes de un agente no son de una pieza: valen también para las que están en marcha (`pieceInstructions`). */
+function liveSettings(changes: Change[]): boolean {
+  const settings = (content: string) => JSON.stringify(agentSettings(content).settings);
+  return changes.some(({ kind, before, after }) => kind === 'agents' && settings(before ?? '') !== settings(after));
+}
+
 function keptText(changes: Change[]): string {
   const kept = 'Las piezas en curso y las aprobadas conservan lo que tenían';
-  const settings = (content: string) => JSON.stringify(agentSettings(content).settings);
-  const live = changes.some(({ kind, before, after }) => kind === 'agents' && settings(before ?? '') !== settings(after));
-  return live ? `${kept}, salvo el agente: su modelo, su esfuerzo y sus topes rigen también para ellas.` : `${kept}.`;
+  return liveSettings(changes) ? `${kept}, salvo el agente: su modelo, su esfuerzo y sus topes rigen también para ellas.` : `${kept}.`;
 }
 
 const generalOf = (ctx: Context, profile: string, files: File[]) => files.filter((file) => filesOf(ctx, profile, file).scope(file.kind, file.name) === 'general');
@@ -264,6 +260,54 @@ function reach(name: string, changes: Change[], general: File[]): string[] {
   if (!general.length) return [`Solo afecta a ${name}. Se aplicará a sus nuevas piezas y encargos.`, keptText(changes)];
   const which = general.length < changes.length ? `: ${listed(general)}` : '';
   return [`Afecta a todos los perfiles, no solo a ${name}${which}. Se aplicará desde el siguiente encargo de cada uno.`, keptText(changes)];
+}
+
+/** Los archivos que cambian, como los cuenta la tarjeta. */
+function changedFiles(ctx: Context, profile: string, changes: Change[]): Changed[] {
+  const { resources } = filesOf(ctx, profile);
+  const named = (value: string) => withResourceNames(value, resources);
+  return changes.map((change) => {
+    const { kind, name, before, after, edits: [{ restaurar, borrar }] } = change;
+    const file = { kind, name, title: titleOf(change), ...(restaurar && { back: backText(ctx, profile, change, restaurar) }) };
+    const fate = borrar ? (kind === 'memoria' ? 'borrado' : 'retirado') : before === null ? 'nuevo' : 'cambia';
+    if (isComponent(change)) return { ...file, fate, about: aboutComponent(after), facts: componentText(ctx, profile, change), fragments: [] };
+    if (fate === 'retirado') return { ...file, fate, fragments: [] };
+    // De una plantilla que se restaura se ve cómo queda, no su código.
+    if (restaurar && isTemplate(change)) return { ...file, fate, about: sheetOf(templateId(name), after).context, fragments: [] };
+    return { ...file, fate, fragments: fragments(before ?? '', after).map(([old, next]): [string, string] => [named(old), named(next)]) };
+  });
+}
+
+/** A quién alcanza el cambio, en corto. El título ya dice de qué perfil es. */
+function reachNote(ctx: Context, changes: Change[], general: File[]): string {
+  if (ofMemory(changes)) return 'Rige desde el siguiente encargo, también en las piezas en curso.';
+  const which = general.length && general.length < changes.length ? `${listed(general)}: afecta a todos los perfiles.` : general.length ? 'Afecta a todos los perfiles.' : '';
+  const uncovered = changes.filter((change) => isComponent(change) && change.edits[0].borrar && ctx.workspace.files(null).read(change.kind, change.name) !== null);
+  return [
+    ...(which ? [which] : []),
+    ...(uncovered.length ? ['Volverá a regir el General del mismo nombre.'] : []),
+    liveSettings(changes) ? 'Los ajustes del agente rigen también en las piezas en curso.' : 'Las piezas en curso no cambian.',
+  ].join(' ');
+}
+
+/** Lo que cambió una propuesta ya decidida que se guardó sin `change`: se arma con lo que se le pidió. */
+export function settledChange(ctx: Context, profile: string, payload: unknown): FilesChange | undefined {
+  const { scope, edits } = payload as Partial<Payload>;
+  if (!Array.isArray(edits) || !edits.length) return undefined;
+  const { resources } = filesOf(ctx, profile);
+  const files = distinct(edits).map((file): Changed => {
+    const { kind, name } = file;
+    const own = edits.filter((edit) => fileKey(edit) === fileKey(file));
+    const [{ restaurar, borrar }] = own;
+    const pairs = own.flatMap(({ anterior, instruccion }) => (anterior || instruccion ? fragments(anterior, instruccion) : []));
+    return {
+      kind, name, title: titleOf(file), ...(restaurar && { back: backText(ctx, profile, file, restaurar) }),
+      ...(isComponent(file) && { about: '' }),
+      fate: borrar ? (kind === 'memoria' ? 'borrado' : 'retirado') : 'cambia',
+      fragments: isComponent(file) ? [] : pairs.map(([old, next]) => [withResourceNames(old, resources), withResourceNames(next, resources)]),
+    };
+  });
+  return changeCard(files, [], scope ? [`Alcance: ${scope}`] : []);
 }
 
 /** El índice del research nombra los que hay: se rehace si cambió alguno. */
@@ -306,16 +350,17 @@ export const changeFiles: ActionKind<Payload> = {
         content: borrar ? before ?? '' : after,
       };
     });
-    const detail = (short = false) =>
-      [...reach(name, changes, general), ...(conflict ? [`Choca con la guía: ${conflict}`] : []), changesText(ctx, payload, changes, short)].join('\n');
+    const clash = conflict ? [`Choca con la guía: ${conflict}`] : [];
+    const whole = reach(name, changes, general);
+    const change = changeCard(changedFiles(ctx, profile, changes), [...clash, reachNote(ctx, changes, general)], [...clash, ...whole, ...(payload.scope ? [`Alcance: ${payload.scope}`] : [])]);
     return {
       payload,
       target: files.map(fileKey).sort().join(','),
       summary: {
-        title: `${retired ? 'Retirar' : erased ? 'Borrar' : only ? 'Restaurar' : 'Cambiar'} ${what} ${general.length ? 'para todos los perfiles' : `de ${name}`}`,
-        detail: detail(),
-        short: detail(true),
+        title: `${retired ? 'Retirar' : erased ? 'Borrar' : only ? 'Restaurar' : 'Cambiar'} ${brandSubject(change) ?? what} ${general.length ? 'para todos los perfiles' : `de ${name}`}`,
+        detail: [...whole, ...clash, changesText(ctx, payload, changes)].join('\n'),
         confirm: retired ? 'Retirar' : erased ? 'Borrar' : only ? 'Restaurar' : general.length ? 'Cambiar para todos' : 'Cambiar',
+        change,
         ...(components.length && { components }),
         ...(template && only && { sample: sampleLinks(filesOf(ctx, profile), profile, { id: template, version: payload.edits[0].restaurar as number }, first.after) }),
       },

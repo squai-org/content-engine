@@ -87,15 +87,17 @@ const REPLY_SCHEMA = {
 };
 type Reply = { respuesta?: unknown; piezas?: unknown };
 
+/** Se está haciendo algo con ella, o le toca. */
+const underway = (ctx: Context, { id }: ItemView): boolean => ['queued', 'running'].includes(ctx.store.latestJob(id)?.status ?? '');
+
 function pendingReason(ctx: Context, item: ItemView): string | null {
   if (item.status === 'error') return 'Resolver el error';
   if (item.status === 'revision') return item.final_file && finalFiles.missing(ctx, item).length ? 'Completar los datos para publicarla' : 'Revisar la versión';
-  if (item.status === 'preproduccion') return item.allowed.approve ? 'Aprobar la preproducción' : null;
+  if (item.status === 'preproduccion') return item.allowed.approve ? 'Aprobar la preproducción' : underway(ctx, item) ? null : 'Escribir el guion';
   if (item.status === 'esperando-material') return 'Subir el material';
   if (item.active_channels.some((channel) => isUnresolved(channel) || channel.status === 'esperando-reconexion')) return 'Revisar la publicación';
   if (item.status !== 'idea') return null;
-  const job = ctx.store.latestJob(item.id);
-  return job?.status === 'queued' || job?.status === 'running' ? null : 'Producir la idea';
+  return underway(ctx, item) ? null : 'Producir la idea';
 }
 
 const owned = (ctx: Context, profile: string): Item[] => ctx.store.listItems().filter((item) => item.profile_id === profile);

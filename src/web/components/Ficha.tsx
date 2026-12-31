@@ -1,6 +1,10 @@
-import { appBase, type Format, FORMAT_LABEL, isVideo, type ItemView, type Network, NETWORK_LABEL } from '../api.ts';
+import type { ReactNode } from 'react';
+import { appBase, type Format, FORMAT_LABEL, isVideo, type ItemView, type Network, NETWORK_LABEL, type Status } from '../api.ts';
+import { deliveryBadge } from '../envios.ts';
 import './Ficha.css';
-import { Icono, type IconoName } from './Icono.tsx';
+import { Icono, IconoEstado, type IconoName } from './Icono.tsx';
+import type { Tono } from './Insignia.tsx';
+import { Giro } from './Progreso.tsx';
 
 export const FORMAT_ICON: Record<Format, IconoName> = { post: 'imagen', carrusel: 'laminas', motion: 'video', reel: 'camara', story: 'celular', texto: 'texto' };
 export const NETWORK_ICON: Record<Network, IconoName> = { instagram: 'instagram', linkedin: 'linkedin' };
@@ -9,6 +13,37 @@ export const NETWORK_ICON: Record<Network, IconoName> = { instagram: 'instagram'
 export const dayAndTime = (iso: string, timeZone: string) =>
   new Intl.DateTimeFormat('es', { timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)).replace(', ', ' ');
 const dayOnly = (iso: string, timeZone: string) => new Intl.DateTimeFormat('es', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso)).replace(', ', ' ');
+
+/** Cada estado: su palabra, su tono y su ícono. */
+const STATE: Record<Status, [string, Tono, ReactNode]> = {
+  idea: ['Idea', 'neutra', <Icono name="idea" />],
+  preproduccion: ['Guion por aprobar', 'advertencia', <Icono name="guion" />],
+  'esperando-material': ['Falta material', 'advertencia', <Icono name="subir" />],
+  produciendo: ['En curso', 'acento', <Giro />],
+  revision: ['Por aprobar', 'advertencia', <Icono name="ojo" />],
+  ajustes: ['Cambios por aplicar', 'advertencia', <Icono name="repetir" />],
+  aprobada: ['Programada', 'programada', <Icono name="reloj" />],
+  publicando: ['Publicando', 'acento', <Giro />],
+  publicada: ['Publicada', 'exito', <IconoEstado name="exito" />],
+  error: ['Con error', 'error', <IconoEstado name="advertencia" />],
+};
+
+/** Cómo va una pieza. Lo que falta saber de su envío va antes que su estado. */
+export function stateOf({ status, active_channels }: Pick<ItemView, 'status' | 'active_channels'>): [string, Tono, ReactNode] {
+  const delivery = deliveryBadge(status, active_channels);
+  return delivery ? [...delivery, <IconoEstado name="advertencia" />] : STATE[status];
+}
+
+/** Cómo va una pieza, en un ícono. */
+export function EstadoDePieza({ item }: { item: Pick<ItemView, 'status' | 'active_channels'> }) {
+  const [word, tone, icon] = stateOf(item);
+  return (
+    <span className={`sq-estado sq-tono-${tone}`}>
+      {icon}
+      <span className="sq-chat-oculto">{word}</span>
+    </span>
+  );
+}
 
 /** Si la fecha de algo que todavía no sale ya pasó. */
 export const isLate = (iso: string | null) => iso !== null && Date.parse(iso) < Date.now();

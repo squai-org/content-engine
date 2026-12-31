@@ -2,7 +2,6 @@ import { useCallback, useState } from 'react';
 import { api, type AppStatus, DAY_MS, type LogEntry, logLine, type ServerSnapshot, type WorkspaceUpdateInfo } from '../api.ts';
 import { useCarga } from '../carga.ts';
 import { Ajuste, Grupo } from './Ajuste.tsx';
-import './AjustesServidor.css';
 import { Boton } from './Boton.tsx';
 import { Carga } from './Carga.tsx';
 import { Confirmar } from './Confirmar.tsx';
@@ -10,6 +9,7 @@ import { Copiar } from './Copiar.tsx';
 import { Insignia } from './Insignia.tsx';
 import { Mensaje } from './Mensaje.tsx';
 import { Selector } from './Selector.tsx';
+import { VerMas } from './VerMas.tsx';
 
 const GB = 1024 ** 3;
 const gb = (bytes: number) => `${(bytes / GB).toLocaleString('es', { maximumFractionDigits: bytes < 10 * GB ? 1 : 0 })} GB`;
@@ -116,9 +116,9 @@ function Actualizaciones() {
       title="Actualizaciones de los documentos"
       aside={
         updates && updates.length > RECENT ? (
-          <button type="button" className="sq-ajustes-mas etiqueta" aria-expanded={all} onClick={() => setAll(!all)}>
+          <VerMas expanded={all} onClick={() => setAll(!all)}>
             {all ? 'Ver menos' : 'Ver todas'}
-          </button>
+          </VerMas>
         ) : undefined
       }
     >

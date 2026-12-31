@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
 import { InputError, type SkillContents } from './domain.ts';
-import { fragments, shortened } from './file-changes.ts';
+import { fragments } from './file-changes.ts';
 import { type Installed, lastOf, requireInstalled, revisionOf, type SkillChange, type SkillFiles, type SkillVersion } from './installed-skills.ts';
 import * as lifecycle from './lifecycle.ts';
 import type { ActionKind } from './proposals.ts';
@@ -30,6 +30,16 @@ function differences(before: SkillFiles, after: SkillFiles): Differences {
     altered: rest.filter(({ path, text }) => old.has(path) && old.get(path) !== text).map(({ path }) => path),
     text: fragments(old.get(main.path) ?? '', main.text),
   };
+}
+
+/** Cuánto de un fragmento se lee en la tarjeta sin abrirlo. */
+const SHORT_CHARS = 160;
+
+/** La primera línea de un fragmento, con puntos suspensivos si sigue. */
+function shortened(fragment: string): string {
+  const [line] = fragment.trim().split('\n');
+  const start = line.length > SHORT_CHARS ? line.slice(0, SHORT_CHARS).replace(/\s+\S*$/, '') : line;
+  return start === fragment.trim() ? start : `${start}…`;
 }
 
 /** Cuántos fragmentos del SKILL.md se leen en la tarjeta sin abrirla. */

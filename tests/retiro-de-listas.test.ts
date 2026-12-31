@@ -217,17 +217,14 @@ test('después de retirarlas, el alta, el encargo, el plan, la corrección, el a
   })));
   instagram.stats = { ...insights, media };
   for (const id of ['acme', 'beta']) {
-    const { performance } = await api('GET', `insights?refresh=1&profile=${id}&network=instagram`);
-    const numbers = { pieces: 1, interactions: 10, saves_shares: 10, reach: 100, conversions: 2 };
-    const unclassified = { value: '', pieces: 1, interactions: 9, saves_shares: 9, reach: 100, conversions: null };
-    assert.deepEqual(performance.groups.pillar, [{ value: LISTS[id].pillars[0], ...numbers }, unclassified]);
-    assert.deepEqual(performance.groups.hook, [{ value: LISTS[id].hooks[0], ...numbers }, unclassified]);
-    assert.deepEqual(performance.conversions, { total: 2, pieces: 1 });
     const { sources } = await api('GET', `profiles/${id}/results?from=2026-12-28&to=2026-12-28`);
     const rows = sources.flatMap(({ publications }: { publications: { item: string; classification: Record<string, unknown>; conversions: number | null }[] }) => publications);
     const row = (item: string) => rows.find((entry: { item: string }) => entry.item === item);
     assert.deepEqual([row(pieces[id].published).classification.pillar, row(pieces[id].published).conversions], [LISTS[id].pillars[0], 2]);
     assert.deepEqual([row(pieces[id].plain).classification.pillar, row(pieces[id].plain).conversions], [null, null]);
+    const groups = (dimension: string) => new Map(sources[0].groups[dimension].map(({ value, metrics }: { value: string | null; metrics: Record<string, { total: number | null }> }) => [value, [metrics.saved.total, metrics.conversions.total]]));
+    assert.deepEqual(groups('pillar'), new Map([[LISTS[id].pillars[0], [10, 2]], [null, [9, null]]]));
+    assert.deepEqual(groups('hook'), new Map([[LISTS[id].hooks[0], [10, 2]], [null, [9, null]]]));
   }
   boot();
   for (const id of ['squai', 'acme', 'beta', nueva.id]) assert.equal(lists(current(), id), null, id);

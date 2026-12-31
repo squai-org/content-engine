@@ -109,16 +109,19 @@ test('se abre desde Calendario, Producción y un enlace, y al cerrarla se vuelve
   };
 
   await page.goto(`${url}/?vista=calendario&perfil=squai`);
-  await page.getByRole('button', { name: /Carrusel por aprobar/ }).first().click();
+  // Ese día hay ocho: en la celda se ven dos, y las demás al abrir el día entero.
+  await page.getByRole('button', { name: /^6 más el / }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Carrusel por aprobar/ }).click();
   await closes('calendario');
 
   await page.goto(`${url}/?vista=principal&perfil=squai`);
   await page.getByRole('complementary', { name: 'Producción', exact: true }).getByRole('button', { name: /^Carrusel por aprobar/ }).click();
   await closes('principal');
 
+  // Un enlace a Revisión, que ya no existe, abre Producción.
   await page.goto(`${url}/?vista=revision&perfil=squai`);
-  await page.locator('button.card', { hasText: title }).click();
-  await closes('revision');
+  await page.getByRole('complementary', { name: 'Producción', exact: true }).getByRole('button', { name: /^Carrusel por aprobar/ }).click();
+  await closes('principal');
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${url}/?vista=principal&perfil=squai&pieza=${id(title)}`);
