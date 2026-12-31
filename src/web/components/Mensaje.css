@@ -12,7 +12,8 @@
 }
 
 .sq-mensaje-texto {
-  flex: 1 1 0;
+  /* Si al lado de la acción no le queda ancho para leerse, la acción baja. */
+  flex: 1 1 140px;
   min-width: 0;
   color: var(--texto-2);
   overflow-wrap: anywhere;

@@ -127,6 +127,11 @@
   backdrop-filter: none;
 }
 
+/* Producción va encima y sin fondo propio: lo de debajo se esconde, no se desmonta. */
+.sq-app-telefono > .sq-centro[inert] {
+  visibility: hidden;
+}
+
 /* El chat y la pieza se desplazan por detrás de las pestañas; lo demás termina encima de ellas. */
 .sq-app-telefono > .sq-centro:not(:has(> .sq-chat)) {
   padding-bottom: var(--sq-pestanas);

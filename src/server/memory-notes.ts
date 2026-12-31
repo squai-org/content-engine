@@ -41,7 +41,7 @@ export const noteDetail = ({ description, hypothesis, sample, date }: Note) =>
 
 const ABOUT = `Notas de Claude sobre este perfil: qué se probó, qué corrigió la persona, qué aprobó y qué descartó.
 
-Orientan, no mandan: si una choca con la marca o con lo que pide la persona, valen la marca y la persona. Una hipótesis es una sospecha por comprobar: no la des por hecho ni la cites como dato. Abre la que te sirva: con \`Read\` en esta carpeta o, en el chat, con \`abrir\` y el id \`memoria:memoria/<archivo>\`.`;
+Cada una se abre con \`Read\` en esta carpeta o, en el chat, con \`abrir\` y el id \`memoria:memoria/<archivo>\`.`;
 
 /** El índice sale siempre de las notas que hay: ninguna línea sobrevive a la suya. */
 export function indexOf(notes: Record<string, string>): string {
