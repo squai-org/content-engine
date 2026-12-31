@@ -10,17 +10,20 @@ const SECTIONS: [string, string][] = [
   ...Object.values(VIDEO_ANALYSIS).map(({ skill }): [string, string] => [`.claude/skills/${skill}/SKILL.md`, `307-${skill}.md`]),
 ];
 
-/** Cómo actuar cuando falta un dato queda escrito donde la persona lo lee y lo cambia. Una sección que ya tiene se conserva. */
+/** Añade a cada documento las secciones que no tiene. Una que ya tiene, con ese título, es de la persona. */
+export function addSections({ read, write }: Parameters<WorkspaceUpdate['apply']>[0], documents: [string, string][]): void {
+  for (const [path, asset] of documents) {
+    const before = read(path);
+    if (before === null) continue;
+    const lines = before.split(/\r?\n/);
+    const missing = assetText(asset).replace(/\r\n/g, '\n').trimEnd().split(/\n(?=## )/).filter((section) => !lines.includes(section.split('\n')[0]));
+    if (missing.length) write(path, `${before.trimEnd()}\n\n${missing.map((section) => section.trimEnd()).join('\n\n')}\n`);
+  }
+}
+
+/** Cómo actuar cuando falta un dato queda escrito donde la persona lo lee y lo cambia. */
 export const instruccionesFueraDelCodigo: WorkspaceUpdate = {
   number: 307,
   title: 'Qué hacer cuando no se puede leer, ver u oír algo queda en los documentos de cada agente y en las skills de video',
-  apply({ read, write }) {
-    for (const [path, asset] of SECTIONS) {
-      const before = read(path);
-      if (before === null) continue;
-      const lines = before.split(/\r?\n/);
-      const missing = assetText(asset).replace(/\r\n/g, '\n').trimEnd().split(/\n(?=## )/).filter((section) => !lines.includes(section.split('\n')[0]));
-      if (missing.length) write(path, `${before.trimEnd()}\n\n${missing.map((section) => section.trimEnd()).join('\n\n')}\n`);
-    }
-  },
+  apply: (files) => addSections(files, SECTIONS),
 };

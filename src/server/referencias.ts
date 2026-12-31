@@ -75,7 +75,7 @@ function lineOf({ cite, piece, version, images, videos, copy }: Prepared): strin
 function briefOf(prepared: Prepared[], unavailable: Unavailable[]): string {
   return [
     prepared.length ? `Piezas que cita el encargo. Son de solo consulta: las imágenes se abren con Read y los videos se miran con \`fotogramas\`.\n${prepared.map(lineOf).join('\n')}` : '',
-    unavailable.length ? `Estas referencias del encargo no están disponibles y la persona ya recibe el aviso. No las reemplaces por otra ni supongas cómo eran:\n${unavailable.map(({ cite, why }) => `- \`${cite}\`: ${why}.`).join('\n')}` : '',
+    unavailable.length ? `Estas referencias del encargo no están disponibles y la persona ya recibe el aviso:\n${unavailable.map(({ cite, why }) => `- \`${cite}\`: ${why}.`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n');
 }
 

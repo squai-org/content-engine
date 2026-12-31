@@ -187,7 +187,7 @@ test('cada idea sale en sus canales: los del perfil por defecto, y una de empres
   await plan(ctx);
 
   const squaiPrompt = plans.find((entry) => entry.profile === 'squai')?.prompt ?? '';
-  assert.match(squaiPrompt, /amplificarla, solo si la estrategia lo justifica: ana\/instagram/);
+  assert.match(squaiPrompt, /amplificarla: ana\/instagram/);
   assert.doesNotMatch(squaiPrompt, /luis\/instagram/);
   assert.doesNotMatch(plans.find((entry) => entry.profile === ana)?.prompt ?? '', /amplificarla/);
   const channelsOf = (title: string) => {
