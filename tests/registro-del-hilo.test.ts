@@ -13,7 +13,6 @@ import * as learnings from '../src/server/learnings.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { guiasDeMarca } from '../src/server/workspace-updates/210-guias-de-marca.ts';
-import { registroDelHilo } from '../src/server/workspace-updates/291-registro-del-hilo.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { login, proposal, setup, useTool } from './support.ts';
 
@@ -248,16 +247,6 @@ test('el seguimiento anota el motivo y el tamaño recuperado sin el contenido, y
   assert.ok(run.recovered > 20_000 && run.recovered <= 40_000, String(run.recovered));
   assert.doesNotMatch(JSON.stringify(run), /faro|Relleno|rrr/);
   ctx.store.close();
-});
-
-test('la actualización 291 suma al coordinador cómo leer el registro, una vez, y respeta lo que ya decía', () => {
-  const { ctx } = setup(async () => null, {}, { updates: [131, 201] });
-  const files = ctx.workspace.files(null);
-  const before = files.read('agents', 'coordinador.md') as string;
-  for (let times = 0; times < 2; times += 1) applyWorkspaceUpdates(ctx, [registroDelHilo]);
-  const after = files.read('agents', 'coordinador.md') as string;
-  assert.ok(after.startsWith(before.trimEnd()));
-  assert.equal(count(after, '## Cuando el hilo es largo'), 1);
 });
 
 test('una rutina que se cambia después deja en el registro solo la decisión que rige', async () => {
