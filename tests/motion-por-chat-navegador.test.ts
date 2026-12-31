@@ -8,7 +8,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Item } from '../src/server/domain.ts';
 import { RenderFailure } from '../src/server/composicion.ts';
 import { activate, MP3, reelProposal, useTool, videoAnswer } from './support.ts';
-import { openApp, options, step } from './web-support.ts';
+import { closeMore, openApp, openMore, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -55,11 +55,14 @@ async function scene(t: TestContext, voiceover: boolean) {
 
 test('sin narración: se lee el plan, se aprueba con el teclado una sola vez y termina en un video para revisar', options, async (t) => {
   const { page, ctx, id, card, work, item, says, press, ask } = await scene(t, false);
-  await step('la tarjeta trae el guion y las partes que decidió la skill, sin pedir nada más', [true, true, true, true, true, 1, 0], async () => [
-    await says('Por aprobar'), await says(reelProposal.script), await says(LOOK.titulo), await says(LOOK.texto), await says(SOUND.texto),
+  await step('la tarjeta trae el guion y las partes que decidió la skill, sin pedir nada más', [true, true, true, 1, 0], async () => [
+    await says('Por aprobar'), await says(reelProposal.script), await says(LOOK.texto),
     await press('Aprobar y producir').count(), await card.locator('select, input:visible').count(),
   ]);
   await shot(page, '223-01-plan-claro');
+  const whole = await openMore(card, 'Ver más: Propuesta');
+  await step('la propuesta entera se abre aparte', [true, true, true], async () => Promise.all([LOOK.titulo, LOOK.texto, SOUND.texto].map((text) => whole.getByText(text, { exact: true }).isVisible())));
+  await closeMore(whole);
   await press('Aprobar y producir').focus();
   await page.keyboard.press('Enter');
   await step('una aprobación la pone a producir', ['produciendo', 0, true], async () => [item().status, await press('Aprobar y producir').count(), await says('Espera turno')]);

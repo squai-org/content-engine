@@ -77,6 +77,7 @@ export const changeSound: ActionKind<Payload> = {
         summary: {
           title: `Guardar «${attachment?.name ?? data.title ?? source?.address.hostname}» en los sonidos`,
           detail: [SHARED, `Tipo: ${KIND_NAME[kind]}`, ...(source ? [`Enlace: ${source.address.href}`, ...(data.license ? [] : [`Licencia: ${source.license}`])] : []), ...lines].join('\n'),
+          short: `${KIND_NAME[kind][0].toUpperCase()}${KIND_NAME[kind].slice(1)} para todos los perfiles.`,
           confirm: 'Guardar en la Biblioteca',
         },
       };
@@ -92,7 +93,7 @@ export const changeSound: ActionKind<Payload> = {
       return {
         payload: { type: 'edit', sound: track.id, data },
         target: `sonido:${track.id}`,
-        summary: { title: `Corregir los datos de «${track.title}»`, detail: [SHARED, ...lines, 'Lo demás queda igual.'].join('\n'), confirm: 'Corregir' },
+        summary: { title: `Corregir los datos de «${track.title}»`, detail: [SHARED, ...lines, 'Lo demás queda igual.'].join('\n'), short: lines.join(' · '), confirm: 'Corregir' },
       };
     }
     if (accion !== 'borrar') throw new InputError('La acción es `guardar`, `corregir` o `borrar`.');
@@ -103,6 +104,7 @@ export const changeSound: ActionKind<Payload> = {
       summary: {
         title: `Borrar «${track.title}» de los sonidos`,
         detail: `${SHARED}\nSe borra el audio y no se puede recuperar. Las piezas publicadas conservan cuál usaron.`,
+        short: 'Se borra para todos los perfiles y no se puede recuperar.',
         confirm: 'Borrar',
       },
     };

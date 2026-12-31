@@ -1,14 +1,12 @@
+import type { ReactNode } from 'react';
 import { type PublicationCard, shortDate, spokenNetworks, standing } from '../publicaciones.ts';
 import { useAct } from '../useAct.ts';
-import { Avatar } from './Avatar.tsx';
 import { Boton } from './Boton.tsx';
 import { useEnvio } from './Destinos.tsx';
-import { Icono } from './Icono.tsx';
-import { Insignia } from './Insignia.tsx';
-import { Marco } from './Marco.tsx';
 import { Progreso } from './Progreso.tsx';
+import { Mosaico, Tarjeta } from './Tarjeta.tsx';
 import type { OpenPiece } from './Tarjetas.tsx';
-import './Publicacion.css';
+import { Miniatura } from './Trabajo.tsx';
 
 type Props = {
   card: PublicationCard;
@@ -19,62 +17,56 @@ type Props = {
 
 /**
  * Una publicación en el hilo, de principio a fin: el nombre, dónde y cuándo sale y en qué va. El archivo, los textos y
- * la confirmación están en el detalle de la pieza. Tarjeta en línea del kit (`IATarjetas`) o, cuando no pide nada, la
- * clicable (`Tarjeta`). Desde que se intenta enviar dice cómo quedó cada destino.
+ * la confirmación están en el detalle de la pieza: cuando no pide nada, toda la tarjeta lo abre. Desde que se intenta enviar
+ * dice cómo quedó cada destino.
  */
 export function Publicacion({ card, profile, onOpen, onDone }: Props) {
   const { act, busy, failure } = useAct(onDone);
   const sending = useEnvio(card.piece, onOpen, onDone);
-  const { step, badge: [word, tone], lines, over } = standing(card);
+  const { step, badge, lines, over } = standing(card);
   const { item, title, image, proposal } = card;
-  const when = shortDate(card);
-  const where = spokenNetworks(card);
   const open = () => onOpen(item);
   const each = (action: 'cancel' | 'retry') => over.map(({ id }) => `/profiles/${profile}/assignments/${id}/${action}`);
+  const shown = {
+    title,
+    badge,
+    thumb: image ? <Miniatura image={image} /> : <Mosaico icon="publicar" />,
+    // Con sus destinos a la vista, las redes ya se leen ahí.
+    lead: card.piece && [sending ? '' : spokenNetworks(card), shortDate(card)].filter(Boolean).join(' · '),
+  };
+  const text = lines.join('\n');
 
-  if (step === 'abrir' && !sending) {
-    return (
-      <Marco className="sq-publicacion" label={title}>
-        <button type="button" className="sq-tarjeta sq-tarjeta-clicable" onClick={open}>
-          <span className="sq-tarjeta-titulo">
-            <Avatar name={title} image={image} />
-            <span className="titulo-3">{title}</span>
-            <Insignia tone={tone}>{word}</Insignia>
-          </span>
-          <span className="cuerpo">{[where, when].filter(Boolean).join(' · ')}</span>
-          {lines.map((line) => <span key={line} className="cuerpo">{line}</span>)}
-          <span className="sq-tarjeta-flecha">
-            <Icono name="flecha" size={20} />
-          </span>
-        </button>
-      </Marco>
-    );
-  }
+  if (step === 'abrir' && !sending) return <Tarjeta {...shown} text={text} onPress={open} />;
+  const actions: Partial<Record<typeof step, ReactNode>> = {
+    abrir: (
+      <>
+        {sending?.button}
+        <Boton tone={sending?.button ? 'texto' : 'neutro'} onClick={open}>
+          Ver detalle
+        </Boton>
+      </>
+    ),
+    reintentar: (
+      <Boton disabled={busy} onClick={() => act(each('retry'))}>
+        Reintentar
+      </Boton>
+    ),
+    confirmar: proposal && (
+      <>
+        <Boton tone="principal" onClick={open}>
+          Revisar
+        </Boton>
+        <Boton disabled={busy} onClick={() => act([`/profiles/${profile}/proposals/${proposal.id}/discard`])}>
+          Descartar
+        </Boton>
+      </>
+    ),
+  };
+  const failed = step === 'reintentar' || step === 'confirmar';
   return (
-    <Marco className="sq-tarjeta sq-publicacion" label={title}>
-      <div className="sq-tarjeta-titulo">
-        <Avatar name={title} image={image} />
-        <h3 className="titulo-3">{title}</h3>
-        <Insignia tone={tone}>{word}</Insignia>
-      </div>
-      {(when || (where && !sending)) && card.piece && (
-        <dl className="sq-tarjeta-datos">
-          {where && !sending && (
-            <div>
-              <dt className="nota">{card.networks.length > 1 ? 'Redes' : 'Red'}</dt>
-              <dd>{where}</dd>
-            </div>
-          )}
-          {when && (
-            <div>
-              <dt className="nota">{card.piece.status === 'publicada' ? 'Se publicó el' : 'Se publica el'}</dt>
-              <dd>{when}</dd>
-            </div>
-          )}
-        </dl>
-      )}
+    <Tarjeta {...shown} text={step === 'abrir' ? text : null} notes={step === 'quieta' ? lines : []} error={[failure, failed && text].filter(Boolean).join(' ')} actions={actions[step]}>
       {sending?.rows}
-      {step === 'trabajando' ? (
+      {step === 'trabajando' && (
         <div className="sq-tarjeta-ahora">
           <div className="sq-tarjeta-paso">
             <div role="status">
@@ -88,39 +80,7 @@ export function Publicacion({ card, profile, onOpen, onDone }: Props) {
           </div>
           <Progreso />
         </div>
-      ) : (
-        lines.map((line) => <p key={line} className={step === 'quieta' || step === 'abrir' ? 'cuerpo' : 'sq-tarjeta-error cuerpo'}>{line}</p>)
       )}
-      {failure && (
-        <p className="sq-tarjeta-error cuerpo" role="alert">
-          {failure}
-        </p>
-      )}
-      {step === 'abrir' && sending && (
-        <div className="sq-tarjeta-acciones">
-          {sending.button}
-          <Boton tone={sending.button ? 'texto' : 'neutro'} onClick={open}>
-            Ver detalle
-          </Boton>
-        </div>
-      )}
-      {step === 'reintentar' && (
-        <div className="sq-tarjeta-acciones">
-          <Boton disabled={busy} onClick={() => act(each('retry'))}>
-            Reintentar
-          </Boton>
-        </div>
-      )}
-      {step === 'confirmar' && proposal && (
-        <div className="sq-tarjeta-acciones">
-          <Boton tone="principal" onClick={open}>
-            Revisar
-          </Boton>
-          <Boton disabled={busy} onClick={() => act([`/profiles/${profile}/proposals/${proposal.id}/discard`])}>
-            Descartar
-          </Boton>
-        </div>
-      )}
-    </Marco>
+    </Tarjeta>
   );
 }

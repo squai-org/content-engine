@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api, type Card, NETWORK_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
-import { Insignia, type Tono } from './Insignia.tsx';
-import { Selector } from './Selector.tsx';
-import './Conexion.css';
+import { NETWORK_ICON } from './Ficha.tsx';
+import type { Tono } from './Insignia.tsx';
+import { Eleccion, Selector } from './Selector.tsx';
+import { Mosaico, Tarjeta } from './Tarjeta.tsx';
 
 type Connection = Extract<Card, { type: 'conexion' }>;
 
@@ -50,7 +51,6 @@ export function Conexion({ card, profile, onDone }: { card: Connection; profile:
   const option = (value?: string) => choices.find((choice) => choice.id === value);
   // Entre varias, primero la que ya tiene el perfil: reconectar casi siempre la renueva.
   const choice = option(chosen) ?? option(account?.id) ?? choices[0];
-  const [word, tone] = STATUS[status];
 
   // Con «atrás» desde la red el navegador puede devolver esta página como quedó, con el botón ocupado.
   useEffect(() => {
@@ -74,59 +74,44 @@ export function Conexion({ card, profile, onDone }: { card: Connection; profile:
   }
   const leave = async () => window.location.assign((await api<{ url: string }>(`${path}/start`, 'POST')).url);
 
-  const problem = failure || error;
+  /** Qué pasa con la cuenta que ya estaba al usar la que se autorizó. */
+  function replacing() {
+    if (!choice || !account) return '';
+    if (choice.id === account.id) return 'Renueva el acceso de la cuenta actual.';
+    return [
+      `Reemplaza a ${account.name}, que conserva su historial.`,
+      choice.outgoing > 0 && `${pieces(choice.outgoing, 'saldrá', 'saldrán')} en ${choice.name}.`,
+      choice.held > 0 && `${pieces(choice.held, 'no saldrá hasta que confirmes su pieza', 'no saldrán hasta que confirmes sus piezas')} otra vez.`,
+    ].filter(Boolean).join(' ');
+  }
   return (
-    <section className="sq-tarjeta" aria-label={title}>
-      <div className="sq-tarjeta-titulo">
-        <h3 className="titulo-3">{title}</h3>
-        <Insignia tone={tone}>{word}</Insignia>
-      </div>
-      {choice ? (
+    <Tarjeta
+      title={title}
+      badge={STATUS[status]}
+      thumb={<Mosaico icon={NETWORK_ICON[network]} />}
+      lead={choice ? choices.length === 1 && choice.name : account?.name}
+      notes={[choice ? replacing() : access(card).join(' '), permissions(card).join(' '), setup].filter(Boolean)}
+      error={failure || error}
+      actions={choice ? (
         <>
-          {choices.length > 1 ? (
-            <div className="sq-conexion-cuentas">
-              <Selector label="Cuenta" value={choice.id} options={choices.map(({ id: value, name: label }) => ({ value, label }))} disabled={busy} onChange={setChosen} />
-            </div>
-          ) : (
-            <p className="sq-conexion-cuenta cuerpo">{choice.name}</p>
-          )}
-          {account && (
-            <p className="cuerpo">
-              {choice.id === account.id ? 'Renueva el acceso de la cuenta actual.' : `Reemplaza a ${account.name}, que conserva su historial.`}
-              {choice.id !== account.id && choice.outgoing > 0 && ` ${pieces(choice.outgoing, 'saldrá', 'saldrán')} en ${choice.name}.`}
-              {choice.id !== account.id && choice.held > 0 && ` ${pieces(choice.held, 'no saldrá hasta que confirmes su pieza', 'no saldrán hasta que confirmes sus piezas')} otra vez.`}
-            </p>
-          )}
+          <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/confirm`, 'POST', { account: choice.id, replaces: account?.id ?? null }))}>
+            Usar esta cuenta
+          </Boton>
+          <Boton disabled={busy} onClick={() => act(() => api(`${path}/discard`, 'POST'))}>
+            Descartar
+          </Boton>
         </>
       ) : (
-        <>
-          {account && <p className="sq-conexion-cuenta cuerpo">{account.name}</p>}
-          <p className="cuerpo">{access(card).join(' ')}</p>
-        </>
+        <Boton tone={status === 'conectada' ? 'neutro' : 'principal'} disabled={busy || setup !== ''} onClick={() => act(leave, true)}>
+          {account ? 'Reconectar' : 'Conectar'} {NETWORK_LABEL[network]}
+        </Boton>
       )}
-      <p className="nota">{permissions(card).join(' ')}</p>
-      {setup && <p className="nota">{setup}</p>}
-      {problem && (
-        <p className="sq-tarjeta-error cuerpo" role="alert">
-          {problem}
-        </p>
+    >
+      {choice && choices.length > 1 && (
+        <Eleccion label="Cuenta">
+          <Selector label="Cuenta" value={choice.id} options={choices.map(({ id: value, name: label }) => ({ value, label }))} disabled={busy} onChange={setChosen} />
+        </Eleccion>
       )}
-      <div className="sq-tarjeta-acciones">
-        {choice ? (
-          <>
-            <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/confirm`, 'POST', { account: choice.id, replaces: account?.id ?? null }))}>
-              Usar esta cuenta
-            </Boton>
-            <Boton disabled={busy} onClick={() => act(() => api(`${path}/discard`, 'POST'))}>
-              Descartar
-            </Boton>
-          </>
-        ) : (
-          <Boton tone={status === 'conectada' ? 'neutro' : 'principal'} disabled={busy || setup !== ''} onClick={() => act(leave, true)}>
-            {account ? 'Reconectar' : 'Conectar'} {NETWORK_LABEL[network]}
-          </Boton>
-        )}
-      </div>
-    </section>
+    </Tarjeta>
   );
 }

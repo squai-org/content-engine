@@ -55,6 +55,7 @@ const changing = (title: string, photo: Photo, request: string, { status }: Item
     request || 'El texto sigue igual y se acomoda a la foto nueva.',
     status === 'aprobada' && 'Está aprobada: habrá que aprobarla otra vez.',
   ),
+  short: lines(request || `Foto: ${photo.name}`, request && `Foto: ${photo.name}`, status === 'aprobada' && 'Está aprobada: habrá que aprobarla otra vez.'),
   confirm: 'Cambiar la foto',
 });
 
@@ -69,6 +70,7 @@ const making = (title: string, photo: Photo | null, request: string, item: Item 
       request || (approved && `Texto: «${slideLines(approved).join(' ')}»`),
       'Podrás revisarla y pedir cambios antes de aprobarla.',
     ),
+    short: lines(request, photo ? `Foto: ${photo.name}` : 'Foto: la que ya tiene la pieza', repeated.length > 0 && 'Ya hay una story con esta foto.'),
     confirm: 'Hacer la story',
   };
 };

@@ -128,6 +128,7 @@ export const changeLogo: ActionKind<{ profile: string; attachment: string }> = {
           'Alcance: todas las piezas',
           `Se aplicará a las nuevas piezas de ${name}. Las que ya están en marcha conservan el logo anterior.`,
         ].join('\n'),
+        short: logos.length === 1 ? `Sustituye a «${logos[0].name}».` : 'Se añade a los logos del perfil.',
         confirm: 'Cambiar el logo',
       },
     };
@@ -176,6 +177,7 @@ export const useGuide: ActionKind<{ profile: string; attachments: string[]; cont
           before ? `Sustituye a ${before}, que queda en el historial.` : 'El original se conserva sin cambios.',
           `Se aplicará a las nuevas piezas de ${name}. Las que ya están en marcha siguen como empezaron.`,
         ].join('\n'),
+        short: [contents.split('\n')[0], ...(before ? [`Sustituye a ${before}.`] : [])].join('\n'),
         confirm: 'Usar esta guía',
       },
     };

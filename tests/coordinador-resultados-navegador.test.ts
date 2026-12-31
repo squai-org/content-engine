@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Executor, ExecutorInput } from '../src/server/agents.ts';
 import { insights, proposal, useTool } from './support.ts';
-import { openApp, step } from './web-support.ts';
+import { openApp, openMore, step } from './web-support.ts';
 
 test('la tarjeta de resultados muestra fuente, fechas, cifras y enlace, distingue lo ausente y solo sugiere', async (t) => {
   let answer: (input: ExecutorInput) => Promise<unknown> = async () => ({});
@@ -38,6 +38,11 @@ test('la tarjeta de resultados muestra fuente, fechas, cifras y enlace, distingu
   await ctx.queue.work('chat');
 
   const card = page.getByRole('region', { name: 'Resultados' });
+  await step('de un vistazo, los totales de la cuenta', true, () => card.getByText('7 me gusta · 0 comentarios', { exact: true }).isVisible());
+  const suggestion = card.getByRole('listitem').filter({ hasText: 'Siguiente paso sugerido' });
+  assert.match(await suggestion.innerText(), /Repetir el tema que más gustó[\s\S]*No se ha encargado nada/);
+  assert.equal(await suggestion.getByRole('button').count(), 0);
+  await openMore(card, 'Ver más: Instagram · @squaihq');
   const source = card.getByRole('region', { name: 'Instagram · @squaihq' });
   await step('llega la cuenta consultada', true, () => source.isVisible());
   const text = await source.innerText();
@@ -45,14 +50,12 @@ test('la tarjeta de resultados muestra fuente, fechas, cifras y enlace, distingu
     assert.ok(text.includes(expected), `falta «${expected}» en: ${text}`);
   }
   assert.equal(await source.getByRole('link', { name: 'Ver publicación' }).first().getAttribute('href') !== null, true);
-  const suggestion = card.getByRole('region', { name: 'Siguiente paso sugerido' });
-  assert.match(await suggestion.innerText(), /Repetir el tema que más gustó[\s\S]*No se ha encargado nada/);
-  assert.equal(await suggestion.getByRole('button').count(), 0);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: 'dark' });
-  assert.equal(await card.evaluate((node) => node.scrollWidth <= node.clientWidth), true);
+  // La app pasa a una columna un instante después de que cambia la ventana.
+  await step('la tarjeta cabe en el teléfono', true, () => card.evaluate((node) => node.clientWidth > 0 && node.scrollWidth <= node.clientWidth));
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
   await source.getByRole('button', { name: 'Pieza medida' }).click();
-  await step('el título abre la pieza', true, () => page.getByRole('dialog').first().isVisible());
+  await step('el título abre la pieza', true, () => page.getByRole('dialog', { name: 'Pieza medida' }).isVisible());
 });

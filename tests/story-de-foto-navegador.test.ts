@@ -14,7 +14,7 @@ import type { Item } from '../src/server/domain.ts';
 import { mediaTools } from '../src/server/engines.ts';
 import { slidesRenderer } from '../src/server/render.ts';
 import { copies, headlessShell, useTool } from './support.ts';
-import { closePiece, fillsPhone, openApp, openPiece, options, step } from './web-support.ts';
+import { closeMore, closePiece, fillsPhone, openApp, openMore, openPiece, options, step } from './web-support.ts';
 
 const captures = process.env.CE_CAPTURAS;
 if (captures) mkdirSync(captures, { recursive: true });
@@ -128,10 +128,13 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   await card(HACER).getByRole('button', { name: 'Descartar' }).click();
 
   await send('Era esta', story({ adjunto: 'equipo.png' }), png('equipo.png', good));
-  await step('la tarjeta dice qué foto, dónde sale y qué se pidió', [true, true, true], async () => {
+  await step('la tarjeta dice qué foto y qué se pidió', [true, true], async () => {
     const seen = await card(HACER).innerText();
-    return [seen.includes('Foto: equipo.png'), seen.includes('story de Acme en Instagram'), seen.includes('Presenta al equipo.')];
+    return [seen.includes('Foto: equipo.png'), seen.includes('Presenta al equipo.')];
   });
+  const whole = await openMore(card(HACER));
+  await step('aparte dice dónde sale', true, async () => (await whole.innerText()).includes('story de Acme en Instagram'));
+  await closeMore(whole);
   await card(HACER).getByRole('button', { name: 'Hacer la story' }).focus();
   await confirmPhoto(() => page.keyboard.press('Enter'));
   await step('una sola confirmación la pone en marcha, como story de foto', [true, 'story', 'foto'], async () => [

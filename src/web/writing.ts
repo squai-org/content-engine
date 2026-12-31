@@ -18,23 +18,30 @@ export function spent(seconds: number): string {
   return minutes ? `${minutes} min${seconds % 60 ? ` ${seconds % 60} s` : ''}` : `${seconds} s`;
 }
 
-/** Lo que cabe sin que la tarjeta pida desplazarse. */
-const LETTERS = 240;
-const LINES = 3;
+/** Lo que se lee de un vistazo en una tarjeta. */
+const GLANCE = 120;
+/** Una frase más corta que esto no dice nada por sí sola. */
+const SENTENCE = 12;
 
-/** El comienzo de un texto largo: sus primeras líneas y, si aun así no cabe, hasta la última palabra que quepa. Uno corto va entero. */
-export function opening(text: string, lines = 1): string {
-  const whole = text.trim();
-  if (whole.length <= LETTERS && whole.split('\n').length <= LINES) return whole;
-  const written = whole.split('\n').filter((line) => line.trim());
-  // Una línea que termina en dos puntos solo anuncia: se ve también lo que anuncia.
-  const start = written.slice(0, written[lines - 1]?.trimEnd().endsWith(':') ? Math.max(lines + 1, LINES) : lines).join('\n');
-  return start.length <= LETTERS ? start : `${start.slice(0, LETTERS).replace(/\s+\S*$/, '')}…`;
+/** Una línea sin las marcas del Markdown. */
+const bare = (line: string) => line.replace(/^\s*(#{1,6}|>|[-*•])\s+/, '').replace(/\*\*|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').trim();
+const linesOf = (text: string) => text.split('\n').map(bare).filter(Boolean);
+
+/** Un texto como se lee, para saber si dos dicen lo mismo. */
+export const plain = (text: string): string => linesOf(text).join(' ');
+
+/** De un texto de cualquier largo, lo que se lee de un vistazo: su primera línea y, si no cabe, las frases que quepan. */
+export function glance(text: string): string {
+  const [first = '', ...rest] = linesOf(text);
+  // Los dos puntos anuncian algo que aquí no se ve.
+  const line = rest.length ? first.replace(/:$/, '') : first;
+  if (line.length <= GLANCE) return line;
+  const start = line.slice(0, GLANCE + 1);
+  const end = [...start.matchAll(/[.!?…][»”")]?(?=\s)/g)].map((match) => match.index + match[0].length).at(-1) ?? 0;
+  return end >= SENTENCE ? start.slice(0, end) : `${start.replace(/\s+\S*$/, '')}…`;
 }
 
-/** Un texto hecho de frases, una por línea: todas, sin que una sola llene la tarjeta. Si son muchas faltan las de en medio, porque la última dice a qué llega. */
-const STATEMENTS = 8;
-export function statements(text: string): string {
-  const all = text.trim().split('\n').map((line) => (line.length > LETTERS ? opening(line) : line));
-  return (all.length > STATEMENTS ? [...all.slice(0, STATEMENTS - 2), '…', all.at(-1)] : all).join('\n');
-}
+const ITEM = /^\s*([-*]|\d+\.)\s+/;
+/** Un texto escrito en líneas, como Markdown que las conserva: cada una es su párrafo, menos las de una lista. */
+export const paragraphs = (text: string): string =>
+  text.trim().split('\n').map((line, index, all) => (index && line.trim() && all[index - 1].trim() && !(ITEM.test(line) && ITEM.test(all[index - 1])) ? `\n${line}` : line)).join('\n');
