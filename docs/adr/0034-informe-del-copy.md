@@ -1,0 +1,22 @@
+# El informe del copy separa lo medido, lo declarado y lo opinado
+
+Aceptado el 30 de diciembre de 2026. Aplica el [ADR 0021](0021-criterios-creativos-en-documentos.md) a la revisión de cada destino (#294).
+
+## Contexto
+
+La app comprobaba el límite de cada red y las cifras que declaraba el productor. Un texto sin declaración no dejaba rastro, y esa ausencia se podía leer como que todo estaba verificado. El tono no se revisaba con la ficha del canal.
+
+## Decisión
+
+- **Cada comprobación lleva su origen**: `servidor` (medición), `productor` (declaración) o `juicio` (otra mirada). Y su estado: `bloqueo`, `aviso`, `superada`, `sin-comprobar` o `no-aplica`. El mismo modelo sirve para revisar otros aspectos de una salida.
+- **Solo un bloqueo técnico impide confirmar**, y lo comprueba el servidor en cada entrada: programar, aprobar, volver a aprobar y reintentar. Una cifra sin respaldo o un tono discutible se muestran y decide la persona.
+- **Lo medido se calcula en cada lectura; el juicio se guarda.** El informe guardado lleva la huella del texto, la cuenta, las fuentes y los documentos. El juicio depende del texto, la cuenta y los documentos, no de la versión: reescribir dentro de la misma versión lo retira y volver al texto lo recupera. Uno que llega tarde se descarta.
+- **Las cifras declaradas quedan con la versión del texto.** Un cambio a mano conserva las que siguen escritas. Los números con dígitos que nadie declaró se listan como sin comprobar. Una coincidencia literal no se presenta como prueba de que el dato sea cierto.
+- **El tono lo juzga el agente `critico`**, que sigue apagado de fábrica, con la ficha, las reglas de la red y la skill `revision-de-copy` del perfil que firma. No reescribe ni devuelve el trabajo al productor: su única corrección editorial es la que ya tenía al generar. Mirar, refrescar o confirmar no llaman a nadie.
+- **La confirmación cambia si cambia un resultado**, no si cambia la redacción de un documento que no lo altera.
+
+## Descartado
+
+- **Guardar el informe por número de versión**: la persona reescribe dentro de la misma versión.
+- **Pedir el juicio al abrir el visor**: abriría otro ciclo y otro costo cada vez que se mira.
+- **Detectar cifras escritas con palabras**: sería una interpretación del texto. El informe dice que no las detecta.

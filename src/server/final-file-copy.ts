@@ -3,6 +3,7 @@
  * bases y las skills del perfil de esa cuenta. Lo que ya dio la persona no se toca.
  */
 import { where } from './channels.ts';
+import { keep } from './copy-review.ts';
 import { contextBrief, finishedPieceBrief, itemBrief } from './agents.ts';
 import type { AssignmentKind } from './assignments.ts';
 import { InputError, type TextField } from './domain.ts';
@@ -56,7 +57,9 @@ export const copyDeArchivo: AssignmentKind = {
         const text = open.length
           ? { copy: open.includes('copy') ? written.text.copy : copy, first_comment: open.includes('first_comment') ? written.text.first_comment : first_comment }
           : { copy: fields.includes('copy') ? written.text.copy : copy, first_comment: fields.includes('first_comment') ? written.text.first_comment : first_comment };
-        return lifecycle.writeCopy(ctx, item_id, target, text, { author: 'agente', request: brief, assignment_id: id }, open.length > 0);
+        const saved = lifecycle.writeCopy(ctx, item_id, target, text, { author: 'agente', request: brief, assignment_id: id, figures: written.text.figures }, open.length > 0);
+        keep(ctx, item_id, target, written.judgement);
+        return saved;
       },
     };
   },

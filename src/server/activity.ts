@@ -323,7 +323,7 @@ function argsOf(body: string): Args {
 }
 
 /** Cómo se llama en la app a quien se le pide ayuda. */
-const HELPERS: Record<string, string> = { critico: 'Crítico', foto: 'Búsqueda de foto' };
+const HELPERS: Record<string, string> = { critico: 'Crítico', 'critico-copy': 'Crítico del texto', foto: 'Búsqueda de foto' };
 
 /** A quién se le pidió ayuda y qué se le pidió. */
 export function helpOf(body: string): { title: string; brief: string } {

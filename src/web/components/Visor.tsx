@@ -9,6 +9,7 @@ import { Laminas } from './Laminas.tsx';
 import { Medios } from './Medios.tsx';
 import { PanelCentral } from './PanelCentral.tsx';
 import { Programar } from './Programar.tsx';
+import { Informe } from './Informe.tsx';
 import { Salida } from './Salida.tsx';
 import { Selector } from './Selector.tsx';
 import { Comparacion, Versiones } from './Versiones.tsx';
@@ -154,6 +155,8 @@ export function Visor({ item: id, profile, timezone, target, slide, proposal, on
   /** Mirando una versión que no está en uso no se programa: no es la que saldría. */
   const schedulable = !oldLook && (!shown || inUse) && pending.length > 0 && (item.status === 'aprobada' || item.allowed.moves.includes('aprobada'));
   const [state, tone] = stateOf(item, publication);
+  /** Solo del texto en uso: una versión anterior no es la que se revisó. */
+  const report = inUse && !oldLook ? item.copy_reports?.[here] : undefined;
   const output = proposal?.summary.output;
   const offered = proposal && output && !comparing ? { ...proposal, output } : null;
   const hasVersions = versions.length > 1 || looks.length > 1;
@@ -416,6 +419,7 @@ export function Visor({ item: id, profile, timezone, target, slide, proposal, on
         ) : (
           <p className="cuerpo">Este canal todavía no tiene texto.</p>
         )}
+        {report && (story || shown) && <Informe report={report} />}
         <div className="sq-visor-mas">
           {proposal && comparing && (
             <Boton tone="texto" onClick={() => setComparing(false)}>

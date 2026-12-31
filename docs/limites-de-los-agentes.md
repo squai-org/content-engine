@@ -93,6 +93,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Al corregir algunas láminas, las demás y los archivos que comparten vuelven a como estaban | `src/server/composicion.ts` · `restoreExcept` | Permiso: la persona solo pidió cambiar esas |
 | Un carrusel lleva hasta 10 láminas en Instagram y 300 en LinkedIn | `src/server/domain.ts` · `MAX_SLIDES` | Técnico: lo que acepta cada red |
 | La mirada nueva viene apagada y da un solo turno más | `src/server/agents.ts` · `freshLook` | Costo |
+| La mirada nueva lee una vez cada texto por salir y no pide otro turno | `src/server/copy-judgement.ts` · `reviewCopies` | Costo |
 
 ## Lo que recibe
 
