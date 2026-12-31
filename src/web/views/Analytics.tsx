@@ -10,6 +10,8 @@ import {
   type PerformanceDimension,
   type RankedPiece,
 } from '../api.ts';
+import { useCarga } from '../carga.ts';
+import { Carga } from '../components/Carga.tsx';
 import { Selector } from '../components/Selector.tsx';
 import { Icon } from '../ui.tsx';
 
@@ -77,31 +79,29 @@ function bestMoment(media: MediaInsight[]): string {
 
 /** Los informes semanales del perfil: el último abierto y los anteriores a un clic. */
 function Reports({ profile }: { profile: string }) {
-  const [names, setNames] = useState<string[]>([]);
-  const [open, setOpen] = useState('');
-  const [content, setContent] = useState('');
-
-  useEffect(() => {
-    api<string[]>(inProfile('/files/informes', profile)).then((files) => {
-      const newest = files.filter((name) => name.endsWith('.md')).sort().reverse();
-      setNames(newest);
-      setOpen(newest[0] ?? '');
-    });
-  }, [profile]);
-
-  useEffect(() => {
-    if (!open) return;
-    api<{ content: string }>(inProfile(`/files/informes/${open}`, profile)).then((file) => setContent(file.content));
-  }, [open]);
+  const list = useCallback(
+    async () => (await api<string[]>(inProfile('/files/informes', profile))).filter((name) => name.endsWith('.md')).sort().reverse(),
+    [profile],
+  );
+  const { value: names, error, retry } = useCarga(list);
+  const [chosen, setOpen] = useState('');
+  const open = chosen || names?.[0] || '';
+  const read = useCallback(
+    async () => (open ? (await api<{ content: string }>(inProfile(`/files/informes/${open}`, profile))).content : ''),
+    [open, profile],
+  );
+  const report = useCarga(read);
 
   return (
     <div className="list-section">
       <h2>Informes semanales</h2>
-      {!names.length && <p className="empty">Aún no hay informes. El primero sale con la automatización Informe semanal.</p>}
-      {names.length > 1 && (
+      {!names && <Carga label="Cargando los informes" error={error} onRetry={retry} shape="texto" />}
+      {names && !names.length && <p className="empty">Aún no hay informes. El primero sale con la automatización Informe semanal.</p>}
+      {names && names.length > 1 && (
         <Selector label="Informe" value={open} options={names.map((name) => ({ value: name, label: name.replace(/\.md$/, '') }))} onChange={setOpen} />
       )}
-      {open && <pre className="prose">{content}</pre>}
+      {open && report.value === null && <Carga label="Cargando el informe" error={report.error} onRetry={report.retry} shape="texto" rows={6} />}
+      {open && report.value !== null && <pre className="prose">{report.value}</pre>}
     </div>
   );
 }
@@ -114,13 +114,15 @@ export function Analytics({ profile }: { profile: string }) {
   const linkedin = source?.network === 'linkedin';
   /** Los informes son los del perfil de la cuenta que se mira. */
   const shown = source?.profile_id ?? profile;
-  useEffect(() => {
+  const loadSources = () => {
+    setError('');
     api<Source[]>('/insights/channels').then(list => {
       setSources(list);
       const first = list.find(source => source.profile_id === profile) ?? list[0];
       if (first) setSelected(query(first));
     }).catch(error => setError(error.message));
-  }, []);
+  };
+  useEffect(loadSources, []);
   const [data, setData] = useState<InsightsView | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -177,9 +179,11 @@ export function Analytics({ profile }: { profile: string }) {
       <div className="scroll">
         <Reports key={shown} profile={shown} />
         {sources?.length === 0 && <p className="empty">Conecta una cuenta en la pestaña Canales de su perfil para ver cómo rinden las publicaciones.</p>}
-        {error && <p className="banner error">{error}</p>}
+        {data && error && <p className="banner error">{error}</p>}
         {data?.warning && <p className="banner">{data.warning}</p>}
-        {loading && !data && <p className="empty">Consultando métricas…</p>}
+        {!data && sources?.length !== 0 && (
+          <Carga label="Consultando métricas" error={error} onRetry={connected ? () => load(false) : loadSources} shape="tarjetas" rows={4} />
+        )}
         {data && (
           <>
             <div className="tiles">

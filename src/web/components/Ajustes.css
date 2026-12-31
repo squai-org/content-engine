@@ -1,8 +1,8 @@
-/* Ventana de ajustes del kit (`VentanaAjustes`). */
+/* Ventana de ajustes del kit (`VentanaAjustes`): las secciones a la izquierda y sus ajustes a la derecha. */
 .sq-ajustes {
-  width: min(640px, calc(100% - var(--espacio-32)));
+  width: min(1000px, calc(100% - var(--espacio-48)));
   max-width: none;
-  height: min(440px, calc(100% - var(--espacio-32)));
+  height: min(760px, calc(100% - var(--espacio-48)));
   max-height: none;
   padding: 0;
   overflow: hidden;
@@ -14,151 +14,140 @@
   color: var(--texto-1);
 }
 
+.sq-ajustes[open] {
+  display: grid;
+  grid-template: 56px minmax(0, 1fr) / 232px minmax(0, 1fr);
+}
+
 .sq-ajustes::backdrop {
   background: var(--velo);
   -webkit-backdrop-filter: blur(var(--desenfoque-velo));
   backdrop-filter: blur(var(--desenfoque-velo));
 }
 
-.sq-ajustes-marco {
-  position: relative;
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  height: 100%;
+.sq-ajustes :is(h2, h3, h4, p) {
+  margin: 0;
 }
 
-.sq-ajustes-cierra {
-  position: absolute;
-  top: var(--espacio-12);
-  right: var(--espacio-12);
+.sq-ajustes :is(h2, h3):focus {
+  outline: none;
 }
 
-.sq-ajustes-lista {
+.sq-ajustes-barra {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: var(--espacio-4);
+  padding: 0 var(--espacio-12) 0 var(--espacio-24);
+  border-bottom: 1px solid var(--separador);
+}
+
+.sq-ajustes-barra > h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sq-ajustes-lado {
   display: flex;
   flex-direction: column;
   gap: var(--espacio-2);
   min-height: 0;
-  padding: var(--espacio-16) var(--espacio-8);
+  padding: var(--espacio-16) var(--espacio-12);
   overflow-y: auto;
+  border-right: 1px solid var(--separador);
 }
 
-.sq-ajustes-lista > h2 {
-  margin: 0;
-  padding: 0 var(--espacio-12) var(--espacio-8);
+.sq-ajustes-lado > .sq-busqueda {
+  margin-bottom: var(--espacio-8);
 }
 
-.sq-ajustes-seccion,
-.sq-ajustes-seccion:hover {
-  flex: none;
-  justify-content: flex-start;
-  height: 40px;
-  padding: 0 var(--espacio-12);
-  border: 0;
-  border-radius: var(--radio-capsula);
-  background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: none;
-  color: var(--texto-2);
-  font: 400 14px/20px var(--font-texto);
+.sq-ajustes-lado > p {
+  padding: var(--espacio-8) var(--espacio-12);
 }
 
-.sq-ajustes-seccion:hover {
-  background: var(--relleno-3);
+.sq-ajustes-lado > .sq-ajustes-encontrado {
+  height: auto;
+  min-height: 48px;
+  padding-block: var(--espacio-4);
+  border-radius: var(--radio-12);
 }
 
-.sq-ajustes-seccion[aria-current],
-.sq-ajustes-seccion[aria-current]:hover {
-  background: var(--relleno-2);
-  color: var(--texto-1);
-  font-weight: 600;
+.sq-ajustes-encontrado > span {
+  display: grid;
+  text-align: left;
+  white-space: normal;
 }
 
 .sq-ajustes-detalle {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: var(--espacio-8);
+  gap: var(--espacio-32);
   min-height: 0;
-  padding: var(--espacio-16) var(--espacio-24) var(--espacio-24);
+  padding: var(--espacio-24) var(--espacio-32) var(--espacio-48);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  container: ajustes / inline-size;
 }
 
 .sq-ajustes-detalle > * {
   flex: none;
 }
 
-.sq-ajustes-detalle > .sq-boton {
-  align-self: flex-start;
-  margin-top: var(--espacio-8);
-}
-
 .sq-ajustes-titulo {
   display: flex;
   align-items: center;
+  gap: var(--espacio-8);
+  min-height: 40px;
+  margin-bottom: calc(-1 * var(--espacio-16));
+}
+
+.sq-ajustes-titulo > h3 {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sq-ajustes-titulo > .sq-icono-boton:first-child {
+  margin-left: calc(-1 * var(--espacio-8));
+}
+
+.sq-ajustes-guardado {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
   gap: var(--espacio-4);
-  min-height: 36px;
-  padding-right: var(--espacio-32);
+  color: var(--exito);
 }
 
-.sq-ajustes-detalle :is(h3, p) {
-  margin: 0;
-}
-
-.sq-ajustes-detalle > p {
+.sq-ajustes-dato {
   color: var(--texto-2);
 }
 
-.sq-ajustes-temas {
-  display: grid;
-  gap: var(--espacio-8);
+/* Lo de adentro queda alineado con las filas. */
+.sq-ajustes-detalle .sq-acordeon {
+  margin-inline: calc(-1 * var(--espacio-16));
 }
 
-.sq-ajustes-detalle .sq-ajustes-fila {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--espacio-12);
-  min-height: 44px;
-  padding: 0 var(--espacio-12);
-  border-radius: var(--radio-12);
-  background: var(--relleno-3);
+.sq-ajustes-detalle .sq-acordeon-cuerpo {
+  gap: 0;
   color: var(--texto-1);
 }
 
-.sq-ajustes-fila > span + span {
-  color: var(--texto-2);
+/* En una ventana angosta, la lista cede su ancho a los ajustes. */
+@media (max-width: 840px) {
+  .sq-ajustes[open] {
+    grid-template-columns: 184px minmax(0, 1fr);
+  }
+
+  .sq-ajustes-detalle {
+    padding-inline: var(--espacio-24);
+  }
 }
 
-.sq-ajustes-fila:is(label) {
-  cursor: pointer;
-}
-
-.sq-ajustes-fila > input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.sq-ajustes-fila > svg {
-  color: var(--acento-texto);
-}
-
-.sq-ajustes-fila:has(> input:focus-visible) {
-  background: var(--texto-1);
-  color: var(--fondo-base);
-  box-shadow: var(--foco-sombra);
-}
-
-.sq-ajustes-fila:has(> input:focus-visible) > svg {
-  color: inherit;
-}
-
+/* En el teléfono ocupa la pantalla: primero las secciones y después la que se elige. */
 @media (max-width: 600px) {
   .sq-ajustes {
     width: 100%;
@@ -167,12 +156,32 @@
     background: var(--fondo-base);
   }
 
-  .sq-ajustes-marco {
+  .sq-ajustes[open] {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .sq-ajustes-seccion,
-  .sq-ajustes-seccion:hover {
-    height: 44px;
+  .sq-ajustes-barra {
+    padding-left: var(--espacio-16);
+  }
+
+  .sq-ajustes-barra > .sq-icono-boton:first-child {
+    margin-left: calc(-1 * var(--espacio-12));
+  }
+
+  .sq-ajustes-lado {
+    padding: var(--espacio-16);
+    border-right: 0;
+  }
+
+  .sq-ajustes-lado > .sq-menu-item {
+    height: 48px;
+  }
+
+  .sq-ajustes-detalle {
+    padding: var(--espacio-16) var(--espacio-16) var(--espacio-48);
+  }
+
+  .sq-ajustes-detalle > .sq-boton {
+    align-self: flex-end;
   }
 }

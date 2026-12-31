@@ -146,7 +146,7 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     if (learning.profile_id !== profile?.id || !(learning.status === 'aprobado' || promoted)) continue;
     const [kind, ...name] = learning.promoted_to.split('/');
     const where = promoted ? `Promovido a ${fileTitle(kind as Kind, name.join('/'))}` : `Aprendizaje aprobado para ${reach(ctx, learning)}`;
-    add('memoria', `learning/${learning.id}`, learning.text, 'perfil', { type: 'text', text: [learning.text, ...provenance(ctx, learning), ...(promoted ? [where] : [])].join('\n') }, where);
+    add('memoria', `learning/${learning.id}`, learning.text, 'perfil', { type: 'text', text: [learning.text, ...provenance(ctx, learning), ...(promoted ? [where] : [])].join('\n'), changeable: !promoted }, where);
   }
   for (const routine of profile ? routines.list(ctx, profile.id) : []) {
     add('rutinas', `routine/${routine.id}`, routine.name, 'perfil', { type: 'rutina', routine }, `${spokenRhythm(routine.days, routine.time)}${routine.enabled ? '' : ' · En pausa'}`);
@@ -157,10 +157,28 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
   return list;
 }
 
+/**
+ * Los aprendizajes del perfil que esperan a la persona. Van aparte de `entries`, que también lee el coordinador: mientras
+ * esperan, él solo sabe que hay una tarjeta (ADR 0011).
+ */
+const waiting = (ctx: Context, { id }: ProfileIdentity): LibraryEntry[] =>
+  ctx.store.listLearnings('pendiente').filter(({ profile_id }) => profile_id === id).map((learning) => {
+    const scope = reach(ctx, learning);
+    return {
+      section: 'memoria',
+      id: `memoria:learning/${learning.id}`,
+      title: learning.text,
+      detail: scope[0].toUpperCase() + scope.slice(1),
+      owner: 'perfil',
+      open: { type: 'pendiente', scope, reason: learning.reason, item: learning.item_id },
+    };
+  });
+
 export function register(app: Hono, ctx: Context): void {
   app.get('/api/library', (c) => {
     const scope = c.req.query('scope') ?? 'general';
-    return c.json(entries(ctx, scope === 'general' ? null : existingProfile(ctx, scope)));
+    const profile = scope === 'general' ? null : existingProfile(ctx, scope);
+    return c.json([...(profile ? waiting(ctx, profile) : []), ...entries(ctx, profile)]);
   });
   /** Los valores vigentes de la identidad visual del perfil. */
   app.get('/api/profiles/:id/brand', (c) => c.json(brand.values(ctx, profileOfRoute(ctx, c).id)));

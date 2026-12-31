@@ -165,6 +165,8 @@ export function useConversation(jobId: string | null) {
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [error, setError] = useState('');
+  /** Cambia al reintentar: la ejecución se vuelve a pedir desde el principio. */
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     setJob(null);
@@ -195,9 +197,9 @@ export function useConversation(jobId: string | null) {
       live = false;
       clearTimeout(timer);
     };
-  }, [jobId]);
+  }, [jobId, round]);
 
-  return { job, events, runs, error };
+  return { job, events, runs, error, retry: () => setRound((current) => current + 1) };
 }
 
 export function Conversation({ job, events, runs }: { job: Job; events: JobEvent[]; runs: AgentRun[] }) {

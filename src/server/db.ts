@@ -1188,7 +1188,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .all(limit) as unknown as Job[];
     },
 
-    /** Las ejecuciones que se ven en Servidor: lo que espera o corre, y todo lo del planner, que no pertenece a ninguna pieza. */
+    /** Las ejecuciones de la cola: lo que espera o corre, y todo lo del planner, que no pertenece a ninguna pieza. */
     listQueue(): Job[] {
       return db
         .prepare(

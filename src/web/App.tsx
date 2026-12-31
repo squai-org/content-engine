@@ -1,19 +1,19 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { type AppStatus, api, appBase, type FileLink, type ItemView, principalOf, type Profile, SQUAI, Unauthorized } from './api.ts';
 import { Ajustes } from './components/Ajustes.tsx';
 import { Ayuda } from './components/Ayuda.tsx';
 import { Cabecera, type CabeceraProps } from './components/Cabecera.tsx';
+import { Carga } from './components/Carga.tsx';
 import { Disposicion, Fondo } from './components/Disposicion.tsx';
+import { Esqueleto } from './components/Esqueleto.tsx';
 import { Cajon, Menu, type MenuProps, Pestanas } from './components/Menu.tsx';
 import { type Cita, Tareas, waitingIn } from './components/Tareas.tsx';
 import { useDisposicion, useTamano } from './disposicion.ts';
-import { NEW_PIECE, parsePlace, type Place, placeHref, settled, type View } from './place.ts';
+import { GENERAL, NEW_PIECE, parsePlace, type Place, placeHref, sameUnder, settled, type View } from './place.ts';
 import { savedProfile, saveProfile } from './preferences.ts';
 import { useBoard } from './trabajo.ts';
 import { Icon } from './ui.tsx';
 import { type Aim, type Shell, VIEWS } from './views.tsx';
-import { GENERAL } from './views/Library.tsx';
-import type { LogsScope } from './views/Logs.tsx';
 
 function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
@@ -52,7 +52,7 @@ function Login({ onDone }: { onDone: () => void }) {
 }
 
 /** Lo que cada paso del historial recuerda: de qué vista se vino, cuántos pasos después y qué abrió. */
-type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' };
+type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' | 'settings' };
 /** Lo que se ve en Producción cuando no se mira un trabajo por dentro. */
 const LIST = 'lista';
 
@@ -61,17 +61,23 @@ export function App() {
   const [locked, setLocked] = useState(false);
   const returned = new URLSearchParams(window.location.search);
   const [place, setPlace] = useState(() => parsePlace(window.location.search));
-  // De vuelta de conectar una cuenta: se abre la pestaña Canales del perfil que la conectó.
-  const [connection] = useState(
+  const current = useRef(place);
+  current.current = place;
+  // De vuelta de conectar una cuenta: Ajustes se abre en el perfil que la conectó y dice por qué no se pudo.
+  const [connection, setConnection] = useState(
     returned.has('conexion')
       ? {
-          profile: place.profile ?? SQUAI.id,
+          profile: place.settingsProfile ?? SQUAI.id,
           notice: returned.get('conexion') === 'error' ? (returned.get('motivo') ?? '') : '',
         }
       : undefined,
   );
-  const [items, setItems] = useState<ItemView[]>([]);
-  const [logs, setLogs] = useState<LogsScope | undefined>(undefined);
+  /** null hasta que llegan: un vacío no se dice antes. */
+  const [loaded, setItems] = useState<ItemView[] | null>(null);
+  const items = loaded ?? [];
+  const [itemsError, setItemsError] = useState('');
+  /** Por qué la app no pudo arrancar. */
+  const [bootError, setBootError] = useState('');
   const [file, setFile] = useState<FileLink | undefined>(undefined);
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [profilesError, setProfilesError] = useState('');
@@ -83,11 +89,10 @@ export function App() {
   const [pulse, setPulse] = useState('');
   const [changes, setChanges] = useState(0);
   const [drawer, setDrawer] = useState(false);
-  const [settings, setSettings] = useState(false);
   const size = useTamano();
   const layout = useDisposicion(size, place.piece !== undefined);
-  // En Estudio y en el chat manda el perfil de la URL: un enlace o volver atrás también cambian el activo.
-  const linked = place.view === 'principal' || place.view === 'chat' ? place.profile : undefined;
+  // En Estudio, en el chat y en la Biblioteca manda el perfil de la URL: un enlace o volver atrás también cambian el activo.
+  const linked = ['principal', 'chat', 'biblioteca'].includes(place.view) ? place.profile : undefined;
   const wanted = linked && profiles?.some(({ id }) => id === linked) ? linked : storedProfile;
   useEffect(() => {
     if (wanted === storedProfile) return;
@@ -96,32 +101,35 @@ export function App() {
   }, [wanted, storedProfile]);
   // El guardado puede ser de un perfil que ya no existe.
   const profile = profiles && !profiles.some(({ id }) => id === wanted) ? SQUAI.id : wanted;
-  // De qué perfil se ven las bases, fichas, research, templates y skills de la biblioteca.
-  // Fuera de la Biblioteca se recuerda el último ámbito elegido, para volver a él; si no hay, es el perfil activo.
-  const [lastLibrary, setLastLibrary] = useState<string>();
+  // La Biblioteca se abre en el perfil activo, o en la General si es la última que se vio.
+  const [lastGeneral, setLastGeneral] = useState(false);
   const chosenLibrary = place.view === 'biblioteca' ? place.profile : undefined;
-  const library = chosenLibrary ?? lastLibrary ?? profile;
+  const library = chosenLibrary ?? (lastGeneral ? GENERAL : profile);
   useEffect(() => {
-    if (chosenLibrary) setLastLibrary(chosenLibrary);
+    if (chosenLibrary) setLastGeneral(chosenLibrary === GENERAL);
   }, [chosenLibrary]);
   const refresh = useCallback(async () => {
     try {
       const [pieces, counts] = await Promise.all([api<ItemView[]>('/items'), api<Record<string, number>>('/waiting')]);
       setItems(pieces);
+      setItemsError('');
       setWaiting(counts);
       setLocked(false);
     } catch (failure) {
       if (failure instanceof Unauthorized) setLocked(true);
+      else setItemsError((failure as Error).message);
     }
   }, []);
 
   const boot = useCallback(async () => {
+    setBootError('');
     try {
       setStatus(await api<AppStatus>('/status'));
       setLocked(false);
       await refresh();
     } catch (failure) {
       if (failure instanceof Unauthorized) setLocked(true);
+      else setBootError((failure as Error).message);
     }
   }, [refresh]);
 
@@ -133,11 +141,13 @@ export function App() {
 
   useEffect(() => {
     const back = () => {
-      setLogs(undefined);
-      setFile(undefined);
-      // A dónde apuntaba lo último que se abrió ya no vale para lo que trae el historial.
-      setAim(null);
-      setPlace(parsePlace(window.location.search));
+      const next = parsePlace(window.location.search);
+      // Abrir o cerrar Ajustes no toca lo que hay debajo. Si cambió, a dónde apuntaba lo último que se abrió ya no vale.
+      if (!sameUnder(current.current, next)) {
+        setFile(undefined);
+        setAim(null);
+      }
+      setPlace(next);
     };
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
@@ -165,7 +175,25 @@ export function App() {
   }, [signedIn, loadProfiles]);
 
   if (locked) return <Login onDone={boot} />;
-  if (!status) return null;
+  // El marco de la app, ya en su sitio, con esqueleto mientras responde el servidor.
+  if (!status)
+    return (
+      <Disposicion
+        size={size}
+        layout={layout}
+        menu={
+          <div className={`sq-menu${layout.rail ? ' sq-menu-rail' : ''}`}>
+            <Esqueleto label="Cargando el menú" shape="lista" rows={5} />
+          </div>
+        }
+        tasks={false}
+        tabs={null}
+      >
+        <div className="scroll">
+          <Carga label="Cargando la app" error={bootError} onRetry={boot} rows={4} />
+        </div>
+      </Disposicion>
+    );
 
   const step = (): Step => window.history.state ?? {};
   const go = (to: Place) => {
@@ -174,12 +202,11 @@ export function App() {
     // Se recuerda de qué vista se viene, para que el chat ofrezca volver a ella. Abrir algo en la misma no lo cambia, y una
     // pieza abierta desde otra vista tampoco: al cerrarla se vuelve a esa vista, y lo que se abra desde ella viene de allí.
     const now = step();
-    const opened = next.piece && next.piece !== place.piece ? 'piece' : next.view === place.view && next.work && next.work !== place.work ? 'work' : undefined;
+    const opened = next.settings && !place.settings ? 'settings' : next.piece && next.piece !== place.piece ? 'piece' : next.view === place.view && next.work && next.work !== place.work ? 'work' : undefined;
     const kept = (next.view === place.view && opened) || (now.opened === 'piece' && now.from !== place.view);
     const from: Step = kept ? { from: now.from, depth: (now.depth ?? 0) + 1, opened } : { from: place.view, opened };
     if (href !== window.location.pathname + window.location.search) window.history.pushState(from, '', href);
-    setLogs(undefined);
-    setFile(undefined);
+    if (!sameUnder(place, next)) setFile(undefined);
     setPlace(next);
   };
   /** Cambia lo que se consulta dentro de la vista: queda en la URL sin sumar un paso al historial. */
@@ -189,9 +216,9 @@ export function App() {
     setPlace(next);
   };
   /** Cierra lo último que se abrió con un paso atrás: así el botón de volver del teléfono también lo cierra. */
-  const shut = (what: 'piece' | 'work') => {
+  const shut = (what: 'piece' | 'work' | 'settings') => {
     if (step().opened === what) return window.history.back();
-    adjust({ [what]: undefined });
+    adjust({ [what]: undefined, ...(what === 'settings' && { settingsProfile: undefined }) });
     window.history.replaceState({ ...step(), opened: undefined }, '');
   };
   /** Elegir en el menú la vista ya abierta cierra lo que tenga encima, no lo que muestra. */
@@ -200,17 +227,14 @@ export function App() {
     else go({ view, profile: view === 'biblioteca' ? library : view === 'principal' ? profile : undefined });
   };
   const chooseProfile = (id: string) => {
+    if (place.view === 'biblioteca') go({ view: 'biblioteca', profile: id, section: place.section });
+    // Lo General no es un perfil: el activo sigue siendo el que era.
+    if (id === GENERAL) return;
     saveProfile(id);
     setStoredProfile(id);
-    setLastLibrary(undefined);
-    if (place.view === 'biblioteca') go({ view: 'biblioteca', profile: id });
+    setLastGeneral(false);
     if (place.view === 'principal' || place.view === 'chat') go({ view: 'principal', profile: id });
   };
-  const showLogs = (scope: LogsScope) => {
-    go({ view: 'servidor' });
-    setLogs(scope);
-  };
-
   const showFile = (link: FileLink) => {
     go({ view: 'biblioteca', profile: link.kind === 'redes' ? GENERAL : (link.profile ?? SQUAI.id) });
     setFile(link);
@@ -254,7 +278,7 @@ export function App() {
     refresh();
     setChanges((count) => count + 1);
   };
-  const header = (own: Pick<CabeceraProps, 'title' | 'before'>) => (
+  const header = (own: Pick<CabeceraProps, 'title' | 'before' | 'search' | 'scope'>) => (
     <Cabecera
       {...own}
       profile={profile}
@@ -270,11 +294,12 @@ export function App() {
     place,
     profile,
     profiles,
+    profilesError,
     waiting: waitingBy,
     pulse: `${pulse}/${items.length}/${items[0]?.updated_at ?? ''}`,
     onView: choose,
     onThread: (owner, thread) => go({ view: 'chat', profile: owner, thread }),
-    onSettings: () => setSettings(true),
+    onSettings: () => go({ ...place, settings: 'inicio' }),
   };
   /** Si se vino del Calendario a un hilo, la flecha devuelve allí. */
   const { from, depth = 0 } = step();
@@ -283,7 +308,10 @@ export function App() {
   const shell: Shell = {
     status,
     profile,
+    profiles,
     items,
+    itemsLoaded: loaded !== null,
+    itemsError,
     place,
     go,
     header,
@@ -301,11 +329,7 @@ export function App() {
     },
     showFile,
     refresh,
-    boot,
     adjust,
-    showLogs,
-    connection,
-    logs,
     library: { scope: library, file },
   };
 
@@ -342,12 +366,28 @@ export function App() {
         tabs={<Pestanas place={place} waiting={waitingHere} tasks={place.work !== undefined} onView={choose} onTasks={() => showTasks()} />}
       >
         {status.paused && <p className="banner error flush">{status.paused}</p>}
-        {!chatting && header({})}
+        {!chatting && place.view !== 'biblioteca' && header({})}
         {VIEWS[place.view].render(shell)}
       </Disposicion>
       {drawer && <Cajon {...menu} onClose={() => setDrawer(false)} />}
-      {settings && (
-        <Ajustes size={size} status={status} profiles={profiles} review={items.filter((item) => item.status === 'revision').length} onView={choose} onClose={() => setSettings(false)} />
+      {place.settings && (
+        <Ajustes
+          size={size}
+          status={status}
+          profile={profile}
+          section={place.settings}
+          open={place.settingsProfile}
+          onPlace={(settings, settingsProfile) => adjust({ settings, settingsProfile })}
+          returned={connection}
+          onChanged={() => {
+            boot();
+            loadProfiles();
+          }}
+          onClose={() => {
+            setConnection(undefined);
+            shut('settings');
+          }}
+        />
       )}
       <Ayuda />
     </>

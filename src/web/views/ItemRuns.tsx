@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, isBusy, type Job, JOB_LABEL, jobLabel, usd } from '../api.ts';
 import { Boton } from '../components/Boton.tsx';
+import { Carga } from '../components/Carga.tsx';
 import { Icono, IconoEstado } from '../components/Icono.tsx';
 import { Mensaje } from '../components/Mensaje.tsx';
 import { Giro } from '../components/Progreso.tsx';
@@ -27,7 +28,7 @@ export function ItemRuns({ jobs, initial, onAct }: Props) {
   useEffect(() => {
     if (initial) list.current?.scrollIntoView({ block: 'start' });
   }, [initial]);
-  const { job, events, runs, error } = useConversation(selected);
+  const { job, events, runs, error, retry } = useConversation(selected);
 
   const rerun = () =>
     onAct(async () => {
@@ -53,7 +54,8 @@ export function ItemRuns({ jobs, initial, onAct }: Props) {
           </button>,
           open && (
             <div key={`${entry.id}-dentro`} className="sq-corrida">
-              {error && <Mensaje tone="error">{error}</Mensaje>}
+              {!job && <Carga label="Cargando la ejecución" error={error} onRetry={retry} shape="texto" />}
+              {job && error && <Mensaje tone="error">{error}</Mensaje>}
               {job && <Conversation job={job} events={events} runs={runs} />}
               {job &&
                 (isBusy(job.status) ? (

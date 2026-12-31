@@ -29,11 +29,11 @@ La carpeta autónoma de HyperFrames que escribe el productor para un motion, un 
 _Avoid_: plan de gráficos, marco, plantilla de video, boceto
 
 **Seguimiento de una respuesta**:
-Con qué respondió un agente: modelo, esfuerzo, versión de Claude Code, si siguió en su sesión o por qué la rehízo, reintentos, costo y cuánto leyó en cada llamada. Está en su ejecución y, resumido por agente, en Servidor, «Agentes». No guarda textos. Se conserva 30 días. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
+Con qué respondió un agente: modelo, esfuerzo, versión de Claude Code, si siguió en su sesión o por qué la rehízo, reintentos, costo y cuánto leyó en cada llamada. Está en su ejecución. No guarda textos. Se conserva 30 días. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
 _Avoid_: traza, métricas
 
 **Modelo del mensaje**:
-El modelo y el esfuerzo que la persona elige para que el coordinador responda un mensaje. Vale para ese mensaje y sus reintentos; el siguiente vuelve al **predeterminado**, que es el del archivo del coordinador. Solo se elige entre los comprobados con la versión instalada de Claude Code. El **modelo efectivo** es el que informó Claude al responder; si no lo informó, queda «sin confirmar». Ver [ADR 0046](docs/adr/0046-modelo-por-mensaje.md).
+El modelo y el esfuerzo que la persona elige para que el coordinador responda un mensaje. Vale para ese mensaje y sus reintentos; el siguiente vuelve al **predeterminado**, que es el del archivo del coordinador. Solo se elige entre los comprobados con la versión instalada de Claude Code. El **modelo efectivo** es el que informó Claude al responder; si no lo informó, queda «sin confirmar». Ver [ADR 0298](docs/adr/0298-modelo-por-mensaje.md).
 _Avoid_: modelo del hilo (no queda fijo), modelo del perfil
 
 **Composición de láminas**:
@@ -125,7 +125,7 @@ _Avoid_: automatización (esa encola a un agente concreto), frecuencia (sin deci
 
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render. El orden de la memoria va por el suyo.
-La pestaña Ejecuciones de Servidor muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo. La persona sigue lo suyo en **Producción**.
+Las que esperan o corren y las de la semana, que no pertenecen a ninguna pieza, se ven en **Producción**; las terminadas de una pieza, en ella.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
 **Tarea**:
@@ -175,7 +175,7 @@ La foto sobre la que se compone un post con foto o una story de foto. En el post
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:
-Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta desde la pestaña Canales del perfil; Instagram y LinkedIn también se conectan y se reconectan desde un hilo. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. Un superadministrador conecta la página de un perfil de empresa con la Community Management API. Si administra varias páginas, en la pestaña Canales indica una por ID y en el hilo elige entre ellas. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Analítica permite elegir un canal conectado. Los aprendizajes muestran las métricas guardadas de la pieza por canal.
+Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta en Ajustes, en su perfil; Instagram y LinkedIn también se conectan y se reconectan desde un hilo. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. Un superadministrador conecta la página de un perfil de empresa con la Community Management API. Si administra varias páginas, en Ajustes indica una por ID y en el hilo elige entre ellas. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Analítica permite elegir un canal conectado. Los aprendizajes muestran las métricas guardadas de la pieza por canal.
 _Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
 **Conexión en el hilo**:
@@ -183,7 +183,7 @@ La tarjeta del chat donde se conecta o reconecta el Instagram o el LinkedIn de u
 _Avoid_: propuesta (no la ejecuta el servidor: la autoriza la red), login
 
 **Biblioteca**:
-Todo lo que usa la IA para producir, para leerlo. Tiene seis vistas (Todo, Marca, Recursos, Skills, Memoria y Rutinas) sobre el ámbito elegido: **General** (lo que comparten todos los perfiles: skills genéricas, agentes, manifiesto, reglas de las redes, sonidos y recursos visuales generales) o un perfil (sus documentos, fichas, research, plantillas, skills propias y recursos). Desde un perfil, lo general se ve marcado como tal. Nada se edita ahí: cada cosa abre el chat con el pedido empezado, y el cambio rige cuando la persona lo confirma. De una rutina también se pausa o se reanuda. Ver [ADR 0042](docs/adr/0042-todo-se-cambia-en-el-chat.md).
+Las piezas creadas y todo lo que usa la IA para producir, para verlo y leerlo. Se abre en **Piezas**, la galería, y tiene además Marca, Recursos, Skills, Memoria y Rutinas, sobre el ámbito elegido: **General** (lo que comparten todos los perfiles: skills genéricas, agentes, manifiesto, reglas de las redes, sonidos y recursos visuales generales) o un perfil (sus documentos, fichas, research, plantillas, skills propias y recursos). En General se ven las piezas de todos, y no hay Marca ni Memoria, que son de cada perfil. Desde un perfil, lo general se ve marcado como tal. El buscador mira en todo a la vez. Nada se edita ahí: cada cosa abre el chat con el pedido empezado, y el cambio rige cuando la persona lo confirma. De una rutina también se pausa o se reanuda. Ver [ADR 0042](docs/adr/0042-todo-se-cambia-en-el-chat.md) y [ADR 0049](docs/adr/0049-galeria-en-la-biblioteca.md).
 _Avoid_: archivos, recursos (para el menú)
 
 **Recurso visual**:
@@ -283,7 +283,7 @@ El envío de una pieza a un canal, con su propio copy, primer comentario y estad
 _Avoid_: post, envío (para la pieza completa)
 
 **Registro**:
-Un evento del servidor (arranque, error de una ruta, reintento o fallo de la cola, error de Instagram, de render o de transcripción, disparo de una automatización) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor (donde "Ver registros", en la pieza y en cada ejecución, la abre ya filtrada) y se borra a los 30 días.
+Un evento del servidor (arranque, error de una ruta, reintento o fallo de la cola, error de Instagram, de render o de transcripción, disparo de una automatización) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se copia en Ajustes, en Servidor, por nivel y por fecha, y se borra a los 30 días.
 _Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)
 
 **Gancho**:
@@ -311,7 +311,7 @@ La pasada opcional en que el agente `critico` ve la pieza terminada, el encargo 
 _Avoid_: control de calidad, QA, revisión visual, puntaje
 
 **Informe del copy**:
-Lo que se comprobó del texto de un destino que falta por salir, y lo que no. Cada comprobación dice quién la sostiene: lo **midió el servidor** (el límite de la red, si una cifra declarada está escrita en su fuente vigente), lo **declaró el productor** (que no hay cifras) o es un **juicio** (el tono, que lee el agente `critico` si está encendido con la skill `revision-de-copy` del perfil que firma). Su estado es bloqueo, aviso, superada, sin comprobar o no aplica: solo el bloqueo, que es técnico, impide confirmar, y un aspecto sin comprobar nunca se muestra como superado. Vale para la huella del texto, la cuenta, las fuentes y los documentos consultados; si algo cambia, se retira. Ver [ADR 0037](docs/adr/0037-informe-del-copy.md).
+Lo que se comprobó del texto de un destino que falta por salir, y lo que no. Cada comprobación dice quién la sostiene: lo **midió el servidor** (el límite de la red, si una cifra declarada está escrita en su fuente vigente), lo **declaró el productor** (que no hay cifras) o es un **juicio** (el tono, que lee el agente `critico` con la skill `revision-de-copy` del perfil que firma). Su estado es bloqueo, aviso, superada, sin comprobar o no aplica: solo el bloqueo, que es técnico, impide confirmar, y un aspecto sin comprobar nunca se muestra como superado. Vale para la huella del texto, la cuenta, las fuentes y los documentos consultados; si algo cambia, se retira. Con el agente `critico` apagado no hay informe: solo queda el límite de la red al confirmar. Ver [ADR 0037](docs/adr/0037-informe-del-copy.md).
 _Avoid_: verificación de datos, puntaje, control de calidad
 
 **Situación**:
@@ -335,7 +335,7 @@ Lo que pasó con cada dato de las listas editoriales que un perfil tenía antes,
 _Avoid_: informe, reporte de migración
 
 **Cifra sin respaldo**:
-Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. Solo se admiten las bases y fichas autorizadas del perfil y, para una amplificación, la pieza terminada. No bastan la idea, el research semanal ni una atribución escrita sobre la imagen. En la producción de láminas se reintenta y, si persiste, queda un aviso para la revisión. Ver [ADR 0021](docs/adr/0021-criterios-creativos-en-documentos.md).
+Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. Solo se admiten las bases y fichas autorizadas del perfil y, para una amplificación, la pieza terminada. No bastan la idea, el research semanal ni una atribución escrita sobre la imagen. En la producción de láminas se reintenta y, si persiste, queda anotada para la revisión, que la muestra si el **informe del copy** está encendido. Ver [ADR 0021](docs/adr/0021-criterios-creativos-en-documentos.md).
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
@@ -370,7 +370,7 @@ Una lista de líneas `clave: valor` al inicio de un documento del perfil. En `si
 _Avoid_: constantes, configuración (para estos valores), parámetros
 
 **Actualización del workspace**:
-Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Servidor → Actualizaciones avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.
+Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Ajustes, en Servidor, avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.
 _Avoid_: backup, revisión, snapshot
 
 **Biblioteca de sonidos**:
@@ -402,7 +402,7 @@ Una nota de la **memoria del perfil** sobre qué pudo influir en un resultado, c
 _Avoid_: aprendizaje, conclusión
 
 **Aprendizaje**:
-Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio). Es de un solo perfil: el de la pieza o, si salió del texto para la cuenta de otro perfil, el de esa cuenta. También lo puede dictar la persona en el chat. Queda **pendiente**, ligado a esa pieza y con su motivo, y no cambia ninguna base hasta que una persona decide, en la tarjeta que sale en el hilo de la corrección o en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** (y sale también de la **memoria del perfil**, como al archivarlo) o, si se parece a uno aprobado, lo **fusiona** con ese. Uno aprobado se corrige, se retira o se promueve también desde el chat. Lo descartado o retirado no se vuelve a proponer. La vista Aprendizajes muestra los del perfil elegido. Un aprobado llega solo a las piezas de su perfil y su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill del perfil, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez por perfil (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales de Squai. Los que antes valían para varios perfiles se copiaron a cada uno y cada copia recuerda su original.
+Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio). Es de un solo perfil: el de la pieza o, si salió del texto para la cuenta de otro perfil, el de esa cuenta. También lo puede dictar la persona en el chat. Queda **pendiente**, ligado a esa pieza y con su motivo, y no cambia ninguna base hasta que una persona decide, en la tarjeta que sale en el hilo de la corrección o en la que pide desde Biblioteca › Memoria, donde están todos los pendientes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** (y sale también de la **memoria del perfil**, como al archivarlo) o, si se parece a uno aprobado, lo **fusiona** con ese. Uno aprobado se corrige, se retira o se promueve también desde el chat. Lo descartado o retirado no se vuelve a proponer. Un aprobado llega solo a las piezas de su perfil y su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill del perfil, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez por perfil (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales de Squai. Los que antes valían para varios perfiles se copiaron a cada uno y cada copia recuerda su original.
 _Avoid_: lección, regla aprendida, feedback
 
 **Evaluación creativa**:

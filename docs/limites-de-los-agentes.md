@@ -108,7 +108,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Las últimas 8 piezas, con 240 caracteres por parte (`EXCERPT`) | `src/server/recientes.ts` · `RECENT_PIECES` | Costo: las demás se buscan |
 | 12.000 caracteres al abrir un documento o un enlace desde el chat | `src/server/catalog.ts` · `OPEN_CHARS` | Costo: sigue en la página siguiente |
 | 3 MB, 20 segundos (`PAGE_TIMEOUT_MS`) y 5 redirecciones (`MAX_REDIRECTS`) por enlace | `src/server/links.ts` · `PAGE_BYTES` | Técnico: una página que no termina detiene la respuesta |
-| Las ideas de un plan, hasta el tope por planificación del perfil (`max_pieces`) | `src/server/plans.ts` · `max_pieces` | Costo: se cambia en Automatización |
+| Las ideas de un plan, hasta el tope por planificación del perfil (`max_pieces`) | `src/server/plans.ts` · `max_pieces` | Costo: se cambia en Ajustes, en cada perfil |
 | 3,5 MB por imagen y 20.000 caracteres por SVG | `src/server/resource-tools.ts` · `MAX_IMAGE_BYTES` | Técnico: el tope de Claude por imagen |
 | 60.000 tokens para seguir en la sesión del hilo cuando cambian piezas, y solo mientras el proveedor la conserva en caché: 5 minutos (`DEFAULT_CACHE_MINUTES`) si no dice cuánto | `src/server/chat.ts` · `SESSION_TOKENS` | Costo: más grande o ya fuera de caché, releerla cuesta más que rehacerla |
 | 40.000 caracteres de lo anterior del hilo al rehacer su sesión, con los adjuntos incluidos: hasta 14.000 de encargos con su detalle (`WORK_CHARS`) y 8.000 del registro del hilo (`RECORD_CHARS`) | `src/server/thread.ts` · `THREAD_CHARS` | Costo: lo demás se lee por referencia |

@@ -22,8 +22,10 @@ import {
   zonedToUtc,
 } from '../api.ts';
 import { Boton } from '../components/Boton.tsx';
+import { Carga } from '../components/Carga.tsx';
 import { limitText, useVideoUpload, VideoProgress } from '../components/CargaVideo.tsx';
 import { useVideoLimit } from '../video-upload.ts';
+import { Esqueleto } from '../components/Esqueleto.tsx';
 import { Reprogramar } from '../components/Reprogramar.tsx';
 import { Selector } from '../components/Selector.tsx';
 import type { Place } from '../place.ts';
@@ -33,6 +35,9 @@ import './Calendar.css';
 type Mode = 'mes' | 'semana';
 type Props = {
   items: ItemView[];
+  /** Las piezas ya llegaron; si no, por qué. */
+  loaded: boolean;
+  error: string;
   /** El perfil activo: dueño de lo que se crea sin filtrar por otro. */
   owner: string;
   /** La zona horaria del servidor: los días y las horas de las piezas se leen y se fijan en ella. */
@@ -99,7 +104,7 @@ function today(timezone: string): Date {
   return cell(localClock(new Date(), timezone).date);
 }
 
-export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged, place, onPlace }: Props) {
+export function Calendar({ items, loaded, error, owner, timezone, onOpen, onCreate, onChanged, place, onPlace }: Props) {
   const mode: Mode = place.week ? 'semana' : 'mes';
   const cursor = place.day ? cell(place.day) : today(timezone);
   const profile = place.profile ?? '';
@@ -324,7 +329,7 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged, 
       {[...waiting.values()].map(({ channel: entry, count }) => (
         <p key={channelId(entry)} className="banner warning flush">
           {count === 1 ? '1 publicación espera' : `${count} publicaciones esperan`} a que se reconecte {channelLabel(entry)}.
-          Reconéctalo en Perfiles: lo que lleve más de 24 horas de atraso pasa a error.
+          Reconéctalo en Ajustes: lo que lleve más de 24 horas de atraso pasa a error.
         </p>
       ))}
       {unscheduled.length > 0 && (
@@ -337,6 +342,7 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged, 
       )}
       {mode === 'semana' && !profile && <p className="sq-agenda-nota nota">Filtra por un perfil para ver sus huecos libres y sus pendientes.</p>}
       {agendaError && <p className="banner error flush">{agendaError}</p>}
+      {!loaded && error && <Carga label="Cargando las piezas" error={error} onRetry={onChanged} />}
       {pending.length > 0 && (
         <div className="sq-agenda-pendientes">
           <span className="etiqueta">Pendientes</span>
@@ -352,8 +358,8 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged, 
           <div key={name}>{name}</div>
         ))}
       </div>
-      <div className={`grid ${mode}`}>
-        {days.map((day) => {
+      <div className={`grid ${mode}`} aria-busy={!loaded && !error}>
+        {days.map((day, index) => {
           const key = dayKey(day);
           const outside = mode === 'mes' && day.getMonth() !== cursor.getMonth();
           return (
@@ -371,6 +377,12 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged, 
               <div className={`day-number${key === todayKey ? ' today' : ''}`}>
                 {mode === 'semana' ? day.toLocaleDateString('es', { weekday: 'short', day: 'numeric' }) : day.getDate()}
               </div>
+              {/* La rejilla ya se conoce: el esqueleto va solo donde van las piezas, y se anuncia una vez. */}
+              {!loaded && !error && [0, 2, 4].includes(index % 7) && (
+                <div aria-hidden={index > 0 || undefined}>
+                  <Esqueleto label="Cargando las piezas" shape="chip" />
+                </div>
+              )}
               {(byDay.get(key) ?? []).map((item) => (
                 <Fragment key={item.id}>
                   <Chip item={item} onOpen={onOpen} timezone={timezone} large={mode === 'semana'} />

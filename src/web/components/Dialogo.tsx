@@ -1,10 +1,18 @@
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import './Dialogo.css';
 
-type Props = { title: string; onClose: () => void; children: ReactNode };
+type Props = {
+  title: string;
+  /** El nombre del diálogo, si no es lo que dice su título. */
+  label?: string;
+  /** El más ancho que admite el kit, 560 px. */
+  wide?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+};
 
 /** Diálogo del kit. El navegador atrapa el foco, lo devuelve al cerrar y cierra con Escape. */
-export function Dialogo({ title, onClose, children }: Props) {
+export function Dialogo({ title, label = title, wide, onClose, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   // Se cierra al desmontarse: esperar al evento `close`, que llega después, deja un diálogo cerrado que impide reabrir.
   useLayoutEffect(() => {
@@ -15,8 +23,8 @@ export function Dialogo({ title, onClose, children }: Props) {
   return (
     <dialog
       ref={dialog}
-      className="sq-dialogo"
-      aria-label={title}
+      className={wide ? 'sq-dialogo sq-dialogo-ancho' : 'sq-dialogo'}
+      aria-label={label}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

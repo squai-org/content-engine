@@ -5,14 +5,32 @@
 }
 
 .sq-esqueleto i {
+  position: relative;
   display: block;
   height: 12px;
+  overflow: hidden;
   border-radius: var(--radio-capsula);
-  background: linear-gradient(100deg, transparent 30%, var(--relleno-2) 50%, transparent 70%) 0 0 / 200% 100% var(--relleno-2);
-  animation: sq-esqueleto-brilla 1.4s linear infinite;
+  background: var(--relleno-2);
 }
 
-.sq-esqueleto-filas > div {
+/* El brillo empieza fuera del bloque y solo entra si la espera se nota. */
+.sq-esqueleto i::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--relleno-2), transparent);
+  content: '';
+  translate: -100%;
+  animation: sq-esqueleto-brilla 1.4s ease-in-out 300ms infinite;
+}
+
+.sq-esqueleto span {
+  display: grid;
+  flex: 1;
+  gap: var(--espacio-8);
+}
+
+.sq-esqueleto-filas > div,
+.sq-esqueleto-lista > div {
   display: flex;
   align-items: center;
   gap: var(--espacio-12);
@@ -26,14 +44,76 @@
   border-radius: var(--radio-8);
 }
 
-.sq-esqueleto-filas span {
-  display: grid;
-  flex: 1;
-  gap: var(--espacio-8);
+.sq-esqueleto-filas span > i:last-child,
+.sq-esqueleto-lista span > i:last-child,
+.sq-esqueleto-tarjetas span > i:last-child {
+  width: 60%;
 }
 
-.sq-esqueleto-filas span > i:last-child {
-  width: 60%;
+/* Las mismas columnas que la rejilla de tarjetas. */
+.sq-esqueleto-tarjetas {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px;
+}
+
+.sq-esqueleto-tarjetas > div {
+  display: grid;
+  gap: var(--espacio-12);
+}
+
+.sq-esqueleto-tarjetas > div > i {
+  height: 160px;
+  border-radius: var(--radio-16);
+}
+
+.sq-esqueleto-texto > div:nth-child(3n + 2) > i {
+  width: 90%;
+}
+
+.sq-esqueleto-texto > div:nth-child(3n) > i {
+  width: 70%;
+}
+
+.sq-esqueleto-campos {
+  gap: var(--espacio-16);
+}
+
+.sq-esqueleto-campos span > i:first-child {
+  width: 30%;
+}
+
+.sq-esqueleto-campos span > i:last-child {
+  height: 44px;
+  border-radius: var(--radio-8);
+}
+
+.sq-esqueleto-ajustes {
+  gap: 0;
+}
+
+.sq-esqueleto-ajustes > div {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-24);
+  min-height: 60px;
+}
+
+.sq-esqueleto-ajustes > div + div {
+  border-top: 1px solid var(--separador);
+}
+
+.sq-esqueleto-ajustes span > i:first-child {
+  width: 32%;
+}
+
+.sq-esqueleto-ajustes span > i:last-child {
+  width: 58%;
+}
+
+.sq-esqueleto-ajustes > div > i {
+  flex: none;
+  width: 88px;
+  height: 32px;
 }
 
 .sq-esqueleto-pieza {
@@ -49,19 +129,20 @@
   border-radius: var(--radio-16);
 }
 
-@keyframes sq-esqueleto-brilla {
-  from {
-    background-position: 100% 0, 0 0;
-  }
+/* El tamaño de una pieza en la agenda. */
+.sq-esqueleto-chip > i {
+  height: 40px;
+  border-radius: 11px;
+}
 
+@keyframes sq-esqueleto-brilla {
   to {
-    background-position: -100% 0, 0 0;
+    translate: 100%;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sq-esqueleto i {
-    background: var(--relleno-2);
-    animation: none;
+  .sq-esqueleto i::after {
+    display: none;
   }
 }

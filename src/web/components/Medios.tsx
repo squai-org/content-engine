@@ -1,7 +1,7 @@
 import { appBase, isVideo } from '../api.ts';
 
 /** Las láminas o el video de una pieza. */
-export function Medios({ assets }: { assets: string[] }) {
+export function Medios({ assets, count = true }: { assets: string[]; count?: boolean }) {
   if (!assets.length) return null;
   return (
     <>
@@ -16,7 +16,7 @@ export function Medios({ assets }: { assets: string[] }) {
           ),
         )}
       </div>
-      {assets.length > 1 && <p className="muted note">{assets.length} láminas. Desliza para verlas.</p>}
+      {count && assets.length > 1 && <p className="muted note">{assets.length} láminas. Desliza para verlas.</p>}
     </>
   );
 }
