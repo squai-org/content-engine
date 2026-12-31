@@ -37,6 +37,15 @@
   box-shadow: none;
 }
 
+/* Cada archivo guarda su sitio mientras carga, para no abrirse ancho y encogerse después. Al llegar manda su proporción. */
+.sq-vista .assets img {
+  aspect-ratio: auto 4 / 5;
+}
+
+.sq-vista .assets video {
+  aspect-ratio: auto 9 / 16;
+}
+
 /* Con el dedo o en un teléfono, cada red se toca en 40 px. */
 @media (max-width: 600px) {
   .sq-vista-redes .sq-segmento {
