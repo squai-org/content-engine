@@ -137,6 +137,11 @@ test('una credencial se guarda al salir del campo y el secreto no se vuelve a mo
   await section('Perfiles').click();
   await settings(page).getByRole('button', { name: /^Squai/ }).click();
   await step('la cuenta ya se puede conectar, sin volver a abrir Ajustes', true, () => settings(page).getByRole('button', { name: 'Conectar LinkedIn' }).isEnabled());
+  await settings(page).getByRole('button', { name: 'Conectar LinkedIn' }).click();
+  const connect = page.getByRole('dialog', { name: 'Conectar LinkedIn' });
+  await connect.getByText('ID de la página').hover();
+  await step('cómo llenar la página se lee sobre su etiqueta', 'Escribe su número, o déjalo vacío si solo administras una página', () => page.locator('.sq-ayuda:popover-open').textContent());
+  await connect.getByRole('button', { name: 'Cancelar' }).click();
   await section('Credenciales').click();
   await group.getByRole('button', { name: 'Borrar Client Secret' }).click();
   await page.getByRole('dialog', { name: '¿Borrar Client Secret?' }).getByRole('button', { name: 'Borrar' }).click();
