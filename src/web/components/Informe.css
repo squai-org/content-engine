@@ -36,10 +36,3 @@
 .sq-informe-nota {
   color: var(--texto-2);
 }
-
-.sq-informe summary {
-  width: fit-content;
-  min-height: 44px;
-  align-content: center;
-  cursor: pointer;
-}
