@@ -65,10 +65,12 @@ export function guestSources(files: ProfileFiles, profile: string, today: string
 const normalize = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim();
 
 /** Una coincidencia parcial en otro número, decimal o palabra no respalda la cita. */
-function contains(source: string, text: string): boolean {
+function literal(text: string): RegExp {
   const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![\\p{L}\\d+−-]|\\d[.,])${escaped}(?![\\p{L}\\d]|[.,]\\d)`, 'u').test(normalize(source));
+  return new RegExp(`(?<![\\p{L}\\d+−-]|\\d[.,])${escaped}(?![\\p{L}\\d]|[.,]\\d)`, 'gu');
 }
+
+const contains = (source: string, text: string): boolean => literal(text).test(normalize(source));
 
 /** Solo al recortar una respuesta se descartan las cifras de partes que no se van a usar. */
 export function figuresIn(figures: Figure[], texts: string[]): Figure[] {
@@ -83,4 +85,16 @@ export function unsupportedFigures(figures: Figure[] | undefined, texts: string[
     if (!text || !source || !contains(source, text) || !texts.some((part) => contains(part, text))) missing.set(text, figure);
   }
   return [...missing.values()];
+}
+
+const NOT_FIGURES = [/https?:\/\/\S+/g, /^\s*\d+[.)]\s/gm];
+const NUMBER = /(?<![\p{L}\d#@_]|\d[.,])(?:[$€]\s?)?\d+(?:[.,:/]\d+)*(?:\s?%)?/gu;
+
+/** Los números escritos con dígitos que ninguna cifra declarada cubre. Una cifra escrita con palabras no se detecta. */
+export function undeclaredNumbers(texts: string[], declared: Figure[]): string[] {
+  const known = declared.map(({ text }) => normalize(text)).filter(Boolean).sort((a, b) => b.length - a.length);
+  return [...new Set(texts.flatMap((text) => {
+    const clean = normalize(NOT_FIGURES.reduce((rest, pattern) => rest.replace(pattern, ' '), text));
+    return known.reduce((rest, figure) => rest.replace(literal(figure), ' '), clean).match(NUMBER) ?? [];
+  }))];
 }

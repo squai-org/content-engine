@@ -10,6 +10,8 @@ import type { Context } from './context.ts';
 import { type Assignment, type Item, type Figure, localClock, type ChannelKey, channelId, type CopyRef, type CopyText, InputError, isNetwork, LEARNING_SCOPES, NETWORK_LABEL, textProblems, type UsedReference } from './domain.ts';
 import { FIGURES_SCHEMA, figureSources, guestSources, unsupportedFigures } from './figures.ts';
 import { perfilDePieza } from './insumos.ts';
+import { judgeText } from './copy-judgement.ts';
+import { type Judgement, keep } from './copy-review.ts';
 import { fromTextCorrection } from './learning-cards.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as facts from './memory-facts.ts';
@@ -36,7 +38,7 @@ const REVISION_SCHEMA = schemaOf({
   learning_scope: { ...string, enum: [...LEARNING_SCOPES], description: 'A qué piezas aplicaría.' },
 });
 type Lesson = { learning?: string; learning_scope?: string };
-export type Written = { text: CopyText; title: string; note: string; sources: UsedReference[]; lesson: Lesson };
+export type Written = { text: CopyText & { figures?: Figure[] }; judgement: Judgement | null; title: string; note: string; sources: UsedReference[]; lesson: Lesson };
 type Answer = Lesson & { figures?: Figure[]; title?: string; copy?: string; first_comment?: string; motivo?: string; aclaracion?: string; fuentes?: CitedSource[] };
 
 /** Le pide el texto al agente. Devuelve su pregunta o un texto que el canal puede recibir. */
@@ -59,7 +61,7 @@ export async function write(run: Run, destination: ChannelKey, item: Item | null
   const answer = await ask<Answer>(run, prompt, schema, { ...answersOnly(materials), ...(media.length ? { media } : {}) });
   const question = answer?.aclaracion?.trim();
   if (question) return { question };
-  const text = { copy: answer?.copy?.trim() ?? '', first_comment: answer?.first_comment?.trim() ?? '' };
+  const text = { copy: answer?.copy?.trim() ?? '', first_comment: answer?.first_comment?.trim() ?? '', figures: answer?.figures };
   const problems = textProblems(text.copy, network);
   if (answer?.figures?.length) {
     const today = localClock(ctx.now(), ctx.config.timezone).date;
@@ -70,7 +72,10 @@ export async function write(run: Run, destination: ChannelKey, item: Item | null
     if (missing.length) return { question: `¿Qué fuente respalda estas cifras? ${missing.map(({ text }) => text).join(', ')}` };
   }
   if (problems.length) throw new InputError(`El texto no se puede usar: ${problems.join(' ')} Reinténtalo.`);
-  return { text, title: answer.title?.trim() ?? '', note: answer.motivo?.trim() ?? '', sources: webSources(run, answer.fuentes), lesson: { learning: answer.learning, learning_scope: answer.learning_scope } };
+  const piece = item ?? { id: '', profile_id, format: 'texto' as const, service: '', spec: null, final_file: null };
+  const format = item ? (ctx.store.listPublications(item.id).find((entry) => channelId(entry) === channelId(destination))?.format ?? null) : null;
+  const judgement = await judgeText(run, piece, { ...text, profile_id, network, format }, text.figures ? { figures: text.figures, inherited: false } : null);
+  return { text, judgement, title: answer.title?.trim() ?? '', note: answer.motivo?.trim() ?? '', sources: webSources(run, answer.fuentes), lesson: { learning: answer.learning, learning_scope: answer.learning_scope } };
 }
 
 export const usedOf = (opened: Map<string, Opened>) => [...opened.values()].map((source) => ({ ...source, reason: '' }));
@@ -92,14 +97,17 @@ export const texto: AssignmentKind = {
     return {
       note,
       used: [...usedOf(opened), ...sources],
-      create: () =>
-        lifecycle.createText(
+      create: () => {
+        const created = lifecycle.createText(
           ctx,
           { title: title || text.copy.split('\n')[0].slice(0, 80), message: brief, profile_id, conversation_id, message_id },
           [{ profile_id, network: 'linkedin' }],
           text,
           id,
-        ),
+        );
+        keep(ctx, created.id, { profile_id, network: 'linkedin' }, written.judgement);
+        return created;
+      },
     };
   },
 };
@@ -132,6 +140,7 @@ export const correccion: AssignmentKind = {
       used: guest ? [] : [...usedOf(opened), ...written.sources],
       create: () => {
         const corrected = lifecycle.correctCopy(ctx, target, written.text, { request: brief, assignment_id: id });
+        keep(ctx, item.id, target, written.judgement);
         facts.textCorrected(ctx, item, assignment, target, base.copy, written.text.copy);
         fromTextCorrection(ctx, item, assignment, written.lesson);
         return corrected;
