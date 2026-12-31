@@ -113,7 +113,7 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
       title={piece.title}
       badge={BADGE[status]}
       thumb={piece.image ? <Miniatura image={piece.image} /> : <Mosaico icon="video" />}
-      text={KIND[kind]}
+      text={status === 'lista' ? 'Hecho con el guion y la propuesta que aprobaste.' : KIND[kind]}
       notes={note ? [note] : []}
       items={items}
       error={failure || error}
