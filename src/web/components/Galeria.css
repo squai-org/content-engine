@@ -94,7 +94,7 @@
   display: grid;
   gap: var(--espacio-2);
   padding: 48px var(--espacio-12) var(--espacio-12);
-  background: linear-gradient(transparent, #101018d9 45%);
+  background: linear-gradient(transparent, var(--sq-sobre-imagen) 45%);
   color: #fff;
   opacity: 0;
   transition: opacity var(--duracion-2) var(--curva-estandar);

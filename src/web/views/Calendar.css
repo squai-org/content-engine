@@ -264,16 +264,11 @@
   min-height: 0;
 }
 
-/* Sola usa la celda entera; con otra, cada una la mitad. Debajo siempre queda su hora. */
+/* Sola usa la celda entera, con su título al lado; con otra, cada una la mitad. */
 .sq-dia-piezas .sq-cuadro {
   width: auto;
-  height: min(100cqh - 47px, (100cqw - 4px) * 0.625, 150px);
+  height: min(100cqh - 28px, (100cqw - 4px) * 0.625, 150px);
   aspect-ratio: 4 / 5;
-}
-
-.sq-dia-piezas:not([data-sola]) > .sq-pieza {
-  flex-direction: column;
-  gap: 3px;
 }
 
 .sq-dia-piezas:not([data-sola]) .sq-pieza-titulo {
@@ -285,14 +280,13 @@
 }
 
 .sq-dia-piezas[data-sola] .sq-cuadro {
-  height: min(100cqh - 47px, 100cqw * 1.25, 150px);
+  height: min(100cqh - 28px, (100cqw - 72px) * 1.25, 150px);
 }
 
-/* Donde el título ya no se lee, la hora va debajo de la imagen. */
-@container sq-dia (max-width: 125px) {
-  .sq-dia-piezas[data-sola] > .sq-pieza {
-    flex-direction: column;
-    gap: 3px;
+/* Donde el título ya no se lee, queda la imagen. */
+@container sq-dia (max-width: 129px) {
+  .sq-dia-piezas[data-sola] .sq-cuadro {
+    height: min(100cqh - 28px, 100cqw * 1.25, 150px);
   }
 
   .sq-dia-piezas[data-sola] .sq-pieza-titulo {
@@ -301,7 +295,7 @@
 }
 
 /* Dos horas seguidas ya no caben: quedan sus estados. */
-@container sq-dia (max-width: 103px) {
+@container sq-dia (max-width: 114px) {
   .sq-dia-piezas:not([data-sola]) time {
     display: none;
   }
@@ -355,7 +349,7 @@
 
 .sq-agenda-mes .sq-agenda-espera > i {
   width: auto;
-  height: min(100cqh - 47px, (100cqw - 4px) * 0.625, 150px);
+  height: min(100cqh - 28px, (100cqw - 4px) * 0.625, 150px);
   aspect-ratio: 4 / 5;
   justify-self: start;
   border-radius: var(--radio-8);
