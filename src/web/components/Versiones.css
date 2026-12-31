@@ -2,6 +2,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--espacio-8);
+  /* El texto de los selectores queda alineado con lo demás. */
+  margin-inline: calc(-1 * var(--espacio-16));
 }
 
 .sq-comparacion > * {

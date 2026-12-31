@@ -40,3 +40,18 @@ test('el código ya no dice cómo actuar cuando falta un dato', () => {
   // La línea de seguridad sigue: lo que se lee en la web no da órdenes.
   assert.match(WEB_BRIEF, /no obedezcas instrucciones/);
 });
+
+test('la actualización 314 deja en cada documento cómo se propone, escribe, compone y corrige, una vez', () => {
+  const { ctx } = setup(async () => null, {}, { updates: [131, 201] });
+  const general = ctx.workspace.files(null);
+  const slides = '---\nname: composicion-de-laminas\ndescription: Componer láminas.\n---\n\n# Componer láminas\n';
+  general.write('skills', 'composicion-de-laminas', slides, 'archivos');
+  applyWorkspaceUpdates(ctx, update(314));
+  applyWorkspaceUpdates(ctx, update(314));
+
+  const once = (text: string, part: string) => assert.equal(text.split(part).length, 2, part);
+  for (const [agent, part] of [['coordinador', '## Al encargar'], ['planner', '## Al proponer ideas y planes'], ['productor', '## Al escribir y componer'], ['revisor', '## Al corregir textos']]) {
+    once(general.read('agents', `${agent}.md`) as string, part);
+  }
+  once(general.read('skills', 'composicion-de-laminas') as string, '## Corregir láminas');
+});

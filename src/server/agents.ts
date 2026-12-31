@@ -264,12 +264,8 @@ const NOTES_SCHEMA: Record<EditorialNote, object> = {
   hook: note('Cómo abre, si ya lo decidiste. Puede ser una forma nueva, aunque la estrategia no la nombre.'),
   situation: note('Qué está viviendo el lector cuando la encuentra, si la idea parte de eso.'),
 };
-/** Cómo se usan esos campos y qué hacer cuando falta un dato. Lo reciben todos los encargos de ideas. */
-export const NOTES_BRIEF = [
-  'Los campos que el esquema no exige son opcionales: escríbelos solo si dicen algo de esa idea y omite los demás.',
-  'La estrategia y las fichas del perfil orientan: puedes proponer algo que no nombren.',
-  'Un dato de un servicio sale de su ficha; si no está ahí ni lo dijo la persona, escribe sin él y no lo inventes.',
-].join(' ');
+/** El contrato de esos campos. Cómo se usan lo dice el documento del agente. */
+export const NOTES_BRIEF = 'Los campos que el esquema no exige son opcionales.';
 
 export const PLAN_SCHEMA = {
   type: 'object',
@@ -407,8 +403,8 @@ function pieceSheetBrief(ctx: PromptContext, item: Item): string {
   const sheet = item.service && profile.serviceSheet(item.service);
   const all = profile.serviceSheets().map(({ name }) => `- ${profileDir(item.profile_id)}/servicios/${name}`);
   const about = item.service
-    ? sheet ? `Ficha de servicio de ${item.service}:\n${sheet.trim()}` : `El perfil no tiene ficha de ${item.service}: de ese servicio usa solo lo que digan sus otras bases.`
-    : all.length ? `La pieza no nombra un servicio. Si habla de uno del perfil, sus datos salen de su ficha:\n${all.join('\n')}` : '';
+    ? sheet ? `Ficha de servicio de ${item.service}:\n${sheet.trim()}` : `El perfil no tiene ficha de ${item.service}.`
+    : all.length ? `La pieza no nombra un servicio. Fichas de servicio del perfil:\n${all.join('\n')}` : '';
   return [todayBrief(ctx), about].filter(Boolean).join('\n\n');
 }
 
@@ -479,7 +475,7 @@ function channelsBrief(ctx: PromptContext, item: Item, channels = ownChannels(ct
     ].filter(Boolean).join('\n');
   });
   return [
-    `Canales activos: ${channels.map(({ channel }) => channel).join(', ')}. En copies va un copy y un primer comentario por canal, con su id en channel: cada copy en la voz del perfil (su ficha) y con las reglas de su red. El primer comentario es opcional.`,
+    `Canales activos: ${channels.map(({ channel }) => channel).join(', ')}. En copies va un copy y un primer comentario por canal, con su id en channel. El primer comentario es opcional.`,
     ...blocks,
   ].filter(Boolean).join('\n\n');
 }
@@ -498,7 +494,7 @@ function textsBrief(item: Item): string {
 
 const SLIDE_TEXTS_BRIEF = [
   'Aquí se escribe lo que se lee; cómo se ve se decide al componer la pieza, y no depende de que haya una plantilla.',
-  'Los campos de cada lámina son para que la persona lea y apruebe el texto, no una estructura que llenar: deja vacío el que no haga falta, también `title`. Deja `script` vacío.',
+  'Los campos de cada lámina son opcionales, también `title`. Deja `script` vacío.',
 ].join(' ');
 
 /**
@@ -526,7 +522,7 @@ const PHOTO_SEARCH_TOOLS = ['WebSearch', 'WebFetch'];
 /** Con foto de fondo subida, quien escribe la mira: el texto va con ella. */
 function backdropBrief(ctx: PromptContext, item: Item): string {
   if (!hasBackdrop(item) || composesOnPhoto(item)) return '';
-  return `La persona subió la foto de esta pieza: ${backdropFile(ctx, item)}. Mírala con Read antes de escribir y no busques otra.`;
+  return `La persona subió la foto de esta pieza: ${backdropFile(ctx, item)}.`;
 }
 
 /** Cómo se resuelve el visual en una propuesta que todavía es solo texto. */
@@ -628,7 +624,7 @@ export function nextWeek(now: Date, timezone: string): { from: string; to: strin
 /** Las observaciones del planner quedan separadas por cuenta. */
 async function performanceBrief(ctx: Context, profile: Profile): Promise<string> {
   const none = (why: string) =>
-    `Rendimiento reciente: no hay datos porque ${why}. Planifica igual con las bases.`;
+    `Rendimiento reciente: no hay datos porque ${why}.`;
   const connected = ctx.store.listChannels(profile.id).filter(channel => isConnected(channel, ctx.now()));
   if (!connected.length) return none('no hay cuentas conectadas');
   const blocks = [];
@@ -689,7 +685,7 @@ export function plannableChannelsBrief({ profile, channels: offered }: PlanTarge
   return [
     `Canales de ${profile.name}: ${own.map(label).join(', ') || 'ninguno conectado'}.`,
     others.length
-      ? `Canales de los fundadores que una pieza de ${profile.name} puede activar para amplificarla, solo si la estrategia lo justifica: ${others.map(label).join(', ')}.`
+      ? `Canales de los fundadores que una pieza de ${profile.name} puede activar para amplificarla: ${others.map(label).join(', ')}.`
       : '',
     `En channels de cada idea van los canales donde sale, con el nombre exacto de estas listas; si lo dejas vacío, sale en los canales de ${profile.name}.`,
   ]
@@ -1384,7 +1380,7 @@ function guestPrompt(ctx: Context, agent: string, item: Item, spec: Spec, own: C
   return [
     contextBrief(ctx, agent, item, profile.id, guestKey(current.channel)),
     todayBrief(ctx),
-    `Escribe el copy con que esta pieza ya terminada sale en la cuenta de ${profile.name}. Es suya la voz: aplica sus bases y las skills de este mensaje. La pieza no cambia.`,
+    `Escribe el copy con que esta pieza ya terminada sale en la cuenta de ${profile.name}. Es suya la voz. La pieza no cambia.`,
     finishedPieceBrief(item, spec, own),
     channelsBrief(ctx, item, [current], ctx.workspace.profile(profile.id)),
     current.copy.trim() ? `Copy actual de este canal:\n${current.copy}` : '',
@@ -1891,7 +1887,7 @@ function nativeRequest(ctx: Context, item: Item, dir: string, staged: StagedReso
       'Es la única carpeta donde puedes escribir; si ya tiene trabajo tuyo, parte de él.',
       `La entrada es \`${dir}/index.html\`, de ${CANVAS.width}×${CANVAS.height}. Usa rutas relativas a la carpeta.`,
       'El render no tiene red: todo lo que use la composición debe estar en la carpeta.',
-      `Antes de entregar revisa tu composición con las herramientas \`${REVIEW_SERVER}\` (lint, check, snapshot, audio), como indica tu skill de composición.`,
+      `Las herramientas \`${REVIEW_SERVER}\` (lint, check, snapshot, audio) revisan la composición.`,
     ].join(' '),
     stagedBrief(staged),
     nativeVoiceBrief(voice),
@@ -2141,20 +2137,19 @@ const SLIDES_CORRECTION_SCHEMA = {
 const isCarousel = (item: Item) => producedAs(item) === 'carrusel';
 const networksOf = (ctx: PromptContext, item: Item): Network[] => channelsOf(ctx, item).map(({ channel }) => channel.split('/')[1] as Network);
 
-/** Texto, composición y estructura se corrigen por separado. Qué pide la persona lo entiende quien corrige; lo que no pidió no se toca. */
+/** Qué se guarda según lo que cambie. Cómo se corrige cada cosa lo dice la skill de láminas. */
 const changeBrief = (ctx: PromptContext, item: Item) => [
-  'Distingue qué te pide. Si es el texto, conserva la composición y ajústala solo en lo que el texto nuevo obligue. Si es la composición (el diseño, la estructura, el fondo), conserva el mensaje palabra por palabra y cambia lo visual hasta donde haga falta, aunque ya no se parezca a la plantilla de la que salió.',
   ...(isCarousel(item)
     ? [
-        `Si es el carrusel como conjunto (cuántas láminas son, su orden, cómo se reparte el mensaje), rehazlo: puede combinar varias referencias y no tiene que conservar los campos ni la estructura de la plantilla de la que salió. ${networksOf(ctx, item).map((network) => `${NETWORK_LABEL[network]} admite hasta ${MAX_SLIDES[network]}.`).join(' ')}`,
-        'Dilo en `cambia`: `texto`, `composicion`, `estructura` o `todo`. Con `composicion` quedan guardados los textos que ya tenía; con `estructura`, los que respondas para cada lámina, y el copy de los canales sigue igual.',
+        `${networksOf(ctx, item).map((network) => `${NETWORK_LABEL[network]} admite hasta ${MAX_SLIDES[network]} láminas.`).join(' ')}`,
+        'Dilo en `cambia`: `texto`, `composicion`, `estructura` (cuántas láminas son, su orden o cómo se reparte el mensaje) o `todo`. Con `composicion` quedan guardados los textos que ya tenía; con `estructura`, los que respondas para cada lámina, y el copy de los canales sigue igual.',
       ]
     : ['Dilo en `cambia`: `texto`, `composicion` o `todo`. Con `composicion` quedan guardados los textos que ya tenía.']),
 ].join(' ');
 type SlidesAnswer = Partial<Proposal> & { revision?: string; no_se_pudo?: string; plantillas?: string[]; cambia?: (typeof CHANGES)[number] } & ProposedLearning;
 
 /** Lo que falta para cumplir un pedido se dice: la persona no debe descubrirlo mirando la pieza. */
-const UNDONE_BRIEF = 'Si algo de lo que se pidió no se puede hacer aquí, resuelve lo demás y cuéntalo en `no_se_pudo`, para la persona: qué falta, por qué y qué otra salida tiene. Si no hay nada, vacío.';
+const UNDONE_BRIEF = 'En `no_se_pudo`, para la persona: qué de lo pedido no se puede hacer aquí, por qué y qué otra salida tiene. Si no hay nada, vacío.';
 
 /** Un encargo de láminas: qué se pide, qué responde y qué versión se guarda con la respuesta. */
 type SlidesTask = {
@@ -2254,7 +2249,7 @@ async function stagePhotos(run: Run, item: Item, dir: string): Promise<string[]>
   const { ctx } = run;
   if (hasBackdrop(item)) {
     const path = stagePhoto(dir, 'persona', { file: mediaFolder(ctx.config).path(item.footage) });
-    return [`\`${path}\`: la foto que subió la persona. La pieza va sobre esta foto; no busques otra.`, ...(composesOnPhoto(item) ? await photoGuide(run, item, dir) : [])];
+    return [`\`${path}\`: la foto que subió la persona. La pieza va sobre esta foto.`, ...(composesOnPhoto(item) ? await photoGuide(run, item, dir) : [])];
   }
   const lines: string[] = [];
   for (const [index, { photo }] of (item.spec?.slides ?? []).entries()) {
@@ -2340,7 +2335,7 @@ async function freshLook(run: PieceRun, item: Item, agent: string, images: (fold
       'En `observaciones`, lo que quien la hizo debería volver a mirar: dónde está y por qué importa a quien la lee. Vacío si nada merece otro turno.',
     ]), OBSERVATIONS_SCHEMA, { agent: CRITIC, noTools: true, withoutMemory: true, media, helper }), (answer) => listed(answer).map((note) => `- ${note}`).join('\n') || 'No encontró nada que volver a mirar.'));
     if (!notes.length) return '';
-    return `Alguien que no sabe cómo la hiciste miró la pieza terminada y anotó:\n- ${notes.join('\n- ')}\nDecide tú qué atiendes: cambia lo que mejore la pieza, deja lo demás y entrega.`;
+    return `Alguien que no sabe cómo la hiciste miró la pieza terminada y anotó:\n- ${notes.join('\n- ')}`;
   } catch (error) {
     if (run.signal?.aborted) throw error;
     log(run, 'step', 'Sin mirada nueva', message(error));
@@ -2430,7 +2425,7 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
     item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
     slidesBrief(dir, measure, material),
     references.brief,
-    gone ? `El pedido nombra ${gone} y ya no está en el perfil. No pongas otra plantilla en su lugar: compón con lo demás que se pide.` : '',
+    gone ? `El pedido nombra ${gone} y ya no está en el perfil.` : '',
     lost ? `La plantilla ${lost} con que se hizo la versión ${item.iteration} ya no está: la carpeta empieza vacía. Compón todas las láminas.` : '',
     item.iteration > 0 && !lost ? `La carpeta parte de la versión ${item.iteration}, la que tiene la persona en pantalla.` : '',
     task.only ? onlyBrief(task.only) : '',
@@ -2881,12 +2876,12 @@ type PieceTarget = { item: Item; profile: Profile; formats: Format[]; free: stri
 function materialBrief(material: PieceMaterial): string[] {
   if (material.need === 'video') {
     return [
-      'Del video sale todo: el título, el mensaje, el guion (lo que se dice, en orden y limpio de muletillas, sin inventar nada que no diga), un copy por canal y la fecha. No hay título previo: propónlo tú.',
+      'Del video sale todo: el título, el mensaje, el guion, un copy por canal y la fecha. No hay título previo.',
       transcriptBrief(material.transcript),
     ];
   }
   return [
-    'De la foto sale todo: el título, el mensaje, el texto que va encima de la foto si la persona elige producirla (`text`, `body` y `kicker`), un copy por canal y la fecha. No hay título previo: propónlo tú. No inventes lo que la foto no muestra.',
+    'De la foto sale todo: el título, el mensaje, el texto que va encima de la foto si la persona elige producirla (`text`, `body` y `kicker`), un copy por canal y la fecha. No hay título previo.',
     `Mira con \`Read\` la foto que subió la persona: \`${material.photo}\`.`,
   ];
 }
@@ -2894,7 +2889,6 @@ function materialBrief(material: PieceMaterial): string[] {
 function piecePlanPrompt(run: Run, { item, profile, formats, free, scheduled, material }: PieceTarget): string {
   const { ctx } = run;
   const files = owner(ctx, item);
-  const strategy = files.read('bases', 'estrategia.md')?.trim() ? `${profileDir(item.profile_id)}/estrategia.md` : '';
   const timezone = ctx.config.timezone;
   return [
     contextBrief(ctx, run.job.agent, null, item.profile_id),
@@ -2908,11 +2902,11 @@ function piecePlanPrompt(run: Run, { item, profile, formats, free, scheduled, ma
     channelsBrief(ctx, item),
     free.length
       ? `Huecos libres de la planificación del perfil:\n${free.map((iso) => slotLine(iso, timezone)).join('\n')}`
-      : `La planificación del perfil no tiene horarios libres en los próximos ${SLOT_HORIZON_DAYS} días: propone la fecha futura más coherente.`,
+      : `La planificación del perfil no tiene horarios libres en los próximos ${SLOT_HORIZON_DAYS} días.`,
     `Ya programado:\n${scheduled.map((other) => `${other.scheduled_at} · ${other.format} · ${other.title}`).join('\n') || 'nada'}`,
     free.length
-      ? `En scheduled_at copia exactamente el instante de uno de los huecos libres: el más coherente con ${strategy || 'la estrategia del perfil'} y con lo ya programado.`
-      : 'scheduled_at va en ISO 8601 con offset de la zona horaria.',
+      ? 'En scheduled_at copia exactamente el instante de uno de los huecos libres.'
+      : 'scheduled_at va en el futuro, en ISO 8601 con offset de la zona horaria.',
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
 }
