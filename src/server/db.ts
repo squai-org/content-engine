@@ -390,7 +390,7 @@ const ZERO_USAGE: Usage = {
   duration_ms: 0,
   session_id: '',
 };
-const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'withdrawn', 'approved_account', 'format'] as const;
+const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'withdrawn', 'approved_account', 'format', 'external_id', 'submission'] as const;
 export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
@@ -636,6 +636,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'publications', 'published_at', 'TEXT');
   // Cómo se respondió cada mensaje del chat: vacía en los de antes.
   addColumn(db, 'conversation_messages', 'activity', 'TEXT');
+  addColumn(db, 'agent_runs', 'recovered', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'channels', 'scopes', 'TEXT');
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
   // De dónde salió una plantilla visual importada de una HTML: el original y el informe de la importación.
@@ -707,11 +708,14 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'publications', 'approved_account', 'TEXT');
   addColumn(db, 'publications', 'copy_version', 'INTEGER', () => firstCopies(db));
   addColumn(db, 'publications', 'format', 'TEXT');
+  addColumn(db, 'publications', 'external_id', 'TEXT');
+  addColumn(db, 'publications', 'submission', 'TEXT');
   addColumn(db, 'items', 'final_file', 'TEXT');
   addColumn(db, 'conversations', 'session_state', 'TEXT');
   addColumn(db, 'assignments', 'target', 'TEXT');
   addColumn(db, 'assignments', 'plan', 'TEXT');
   addColumn(db, 'assignments', 'specialist', 'TEXT');
+  addColumn(db, 'action_proposals', 'resource_id', 'TEXT');
   for (const column of [...USAGE_SUMS, 'session_id']) {
     const type = column === 'session_id' ? "TEXT NOT NULL DEFAULT ''" : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
     addColumn(db, 'jobs', column, type);
@@ -754,7 +758,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     return db
       .prepare('SELECT * FROM publications WHERE item_id = ? ORDER BY created_at, rowid')
       .all(itemId)
-      .map((row) => ({ ...row, assets: row.assets ? JSON.parse(String(row.assets)) : null, withdrawn: row.withdrawn === 1 }) as unknown as Publication);
+      .map((row) => ({ ...row, assets: row.assets ? JSON.parse(String(row.assets)) : null, submission: row.submission ? JSON.parse(String(row.submission)) : null, withdrawn: row.withdrawn === 1 }) as unknown as Publication);
   }
 
   /** Los canales del perfil (o todos), en el orden en que se conectaron por primera vez. */
@@ -1020,15 +1024,20 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('DELETE FROM copy_reports WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
     },
 
-    updatePublication(itemId: string, profile: string, network: Network, patch: PublicationPatch, publishedAccount?: string): Publication {
+    /** Las que se enviaron sin que se sepa si salieron. */
+    uncertainPublications(): (ChannelKey & Pick<Publication, 'item_id'>)[] {
+      return db.prepare("SELECT item_id, profile_id, network FROM publications WHERE status = 'por-comprobar' ORDER BY updated_at").all() as (ChannelKey & Pick<Publication, 'item_id'>)[];
+    },
+
+    updatePublication(itemId: string, profile: string, network: Network, patch: PublicationPatch, publishedAccount?: string, publishedAt?: string): Publication {
       const columns: string[] = PUBLICATION_COLUMNS.filter((column) => column in patch);
       const values: (string | number | null)[] = columns.map(column =>
-        column === 'withdrawn' ? Number(patch.withdrawn) : column === 'assets' ? (patch.assets ? JSON.stringify(patch.assets) : null) : (patch[column as keyof PublicationPatch] as string | number | null) ?? null);
+        column === 'withdrawn' ? Number(patch.withdrawn) : column === 'assets' || column === 'submission' ? (patch[column] ? JSON.stringify(patch[column]) : null) : (patch[column as keyof PublicationPatch] as string | number | null) ?? null);
       const at = now();
       const sets = columns.map(column => `${column} = ?`);
       if (patch.status === 'publicada' || patch.permalink) {
         sets.push('published_account = COALESCE(published_account, ?)', 'published_at = COALESCE(published_at, ?)');
-        values.push(publishedAccount ?? listChannels(profile).find(channel => channel.network === network)?.accountId ?? null, at);
+        values.push(publishedAccount ?? listChannels(profile).find(channel => channel.network === network)?.accountId ?? null, publishedAt ?? at);
       }
       db.prepare(
         `UPDATE publications SET ${[...sets, 'updated_at = ?'].join(', ')}

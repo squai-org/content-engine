@@ -1,0 +1,43 @@
+/* El registro del hilo, encima de los mensajes. La línea que se abre y la raya son las del trabajo de la IA. */
+.sq-registro {
+  padding-bottom: var(--espacio-16);
+}
+
+.sq-registro-grupos:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-16);
+  padding-top: var(--espacio-12);
+}
+
+.sq-registro-grupos ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-12);
+  margin: var(--espacio-8) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-registro-grupos li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sq-registro-grupos .etiqueta,
+.sq-registro-grupos .nota {
+  color: var(--texto-2);
+}
+
+/* El relleno propio del botón de texto queda fuera de la columna. */
+.sq-registro-origen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espacio-8);
+  margin-left: calc(-1 * var(--espacio-16));
+}
+
+.sq-registro-origen > .sq-chat-cita {
+  max-width: 100%;
+}

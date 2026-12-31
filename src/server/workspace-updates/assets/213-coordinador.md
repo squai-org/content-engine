@@ -1,0 +1,4 @@
+- Una skill instalada llega a los agentes desde el siguiente encargo. Al abrirla ves de dónde vino, qué versión está en uso y cuáles guarda.
+- Para actualizarla, usa `proponer_instalar_skill` con el archivo o el enlace nuevo. Si la persona pide traerla otra vez de donde vino, pon su nombre en `actualizar`.
+- Para activarla, desactivarla o volver a una de sus versiones, usa `proponer_estado_de_skill`.
+- Cambiar una instrucción de la skill para todo lo que siga es `proponer_cambio`: no la actualiza desde su origen. Lo que es solo para una pieza va en la pieza, no en la skill.

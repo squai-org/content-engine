@@ -41,7 +41,7 @@ export type Question = { key: string; text: string; refs: Reference[]; attachmen
 type Row = Record<string, unknown>;
 
 /** Lo que se guarda aparte de la sesión de un hilo; una de antes de este dato no lo trae. */
-type SessionState = Pick<ThreadSession, 'pieces' | 'tokens' | 'warm_until'>;
+type SessionState = Pick<ThreadSession, 'pieces' | 'tokens' | 'warm_until' | 'sources'>;
 const UNKNOWN: SessionState = { pieces: {}, tokens: 0, warm_until: '' };
 
 function toConversation({ session_id, session_context, session_spent_usd, session_state, ...row }: Row): Conversation {
@@ -170,7 +170,7 @@ export function createConversations(db: DatabaseSync, now: () => string) {
           session?.id ?? null,
           session?.context ?? null,
           session?.spent_usd ?? 0,
-          session ? JSON.stringify({ pieces: session.pieces, tokens: session.tokens, warm_until: session.warm_until } satisfies SessionState) : null,
+          session ? JSON.stringify({ pieces: session.pieces, tokens: session.tokens, warm_until: session.warm_until, sources: session.sources } satisfies SessionState) : null,
           at,
           message.conversation_id,
         );

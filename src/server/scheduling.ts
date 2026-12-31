@@ -5,7 +5,8 @@
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
 import { reportOf, technicalProblems } from './copy-review.ts';
-import { type CardPublication, cardPiece, carouselProblem, formatIn, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
+import { cardPiece } from './destinations.ts';
+import { type CardPublication, carouselProblem, formatIn, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
 import { filesFor, jpegFor, missing, versionFor } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { inspect, mediaProblems, mediaReport } from './output-review.ts';
@@ -132,7 +133,7 @@ export function publicationOf(ctx: Context, profile: string, id: string, at: str
   const publications = item ? ctx.store.listPublications(id) : [];
   const networks = [...new Set(publications.map(({ network }) => network))];
   const held = publications.some((publication) => !lifecycle.isSent(publication) && publication.withdrawn);
-  return { item: id, piece: item && cardPiece(item), image: item?.assets[0] ?? null, held, networks, at: at ?? (item && planned(ctx, item)), timezone: ctx.config.timezone };
+  return { item: id, piece: item && cardPiece(ctx, item), image: item?.assets[0] ?? null, held, networks, at: at ?? (item && planned(ctx, item)), timezone: ctx.config.timezone };
 }
 
 /** Cuándo sale una pieza: la fecha que tiene o, si su archivo todavía no se confirma, la que se pidió con él. */
@@ -171,6 +172,12 @@ export const confirmOutput: ActionKind<{ item: string; at: string; seen: string 
     return item && output(ctx, item).seen;
   },
   validate: (ctx, { item }) => inspect(ctx, item),
+  // La fecha también se mueve desde el calendario, y un cambio puede quitarle la aprobación.
+  standing(ctx, profile, { item: id, at }) {
+    const item = ownPiece(ctx, profile, id);
+    if (!item?.scheduled_at || !['aprobada', 'publicando', 'publicada', 'error'].includes(item.status)) return 'corregida';
+    return (at === NOW ? item.scheduled_at <= ctx.now().toISOString() : item.scheduled_at === at) ? 'vigente' : 'corregida';
+  },
   run(ctx, { item, at, seen }) {
     schedule(ctx, item, { at, seen });
     return at !== NOW ? `Programada para el ${spokenDate(at, ctx.config.timezone)}.` : SOON;

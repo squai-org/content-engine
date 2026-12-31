@@ -57,7 +57,7 @@ test('un agente solo alcanza la carpeta de su perfil y lo General, también en e
   const read = (profile: string | null) => filesOf(root).filter((file) => !denies(deniedReads(root, profile), file)).map(text);
   assert.deepEqual([...new Set(read('ana'))].sort(), ['GENERAL', DECOYS.ana]);
   assert.deepEqual([...new Set(read('bruno'))].sort(), ['GENERAL', DECOYS.bruno]);
-  assert.equal(read('ana').filter((content) => content === DECOYS.ana).length, 13, 'su carpeta completa, con su historial salvo el de la memoria, que guarda lo que se borró');
+  assert.equal(read('ana').filter((content) => content === DECOYS.ana).length, 12, 'su carpeta completa, con su historial salvo el de la memoria, que guarda lo que se borró, y el de las skills, que guarda versiones que ya no rigen');
   assert.deepEqual([...new Set(read(null))], ['GENERAL'], 'sin perfil, solo lo General');
 });
 

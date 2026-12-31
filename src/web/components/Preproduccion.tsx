@@ -4,6 +4,7 @@ import { opening } from '../writing.ts';
 import './Adjuntos.css';
 import { Boton } from './Boton.tsx';
 import './CargaVideo.css';
+import { useEnvio } from './Destinos.tsx';
 import { useGrabacion } from './Grabacion.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import './Preproduccion.css';
@@ -62,6 +63,7 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
   const input = useRef<HTMLInputElement>(null);
   /** Mientras se graba manda el guion; la propuesta aprobada queda a un toque. */
   const [consulting, setConsulting] = useState(false);
+  const sending = useEnvio(status === 'lista' ? piece : null, onOpen, onDone);
   const recording = useGrabacion(profile, piece.id, onDone);
   const path = `/profiles/${profile}/preproductions/${piece.id}`;
 
@@ -115,6 +117,7 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
       </div>
       {KIND[kind] && <p className="nota">{KIND[kind]}</p>}
       {status === 'lista' && <p className="cuerpo">El video está hecho con el guion y la propuesta que aprobaste.</p>}
+      {sending?.rows}
       {reading && (
         <div className="sq-preproduccion">
           {guion && <Part title="Guion">{guion}</Part>}
@@ -161,6 +164,7 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
         </p>
       )}
       <div className="sq-tarjeta-acciones">
+        {sending?.button}
         {deciding && (
           <Boton tone="principal" disabled={busy} onClick={() => act('approve')}>
             {material && !material.ready ? 'Aprobar' : 'Aprobar y producir'}
@@ -178,7 +182,7 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
             {consulting ? 'Ocultar propuesta' : 'Ver propuesta'}
           </Boton>
         )}
-        {!(deciding && (wantsVoice || wantsVideo)) && open(status === 'lista' || copy ? 'Revisar video' : 'Ver detalle', status === 'lista')}
+        {!(deciding && (wantsVoice || wantsVideo)) && open(status === 'lista' || copy ? 'Revisar video' : 'Ver detalle', status === 'lista' && !sending?.button)}
       </div>
     </>
   );

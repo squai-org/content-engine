@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import type { Context } from './context.ts';
-import { channelId, type ChannelKey, type FileFacts, formatIn, isVideo, type Item, type MediaReport, NETWORK_LABEL, type Publication, type ReviewCheck, spokenSlides } from './domain.ts';
+import { channelId, type ChannelKey, type FileFacts, formatIn, isSent, isVideo, type Item, type MediaReport, NETWORK_LABEL, type Publication, type ReviewCheck, spokenSlides } from './domain.ts';
 import type { DeliveryEvidence } from './evidence-store.ts';
 import { fileReasons, filesFor, spokenSeconds } from './final-files.ts';
 import { hashFile } from './insumos.ts';
@@ -72,7 +72,7 @@ export async function measureFiles(ctx: Context, id: string, assets: string[]): 
 /** Deja medidos los archivos de cada destino que falta por salir, antes de mostrarlos o confirmarlos. */
 export async function inspect(ctx: Context, id: string): Promise<void> {
   const item = ctx.store.getItem(id);
-  if (item) await measureFiles(ctx, id, ctx.store.listPublications(id).filter(({ status }) => status !== 'publicada').flatMap((publication) => filesFor(item, publication)));
+  if (item) await measureFiles(ctx, id, ctx.store.listPublications(id).filter((publication) => !isSent(publication)).flatMap((publication) => [...filesFor(item, publication), ...(publication.assets ?? [])]));
 }
 
 /** Guarda qué vio y declaró el productor de la versión que acaba de entregar. `seen`: las huellas de los archivos que recibió tal cual. */
@@ -105,9 +105,9 @@ function filesOf(ctx: Context, item: Item, publication: Destination, assets: str
   });
 }
 
-/** Lo técnico que impide que salgan los archivos de ese destino. Vacío si no sale ninguno o si no consta un problema. */
-export const mediaProblems = (ctx: Context, item: Item, publication: Destination): string[] =>
-  filesOf(ctx, item, publication, filesFor(item, publication)).flatMap(({ problems }) => problems);
+/** Lo técnico que impide que salgan los archivos de ese destino, o `assets` si son los que ya se le aprobaron. Vacío si no consta un problema. */
+export const mediaProblems = (ctx: Context, item: Item, publication: Destination, assets = filesFor(item, publication)): string[] =>
+  filesOf(ctx, item, publication, assets).flatMap(({ problems }) => problems);
 
 function technical(network: string, files: ReturnType<typeof filesOf>): ReviewCheck[] {
   const base = { aspect: 'archivo', origin: 'servidor', rule: `La app abre lo que sale y compara sus medidas con lo que recibe ${network}.${files.some(({ facts }) => facts && !('damaged' in facts) && facts.video) ? ' No recorre cada fotograma.' : ''}` } as const;
@@ -175,8 +175,6 @@ function editorial(ctx: Context, item: Item, print: string, files: number, deliv
         : [{ ...judgement, status: 'superada' as const, evidence: `No señaló nada. ${scope}`, action: '' }]),
   ];
 }
-
-const isSent = ({ status }: Publication) => status === 'publicada' || status === 'publicando';
 
 /** La revisión de los archivos de un destino, tal como están ahora en el disco; null si no sale ninguno o si ya salió y no se conservan. */
 export function mediaReport(ctx: Context, item: Item, publication: Publication): MediaReport | null {
