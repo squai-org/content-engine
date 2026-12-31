@@ -1,12 +1,13 @@
 import type { Context as Request, Hono } from 'hono';
 import type { Context } from '../context.ts';
-import { resourceKey } from '../domain.ts';
-import { resourceDetail, type Shelf } from '../resource-search.ts';
+import { InputError, resourceKey } from '../domain.ts';
+import { queueReading } from '../resource-reading.ts';
+import { descriptionKey, resourceDetail, type Shelf } from '../resource-search.ts';
 import { profileOfRoute } from './request.ts';
 
 /**
  * Las rutas de una biblioteca de recursos visuales: la General (`/api/resources`) y la de cada perfil, que también lee
- * lo general. Solo se consultan: guardar, sustituir, retirar y recuperar se confirman en el chat (`resource-saving.ts`).
+ * lo general. Aquí se consultan: guardar, sustituir, retirar y recuperar se confirman en el chat (`resource-saving.ts`).
  */
 export function register(app: Hono, ctx: Context): void {
   const { workspace, store } = ctx;
@@ -28,6 +29,16 @@ export function register(app: Hono, ctx: Context): void {
     app.get(`${library}/:resource/detail`, (c) => {
       const version = c.req.query('version');
       return c.json(resourceDetail(shelfOf(c), c.req.param('resource'), version ? Number(version) : undefined));
+    });
+    /** Vuelve a mirar un archivo que no se pudo leer. No cambia el recurso. */
+    app.post(`${library}/:resource/describe`, (c) => {
+      const shelf = shelfOf(c);
+      const id = c.req.param('resource');
+      const { version, scope } = resourceDetail(shelf, id);
+      if (shelf.profile && scope === 'general') throw new InputError('Recurso no encontrado.', 404);
+      descriptions.forget(descriptionKey(shelf.profile, { id, version }));
+      queueReading(ctx);
+      return c.json({ ok: true });
     });
   }
 

@@ -217,7 +217,7 @@ function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack, 
           </Boton>
         </>
       ) : open.type === 'resource' ? (
-        <Recurso path={open.detail} onAsk={() => onAsk(`Quiero cambiar el recurso «${entry.title}» de ${owner}: `)} />
+        <Recurso path={open.detail} own={scope === 'general' || entry.owner === 'perfil'} onAsk={() => onAsk(`Quiero cambiar el recurso «${entry.title}» de ${owner}: `)} />
       ) : open.type === 'audio' ? (
         <>
           <audio controls src={open.url} aria-label={entry.title} />
@@ -583,8 +583,9 @@ function Template({ name, profile }: { name: string; profile?: string }) {
 const FROM = { persona: 'aportada por la persona', inferida: 'inferida del archivo' } as const;
 
 /** Un recurso visual: cómo se ve, de dónde salió, qué se sabe de él y sus versiones. */
-function Recurso({ path, onAsk }: { path: string; onAsk: () => void }) {
+function Recurso({ path, own, onAsk }: { path: string; own: boolean; onAsk: () => void }) {
   const [version, setVersion] = useState<number | null>(null);
+  const [reading, setReading] = useState(false);
   const [detail, setDetail] = useState<ResourceDetail | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -617,13 +618,24 @@ function Recurso({ path, onAsk }: { path: string; onAsk: () => void }) {
         {detail.unread && (
           <>
             <dt>No se pudo leer el contenido</dt>
-            <dd>{detail.unread} El archivo se conserva.</dd>
+            <dd>{reading ? 'Se está leyendo de nuevo.' : `${detail.unread} El archivo se conserva.`}</dd>
           </>
         )}
         <dt>Procedencia</dt>
         <dd>{detail.provenance}</dd>
       </dl>
-      <Boton onClick={onAsk}>Pedir un cambio en el chat</Boton>
+      <div className="sq-consulta-filtros">
+        <Boton onClick={onAsk}>Pedir un cambio en el chat</Boton>
+        {own && detail.unread && detail.current && (
+          <Boton tone="texto" disabled={reading} onClick={() => {
+            setReading(true);
+            api(path.replace(/detail$/, 'describe'), 'POST', {}).catch((failure: Error) => setError(failure.message));
+          }}
+          >
+            Leer de nuevo
+          </Boton>
+        )}
+      </div>
       <section className="sq-consulta-historial">
         <h3 className="etiqueta">Historial</h3>
         <ul className="sq-consulta-lista">

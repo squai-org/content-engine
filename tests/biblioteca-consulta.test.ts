@@ -11,10 +11,7 @@ async function library(t: TestContext) {
   t.after(() => rmSync(ctx.config.dataDir, { recursive: true, force: true }));
   const app = createApp(ctx);
   const cookie = await login(app);
-  const request = (path: string, body?: unknown, method = 'POST') => app.request(path, {
-    method: body === undefined ? 'GET' : method, headers: { cookie },
-    body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
-  });
+  const request = (path: string, body?: object) => app.request(path, { method: body ? 'POST' : 'GET', headers: { cookie }, body: body && JSON.stringify(body) });
   assert.equal((await request('/api/profiles', { name: 'Lago', type: 'persona' })).status, 201);
   const list = async (scope: string) => {
     const response = await request(`/api/library?scope=${scope}`);
@@ -28,8 +25,8 @@ const find = (entries: LibraryEntry[], section: LibraryEntry['section'], title: 
   entries.find((entry) => entry.section === section && entry.title === title);
 
 test('la estrategia se localiza en Recursos de cada perfil, exista o no', async (t) => {
-  const { request, list } = await library(t);
-  await request('/api/files/bases/estrategia.md?profile=squai', { content: '# Estrategia\n\nVersión nueva.\n' }, 'PUT');
+  const { ctx, list } = await library(t);
+  ctx.workspace.profile('squai').write('bases', 'estrategia.md', '# Estrategia\n\nVersión nueva.\n', 'chat');
 
   const squai = find(await list('squai'), 'recursos', 'Estrategia');
   assert.deepEqual(squai?.open, { type: 'file', kind: 'bases', name: 'estrategia.md' });
@@ -55,14 +52,9 @@ test('Marca reúne la identidad, las guías, los templates y los logos solo del 
 
 test('Recursos y Skills distinguen lo General de lo del perfil y no cruzan perfiles', async (t) => {
   const { ctx, request, list } = await library(t);
-  const upload = (name: string) => {
-    const form = new FormData();
-    form.set('kind', 'svg');
-    form.set('files', new Blob([`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0h1v1z"/></svg>`]), name);
-    return form;
-  };
-  assert.equal((await request('/api/resources', upload('comun.svg'))).status, 201);
-  assert.equal((await request('/api/profiles/lago/resources', upload('propio.svg'))).status, 201);
+  const drawing = (name: string) => ({ kind: 'svg' as const, name, mime: 'image/svg+xml', bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0h1v1z"/></svg>') });
+  ctx.workspace.generalResources.save([drawing('comun.svg')]);
+  ctx.workspace.profile('lago').resources.save([drawing('propio.svg')]);
   ctx.workspace.files('lago', true).write('skills', 'voz-lago', '---\nname: voz-lago\ndescription: Cómo habla Lago.\n---\n', 'archivos');
 
   const lago = await list('lago');
@@ -78,11 +70,20 @@ test('Recursos y Skills distinguen lo General de lo del perfil y no cruzan perfi
     assert.equal(find(other, 'recursos', 'comun.svg')?.owner, 'general', scope);
   }
 
-  // El enlace de cada recurso se abre tal cual.
+  // El archivo y la ficha de cada recurso se abren tal cual.
   for (const title of ['comun.svg', 'propio.svg']) {
-    const open = find(lago, 'recursos', title)!.open as { url: string };
+    const open = find(lago, 'recursos', title)!.open as { url: string; detail: string };
     assert.equal((await request(`/api${open.url}`)).status, 200, title);
+    assert.equal((await (await request(`/api${open.detail}`)).json()).name, title);
   }
+});
+
+test('los agentes, el manifiesto y quién atiende cada encargo se consultan en General, no en cada perfil', async (t) => {
+  const { list } = await library(t);
+  const working = (entries: LibraryEntry[]) => entries.filter(({ open }) => open?.type === 'file' && ['agents', 'manifiesto'].includes(open.kind));
+  const general = working(await list('general'));
+  for (const title of ['Agente productor', 'Manifiesto de contexto', 'Quién atiende cada encargo']) assert.ok(general.some((entry) => entry.title === title), title);
+  assert.deepEqual(working(await list('squai')), []);
 });
 
 test('Memoria trae los aprendizajes vigentes que llegan al perfil y Rutinas las automatizaciones', async (t) => {

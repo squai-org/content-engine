@@ -1,6 +1,5 @@
 import { appBase } from './api.ts';
 import {
-  type KeyboardEvent,
   type ReactNode,
   useEffect,
   useLayoutEffect,
@@ -119,57 +118,6 @@ export function Segmented<T extends string>({
           {option.label}
         </button>
       ))}
-    </div>
-  );
-}
-
-export function TokenInput({
-  values,
-  onChange,
-  placeholder,
-}: {
-  values: string[];
-  onChange: (values: string[]) => void;
-  placeholder: string;
-}) {
-  const [draft, setDraft] = useState('');
-
-  function add() {
-    const value = draft.trim();
-    setDraft('');
-    if (value && !values.includes(value)) onChange([...values, value]);
-  }
-
-  function onKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Enter' || event.key === ',') {
-      event.preventDefault();
-      add();
-    } else if (event.key === 'Backspace' && !draft && values.length) {
-      onChange(values.slice(0, -1));
-    }
-  }
-
-  return (
-    <div className="tokens" style={{ '--tone': 'var(--purple)' } as React.CSSProperties}>
-      {values.map((value) => (
-        <span key={value} className="token">
-          {value}
-          <button
-            type="button"
-            aria-label={`Quitar ${value}`}
-            onClick={() => onChange(values.filter((entry) => entry !== value))}
-          >
-            <Icon name="close" size={12} />
-          </button>
-        </span>
-      ))}
-      <input
-        value={draft}
-        placeholder={placeholder}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={onKey}
-        onBlur={add}
-      />
     </div>
   );
 }

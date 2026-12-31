@@ -175,10 +175,10 @@ test('un archivo inválido se rechaza con su motivo y sigue vigente el anterior'
   // Lo que era válido al proponerlo se comprueba otra vez al confirmar.
   const path = await say('Usa la skill nueva', change({ archivo: MANIFEST, seccion: 'revisor', instruccion: '- post: propia' }));
   assert.deepEqual(await cards(path), []);
-  await call('PUT', '/files/skills/propia', { content: '---\ndescription: Propia\n---\n\nTexto.' });
+  ctx.workspace.files(null).write('skills', 'propia', '---\ndescription: Propia\n---\n\nTexto.', 'chat');
   const again = await say('Ahora sí existe', change({ archivo: MANIFEST, seccion: 'revisor', instruccion: '- post: propia' }));
   const [card] = await cards(again);
-  await call('DELETE', '/files/skills/propia');
+  ctx.workspace.files(null).remove('skills', 'propia');
   await decide(card.id, 'confirm');
   const [after] = await cards(again);
   assert.equal(after.status, 'propuesta');

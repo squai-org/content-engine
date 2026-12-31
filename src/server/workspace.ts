@@ -852,25 +852,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         return findVersion(kind, name, id);
       },
 
-      /** Vuelve el archivo al contenido de una versión; queda como una versión nueva. */
-      restore(kind: Kind, name: string, id: number): boolean {
-        requireWhole(kind, name);
-        const found = findVersion(kind, name, id);
-        if (!found || found.deleted || found.encoding) return false;
-        write(kind, name, found.content, 'restauracion');
-        return true;
-      },
-
       remove(kind: Kind, name: string): void {
         editable(kind, name);
         const path = pathFor(kind, name);
-        // Una instalada se desactiva: sus versiones quedan para volver a ella.
-        if (kind === 'skills' && installed(name)) {
-          const file = fileFor(kind, name);
-          installedSkill(root, dirname(file), versioning).change('desactivada', null);
-          writeVersioned(root, file, null, 'archivos', versioning);
-          return;
-        }
         const folder = specs[kind].nested && !(kind === 'skills' && DRAWING.test(name));
         rmSync(folder ? dirname(path) : path, { recursive: true, force: true });
       },
@@ -913,7 +897,6 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       write: frozen,
       versions: () => [],
       version: () => null,
-      restore: frozen,
       remove: frozen,
       retire: frozen,
     };

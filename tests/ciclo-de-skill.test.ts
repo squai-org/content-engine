@@ -228,12 +228,11 @@ test('una instalada antes de llevar versiones no se pierde si el servidor se cor
 });
 
 test('no se vuelve a un SKILL.md suelto: dejaría el texto de antes con las referencias de ahora', async () => {
-  const { say, cards, results, agreeSkill, call } = await withSkill();
+  const { say, cards, results, agreeSkill } = await withSkill();
   await agreeSkill(SECOND());
   const back = { archivo: `skills:skills/${NAME}`, anterior: '', seccion: '', instruccion: '', restaurar: 1, borrar: false };
   assert.deepEqual(await cards(await say('Vuelve a la primera', ['proponer_cambio', { alcance: '', conflicto: '', cambios: [back] }])), []);
   assert.match(results.at(-1) ?? '', /se vuelve a una de sus versiones entera/);
-  assert.equal((await call('POST', `/files/skills/${NAME}/versions/1/restore?profile=squai`)).status, 409);
 });
 
 test('un paquete para una desactivada la actualiza y la activa, y el aviso de un cambio propio no se pierde', async () => {
@@ -249,15 +248,6 @@ test('un paquete para una desactivada la actualiza y la activa, y el aviso de un
   assert.match(card.summary.detail, /quedan en la versión 4/);
   await decide(card.id, 'confirm');
   assert.match(await received('squai') ?? '', /SEGUNDA/);
-});
-
-test('quitarla en la Biblioteca la desactiva, y la pieza en curso la conserva', async () => {
-  const { ctx, piece, call, opened } = await withSkill();
-  const started = await piece('Ya en marcha');
-  assert.equal((await call('DELETE', `/files/skills/${NAME}?profile=squai`)).status, 200);
-  assert.equal((await opened(`retirado:skills/${NAME}`)).instalada.estado, 'desactivada');
-  const skills = perfilDePieza(ctx, ctx.store.getItem(started.id)!).agentContext('productor', 'carrusel').skills;
-  assert.ok(skills.some(({ name }) => name === NAME));
 });
 
 test('una pieza en curso conoce la General por el mismo nombre antes y después de actualizarla', async () => {

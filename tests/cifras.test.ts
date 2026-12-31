@@ -92,19 +92,14 @@ test('si la cifra persiste, la pieza llega a revisión con el evento de cifras s
 });
 
 test('pasan sin reintento una cifra de la ficha, una de las bases y una de una lámina respaldada', async () => {
-  const { app, headers, prompts, produce } = await scenario([
+  const { ctx, prompts, produce } = await scenario([
     {
       figures: [cite('15 personas', 'servicios/grow.md'), cite('2 veces', 'datos.md'), cite('40 %', 'datos.md')],
       copy: 'Grupos de hasta 15 personas, 2 veces por semana.',
       slides: [proposal.slides[0], { ...proposal.slides[1], body: 'Sube un 40 % la adopción.', source: 'Informe McKinsey 2025' }, ...proposal.slides.slice(2)],
     },
   ]);
-  const saved = await app.request('/api/files/bases/datos.md?profile=squai', {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ content: '# Datos\n\nLas sesiones son 2 veces por semana. Adopción del 40 %.' }),
-  });
-  assert.equal(saved.status, 200);
+  ctx.workspace.profile('squai').write('bases', 'datos.md', '# Datos\n\nLas sesiones son 2 veces por semana. Adopción del 40 %.', 'chat');
   const item = await produce();
   assert.equal(prompts.length, 1);
   assert.equal(item.status, 'revision');

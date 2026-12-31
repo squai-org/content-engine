@@ -120,15 +120,6 @@ test('deshacer el último orden devuelve las notas a como estaban, salvo lo que 
   assert.match(results.at(-1) as string, /ya se deshizo/);
 });
 
-test('una nota se corrige solo en el chat', async () => {
-  const { ctx, call } = await scene();
-  seed(ctx, { 'cierres.md': CLOSINGS });
-  for (const [method, path] of [['PUT', ''], ['DELETE', ''], ['POST', '/versions/1/restore']]) {
-    const { status } = await call(method, `/files/memoria/cierres.md${path}?profile=squai`, method === 'PUT' ? { content: 'x' } : undefined);
-    assert.equal(status, 403, `${method} ${path}`);
-  }
-});
-
 test('el hilo que recibió una nota borrada no retoma su sesión, ni la lee en lo que él mismo había contado', async () => {
   const { ctx, call } = await scene();
   let resumed: string | null | undefined;

@@ -71,7 +71,7 @@ async function world() {
     assert.ok(response.ok, `${method} ${path} → ${JSON.stringify(data)}`);
     return data;
   };
-  const saveSkill = (profile: string, content: string) => api('PUT', `files/skills/${SKILL}?profile=${profile}`, { content });
+  const saveSkill = (profile: string, content: string) => env.ctx.workspace.files(profile, true).write('skills', SKILL, content, 'chat');
   /** Pide un carrusel por la API, lo produce la cola y lo devuelve como lo ve la persona. */
   const produce = async (profile_id: string, more: object = {}) => {
     const { id } = await api<ItemView>('POST', 'items', { profile_id, title: 'Qué delegar', format: 'carrusel', channels: ['instagram', 'linkedin'].map((network) => ({ profile_id, network })), ...more });
@@ -87,8 +87,8 @@ const copiesOf = (item: ItemView) => Object.fromEntries((item.publications ?? []
 
 test('cada perfil cierra sus piezas como dice su skill, distinta en Instagram y en LinkedIn', async () => {
   const { inputs, saveSkill, produce } = await world();
-  await saveSkill('squai', decides('Escríbenos por mensaje y te contamos.', 'Cuéntanos en qué paso se frenó tu equipo.'));
-  await saveSkill('ana', decides('Guárdala para tu próxima obra.', 'Pide tu visita en ana.test/visitas.'));
+  saveSkill('squai', decides('Escríbenos por mensaje y te contamos.', 'Cuéntanos en qué paso se frenó tu equipo.'));
+  saveSkill('ana', decides('Guárdala para tu próxima obra.', 'Pide tu visita en ana.test/visitas.'));
 
   const squai = await produce('squai');
   assert.deepEqual(copiesOf(squai), {
@@ -110,7 +110,7 @@ test('cada perfil cierra sus piezas como dice su skill, distinta en Instagram y 
 
 test('una pieza sin llamada a la acción se produce, se corrige y se aprueba sin que nadie se la pida', async () => {
   const { ctx, inputs, saveSkill, produce, api } = await world();
-  await saveSkill('squai', decides('nada', 'nada'));
+  saveSkill('squai', decides('nada', 'nada'));
   const item = await produce('squai', { cta: 'Diagnóstico' });
   assert.deepEqual(copiesOf(item), { 'squai/instagram': 'Una idea completa.', 'squai/linkedin': 'Una idea completa.' });
   assert.equal(inputs.length, 1);
@@ -125,17 +125,18 @@ test('una pieza sin llamada a la acción se produce, se corrige y se aprueba sin
 });
 
 test('cambiar la skill de un perfil rige su siguiente pieza sin desplegar, y se puede volver a la versión anterior', async () => {
-  const { saveSkill, produce, api } = await world();
-  await saveSkill('squai', decides('Guárdala.', 'nada'));
-  await saveSkill('ana', decides('nada', 'nada'));
+  const { ctx, saveSkill, produce, api } = await world();
+  saveSkill('squai', decides('Guárdala.', 'nada'));
+  saveSkill('ana', decides('nada', 'nada'));
   assert.match(copiesOf(await produce('squai'))['squai/instagram'], /Guárdala\.$/);
 
-  await saveSkill('squai', decides('Escríbenos.', 'nada'));
+  saveSkill('squai', decides('Escríbenos.', 'nada'));
   assert.match(copiesOf(await produce('squai'))['squai/instagram'], /Escríbenos\.$/);
   assert.equal(copiesOf(await produce('ana'))['ana/instagram'], 'Una idea completa.', 'el otro perfil no cambia');
 
   const [, before] = await api<{ id: number }[]>('GET', `files/skills/${SKILL}/versions?profile=squai`);
-  await api('POST', `files/skills/${SKILL}/versions/${before.id}/restore?profile=squai`);
+  const files = ctx.workspace.files('squai');
+  files.write('skills', SKILL, files.version('skills', SKILL, before.id)!.content, 'restauracion');
   assert.match(copiesOf(await produce('squai'))['squai/instagram'], /Guárdala\.$/);
 });
 
@@ -143,8 +144,8 @@ test('el texto para la cuenta de otro perfil cierra con la skill de ese perfil y
   const { ctx, inputs, saveSkill, produce } = await world();
   profiles.create(ctx, { name: 'José Rico', type: 'persona' });
   ctx.store.saveChannel('jose-rico', 'instagram', { accountId: 'jose', username: 'jose', avatar: '', token: 'tok', expiresAt: null });
-  await saveSkill('squai', decides('Escríbenos por mensaje.', 'nada'));
-  await saveSkill('jose-rico', decides('Cuéntame cómo lo haces tú.', 'nada'));
+  saveSkill('squai', decides('Escríbenos por mensaje.', 'nada'));
+  saveSkill('jose-rico', decides('Cuéntame cómo lo haces tú.', 'nada'));
   const item = await produce('squai', { cta: 'Diagnóstico', channels: [{ profile_id: 'squai', network: 'instagram' }, { profile_id: 'jose-rico', network: 'instagram' }] });
   assert.deepEqual(copiesOf(item), {
     'squai/instagram': 'Una idea completa.\n\nEscríbenos por mensaje.',
@@ -156,7 +157,7 @@ test('el texto para la cuenta de otro perfil cierra con la skill de ese perfil y
 
 test('un perfil nuevo nace con su skill, sin las decisiones del perfil del que copia el diseño', async () => {
   const { ctx, saveSkill, api } = await world();
-  await saveSkill('squai', decides('SOLO DE SQUAI', 'nada'));
+  saveSkill('squai', decides('SOLO DE SQUAI', 'nada'));
   profiles.create(ctx, { name: 'Lago', type: 'empresa', copyFrom: 'squai' });
   const { content } = await api<{ content: string }>('GET', `files/skills/${SKILL}?profile=lago`);
   assert.match(content, /## Lo que permite cada red/);
