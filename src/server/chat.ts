@@ -469,7 +469,7 @@ function modelOf(ctx: Context, adapter: Adapter, { choice: saved, attachments }:
 }
 
 /** Pide la respuesta: sigue en la sesión del hilo si su contexto está vigente; si no, o si ya no existe, parte de lo guardado. */
-async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker, { session, id }: Conversation, onModel: (ran: TurnModel) => void): Promise<{ reply: Reply; session: Omit<ThreadSession, 'id'> | null }> {
+async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker, { session, id }: Conversation, onModel: (ran: TurnModel, resumed: boolean) => void): Promise<{ reply: Reply; session: Omit<ThreadSession, 'id'> | null }> {
   const { run, profile, message } = work;
   const { ctx } = run;
   const adapter = await ctx.adapter();
@@ -514,7 +514,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     let tokens = resume?.tokens ?? 0;
     let cacheMinutes = DEFAULT_CACHE_MINUTES;
     let substituted = false;
-    onModel({ requested: model, effort, effective: null, substituted });
+    onModel({ requested: model, effort, effective: null, substituted }, !!resume);
     const reply = await ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, {
       noTools: true,
       media,
@@ -525,7 +525,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
       onWriting: tracker.write,
       onTrace: ({ calls, cache_minutes, model: effective }) => {
         substituted = !!effective && isSubstitute(adapter, model, effective);
-        onModel({ requested: model, effort, effective: effective || null, substituted });
+        onModel({ requested: model, effort, effective: effective || null, substituted }, !!resume);
         tokens = contextTokens(calls) || tokens;
         cacheMinutes = cache_minutes;
       },
@@ -587,12 +587,14 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   const limit = AbortSignal.timeout((ctx.workspace.agentSettings(COORDINATOR).maxMinutes ?? TURN_MINUTES) * 60_000);
   const run: Run = { ctx, job, profile: thread.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
   const work: Turn = { run, profile: thread.profile_id, message, youtube: message.author === 'persona' && youtubeTurn(ctx, message), opened: new Map(), pages: new Map(), earlier: [] };
-  let ran: TurnModel | null = null;
+  let ran = null as TurnModel | null;
+  /** Si el último intento siguió en la sesión del hilo: entonces el mensaje quedó en ella. */
+  let resumed = false;
   const saveModel = () => { if (ran) conversations.saveModel(message.id, ran); };
   const tracker = activity.track(ctx, thread.profile_id, message.id, (json) => partialText(json, 'respuesta'));
   const { server, close } = await serveTools(assignments.TOOLS_SERVER, tracker.watch(coordinatorTools(work)), assignments.toolError(ctx));
   try {
-    const { reply, session: state } = await consult(work, server, tracker, thread, (now) => { ran = now; });
+    const { reply, session: state } = await consult(work, server, tracker, thread, (now, inSession) => { ran = now; resumed = inSession; });
     signal?.throwIfAborted();
     const text = typeof reply?.respuesta === 'string' ? reply.respuesta.trim() : '';
     if (!text) throw new Error('El coordinador respondió sin texto.');
@@ -604,8 +606,8 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   } catch (error) {
     conversations.saveActivity(message.id, tracker.end(false));
     saveModel();
-    // Lo que otro modelo dejó escrito en la sesión no vuelve a leerse.
-    if ((ran as TurnModel | null)?.substituted) conversations.dropSession(thread.id);
+    // La sesión guardada no conoce este mensaje, o tiene lo que escribió otro modelo: el siguiente turno parte del hilo.
+    if (!resumed || ran?.substituted) conversations.dropSession(thread.id);
     if (signal?.aborted) throw error;
     conversations.fail(message.id, explain(error, limit.aborted, message));
     // La persona decide si reintenta: la espera de la cola entre intentos no sirve en una conversación.
@@ -618,5 +620,8 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
 
 export function turnCancelled(ctx: Context, job: Job): void {
   const turn = ctx.store.conversations.turn(job.id);
-  if (turn) ctx.store.conversations.fail(turn.message.id, 'La respuesta se detuvo.');
+  if (!turn) return;
+  // Detenido antes de pedir la respuesta: la sesión guardada no conoce el mensaje.
+  if (!turn.message.ran) ctx.store.conversations.dropSession(turn.conversation.id);
+  ctx.store.conversations.fail(turn.message.id, 'La respuesta se detuvo.');
 }

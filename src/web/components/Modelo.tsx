@@ -16,25 +16,25 @@ export function ModeloDelMensaje({ choice, onChange, disabled }: Props) {
   const [options, setOptions] = useState<ModelOptions | null>(null);
   useEffect(() => {
     let live = true;
-    // Si no llega, se escribe igual con el del coordinador.
     api<ModelOptions>('/coordinator/models').then((found) => live && setOptions(found), () => {});
     return () => {
       live = false;
     };
   }, []);
-  const models = options?.models ?? [];
+  // Sin la lista, porque carga o porque no llegó, lo que ya lleva el borrador se ve y se puede quitar.
+  const models = options?.models ?? (choice ? [{ id: choice.model, name: choice.model, efforts: [choice.effort] }] : []);
   const chosen = models.find(({ id }) => id === choice?.model);
   // Un borrador guardado puede llevar uno que ya no se ofrece.
   const gone = options !== null && choice !== undefined && !chosen?.efforts.includes(choice.effort);
   useEffect(() => {
     if (gone) onChange(undefined);
   }, [gone]);
-  if (!options || !models.length) return null;
+  if (!models.length) return null;
 
   const pick = (id: string) => {
     const model = models.find((offered) => offered.id === id);
     if (!model) return onChange(undefined);
-    const effort = [choice?.effort, options.default.effort].find((level) => level && model.efforts.includes(level)) ?? model.efforts[0];
+    const effort = [choice?.effort, options?.default.effort].find((level) => level && model.efforts.includes(level)) ?? model.efforts[0];
     onChange({ model: id, effort });
   };
   return (

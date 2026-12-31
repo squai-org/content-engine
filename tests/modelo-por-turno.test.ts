@@ -239,6 +239,40 @@ test('sin elegir, otro modelo se muestra sin detener la respuesta y tampoco deja
   assert.equal(ctx.store.conversations.get('squai', id)?.session, null, 'tampoco si además falla');
 });
 
+test('un mensaje que falló o se detuvo sin entrar en la sesión del hilo no se pierde en el siguiente', async () => {
+  const { ctx, api, say, read, asked, state } = await scene();
+  const opus = { choice: { model: 'opus', effort: 'high' } };
+  const { body: { id } } = await say('Uno');
+  const next = async (text: string) => {
+    await say(text, {}, id);
+    const { prompt, session } = asked.at(-1)!;
+    return { prompt, resume: session?.resume ?? null };
+  };
+
+  state.reply = () => { throw new Error('overloaded'); };
+  await say('Usa el azul', opus, id);
+  state.reply = undefined;
+  const afterFailure = await next('Dos');
+  assert.equal(afterFailure.resume, null);
+  assert.match(afterFailure.prompt, /Conversación hasta ahora[\s\S]*Usa el azul/);
+
+  // Detenido en la cola: ningún modelo llegó a recibirlo.
+  const { body } = await api('POST', `profiles/squai/conversations/${id}/messages`, { text: 'Usa el verde', key: 'detenido-en-cola', ...opus });
+  await api('POST', `profiles/squai/conversations/${id}/messages/${body.messages.at(-1).id}/stop`);
+  assert.equal((await read(id)).messages.at(-1)?.status, 'fallido');
+  const afterStop = await next('Tres');
+  assert.equal(afterStop.resume, null);
+  assert.match(afterStop.prompt, /Conversación hasta ahora[\s\S]*Usa el verde/);
+
+  // El que falla dentro de la sesión ya quedó en ella: se sigue ahí.
+  const kept = ctx.store.conversations.get('squai', id)?.session?.id;
+  state.reply = () => { throw new LimitReachedError('Tope.'); };
+  await say('Largo', {}, id);
+  assert.equal(asked.at(-1)?.session?.resume, kept);
+  state.reply = undefined;
+  assert.equal((await next('Cuatro')).resume, kept);
+});
+
 test('la evaluación comprueba las capacidades del agente evaluado con la misma validación', () => {
   const needs = { tools: true, structured: true, media: ['imagen' as const] };
   assert.deepEqual(modelsFor(adapter, needs).map(({ id }) => id), ['opus', 'sonnet']);

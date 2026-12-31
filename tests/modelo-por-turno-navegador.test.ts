@@ -65,3 +65,25 @@ test('sin modelos comprobados la caja no ofrece elegir', options, async (t) => {
   await page.getByRole('textbox', { name: 'Mensaje' }).waitFor();
   assert.equal(await page.getByRole('button', { name: /^Modelo:/ }).count(), 0);
 });
+
+test('si la lista de modelos no llega, lo elegido en el borrador se ve y se puede quitar', options, async (t) => {
+  let ctx!: Context;
+  const { page, url } = await openApp(t, [], {}, async (_page, made) => { ctx = made; }, {}, { adapter: async () => ({ name: 'claude-code', version: '2.1.358', models: CLAUDE_MODELS }) });
+  page.setDefaultTimeout(10_000);
+  const model = page.getByRole('button', { name: /^Modelo:/ });
+  const label = async () => await model.getAttribute('aria-label') ?? '';
+  await page.goto(`${url}/?vista=principal&perfil=squai`);
+  await model.click();
+  await page.getByRole('option', { name: 'Opus 5.6' }).click();
+  await page.getByRole('textbox', { name: 'Mensaje' }).fill('Hola');
+
+  await page.route(/coordinator\/models/, (route) => route.abort());
+  await page.reload();
+  await step('se ve lo que se va a enviar', 'Modelo: opus', label);
+  await page.getByRole('button', { name: /^Esfuerzo:/ }).waitFor();
+  await model.click();
+  await page.getByRole('option', { name: 'Predeterminado' }).click();
+  await model.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Enviar' }).click();
+  await step('y quitado no se envía', [null], async () => ctx.store.conversations.messages('principal-squai').map(({ choice }) => choice));
+});
