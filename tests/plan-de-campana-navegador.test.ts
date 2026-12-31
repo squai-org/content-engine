@@ -140,8 +140,8 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
   // La estrategia: un pilar por otro. La persona ve el cambio y confirma.
   await say('Quita Anti-humo y añade Datos propios', 'proponer_cambio', { alcance: 'Todas las piezas', conflicto: '', cambios: [{ archivo: 'recursos:bases/estrategia.md', anterior: '- Anti-humo', seccion: '', instruccion: '- Datos propios', restaurar: 0 }] });
   const strategy = () => ctx.workspace.profile('squai').read('bases', 'estrategia.md');
-  const change = page.getByRole('region').filter({ hasText: 'Antes: - Anti-humo' }).last();
-  await step('el cambio se ve antes de aplicarse', [true, true], async () => [/Solo afecta a Squai/.test(await change.innerText()), strategy()!.includes('Anti-humo')]);
+  const change = page.getByRole('region', { name: 'Cambiar Estrategia de Squai' }).last();
+  await step('el cambio se ve antes de aplicarse', [true, true], async () => [/1 cambio\s+Datos propios/.test(await change.innerText()), strategy()!.includes('Anti-humo')]);
   await change.getByRole('button').first().click();
   await step('confirmado, cambia solo ese pilar', '# Estrategia\n\n## Pilares\n\n- Inventario\n- Datos propios\n', async () => strategy()!);
   await step('el plan avisa que su estrategia cambió después', true, async () => (await lines(plan)).some((line) => /^Estrategia, versión \d+: .*\(cambió después de usarse\)$/.test(line)));
