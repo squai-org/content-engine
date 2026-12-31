@@ -9,7 +9,7 @@ Planea, produce, revisa y publica contenido de Instagram con agentes de Claude C
 3. Una persona revisa, anota ajustes y aprueba.
 4. El sistema publica en la fecha programada, solo las piezas aprobadas. Ninguna pieza se publica sin aprobación humana.
 
-Cada ejecución de un agente se ve como una conversación, y se puede cancelar o reejecutar: las de una pieza, en el hilo de la pieza; las que esperan o corren y las del planner, en Servidor. Lo que corre para un perfil se sigue junto al chat, en el panel Tareas.
+Cada ejecución de un agente se ve como una conversación, y se puede cancelar o reejecutar: las de una pieza, en el hilo de la pieza; las que esperan o corren y las del planner, en Servidor. Lo que corre para un perfil se sigue junto al chat, en el panel Producción.
 
 ## Requisitos
 
@@ -103,7 +103,7 @@ Cómo se componen se cambia en Biblioteca → General → Skills, en `composicio
 
 El agente pide fotos de archivo con `buscar_foto`. Configura `FUENTES_DE_FOTOS` con hosts HTTPS exactos y sus licencias, por ejemplo `images.pexels.com=Pexels License;fotos.example.org=CC0`. Sin configurar se usa Pexels. Vacío desactiva la búsqueda. Elige solo fuentes cuya licencia permita publicar el material. El servidor conserva URL y licencia en `foto/fuentes.txt` junto a la composición. La descarga admite `image/*`, sin redirecciones, hasta 15 MB y 25 s.
 
-La persona puede subir su propia foto desde la ventana del post (`POST /api/items/:id/photo?name=foto.jpg`, con el archivo como cuerpo): jpg, png o webp, hasta 15 MB, y el contenido debe ser la imagen que dice la extensión. Se rechaza con 409 si la pieza se está produciendo o ya se publicó. Con foto subida el agente no busca otra y el render la lee del disco con los mismos límites. Si la pieza ya estaba producida (revisión, ajustes o aprobada), cambiar la foto la manda a ajustes con la anotación «Cambió la foto de fondo: recomponer»: el productor vuelve a componer sobre la foto nueva, y el copy y el texto de las láminas quedan igual. Al cambiar el formato de la pieza, la foto o el video grabado quedan guardados, pero solo cuentan en el formato al que pertenecen.
+La persona puede subir su propia foto desde el detalle del post (`POST /api/items/:id/photo?name=foto.jpg`, con el archivo como cuerpo): jpg, png o webp, hasta 15 MB, y el contenido debe ser la imagen que dice la extensión. Se rechaza con 409 si la pieza se está produciendo o ya se publicó. Con foto subida el agente no busca otra y el render la lee del disco con los mismos límites. Si la pieza ya estaba producida (revisión, ajustes o aprobada), cambiar la foto la manda a ajustes con la anotación «Cambió la foto de fondo: recomponer»: el productor vuelve a componer sobre la foto nueva, y el copy y el texto de las láminas quedan igual. Al cambiar el formato de la pieza, la foto o el video grabado quedan guardados, pero solo cuentan en el formato al que pertenecen.
 
 ### Videos
 
@@ -124,7 +124,7 @@ Cómo se ve y suena un video se cambia en Biblioteca, sin desplegar:
 
 Los nombres de skill de la tabla son los que trae la app: puedes cambiarlos si también cambias la línea del manifiesto. Si solo cambias el nombre de la carpeta, la app encuentra la skill por el `name` de su encabezado. Si una skill se borró, la pieza se detiene y dice cuál recuperar: en Biblioteca → General → Skills, créala con ese nombre, abre su historial y restaura la versión anterior.
 
-El guion y la propuesta se aprueban una sola vez, en el hilo donde se pidió el video o en la ventana de la pieza ([ADR 0014](docs/adr/0014-preproduccion-aprobada-en-el-hilo.md)).
+El guion y la propuesta se aprueban una sola vez, en el hilo donde se pidió el video o en el detalle de la pieza ([ADR 0014](docs/adr/0014-preproduccion-aprobada-en-el-hilo.md)).
 
 La actualización 151 del workspace retira lo que solo usaba el motor de video anterior y conserva lo que cada perfil había cambiado. Los MP4 anteriores se siguen publicando y descargando.
 

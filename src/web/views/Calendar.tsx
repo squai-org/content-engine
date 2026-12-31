@@ -37,7 +37,7 @@ type Props = {
   owner: string;
   /** La zona horaria del servidor: los días y las horas de las piezas se leen y se fijan en ella. */
   timezone: string;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, profile: string) => void;
   /** `profile` es el dueño que se propone, cuando no es el activo. */
   onCreate: (scheduledAt: string | null, profile?: string) => void;
   onChanged: () => void;
@@ -146,7 +146,7 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged, 
   const sendFromVideo = (file: File) =>
     video.send<ItemView>(profile || owner, file, { target: 'new-piece' }, (created) => {
       onChanged();
-      onOpen(created.id);
+      onOpen(created.id, created.profile_id);
     });
 
   /** La pieza nace del video o de la foto, a nombre del perfil filtrado o, sin filtro, del activo: el planner la completa y se abre para seguirla. */
@@ -156,7 +156,7 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged, 
       const created = await createFromMaterial(kind, file, profile || owner);
       setFromMaterial({ busy: null, error: '' });
       onChanged();
-      onOpen(created.id);
+      onOpen(created.id, created.profile_id);
     } catch (failure) {
       setFromMaterial({ busy: null, error: (failure as Error).message });
     }
@@ -341,7 +341,7 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged, 
         <div className="sq-agenda-pendientes">
           <span className="etiqueta">Pendientes</span>
           {pending.map(({ item, reason }) => (
-            <Boton key={item.id} tone="texto" onClick={() => onOpen(item.id)}>
+            <Boton key={item.id} tone="texto" onClick={() => onOpen(item.id, item.profile_id)}>
               {item.title} · {reason}
             </Boton>
           ))}
@@ -404,7 +404,7 @@ function Chip({
   large,
 }: {
   item: ItemView;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, profile: string) => void;
   timezone: string;
   large?: boolean;
 }) {
@@ -417,7 +417,7 @@ function Chip({
       title={`${item.title} · ${STATUS_LABEL[item.status]} · ${FORMAT_LABEL[item.format]}${script ? '\n' + script : ''}`}
       onDragStart={(event) => event.dataTransfer.setData('text/plain', item.id)}
       onDoubleClick={(event) => event.stopPropagation()}
-      onClick={() => onOpen(item.id)}
+      onClick={() => onOpen(item.id, item.profile_id)}
     >
       <Thumb item={item} className="chip-thumb" />
       <span className="chip-text">

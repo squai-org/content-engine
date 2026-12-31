@@ -13,6 +13,7 @@ import * as learnings from '../src/server/learnings.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { guiasDeMarca } from '../src/server/workspace-updates/210-guias-de-marca.ts';
+import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { login, proposal, setup, useTool } from './support.ts';
 
@@ -100,6 +101,7 @@ test('un hilo largo que pierde la sesión tras reiniciar recupera lo decidido, s
   const next = await first.restart();
   const { prompt } = await next.say('¿Qué habíamos decidido?');
   assert.equal(count(prompt, chosen as string), 1, 'la decisión vigente está, una sola vez');
+  assert.ok(prompt.includes(`"decision":"${chosen}"`), 'y se nombra como decisión, como la lee el documento del coordinador');
   assert.ok(!prompt.includes(dropped as string) && !prompt.includes('Muelle rojo'), 'lo retirado no vuelve');
   assert.ok(!prompt.includes(foreign as string) && !prompt.includes('Diario íntimo'), 'lo de otro perfil no cruza');
   assert.doesNotMatch(prompt, /Relleno 0/);
@@ -126,6 +128,7 @@ test('la guía que se corrige sustituye a la anterior, y al retirarla deja de es
   state.lost = true;
   const rebuilt = await say('¿Cuál es mi guía?');
   assert.ok(!rebuilt.prompt.split('\n').some((line) => line.includes(before as string) && !line.includes('"vigente":false')), 'la anterior no se da por vigente');
+  assert.ok(rebuilt.prompt.includes(`"decision":"${after}"`) && !rebuilt.prompt.includes(`"decision":"${before}"`), 'solo la que rige es una decisión');
 
   state.lost = false;
   ctx.workspace.profile('squai').write('bases', 'guia-de-marca.md', '# Guía\n\nSin original.\n', 'archivos');
@@ -258,4 +261,22 @@ test('una rutina que se cambia después deja en el registro solo la decisión qu
   await fill();
   assert.deepEqual((await view()).record?.decisions.map((each) => each.id), [moved]);
   ctx.store.close();
+});
+
+test('la actualización 291 suma al coordinador cómo leer el registro, una vez, y conserva lo que la persona escribió', () => {
+  const run = (mine = '') => {
+    const { ctx } = setup(async () => null, {}, { updates: [131, 201] });
+    const files = ctx.workspace.files(null);
+    const before = `${(files.read('agents', 'coordinador.md') as string).trimEnd()}\n${mine}`;
+    files.write('agents', 'coordinador.md', before, 'archivos');
+    for (let times = 0; times < 2; times += 1) applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number === 291));
+    return { before, after: files.read('agents', 'coordinador.md') as string };
+  };
+  const added = run('\n## Lo mío\n\nHabla de usted.\n');
+  assert.ok(added.after.startsWith(added.before.trimEnd()), 'solo añade al final');
+  assert.equal(count(added.after, '## Cuando el hilo es largo'), 1);
+  assert.match(added.after, /`confirmado: false` es una suposición/);
+
+  const own = run('\n## Cuando el hilo es largo\n\nPregúntame siempre.\n');
+  assert.equal(own.after, own.before, 'si ya tiene ese apartado, no se toca');
 });

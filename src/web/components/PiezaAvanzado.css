@@ -1,0 +1,82 @@
+.sq-acordeon-cuerpo > p {
+  margin: 0;
+}
+
+.sq-avanzado-lista {
+  display: grid;
+  gap: var(--espacio-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-avanzado-lista > li {
+  display: grid;
+  justify-items: start;
+  gap: var(--espacio-2);
+  min-width: 0;
+  color: var(--texto-1);
+  overflow-wrap: anywhere;
+}
+
+.sq-avanzado-lista .nota {
+  color: var(--texto-2);
+}
+
+.sq-avanzado-archivo,
+.sq-avanzado-archivo:hover {
+  height: auto;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-4);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  text-align: left;
+  white-space: normal;
+}
+
+.sq-avanzado-lista .sq-avanzado-archivo {
+  color: var(--acento-texto);
+}
+
+/* Las ejecuciones de la pieza: una fila por cada una y, al elegirla, su conversación debajo. */
+.sq-corridas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-4);
+}
+
+.sq-corridas > .sq-ayudante,
+.sq-corridas > .sq-ayudante:hover {
+  min-height: 48px;
+  margin-inline: calc(-1 * var(--espacio-8));
+  width: calc(100% + var(--espacio-16));
+  padding-inline: var(--espacio-8);
+  border-radius: var(--radio-12);
+}
+
+.sq-corridas > .sq-ayudante[aria-expanded='true'] {
+  background: var(--relleno-2);
+}
+
+.sq-corridas > .sq-ayudante > svg {
+  transition: rotate var(--duracion-2) var(--curva-estandar);
+}
+
+.sq-corridas > .sq-ayudante[aria-expanded='true'] > svg {
+  rotate: 90deg;
+}
+
+.sq-corrida {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-12);
+  padding: var(--espacio-8) 0 var(--espacio-12);
+}
+
+.sq-corrida > .sq-boton {
+  justify-self: start;
+}

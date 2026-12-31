@@ -167,3 +167,11 @@
   border-radius: var(--radio-12);
   background: var(--relleno-2);
 }
+
+.sq-eleccion:has([aria-expanded='true']) > .etiqueta {
+  color: var(--acento-texto);
+}
+
+.sq-eleccion > .sq-selector[aria-expanded='true'] {
+  background: var(--relleno-1);
+}

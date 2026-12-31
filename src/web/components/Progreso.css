@@ -27,8 +27,34 @@
   }
 }
 
+.sq-giro {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--acento-tonal);
+  border-top-color: var(--acento);
+  border-radius: var(--radio-capsula);
+  animation: sq-giro 0.9s linear infinite;
+}
+
+@keyframes sq-giro {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* Quieto, el circular parecería detenido a medias: queda un punto. */
 @media (prefers-reduced-motion: reduce) {
   .sq-progreso::before {
+    animation: none !important;
+  }
+
+  .sq-giro {
+    width: 8px;
+    height: 8px;
+    margin: 4px;
+    border: 0;
+    background: var(--acento);
     animation: none !important;
   }
 }

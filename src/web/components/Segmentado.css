@@ -1,0 +1,39 @@
+.sq-segmentado {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: var(--espacio-2);
+  border-radius: var(--radio-capsula);
+  background: var(--relleno-2);
+}
+
+.sq-segmento,
+.sq-segmento:hover {
+  height: 32px;
+  padding: 0 var(--espacio-12);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-2);
+  font: 400 14px/20px var(--font-texto);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sq-segmento[aria-pressed='true'],
+.sq-segmento[aria-pressed='true']:hover {
+  background: var(--segmento-activo);
+  color: var(--texto-1);
+  font-weight: 600;
+}
+
+@media (pointer: coarse) {
+  .sq-segmento,
+  .sq-segmento:hover {
+    height: 40px;
+  }
+}

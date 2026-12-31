@@ -1,36 +1,27 @@
-import { type ReactNode, useId, useState } from 'react';
-import { Icono } from './Icono.tsx';
+import { type ReactNode, useState } from 'react';
 import './Acordeon.css';
+import { Icono } from './Icono.tsx';
 
-export type Section = { key: string; title: string; content: ReactNode };
+type Props = {
+  title: string;
+  /** Un dato corto junto a la flecha, como cuántos hay. */
+  fact?: string | number;
+  /** Empieza abierta: se vino a ver algo de adentro. */
+  opened?: boolean;
+  children: ReactNode;
+};
 
-/** Acordeón del kit: secciones que empiezan cerradas y de las que se pueden abrir varias a la vez. */
-export function Acordeon({ sections }: { sections: Section[] }) {
-  const id = useId();
-  const [open, setOpen] = useState<string[]>([]);
+/** Una sección del Acordeón del kit. Lo de adentro no se monta hasta abrirla. */
+export function Acordeon({ title, fact, opened = false, children }: Props) {
+  const [open, setOpen] = useState(opened);
   return (
-    <div className="sq-acordeon">
-      {sections.map(({ key, title, content }, index) => {
-        const shown = open.includes(key);
-        return (
-          <div key={key} className={`sq-acordeon-seccion${shown ? ' sq-acordeon-abierta' : ''}`}>
-            <button
-              type="button"
-              id={`${id}-${index}-titulo`}
-              className="sq-acordeon-cabecera subtitulo"
-              aria-expanded={shown}
-              aria-controls={`${id}-${index}`}
-              onClick={() => setOpen(shown ? open.filter((each) => each !== key) : [...open, key])}
-            >
-              <span>{title}</span>
-              <Icono name="abajo" />
-            </button>
-            <div id={`${id}-${index}`} role="region" aria-labelledby={`${id}-${index}-titulo`} className="sq-acordeon-contenido cuerpo-grande" hidden={!shown}>
-              {content}
-            </div>
-          </div>
-        );
-      })}
-    </div>
+    <section className={`sq-acordeon${open ? ' sq-acordeon-abierto' : ''}`} aria-label={title}>
+      <button type="button" className="sq-acordeon-titulo" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>{title}</span>
+        {fact !== undefined && <span className="sq-acordeon-dato cuerpo">{fact}</span>}
+        <Icono name="abajo" size={20} />
+      </button>
+      {open && <div className="sq-acordeon-cuerpo">{children}</div>}
+    </section>
   );
 }

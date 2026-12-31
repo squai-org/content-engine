@@ -21,6 +21,7 @@ export type {
   Hook,
   InsightsView,
   ItemChannel,
+  ItemEvent,
   FileLink,
   ItemView,
   Job,

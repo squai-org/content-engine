@@ -85,12 +85,11 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   await shot(page, '03-idea-oscuro');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  await card(page, 'Contar una sola vez').getByRole('button', { name: 'Abrir pieza' }).click();
-  await page.getByRole('dialog', { name: 'Contar una sola vez' }).getByRole('button', { name: 'Abrir pieza' }).click();
-  await page.getByText('Origen de la idea').click();
+  await card(page, 'Contar una sola vez').getByRole('button', { name: 'Ver detalle' }).click();
+  await page.getByRole('button', { name: 'Detalles avanzados' }).click();
+  await page.getByRole('button', { name: 'Origen de la idea' }).click();
   await step('la pieza explica de dónde salió', true, () => page.getByText('Dice de qué habla el perfil').last().isVisible());
   await shot(page, '04-origen');
-  await page.keyboard.press('Escape');
   await closePiece(page);
 
   // Producir espera la confirmación. La pieza quieta: su preproducción automática no compite con la prueba.
@@ -136,7 +135,7 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   await step('sin desborde horizontal en el teléfono', true, () =>
     page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   );
-  const box = await card(page, 'Contar una sola vez').getByRole('button', { name: 'Abrir pieza' }).boundingBox();
+  const box = await card(page, 'Contar una sola vez').getByRole('button', { name: 'Ver detalle' }).boundingBox();
   assert.ok(box && box.height >= 40, `Alto del botón: ${box?.height}`);
   await shot(page, '07-telefono');
 });

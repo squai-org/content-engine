@@ -2,8 +2,6 @@
 .sq-central {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
   width: auto;
   max-width: none;
   height: auto;
@@ -25,54 +23,141 @@
   visibility: hidden;
 }
 
+.sq-central-marco {
+  display: grid;
+  grid-template: 'cabecera' auto 'datos' minmax(0, 1fr) 'acciones' auto / minmax(0, 1fr);
+  height: 100%;
+}
+
 .sq-central-cabecera {
   display: flex;
-  flex: none;
+  grid-area: cabecera;
   align-items: flex-start;
-  gap: var(--espacio-12);
-  padding: var(--espacio-12) var(--espacio-16) 0 var(--espacio-24);
+  gap: var(--espacio-4);
+  padding: var(--espacio-12) var(--espacio-16) var(--espacio-8) var(--espacio-24);
 }
 
 .sq-central-cabecera > h2 {
   display: -webkit-box;
   flex: 1;
   min-width: 0;
-  margin: var(--espacio-4) 0 0;
+  max-height: 56px;
+  margin: var(--espacio-4) var(--espacio-12) 0 0;
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
-.sq-central-contenido {
-  display: grid;
-  flex: 1;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: var(--espacio-24);
-  min-height: 0;
-  padding: var(--espacio-24) var(--espacio-24) var(--espacio-32);
-  overflow: hidden auto;
-  overscroll-behavior: contain;
+/* Al lado, lo que se vino a ver y sus datos: cada uno se desplaza por su cuenta. */
+.sq-central-cuerpo {
+  display: contents;
 }
 
-/* El problema va sobre las dos columnas. */
-.sq-central-contenido > .sq-visor-error {
-  grid-column: 1 / -1;
+.sq-central-contenido {
+  display: flex;
+  grid-area: datos;
+  flex-direction: column;
+  gap: var(--espacio-16);
+  min-width: 0;
+  min-height: 0;
+  /* Texto y formularios, hasta 640 px. */
+  padding: var(--espacio-16) max(var(--espacio-24), calc((100% - 640px) / 2)) var(--espacio-24);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--texto-1) 40%, transparent) transparent;
+  --sq-difumina-arriba: var(--espacio-16);
+}
+
+.sq-central-contenido > * {
+  flex: none;
 }
 
 .sq-central-acciones {
   display: flex;
-  flex: none;
+  grid-area: acciones;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--espacio-8);
-  padding: var(--espacio-8) var(--espacio-24) max(var(--espacio-16), env(safe-area-inset-bottom));
+  padding: var(--espacio-8) var(--espacio-24) max(var(--espacio-24), env(safe-area-inset-bottom));
 }
 
-@container sq-central (min-width: 640px) {
-  .sq-central-contenido:has(> .sq-visor-imagen) {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+.sq-central-con-obra {
+  grid-template:
+    'cabecera cabecera' auto
+    'obra datos' minmax(0, 1fr)
+    'obra acciones' auto / minmax(0, 1fr) clamp(320px, 38%, 400px);
+}
+
+.sq-central-obra {
+  display: flex;
+  grid-area: obra;
+  flex-direction: column;
+  gap: var(--espacio-12);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--espacio-8) var(--espacio-8) var(--espacio-24) var(--espacio-24);
+}
+
+.sq-central-con-obra .sq-central-contenido {
+  padding-inline: var(--espacio-16) var(--espacio-24);
+}
+
+.sq-central-con-obra > .sq-central-acciones {
+  padding-left: var(--espacio-16);
+}
+
+.sq-central-amplia {
+  grid-template: 'cabecera' auto 'obra' minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.sq-central-amplia :is(.sq-central-contenido, .sq-central-acciones) {
+  display: none;
+}
+
+.sq-central-amplia .sq-central-obra {
+  padding-right: var(--espacio-24);
+}
+
+/* Donde no caben al lado, una sola columna que se desplaza entera; las acciones quedan siempre a la vista. */
+@container sq-central (max-width: 679px) {
+  .sq-central-marco {
+    grid-template: 'cabecera' auto 'datos' minmax(0, 1fr) 'acciones' auto / minmax(0, 1fr);
+  }
+
+  .sq-central-cuerpo {
+    display: block;
+    grid-area: datos;
+    min-height: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    --sq-difumina-arriba: var(--espacio-8);
+  }
+
+  .sq-central-contenido,
+  .sq-central-amplia .sq-central-contenido {
+    display: flex;
+    padding-inline: var(--espacio-24);
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .sq-central-amplia .sq-central-acciones {
+    display: flex;
+  }
+
+  .sq-central-obra {
+    padding-right: var(--espacio-24);
+  }
+
+  .sq-central-obra:has(+ .sq-central-contenido) {
+    padding-bottom: var(--espacio-8);
+  }
+
+  .sq-central-solo-al-lado {
+    display: none;
   }
 }
 
@@ -81,11 +166,9 @@
     padding-left: var(--espacio-16);
   }
 
-  .sq-central-contenido {
-    padding-inline: var(--espacio-16);
-  }
-
+  .sq-central-contenido,
+  .sq-central-obra,
   .sq-central-acciones {
-    padding-inline: var(--espacio-16);
+    padding-inline: var(--espacio-16) !important;
   }
 }

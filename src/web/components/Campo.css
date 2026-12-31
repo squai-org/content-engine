@@ -1,0 +1,132 @@
+.sq-campo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-8);
+  min-width: 0;
+  color: var(--texto-2);
+}
+
+.sq-campo:focus-within > label {
+  color: var(--acento-texto);
+}
+
+.sq-campo > .sq-campo-caja,
+.sq-campo > .sq-campo-caja:focus {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: var(--espacio-8) var(--espacio-16);
+  border: 0;
+  border-radius: var(--radio-12);
+  outline: none;
+  background: var(--relleno-2);
+  box-shadow: none;
+  color: var(--texto-1);
+  caret-color: var(--acento-texto);
+  font: 400 16px/24px var(--font-texto);
+  resize: none;
+}
+
+/* Cajón de texto del kit: la caja del Chat, en vidrio, con su agarradera. */
+.sq-campo-cajon {
+  position: relative;
+  padding: var(--espacio-12) var(--espacio-4) var(--espacio-24) var(--espacio-16);
+  border-radius: var(--radio-28);
+  background: var(--vidrio);
+  -webkit-backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+  backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+}
+
+.sq-campo-cajon > .sq-campo-largo,
+.sq-campo-cajon > .sq-campo-largo:focus {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  max-height: 360px;
+  padding: 0 var(--espacio-12) 0 0;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--texto-1);
+  caret-color: var(--acento-texto);
+  font: 400 16px/24px var(--font-texto);
+  resize: none;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--texto-1) 40%, transparent) transparent;
+}
+
+.sq-campo-cajon:has(> :read-only) {
+  background: var(--relleno-3);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.sq-campo-asa {
+  position: absolute;
+  right: var(--espacio-12);
+  bottom: var(--espacio-8);
+  width: 16px;
+  height: 16px;
+  outline: none;
+  color: var(--texto-3);
+  background:
+    linear-gradient(135deg, transparent 46%, currentColor 46% 54%, transparent 54%) 100% 100% / 14px 14px no-repeat,
+    linear-gradient(135deg, transparent 46%, currentColor 46% 54%, transparent 54%) 100% 100% / 7px 7px no-repeat;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.sq-campo-asa:is(:hover, :focus-visible) {
+  color: var(--texto-1);
+}
+
+.sq-campo > .sq-campo-caja:focus {
+  background: var(--relleno-1);
+}
+
+/* Lo que no se puede cambiar ahora se lee completo, sin parecer un campo. */
+.sq-campo > .sq-campo-caja:read-only {
+  background: var(--relleno-3);
+}
+
+.sq-campo > .sq-campo-caja::placeholder {
+  color: var(--texto-3);
+  opacity: 1;
+}
+
+.sq-campo-largo::placeholder {
+  color: var(--texto-3);
+  opacity: 1;
+}
+
+.sq-campo-pie {
+  display: flex;
+  gap: var(--espacio-12);
+}
+
+.sq-campo-pie > span:first-child {
+  flex: 1;
+}
+
+.sq-campo-pie:not(:has(> :not(:empty))) {
+  display: none;
+}
+
+.sq-campo-pie > span:last-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.sq-campo-error,
+.sq-campo-error > label,
+.sq-campo-pasado {
+  color: var(--error);
+}
+
+.sq-campo-error > .sq-campo-caja,
+.sq-campo-error > .sq-campo-caja:focus,
+.sq-campo-error > .sq-campo-cajon {
+  background: var(--error-tinte);
+}

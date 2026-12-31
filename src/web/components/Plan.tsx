@@ -39,8 +39,8 @@ function Propuesta({ idea, checked, onCheck, onOpen }: { idea: Idea; checked: bo
       {piece && (
         <>
           <p className="nota">Ya es una pieza: {STATUS_LABEL[piece.status].toLowerCase()}.</p>
-          <Boton tone="texto" aria-label={`Abrir pieza «${piece.title}»`} onClick={() => onOpen(piece.id)}>
-            Abrir pieza
+          <Boton tone="texto" aria-label={`Ver detalle de «${piece.title}»`} onClick={() => onOpen(piece.id)}>
+            Ver detalle
           </Boton>
         </>
       )}

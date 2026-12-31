@@ -15,7 +15,7 @@ import type { Item } from '../src/server/domain.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { slidesRenderer } from '../src/server/render.ts';
 import { copies, headlessShell, useTool } from './support.ts';
-import { answered, look, near, openApp, options, step } from './web-support.ts';
+import { look, near, openApp, options, step } from './web-support.ts';
 
 const captures = process.env.CE_CAPTURAS;
 if (captures) mkdirSync(captures, { recursive: true });
@@ -70,7 +70,6 @@ for (const format of ['post', 'carrusel'] as const) {
       await page.getByRole('button', { name: 'Enviar' }).click();
       await feed.getByText(text, { exact: true }).waitFor();
       await ctx.queue.work('chat');
-      await answered(page);
     };
     const piece = (id: string) => ctx.store.getItem(id) as Item;
     const bytes = (id: string) => piece(id).assets.map((asset) => readFileSync(mediaFolder(ctx.config).path(asset)).toString('base64'));

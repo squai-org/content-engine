@@ -1,0 +1,63 @@
+.sq-mensaje {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--espacio-4) var(--espacio-12);
+  padding: var(--espacio-16);
+  border-radius: var(--radio-16);
+}
+
+.sq-mensaje > svg {
+  flex: none;
+}
+
+.sq-mensaje-texto {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--texto-2);
+  overflow-wrap: anywhere;
+}
+
+.sq-mensaje-info {
+  background: var(--acento-tonal);
+  color: var(--acento-texto);
+}
+
+.sq-mensaje-exito {
+  background: var(--exito-tinte);
+  color: var(--exito);
+}
+
+.sq-mensaje-advertencia {
+  background: var(--advertencia-tinte);
+  color: var(--advertencia);
+}
+
+.sq-mensaje-error {
+  background: var(--error-tinte);
+  color: var(--error);
+}
+
+/* Botón de texto en el color del mensaje, alineado con su primera línea. */
+.sq-mensaje-accion,
+.sq-mensaje-accion:hover {
+  flex: none;
+  height: 32px;
+  margin: -6px calc(-1 * var(--espacio-8)) -6px auto;
+  padding: 0 var(--espacio-8);
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: inherit;
+}
+
+.sq-mensaje-accion:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor calc(var(--capa-hover) * 100%), transparent);
+}
+
+.sq-mensaje-accion:disabled {
+  opacity: var(--deshabilitado);
+}

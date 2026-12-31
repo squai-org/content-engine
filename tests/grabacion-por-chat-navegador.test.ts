@@ -7,7 +7,7 @@ import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Item } from '../src/server/domain.ts';
 import { activate, reelProposal, useTool, videoAnswer } from './support.ts';
-import { answered, openApp, options, step } from './web-support.ts';
+import { openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -44,7 +44,6 @@ async function scene(t: TestContext, phone: boolean) {
     await page.getByRole('button', { name: 'Enviar' }).click();
     await feed.getByText(text, { exact: true }).waitFor();
     await ctx.queue.work('chat');
-    await answered(page);
   };
   /** La pieza con su guion y su propuesta escritos, por aprobar en el hilo. */
   const planned = async (seed: object) => {

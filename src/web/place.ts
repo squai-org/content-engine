@@ -16,6 +16,9 @@ const VIEW_IDS = [
 ] as const;
 export type View = (typeof VIEW_IDS)[number];
 
+/** Lo que va en el lugar del id de una pieza mientras se escribe una idea nueva. */
+export const NEW_PIECE = 'nueva';
+
 /** Dónde está el usuario. Es lo que guarda la URL: recargar, compartir el enlace o volver atrás llevan al mismo sitio. */
 export type Place = {
   view: View;
@@ -24,9 +27,9 @@ export type Place = {
   thread?: string;
   /** El mensaje del hilo que se busca. */
   message?: number;
-  /** La pieza abierta en el centro, en el lugar de la vista. */
+  /** La pieza abierta en el centro, en el lugar de la vista, o `NEW_PIECE`. */
   piece?: string;
-  /** La tarea que se mira en el panel de la derecha: su id, o `lista`. */
+  /** El trabajo que se mira en Producción, el panel de la derecha: su id, o `lista`. */
   work?: string;
   /** El día consultado en el Calendario (YYYY-MM-DD), y si se mira por semana en vez de por mes. */
   day?: string;

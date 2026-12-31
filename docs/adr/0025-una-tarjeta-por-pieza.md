@@ -15,6 +15,7 @@ Con el ajuste de un video en curso, el hilo mostraba dos tarjetas de la misma pi
 - **Lo que falta confirmar va aparte.** Pide una decisión y no dice cómo va la pieza.
 - **Listo quiere decir que nadie trabaja en el video.** Si se está ajustando, está en curso; si el ajuste falló, lo dice y se puede reintentar.
 - **Una pieza con versiones ya no se preproduce**, tenga o no su aprobación anotada. La pierde, por ejemplo, si falló y volvió a idea.
+- **La tarjeta es la misma mientras cambia de estado.** Se actualiza, no se quita para poner otra, y el foco se queda en ella (`components/Marco.tsx`).
 
 ## Alternativas
 

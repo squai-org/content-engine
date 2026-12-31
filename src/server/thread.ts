@@ -1,7 +1,7 @@
 /**
  * Lo que un hilo devuelve al coordinador cuando su sesión se pierde: los intercambios recientes que caben, cómo va lo que
  * encargó y, si no cabe entero, el registro de lo decidido. Nada de esto se guarda: sale cada vez de los mensajes, los
- * encargos y las propuestas, así que lo que se corrige o se retira deja de estar. Ver ADR 0036.
+ * encargos y las propuestas, así que lo que se corrige o se retira deja de estar. Ver ADR 0037.
  */
 import * as assignments from './assignments.ts';
 import { attachmentLabel, deliver, pointerOf, weightOf } from './attachments.ts';
@@ -116,7 +116,7 @@ function workOf(ctx: Context, profile: string, id: string): Work[] {
       const avisos = item ? proposals.workOf(ctx, proposal, item)?.notices : undefined;
       return [{
         id, message: message_id, created_at, pending: status === 'propuesta' && !unsaid && !proposals.stale(ctx, proposal),
-        line: { propuesta: id, tipo: kind, titulo: unsaid ? undefined : summary.title, estado: status, vigente: stand && stand !== 'vigente' ? false : undefined, error, pieza: item_id, avisos: avisos?.length ? avisos : undefined },
+        line: { [stand === 'vigente' ? 'decision' : 'propuesta']: id, tipo: kind, titulo: unsaid ? undefined : summary.title, estado: status, vigente: stand && stand !== 'vigente' ? false : undefined, error, pieza: item_id, avisos: avisos?.length ? avisos : undefined },
       }];
     }),
   ].sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -132,8 +132,8 @@ function render(ctx: Context, id: string, work: Work[]): string {
   let size = 0;
   for (const { message, line } of work.slice(-MAX_WORK).reverse()) {
     const whole = JSON.stringify(line);
-    const { encargo, propuesta, tipo, especialista, estado, pregunta, pieza } = line;
-    const text = size + whole.length <= WORK_CHARS ? whole : JSON.stringify({ encargo, propuesta, tipo, especialista, estado, pregunta, pieza, mensaje: message, aviso: 'Su detalle se lee con `leer_mensajes`.' });
+    const { encargo, propuesta, decision, tipo, especialista, estado, vigente, pregunta, pieza } = line;
+    const text = size + whole.length <= WORK_CHARS ? whole : JSON.stringify({ encargo, propuesta, decision, tipo, especialista, estado, vigente, pregunta, pieza, mensaje: message, aviso: 'Su detalle se lee con `leer_mensajes`.' });
     size += text.length;
     lines.unshift(text);
   }

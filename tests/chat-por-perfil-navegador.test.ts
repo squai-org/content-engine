@@ -98,7 +98,7 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'hay desplazamiento horizontal');
 
   /** Lo que espera a la persona, en el panel de la derecha. */
-  const waiting = () => page.getByRole('region', { name: 'Te esperan' });
+  const waiting = () => page.getByRole('complementary', { name: 'Producción', exact: true });
 
   await enter(page, '/?vista=principal&perfil=squai');
 

@@ -106,7 +106,7 @@ export function Automation({ status, onSaved }: Props) {
                     <button
                       type="button"
                       onClick={() =>
-                        persist(() => api(`/hooks/${hook.id}/fire`, 'POST'), 'En marcha. Se ve en Tareas.')
+                        persist(() => api(`/hooks/${hook.id}/fire`, 'POST'), 'En marcha. Se ve en Producción.')
                       }
                     >
                       <Icon name="play" size={12} />

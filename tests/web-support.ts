@@ -64,12 +64,6 @@ export async function step<T>(name: string, expected: T, observe: () => Promise<
 }
 
 /**
- * Espera a que el hilo ya tenga la respuesta. Hasta entonces la tarjeta va con la pregunta, y al llegar pasa a la respuesta:
- * tocarla en medio falla porque ese elemento ya no está. «Enviar» solo se ve cuando no hay una respuesta en curso.
- */
-export const answered = (page: Page) => page.getByRole('button', { name: 'Enviar', exact: true }).waitFor();
-
-/**
  * Una pieza se abre en el centro, en el lugar del hilo. Las pruebas que hablan de ella y la miran la cierran para escribir y
  * la vuelven a abrir como lo haría un enlace, sin recargar.
  */
