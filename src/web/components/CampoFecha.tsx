@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type ToggleEvent, useEffect, useId, useRef, useState } from 'react';
+import { Etiqueta, helpId } from './Etiqueta.tsx';
 import { Icono } from './Icono.tsx';
 import { fit, Selector } from './Selector.tsx';
 import './CampoFecha.css';
@@ -37,6 +38,8 @@ const addMonths = (day: string, months: number) => {
 };
 const weekday = (day: string) => (utc(day).getUTCDay() + 6) % 7;
 
+/** Se lee en la etiqueta. */
+const HELP = 'Escribe la fecha como DD/MM/AAAA.';
 const written = (day: string) => day.split('-').reverse().join('/');
 /** El día que dice `DD/MM/AAAA`, o null si no es una fecha que exista. */
 function read(text: string): string | null {
@@ -205,18 +208,19 @@ export function CampoFecha({ label, value, onChange, onInvalid, today, past, dis
     </button>
   );
 
+  /** Lo que va debajo del campo: solo lo que hay que atender. */
+  const notice = error || (!disabled && !past && value && value < today ? 'La fecha ya pasó.' : '');
+
   return (
     <div className="sq-fecha">
-      <label className="sq-fecha-etiqueta etiqueta" htmlFor={`${id}-campo`}>
-        {label}
-      </label>
+      <Etiqueta field={`${id}-campo`} label={label} help={HELP} className="sq-fecha-etiqueta etiqueta" />
       <span ref={box} className="sq-fecha-caja">
         <input
           id={`${id}-campo`}
           className="sq-fecha-campo"
           inputMode="numeric"
           placeholder="DD/MM/AAAA"
-          aria-describedby={`${id}-ayuda`}
+          aria-describedby={`${helpId(`${id}-campo`, HELP)} ${id}-aviso`}
           aria-invalid={!!error}
           value={text ?? (value ? written(value) : '')}
           disabled={disabled}
@@ -247,13 +251,9 @@ export function CampoFecha({ label, value, onChange, onInvalid, today, past, dis
           <Icono name="calendario" size={20} />
         </button>
       </span>
-      {error ? (
-        <span id={`${id}-ayuda`} className="sq-fecha-error nota" role="alert">
-          {error}
-        </span>
-      ) : (
-        <span id={`${id}-ayuda`} className="sq-fecha-ayuda nota">
-          {!disabled && !past && value && value < today ? 'La fecha ya pasó.' : 'DD/MM/AAAA'}
+      {notice && (
+        <span id={`${id}-aviso`} className={`nota ${error ? 'sq-fecha-error' : 'sq-fecha-nota'}`} role={error ? 'alert' : undefined}>
+          {notice}
         </span>
       )}
       <div

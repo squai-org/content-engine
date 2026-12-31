@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { BrowserContextOptions, Page } from 'playwright-core';
+import type { BrowserContextOptions, Locator, Page } from 'playwright-core';
 import { toZonedInput } from '../src/server/domain.ts';
 import { openApp, options, step } from './web-support.ts';
 
@@ -55,6 +55,24 @@ async function save(page: Page) {
   await change(page).getByRole('button', { name: 'Confirmar' }).click();
   await change(page).waitFor({ state: 'detached' });
 }
+/** Lo que se lee debajo del campo de hora. */
+const below = (page: Page) => change(page).locator('.sq-hora-aviso');
+/** La ayuda que se ve ahora, o null. */
+const tip = (page: Page) => async () => {
+  const shown = page.locator('.sq-ayuda:popover-open');
+  return (await shown.count()) ? shown.textContent() : null;
+};
+/** Lo que un lector de pantalla lee después del nombre de un control. */
+const description = (control: Locator) => async () =>
+  control.evaluate((node) =>
+    (node.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .filter(Boolean)
+      .join(' '),
+  );
+const DATE_HELP = 'Escribe la fecha como DD/MM/AAAA.';
+const TIME_HELP = 'Escribe la hora como HH:MM, en la zona Europe/Madrid.';
 const blocked = (page: Page) => async () => change(page).getByRole('button', { name: 'Confirmar' }).isDisabled();
 
 async function write(page: Page, time: string) {
@@ -66,7 +84,7 @@ async function write(page: Page, time: string) {
 test('la hora de una pieza se corrige, se guarda como instante y vuelve igual al recargar', options, async (t) => {
   const { page, saved, reopen } = await open(t, '2027-01-15T10:00:00.000Z');
   await step('se ve la hora local', 'Hora: 11:00', shown(page));
-  await step('se ve la zona', true, async () => change(page).getByText('HH:MM · Europe/Madrid').filter({ visible: true }).first().isVisible());
+  await step('debajo del campo no hay texto de apoyo', '', async () => below(page).innerText());
   assert.equal(await page.locator('input[type="time"], input[type="date"], input[type="datetime-local"]').count(), 0);
 
   await field(page).click();
@@ -126,6 +144,52 @@ test('la hora se elige en las listas con el teclado y con el dedo', options, asy
   await step('con las flechas y Enter', 'Hora: 17:59', shown(page));
   await save(page);
   await step('se guarda lo elegido', '2027-01-15T16:59:00.000Z', saved);
+});
+
+test('la ayuda de un campo sale sobre su etiqueta con el cursor y con el teclado', options, async (t) => {
+  const { page } = await open(t, '2027-01-15T10:00:00.000Z');
+  await step('quien no la ve la oye en la hora', TIME_HELP, description(field(page)));
+  await step('y en la fecha', DATE_HELP, description(date(page)));
+
+  const label = change(page).getByText('Nueva hora', { exact: true });
+  await label.hover();
+  await step('con el cursor', TIME_HELP, tip(page));
+  await step('no tapa el campo', true, async () => {
+    const [seen, box] = [await page.locator('.sq-ayuda').boundingBox(), await field(page).boundingBox()];
+    return seen!.y + seen!.height <= box!.y;
+  });
+  await page.keyboard.press('Escape');
+  await step('Escape la cierra', null, tip(page));
+  await step('y deja abierta la ventana', true, async () => date(page).isVisible());
+
+  await date(page).click();
+  await step('escribir en el campo con el cursor no la abre', null, tip(page));
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await step('al llegar con Tab a la hora', TIME_HELP, tip(page));
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await step('y al volver a la fecha', DATE_HELP, tip(page));
+  await page.keyboard.type('1');
+  await step('se va al escribir', null, tip(page));
+});
+
+test('en el teléfono la ayuda se abre y se cierra al tocar la etiqueta, sin abrir el teclado', options, async (t) => {
+  const { page } = await open(t, '2027-01-15T10:00:00.000Z', { hasTouch: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const label = change(page).getByText('Nueva fecha', { exact: true });
+  const writing = async () => date(page).evaluate((input) => input === document.activeElement);
+  await label.tap();
+  await step('al tocarla', DATE_HELP, tip(page));
+  await step('el campo no toma el foco', false, writing);
+  await label.tap();
+  await step('otro toque la cierra', null, tip(page));
+  await change(page).getByText('Nueva hora', { exact: true }).tap();
+  await step('la de la hora', TIME_HELP, tip(page));
+  await step('no abre el selector', 0, async () => picker(page).filter({ visible: true }).count());
+  await date(page).tap();
+  await step('tocar el campo la quita', null, tip(page));
+  await step('y ahí sí se escribe', true, writing);
 });
 
 for (const hasTouch of [true, false]) {
