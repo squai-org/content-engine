@@ -4,11 +4,12 @@
  * elegir dos veces lo mismo no repita la pieza y que la agenda que se muestra sea la de ahora.
  */
 import { agendaOf, isDay } from './agenda.ts';
-import { ask, createIdeas, log, planTarget, type Run } from './agents.ts';
+import { ask, type AskOptions, createIdeas, log, planTarget, type Run } from './agents.ts';
 import type { AssignmentKind } from './assignments.ts';
 import * as automations from './automations.ts';
 import type { Opened } from './catalog.ts';
 import type { Context } from './context.ts';
+import type { Outcome } from './coordination-store.ts';
 import { type Assignment, cardPiece, FORMATS, type Format, InputError, type Item, localClock, normalizeFormat, type Plan, type PlanIdea, type PlanView, type UsedReference, withoutAccents, zonedToUtc } from './domain.ts';
 import { type Cited, IDEA, planningBrief, REFERENCES_SCHEMA, schemaOf, usedOf } from './ideas.ts';
 import { answersOnly, type Materials, SOURCES_SCHEMA } from './web-sources.ts';
@@ -47,16 +48,20 @@ type Answer = Cited & {
 
 type Found = { answer: Answer; note: string; hypotheses: string[]; used: UsedReference[] };
 
-/** Lo que el planner responde a un encargo que no crea piezas. */
-async function consult(run: Run, assignment: Assignment, materials: Materials, opened: Map<string, Opened>, schema: object, lines: (name: string) => string[]): Promise<{ question: string } | Found> {
+/** Lo que recibe el planner para un encargo que no crea piezas. */
+function planningPrompt(run: Run, assignment: Assignment, materials: Materials, lines: (name: string) => string[]): string {
   const target = planTarget(run.ctx, assignment.profile_id);
   if (!target) throw new InputError('El perfil ya no existe.', 404);
-  const prompt = [...lines(target.profile.name), ...planningBrief(run, assignment, target), materials.references.brief].filter(Boolean).join('\n\n');
-  const answer = await ask<Answer>(run, prompt, schema, answersOnly(materials));
+  return [...lines(target.profile.name), ...planningBrief(run, assignment, target), materials.references.brief].filter(Boolean).join('\n\n');
+}
+
+/** Lo que responde a un encargo que no crea piezas quien lo atiende. */
+async function consult(run: Run, prompt: string, schema: object, opened: Map<string, Opened>, options: AskOptions): Promise<{ question: string } | Found> {
+  const answer = await ask<Answer>(run, prompt, schema, options);
   const question = answer?.aclaracion?.trim();
   if (question) return { question };
   const note = answer?.resumen?.trim() ?? '';
-  if (!note) throw new Error('El planner no devolvió un resumen ni una pregunta.');
+  if (!note) throw new Error('El agente no devolvió un resumen ni una pregunta.');
   const hypotheses = (answer.hipotesis ?? []).map((text) => text.trim()).filter(Boolean);
   // Lo que abrió sin citarlo también cuenta: así se sabe con qué versión de la estrategia se planeó.
   const cited = usedOf(run, answer, opened);
@@ -64,15 +69,20 @@ async function consult(run: Run, assignment: Assignment, materials: Materials, o
   return { answer, note, hypotheses, used };
 }
 
+/** Un resumen de lo consultado, sin ideas ni período. */
+export async function findings(run: Run, prompt: string, opened: Map<string, Opened>, options: AskOptions): Promise<Outcome> {
+  const found = await consult(run, prompt, RESEARCH_SCHEMA, opened, options);
+  if ('question' in found) return found;
+  const { note, used, hypotheses } = found;
+  return { note, used, plan: { from: '', to: '', hypotheses, ideas: [] } };
+}
+
 export const investigacion: AssignmentKind = {
-  agent: 'planner',
   async run(run, assignment, materials, opened) {
-    const found = await consult(run, assignment, materials, opened, RESEARCH_SCHEMA, (name) => [
+    const prompt = planningPrompt(run, assignment, materials, (name) => [
       `Investiga para ${name}, según este encargo del coordinador. Solo se te pide investigar: no propongas piezas ni un calendario.`,
     ]);
-    if ('question' in found) return found;
-    const { note, used, hypotheses } = found;
-    return { note, used, plan: { from: '', to: '', hypotheses, ideas: [] } };
+    return findings(run, prompt, opened, answersOnly(materials));
   },
 };
 
@@ -96,13 +106,12 @@ function planned(ctx: Context, { motivo, ...idea }: NonNullable<Answer['ideas']>
 }
 
 export const plan: AssignmentKind = {
-  agent: 'planner',
   async run(run, assignment, materials, opened) {
     const { ctx } = run;
     const { profile_id, conversation_id } = assignment;
     const { pieces, slots, max_pieces } = ctx.store.getPlanning(profile_id);
     const earlier = ctx.store.coordination.assignments(conversation_id).flatMap(({ plan: before }) => before?.ideas ?? []);
-    const found = await consult(run, assignment, materials, opened, PLAN_SCHEMA, (name) => [
+    const prompt = planningPrompt(run, assignment, materials, (name) => [
       `Arma un plan de contenido para ${name}, según este encargo del coordinador. Es una propuesta: la persona elige qué ideas se vuelven piezas, y nada de lo que propongas se programa ni se publica.`,
       [
         'Con `ver_agenda` ves lo que ya tiene fecha y los horarios preferidos que siguen libres.',
@@ -111,6 +120,7 @@ export const plan: AssignmentKind = {
       ].join('\n'),
       ...(earlier.length ? [`Ya se propuso en este hilo. No lo repitas, salvo que el encargo pida retomarlo:\n${earlier.map(({ idea, item_id }) => `- ${idea.title}${item_id ? ' (ya es una pieza)' : ''}`).join('\n')}`] : []),
     ]);
+    const found = await consult(run, prompt, PLAN_SCHEMA, opened, answersOnly(materials));
     if ('question' in found) return found;
     const { answer, note, used, hypotheses } = found;
     const proposed = answer.ideas ?? [];

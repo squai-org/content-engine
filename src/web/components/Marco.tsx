@@ -28,7 +28,7 @@ export function Marco({ label, className, children }: Props) {
       }}
       onBlur={({ target }) => {
         // Un botón que se apaga mientras se guarda suelta el foco sin que la persona se haya ido.
-        held.current = target.matches(':disabled');
+        held.current = target instanceof HTMLButtonElement && target.disabled;
       }}
     >
       {children}

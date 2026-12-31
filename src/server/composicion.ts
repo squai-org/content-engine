@@ -23,7 +23,7 @@
  */
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { type ChannelCopy, type Item, type Transcript } from './domain.ts';
 
 /** El archivo de entrada que HyperFrames renderiza en la carpeta. */
@@ -103,6 +103,8 @@ export type Staging = {
   resources: { root: string; files: string[] };
   /** Los componentes de Biblioteca del perfil de la pieza (los suyos y los generales), con el código que fijó su aprobación. */
   components: { name: string; content: string }[];
+  /** Los recursos de Biblioteca que citan esos componentes, en la versión citada y por su ruta en la carpeta. */
+  componentResources?: Map<string, Uint8Array>;
   /** La voz en off ya nivelada y su transcripción palabra por palabra; solo en un motion con narración. */
   voice?: { file: string; transcript: Transcript };
   /** La grabación normalizada de la persona y su transcripción, si la pieza se compone sobre una. */
@@ -221,6 +223,11 @@ export function compositionFolder(config: { dataDir: string }) {
       for (const file of staging.resources.files) {
         const path = `recursos/${file}`;
         copyMissing(join(staging.resources.root, file), join(dir, path));
+        staged.push({ kind: 'recurso', path });
+      }
+      for (const [path, bytes] of staging.componentResources ?? []) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), bytes);
         staged.push({ kind: 'recurso', path });
       }
       // Si el productor adaptó su copia en una versión anterior, la conserva.
