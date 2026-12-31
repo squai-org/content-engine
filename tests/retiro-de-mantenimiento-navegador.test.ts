@@ -56,7 +56,9 @@ test('la Biblioteca enseña todo lo que se administraba en Mantenimiento, y los 
   await open('sello de cierre', 'recursos:componentes/sello.html');
   await step('un componente se ve sin abrir su código', true, () => main.locator('iframe').first().isVisible());
   await back();
-  await open('lluvia', (await main.locator('[data-entry^="recursos:sound/"]').first().getAttribute('data-entry'))!);
+  // Se encuentra por su licencia, que no se ve en la fila.
+  await search.fill('cc0');
+  await main.locator('[data-entry^="recursos:sound/"]').click();
   await step('un sonido dice su licencia', true, () => main.getByText('CC0').isVisible());
   await capture(page, 'retiro-sonido');
   await back();
