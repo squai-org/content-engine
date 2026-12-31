@@ -1,0 +1,132 @@
+/* El uso del servidor: tres circulares del kit en una fila, la curva del procesador y el reparto del disco. */
+.sq-medidas {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--espacio-12);
+  padding: var(--espacio-8) 0 var(--espacio-12);
+}
+
+.sq-medida {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-12);
+  min-width: 0;
+}
+
+.sq-medida > svg {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  fill: none;
+  stroke: var(--acento-tonal);
+  stroke-width: 4;
+}
+
+.sq-medida circle + circle {
+  stroke: var(--acento);
+  stroke-linecap: round;
+}
+
+.sq-medida > div {
+  display: grid;
+  gap: var(--espacio-2);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sq-medida .nota {
+  color: var(--texto-2);
+}
+
+:is(.sq-medida, .sq-disco) b {
+  font-weight: 600;
+}
+
+:is(.sq-medidas, .sq-disco) + .sq-ajuste {
+  border-top: 1px solid var(--separador);
+}
+
+/* El fondo mide el 100 %. */
+.sq-curva {
+  width: 280px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: var(--radio-8);
+  background: var(--relleno-3);
+  fill: none;
+  stroke: var(--acento);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  touch-action: pan-y;
+}
+
+.sq-curva path {
+  vector-effect: non-scaling-stroke;
+}
+
+.sq-curva .sq-curva-area {
+  fill: var(--acento-tonal);
+  stroke: none;
+}
+
+.sq-curva .sq-curva-aqui {
+  stroke: var(--texto-2);
+  stroke-width: 1;
+}
+
+.sq-disco {
+  display: grid;
+  gap: var(--espacio-8);
+  padding-bottom: var(--espacio-16);
+}
+
+.sq-disco-barra {
+  display: flex;
+  gap: var(--espacio-2);
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radio-capsula);
+  background: var(--relleno-2);
+}
+
+.sq-disco-barra > i {
+  flex: none;
+  min-width: 3px;
+}
+
+.sq-disco > ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-4) var(--espacio-16);
+  margin: 0;
+  padding: 0;
+  color: var(--texto-2);
+  list-style: none;
+}
+
+.sq-disco b {
+  color: var(--texto-1);
+}
+
+.sq-disco li::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: var(--radio-capsula);
+  background: var(--sq-parte);
+  content: '';
+}
+
+@container ajustes (max-width: 560px) {
+  .sq-medida {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--espacio-8);
+  }
+
+  .sq-curva {
+    width: 100%;
+  }
+}

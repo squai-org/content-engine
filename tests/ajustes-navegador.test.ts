@@ -113,6 +113,41 @@ test('las automatizaciones se cambian en su fila', options, async (t) => {
   await step('lo que falla se lee en su fila y no cambia', ['No se pudo guardar.', true], async () => [await window.getByRole('alert').textContent(), await window.getByRole('switch', { name: 'Producir propuesta' }).isChecked()]);
 });
 
+test('el servidor muestra lo que mide la máquina y cómo estuvo el procesador', options, async (t) => {
+  const { page, url } = await openApp(t);
+  page.setDefaultTimeout(15_000);
+  const GB = 1024 ** 3;
+  const end = Date.parse('2026-12-31T18:15:00Z');
+  const quarter = 15 * 60_000;
+  // La app estuvo apagada seis horas: ahí no hay tramos.
+  const history = Array.from({ length: 97 }, (_, index) => ({ at: end - (96 - index) * quarter, cpu: index === 60 ? 0.62 : 0.02 })).filter(({ at }) => at < end - 80 * quarter || at > end - 56 * quarter);
+  await page.route('**/api/server', async (route) => {
+    const response = await route.fetch();
+    const machine = {
+      cpu: { used: 0.004, cores: 6, load: 0.1 },
+      memory: { used: 8 * GB, total: 32 * GB },
+      disk: { total: 100 * GB, used: 25 * GB, media: 4 * GB, workspace: 30 * 1024 ** 2, database: 28 * 1024 ** 2 },
+      egress: { month: '2026-12', bytes: 20.7 * GB },
+      history,
+    };
+    await route.fulfill({ response, json: { ...((await response.json()) as object), ...machine } });
+  });
+  await page.goto(`${url}/?vista=calendario&ajustes=servidor`);
+  const window = settings(page);
+  await step('el uso y la capacidad', ['Procesador <1 %6 núcleos', 'Memoria 25 %8 de 32 GB', 'Disco 25 %25 de 100 GB'], () => window.locator('.sq-medida').allTextContents());
+  await step('en qué se va el disco', ['Piezas y videos 4 GB', 'Documentos 30 MB', 'Base de datos 28 MB', 'Sistema y otros 20,9 GB'], () => window.getByRole('list', { name: 'En qué se usa el disco' }).getByRole('listitem').allInnerTexts());
+  await step('el tráfico, sin tope', true, () => window.getByText('20,7 GB', { exact: true }).isVisible());
+  await step('el momento de más uso, en la hora de la app', true, () => window.getByText('Máximo 62 % a las 04:15').isVisible());
+  await step('la curva se corta donde no hubo datos', 2, () => window.locator('.sq-curva g').count());
+  await window.locator('.sq-curva').hover({ position: { x: 279, y: 20 } });
+  await step('y dice cada momento', true, () => window.getByText('2 % a las 13:15', { exact: true }).isVisible());
+  for (const [width, theme] of [[1440, 'light'], [1440, 'dark'], [900, 'light'], [390, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    await capture(page, `ajustes-capacidad-${width}-${theme}`);
+  }
+});
+
 test('una credencial se guarda al salir del campo y el secreto no se vuelve a mostrar', options, async (t) => {
   const { page, url, ctx } = await openApp(t);
   page.setDefaultTimeout(15_000);
