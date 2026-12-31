@@ -72,7 +72,7 @@ Los segundos que debería durar una pieza de video, dentro del rango de su forma
 _Avoid_: largo, duración (a secas, para la meta)
 
 **Esperando material**:
-El estado de un reel o una story de video con la preproducción aprobada que todavía no tiene su video grabado (o de una story de foto que todavía no tiene su foto, o de un motion con voz que todavía no tiene su voz en off). La parrilla y la ventana de la pieza muestran el guion aprobado para leer al grabar. Nada se encola mientras espera; al subir el video la producción se encola sola sobre lo aprobado. Desde aquí la pieza puede volver a preproducción para corregir el guion.
+El estado de un reel o una story de video con la preproducción aprobada que todavía no tiene su video grabado (o de una story de foto que todavía no tiene su foto, o de un motion con voz que todavía no tiene su voz en off). La parrilla y el **visor** muestran el guion aprobado para leer al grabar. Nada se encola mientras espera; al subir el video la producción se encola sola sobre lo aprobado. Desde aquí la pieza puede volver a preproducción para corregir el guion.
 _Avoid_: pendiente de video, sin material
 
 **Motion**:
@@ -113,11 +113,11 @@ _Avoid_: automatización (esa encola a un agente concreto), frecuencia (sin deci
 
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render. El orden de la memoria va por el suyo.
-La pestaña Ejecuciones de Servidor muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo. La persona sigue lo suyo en **Tareas**.
+La pestaña Ejecuciones de Servidor muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo. La persona sigue lo suyo en **Producción**.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
 **Tarea**:
-Lo que un perfil tiene pendiente o en marcha, como lo ve la persona en el panel Tareas: una pieza que la espera, producirla o ajustarla, un **encargo**, el plan o el informe de la semana. Es una sola aunque la cola la corra varias veces. Dice qué hace ahora, cuánto lleva, qué ya hizo y, si espera turno, detrás de qué va. En el hilo la muestra una tarjeta corta que la abre. Por dentro es un chat: mientras alguien trabaja en ella se le escribe a él, y si no, al coordinador. Se detiene y se repite desde ahí. No guarda nada: se arma con sus **ejecuciones**. En el código se llama `Work`. Ver [ADR 0026](docs/adr/0026-el-trabajo-junto-al-chat.md) y [ADR 0031](docs/adr/0031-composicion-en-tres-paneles.md).
+Lo que un perfil tiene pendiente o en marcha, como lo ve la persona en el panel Producción: una pieza que la espera, producirla o ajustarla, un **encargo**, el plan o el informe de la semana. Es una sola aunque la cola la corra varias veces. Dice qué hace ahora, cuánto lleva, qué ya hizo y, si espera turno, detrás de qué va. En el hilo la muestra una tarjeta corta que la abre. Por dentro es un chat: mientras alguien trabaja en ella se le escribe a él, y si no, al coordinador. Se detiene y se repite desde ahí. No guarda nada: se arma con sus **ejecuciones**. En el código se llama `Work`. Ver [ADR 0026](docs/adr/0026-el-trabajo-junto-al-chat.md) y [ADR 0031](docs/adr/0031-composicion-en-tres-paneles.md).
 _Avoid_: trabajo (salvo lo que hace un agente), job, proceso, subejecución
 
 **Llamada a la acción**:
@@ -159,7 +159,7 @@ Lo que se borra cuando la pieza sale en todos sus canales, incluidas las amplifi
 _Avoid_: archivado, borrado de la pieza (borrar la quita entera)
 
 **Foto de fondo**:
-La foto sobre la que se compone un post con foto o una story de foto. En el post la busca el agente en una fuente con licencia configurada (Pexels de fábrica) o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza y se compone sobre esa. En la story de foto siempre la sube la persona, desde la pieza o como adjunto del hilo (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
+La foto sobre la que se compone un post con foto o una story de foto. En el post la busca el agente en una fuente con licencia configurada (Pexels de fábrica) o la sube la persona desde la pieza; si la sube, es el material de la pieza y se compone sobre esa. En la story de foto siempre la sube la persona, desde la pieza o como adjunto del hilo (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:
@@ -283,7 +283,7 @@ Una figura de Open Peeps (CC0) que puede aparecer en un video: línea oscura y r
 _Avoid_: avatar, mascota, peep (en prosa), ilustración
 
 **Qué no tapar**:
-Campo opcional de la pieza (`keep_visible`), en texto libre, donde la persona nombra objetos del video grabado que los textos no deben tapar (por ejemplo "la taza, la pantalla del laptop"). Se escribe al crear la pieza o se edita después por la API y en la ventana de la pieza, junto a la subida del video, mientras su contenido sea editable. El productor lo recibe al componer y lo comprueba en sus capturas, sin detección automática. Vacío, el encargo no lo menciona.
+Campo opcional de la pieza (`keep_visible`), en texto libre, donde la persona nombra objetos del video grabado que los textos no deben tapar (por ejemplo "la taza, la pantalla del laptop"). Se escribe al crear la pieza o se edita después por la API y en la pieza, junto a la subida del video, mientras su contenido sea editable. El productor lo recibe al componer y lo comprueba en sus capturas, sin detección automática. Vacío, el encargo no lo menciona.
 _Avoid_: zona protegida, objetos protegidos, máscara
 
 **Mirada nueva**:
@@ -291,7 +291,7 @@ La pasada opcional en que el agente `critico` ve la pieza terminada, el encargo 
 _Avoid_: control de calidad, QA, revisión visual, puntaje
 
 **Informe del copy**:
-Lo que se comprobó del texto de un destino que falta por salir, y lo que no. Cada comprobación dice quién la sostiene: lo **midió el servidor** (el límite de la red, si una cifra declarada está escrita en su fuente vigente), lo **declaró el productor** (que no hay cifras) o es un **juicio** (el tono, que lee el agente `critico` si está encendido con la skill `revision-de-copy` del perfil que firma). Su estado es bloqueo, aviso, superada, sin comprobar o no aplica: solo el bloqueo, que es técnico, impide confirmar, y un aspecto sin comprobar nunca se muestra como superado. Vale para la huella del texto, la cuenta, las fuentes y los documentos consultados; si algo cambia, se retira. Ver [ADR 0036](docs/adr/0036-informe-del-copy.md).
+Lo que se comprobó del texto de un destino que falta por salir, y lo que no. Cada comprobación dice quién la sostiene: lo **midió el servidor** (el límite de la red, si una cifra declarada está escrita en su fuente vigente), lo **declaró el productor** (que no hay cifras) o es un **juicio** (el tono, que lee el agente `critico` si está encendido con la skill `revision-de-copy` del perfil que firma). Su estado es bloqueo, aviso, superada, sin comprobar o no aplica: solo el bloqueo, que es técnico, impide confirmar, y un aspecto sin comprobar nunca se muestra como superado. Vale para la huella del texto, la cuenta, las fuentes y los documentos consultados; si algo cambia, se retira. Ver [ADR 0037](docs/adr/0037-informe-del-copy.md).
 _Avoid_: verificación de datos, puntaje, control de calidad
 
 **Situación**:
@@ -331,7 +331,7 @@ El copy y el primer comentario de una pieza en un canal, tal como quedaron en un
 _Avoid_: borrador, variante, iteración (esa es la versión de la pieza entera)
 
 **Visor**:
-El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Las láminas se pasan de una en una, y el cambio que se pide desde ahí cita la que se mira. En una story muestra la imagen o el video y no su copy, que no se publica. Se abre desde un texto, desde una lámina citada, desde la **tarjeta de una publicación** o desde la de una pieza producida o ajustada en el hilo. Si el hilo propone publicarla, muestra primero todo lo que va a salir, con la fecha, y ahí se confirma; la pieza completa se sigue editando en su ventana.
+El detalle de una pieza, en el lugar del chat, o a pantalla completa en el teléfono. Es el único: se abre igual desde el chat, **Producción**, el calendario o un enlace, y al cerrarlo se vuelve a donde se estaba. Ahí está todo lo de la pieza, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Las láminas se pasan de una en una, y el cambio que se pide desde ahí cita la que se mira. En una story muestra la imagen o el video y no su copy, que no se publica. Se abre desde un texto, desde una lámina citada, desde la **tarjeta de una publicación** o desde la de una pieza producida o ajustada en el hilo. Si el hilo propone publicarla, muestra primero todo lo que va a salir, con la fecha, y ahí se confirma. Ver [ADR 0036](docs/adr/0036-la-pieza-entera-en-el-centro.md).
 _Avoid_: modal, vista previa
 
 **Tarjeta de una publicación**:

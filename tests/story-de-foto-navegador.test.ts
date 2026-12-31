@@ -94,11 +94,11 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   const send = async (message: string, args: Record<string, unknown>, file?: ReturnType<typeof png>, using = TOOL) => {
     [turn, tool] = [args, using];
     if (file) {
-      await page.locator('form input[type=file]').setInputFiles([file]);
+      await page.getByRole('main').locator('form input[type=file]').setInputFiles([file]);
       await page.getByRole('button', { name: `Uso de ${file.name}: Referencia` }).waitFor();
     }
     await box.fill(message);
-    await page.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'Enviar', exact: true }).click();
     await feed.getByText(message, { exact: true }).waitFor();
     await ctx.queue.work('chat');
   };
@@ -145,15 +145,18 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   const words = panel.getByRole('region', { name: 'Texto de la story' });
   await step('el visor muestra la story entera, con la foto, su texto y su cuenta', [[1080, 1920], true, FIRST, true], async () => {
     const { size, corner } = await look(image);
-    return [size, near(corner, GREEN), await words.innerText(), await panel.getByText('Acme en Instagram', { exact: true }).isVisible()];
+    return [size, near(corner, GREEN), await words.innerText(), await panel.getByRole('switch', { name: 'Acme en Instagram' }).isVisible()];
   });
-  await step('no ofrece revisar un copy que no se publica', [0, 0], async () => [await panel.getByRole('region', { name: 'Texto', exact: true }).count(), await panel.getByText(/La escribió el agente/).count()]);
+  await step('no ofrece revisar un copy que no se publica', [0, 0], async () => [await panel.getByRole('textbox', { name: 'Texto', exact: true }).count(), await panel.getByText(/La escribió el agente/).count()]);
   await shot(page, '222-02-revisar-claro');
 
   await panel.getByRole('button', { name: 'Pedir un cambio' }).click();
-  await step('pedir un cambio cita la story y deja escribir', [true, true], async () => [
-    await page.getByRole('list', { name: 'Piezas citadas' }).last().getByText('El equipo').isVisible(), await box.evaluate((node) => node === document.activeElement),
+  const side = page.getByRole('complementary', { name: 'El equipo', exact: true });
+  const about = side.getByRole('textbox', { name: 'Escribe sobre esta pieza' });
+  await step('pedir un cambio abre su chat al lado, cita la story y deja escribir', [true, true], async () => [
+    await side.getByRole('button', { name: 'Quitar El equipo' }).isVisible(), await about.evaluate((node) => node === document.activeElement),
   ]);
+  await closePiece(page);
   text = SHORT;
   const { id } = piece();
   await send('Di que trabajamos juntos', { pieza: id, indicacion: `Cambia solo el texto: «${SHORT}». Conserva la foto y la composición.` }, undefined, 'proponer_ajuste');
@@ -194,6 +197,8 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   await openPiece(page, id);
   await step('vuelven la foto y el texto de la primera, como versión nueva', [true, FIRST, 4], async () => [near((await look(image)).corner, GREEN), await words.innerText(), piece().iteration]);
 
+  // Su chat, abierto al lado, la taparía.
+  await side.getByRole('button', { name: 'Cerrar panel' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await step('en un teléfono la story se ve entera y nada se sale del ancho', [true, true], async () => {
     const seen = (await image.boundingBox())!;
@@ -204,7 +209,7 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   await shot(page, '222-06-telefono-claro');
   await panel.getByRole('button', { name: 'Pedir un cambio' }).tap();
-  await step('tocar «Pedir un cambio» cierra el visor y vuelve al mensaje', [0, true], async () => [await panel.count(), await box.evaluate((node) => node === document.activeElement)]);
+  await step('tocar «Pedir un cambio» pone su chat encima, listo para escribir', [true, true], async () => [await side.isVisible(), await about.evaluate((node) => node === document.activeElement)]);
 
   await step('todo quedó en una sola pieza: ni reel, ni story de video', [['story', 'foto', '']], async () => items().map(({ format, story_material, music_id }) => [format, story_material, music_id ?? '']));
   await step('y su archivo es una imagen', true, async () => piece().assets.length === 1 && /\.(?:jpe?g|png)$/.test(piece().assets[0]));

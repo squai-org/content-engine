@@ -1,19 +1,42 @@
-import { useCallback, useEffect, useState } from 'react';
-import { channelId, composesOnPhoto, type CopyRef, type CopyVersion, formatIn, guionText, type Look, NETWORK_LABEL, type Publication, type Slide, slideLines } from '../../server/domain.ts';
-import { api, appBase, type Card, FORMAT_LABEL, isVideo, type ItemView, spokenDate, STATUS_LABEL } from '../api.ts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { channelId, composesOnPhoto, type CopyRef, formatIn, type Look, NETWORK_LABEL, type Publication, type Slide, slideLines } from '../../server/domain.ts';
+import { api, appBase, type Card, type ChannelKey, type FileLink, FORMAT_LABEL, inProfile, isBusy, isVideo, isVideoFormat, type ItemView, MAX_CAPTION, missingMaterial, spokenDate, type Status, takesBackdrop, upload } from '../api.ts';
+import { newGuardado } from '../guardado.ts';
 import type { Proposal } from '../publicaciones.ts';
+import { useWorkDetail } from '../trabajo.ts';
+import { useVideoLimit } from '../video-upload.ts';
+import { isVideoFile } from '../../shared/video-upload.ts';
 import { Boton } from './Boton.tsx';
+import { BotonIcono } from './BotonIcono.tsx';
+import { Campo } from './Campo.tsx';
+import { useVideoUpload, VideoProgress } from './CargaVideo.tsx';
+import { Confirmar } from './Confirmar.tsx';
 import { Enlace } from './Enlace.tsx';
+import { Esqueleto } from './Esqueleto.tsx';
+import { dayAndTime, FORMAT_ICON, isLate, NETWORK_ICON } from './Ficha.tsx';
+import { Icono } from './Icono.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
+import { Informe } from './Informe.tsx';
+import { Interruptor } from './Interruptor.tsx';
 import { Laminas } from './Laminas.tsx';
 import { Medios } from './Medios.tsx';
+import { Mensaje } from './Mensaje.tsx';
+import { type Accion, MenuAcciones } from './MenuAcciones.tsx';
 import { PanelCentral } from './PanelCentral.tsx';
+import { DetallesAvanzados, figuresOf } from './PiezaAvanzado.tsx';
+import { CamposDePieza, type Forma } from './PiezaCampos.tsx';
+import { Guion, GuionEditable } from './PiezaGuion.tsx';
+import { Material, materialOf } from './PiezaMaterial.tsx';
 import { Programar } from './Programar.tsx';
-import { Informe } from './Informe.tsx';
+import { Progreso } from './Progreso.tsx';
+import { Reprogramar } from './Reprogramar.tsx';
 import { Salida } from './Salida.tsx';
+import { Segmentado } from './Segmentado.tsx';
 import { Selector } from './Selector.tsx';
 import type { Momento } from './Tarjetas.tsx';
+import type { Cita } from './Tareas.tsx';
 import { type Toma, Tomas } from './Tomas.tsx';
+import { Avance } from './Trabajo.tsx';
 import { Comparacion, Versiones } from './Versiones.tsx';
 import './Visor.css';
 
@@ -30,30 +53,48 @@ type Props = {
   slide?: number;
   /** El instante del video que se vino a ver, en la versión en que se señaló. */
   moment?: Momento;
+  /** La ejecución que se vino a ver. */
+  run?: string;
   /** Lo que el hilo propone publicar de esta pieza y espera a la persona: se ve completo y se confirma aquí. */
   proposal?: Proposal | null;
   /** Se confirmó, o no se pudo: el hilo se vuelve a leer. */
   onConfirmed: () => void;
   /** Cambia cuando algo del hilo avanza: el visor vuelve a leer la pieza. */
   pulse: string;
+  /** Algo de la pieza cambió: lo demás de la app se vuelve a leer. */
+  onChanged: () => void;
   onClose: () => void;
-  /** Deja citado en el mensaje que se está escribiendo lo que se mira: la versión del texto y, si hay varias, la lámina, o un instante del video. */
-  onAsk: (title: string, copy?: CopyRef, slide?: number, moment?: Momento) => void;
-  /** Abre la pieza completa. */
-  onOpen: () => void;
+  /** Abre su chat al lado con lo que se mira citado: la versión del texto y, si hay varias, la lámina, o un instante del video. */
+  onAsk: (about: Cita) => void;
+  /** Abre su chat al lado, para escribirle a quien la está haciendo. */
+  onWork: () => void;
+  /** Va a la conversación donde se pidió. */
+  onThread: (thread: string, message?: number) => void;
+  /** Abre en la Biblioteca el archivo de una regla. */
+  onFile: (file: FileLink) => void;
 };
 
-/** Cómo está el texto de un canal, que puede no ser como está la pieza. */
-function stateOf(item: ItemView, publication: Publication): [string, Tono] {
-  if (publication.status === 'publicada') return ['Publicada', 'exito'];
-  if (publication.status === 'publicando') return ['Publicando', 'acento'];
-  if (publication.withdrawn) return ['Por aprobar', 'advertencia'];
-  if (item.status === 'revision') return ['En revisión', 'advertencia'];
-  return [STATUS_LABEL[item.status], item.status === 'aprobada' ? 'programada' : item.status === 'error' ? 'error' : 'neutra'];
-}
+const STATE: Record<Status, [string, Tono]> = {
+  idea: ['Idea', 'neutra'],
+  preproduccion: ['Guion por aprobar', 'advertencia'],
+  'esperando-material': ['Falta material', 'advertencia'],
+  produciendo: ['En curso', 'acento'],
+  revision: ['Por aprobar', 'advertencia'],
+  ajustes: ['Cambios por aplicar', 'advertencia'],
+  aprobada: ['Programada', 'programada'],
+  publicando: ['Publicando', 'acento'],
+  publicada: ['Publicada', 'exito'],
+  error: ['Con error', 'error'],
+};
 
-const origin = ({ author, base }: CopyVersion) =>
-  `${author === 'persona' ? 'La escribiste tú' : 'La escribió el agente'}${base ? ` a partir de la versión ${base}` : ''}.`;
+/** Cómo está un canal, cuando no es como está la pieza. */
+function channelState({ status, withdrawn }: Publication, item: ItemView): [string, Tono] | null {
+  if (status === 'publicada') return ['Publicada', 'exito'];
+  if (status === 'publicando') return ['Publicando', 'acento'];
+  if (status === 'error') return ['No salió', 'error'];
+  if (status === 'esperando-reconexion') return ['Espera reconexión', 'advertencia'];
+  return withdrawn && item.status === 'aprobada' ? ['Por aprobar', 'advertencia'] : null;
+}
 
 /** Lo que dice la imagen de una story, para leerlo sin mirarla. */
 function TextoDeStory({ slides }: { slides: Slide[] }) {
@@ -65,8 +106,20 @@ function TextoDeStory({ slides }: { slides: Slide[] }) {
   );
 }
 
-/** Una pieza en el centro, en el lugar del chat, para revisar sus láminas y el texto de cada canal: ver sus versiones, compararlas, volver a una, aprobar y programar. */
-export function Visor({ item: id, profile, timezone, target, slide, moment, proposal, onConfirmed, pulse, onClose, onAsk, onOpen }: Props) {
+/** Qué se le está haciendo ahora mismo y cuánto lleva. */
+function EnMarcha({ item, profile, pulse }: { item: string; profile: string; pulse: string }) {
+  const { value } = useWorkDetail(profile, `pieza-${item}`, pulse);
+  return (
+    <div className="sq-visor-marcha" role="status">
+      {value ? <Avance work={value} /> : <><p className="cuerpo">Empieza en un momento.</p><Progreso /></>}
+    </div>
+  );
+}
+
+type Ventana = 'programar' | 'ahora' | 'mover' | 'eliminar';
+
+/** Una pieza en el centro, en el lugar del chat, con todos sus datos: se mira, se corrige, se aprueba y se programa aquí. */
+export function Visor({ item: id, profile, timezone, target, slide, moment, run, proposal, onConfirmed, pulse, onChanged, onClose, onAsk, onWork, onThread, onFile }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
   const [failure, setFailure] = useState('');
   const [problem, setProblem] = useState('');
@@ -80,12 +133,22 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, prop
   const [againstLook, setAgainstLook] = useState<number | null>(null);
   /** La lámina que se mira, desde 0. */
   const [current, setCurrent] = useState((slide ?? 1) - 1);
-  const [scheduling, setScheduling] = useState(false);
+  const [open, setOpen] = useState<Ventana | null>(null);
   /** Con una propuesta se ve primero lo que va a salir; desde ahí se pueden mirar las otras versiones. */
   const [comparing, setComparing] = useState(false);
+  /** La pieza sola, sin sus datos al lado. */
+  const [wide, setWide] = useState(false);
+  const [guardado] = useState(newGuardado);
+  const own = useRef<HTMLInputElement>(null);
+  const video = useVideoUpload();
+  const limit = useVideoLimit(profile);
 
+  /** Solo cuenta la última lectura que se pidió: una de antes de guardar traería lo viejo. */
+  const reading = useRef(0);
   const load = useCallback(async () => {
+    const turn = ++reading.current;
     const loaded = await api<ItemView>(`/items/${id}`);
+    if (turn !== reading.current) return;
     if (loaded.profile_id !== profile) throw new Error('Esa pieza no está en este perfil.');
     // Si se vino a ver la que está en uso, se sigue en ella cuando llegue otra.
     setPicked((current) => {
@@ -114,33 +177,28 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, prop
 
   if (!item) {
     return (
-      <PanelCentral title="Pieza" what="la pieza" onClose={onClose} actions={failure && <Boton onClick={() => load().catch((error: Error) => setFailure(error.message))}>Reintentar</Boton>}>
-        <p className={failure ? 'sq-visor-error cuerpo' : 'sq-visor-detalle cuerpo'} role={failure ? 'alert' : 'status'}>
-          {failure || 'Cargando la pieza…'}
-        </p>
+      <PanelCentral title="Pieza" what="la pieza" onClose={onClose}>
+        {failure ? <Mensaje tone="error" action={{ label: 'Reintentar', onAct: () => load().catch((error: Error) => setFailure(error.message)) }}>{failure}</Mensaje> : <Esqueleto label="Cargando la pieza" shape="pieza" />}
       </PanelCentral>
     );
   }
 
+  const { allowed, status, spec, final_file: file } = item;
   const publications = item.publications ?? [];
   const publication = publications.find((entry) => channelId(entry) === channel) ?? publications[0];
-  if (!publication) {
-    return (
-      <PanelCentral title={item.title} what="la pieza" onClose={onClose} actions={<Boton onClick={onOpen}>Abrir pieza</Boton>}>
-        <p className="cuerpo">Esta pieza no sale en ningún canal. Ábrela para elegir uno.</p>
-      </PanelCentral>
-    );
-  }
-  const here = channelId(publication);
-  const channels = item.active_channels.map((entry) => ({ value: channelId(entry), label: `${entry.profile_name} en ${NETWORK_LABEL[entry.network]}` }));
+  const here = publication ? channelId(publication) : '';
+  /** Los canales de la pieza: los que puede tener y los que ya tiene, aunque su cuenta ya no esté. */
+  const options = [...(item.channels ?? []), ...item.active_channels.filter((entry) => !item.channels?.some((option) => channelId(option) === channelId(entry))).map((entry) => ({ ...entry, connected: false }))];
+  const nameOf = (entry: ChannelKey) => `${options.find((option) => channelId(option) === channelId(entry))?.profile_name ?? entry.profile_id} en ${NETWORK_LABEL[entry.network]}`;
   const path = `/items/${id}/publications/${here}`;
   const versions = (item.copy_versions ?? []).filter((entry) => channelId(entry) === here);
-  const shown = versions.find(({ number }) => number === (picked ?? publication.copy_version)) ?? versions.find(({ number }) => number === publication.copy_version);
+  const shown = versions.find(({ number }) => number === (picked ?? publication?.copy_version)) ?? versions.find(({ number }) => number === publication?.copy_version);
   const compared = versions.find(({ number }) => number === against && number !== shown?.number);
   /** Una story sale sin copy: lo que dice está en la imagen, y no hay versiones de un texto que mirar. */
-  const story = formatIn(item, publication) === 'story';
+  const story = publication ? formatIn(item, publication) === 'story' : item.format === 'story';
   const cited = !story && shown ? { profile_id: shown.profile_id, network: shown.network, number: shown.number } : undefined;
-  const inUse = story || shown?.number === publication.copy_version;
+  /** Un canal recién activado todavía no tiene ninguna versión: lo que se escriba es la primera. */
+  const inUse = story || !shown || shown.number === publication?.copy_version;
   const looks = item.looks ?? [];
   const lookInUse = looks.find(({ assets }) => assets.join() === item.assets.join()) ?? looks.at(-1);
   /** Lo que se veía en una versión: entre `from` e `iteration` solo cambió el copy. */
@@ -148,39 +206,51 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, prop
   const look = lookOf(pickedLook) ?? lookInUse;
   const comparedLook = looks.find(({ iteration }) => iteration === againstLook && iteration !== look?.iteration);
   const film = item.assets.some(isVideo);
+  const nameOfLook = (iteration: number) => `Versión ${iteration}${iteration === lookInUse?.iteration ? ' · en uso' : ''}`;
   const filmOf = (entry: Look): Toma => ({ label: nameOfLook(entry.iteration), src: entry === lookInUse ? `${appBase}media/${item.assets.find(isVideo)}` : `${appBase}api/items/${id}/composicion/video?version=${entry.iteration}` });
   /** Se miran láminas o un video que no son las que saldrían: no se pide un cambio ni se programa sobre ellas. */
   const oldLook = look !== lookInUse;
-  const nameOfLook = (iteration: number) => `Versión ${iteration}${iteration === lookInUse?.iteration ? ' · en uso' : ''}`;
-  const slides = oldLook && look ? look.assets : item.assets;
-  const at = Math.min(current, slides.length - 1);
-  const several = item.assets.length > 1;
-  const redrawable = item.status === 'revision' || item.status === 'error';
-  const sent = publication.status === 'publicada' || publication.status === 'publicando';
-  const pending = publications.filter(({ status }) => status !== 'publicada' && status !== 'publicando');
-  /** Todo lo que falta por salir ya se confirmó: solo se puede mover. */
-  const confirmed = item.status === 'aprobada' && !pending.some(({ withdrawn }) => withdrawn);
-  /** Mirando una versión que no está en uso no se programa: no es la que saldría. */
-  const schedulable = !oldLook && (!shown || inUse) && pending.length > 0 && (item.status === 'aprobada' || item.allowed.moves.includes('aprobada'));
-  const [state, tone] = stateOf(item, publication);
   /** Solo del texto en uso: una versión anterior no es la que se revisó. */
-  const report = inUse && !oldLook ? item.copy_reports?.[here] : undefined;
+  const report = inUse && !oldLook && (story || shown) ? item.copy_reports?.[here] : undefined;
+  const slides = oldLook && look ? look.assets : item.assets;
+  const at = Math.min(current, Math.max(0, slides.length - 1));
+  const several = item.assets.length > 1;
+  const redrawable = status === 'revision' || status === 'error';
+  const sent = publication?.status === 'publicada' || publication?.status === 'publicando';
+  const pending = publications.filter((entry) => entry.status !== 'publicada' && entry.status !== 'publicando');
+  /** Todo lo que falta por salir ya se confirmó: solo se puede mover. */
+  const confirmed = status === 'aprobada' && !pending.some(({ withdrawn }) => withdrawn);
+  /** Mirando una versión que no está en uso no se programa: no es la que saldría. */
+  const schedulable = !oldLook && inUse && pending.length > 0 && (status === 'aprobada' || allowed.moves.includes('aprobada'));
   const output = proposal?.summary.output;
   const offered = proposal && output && !comparing ? { ...proposal, output } : null;
   const hasVersions = versions.length > 1 || looks.length > 1;
-  /** La última corrección del video no se pudo hacer: se repite con lo que se pidió, o se vuelve a otra versión. */
   const lastJob = item.jobs?.at(-1);
-  const failed = film && item.status === 'error' && lastJob?.action === 'revise' && lastJob.status === 'failed';
+  const working = lastJob && isBusy(lastJob.status) ? lastJob : null;
+  /** La última corrección del video no se pudo hacer: se repite con lo que se pidió, o se vuelve a otra versión. */
+  const failed = film && status === 'error' && lastJob?.action === 'revise' && lastJob.status === 'failed';
   /** El video de ahora se corrige por instantes; el que hizo la persona sale como está. */
-  const annotatable = film && !oldLook && !sent && item.allowed.moves.includes('ajustes');
+  const annotatable = film && !oldLook && !sent && allowed.moves.includes('ajustes');
+  /** Un canal no salió: se repite ese envío, no la pieza. */
+  const unsent = publications.find((entry) => entry.status === 'error');
+  const editing = status === 'preproduccion' && spec !== null && allowed.content;
+  const waited = status === 'esperando-material';
+  /** La foto, la voz o la grabación. De un post la foto es opcional: se deja con lo demás que se consulta. */
+  const material = allowed.footage && !file && (
+    <Material item={item} upload={video} waited={waited} disabled={takesBackdrop(item) && working !== null} onUploaded={() => void act(async () => {})} />
+  );
+  const materialFirst = waited || missingMaterial(item);
+  /** Lo que sale es de otra versión: se cambió después de aprobarla. */
+  const approvedLook = status === 'aprobada' ? looks.find((entry) => entry !== lookInUse && pending.some(({ assets }) => assets?.join() === entry.assets.join())) : undefined;
 
-  async function act(run: () => Promise<unknown>) {
+  async function act(what: () => Promise<unknown>) {
     // El botón se desactiva o desaparece: el foco se queda en el panel, para seguir con el teclado.
     document.activeElement?.closest('dialog')?.focus({ preventScroll: true });
     setBusy(true);
     setProblem('');
     try {
-      await run();
+      await guardado.settle();
+      await what();
       setPicked(null);
       setPickedLook(null);
     } catch (error) {
@@ -189,7 +259,36 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, prop
     // También tras un fallo: pudo cambiar por otro lado.
     await load().catch(() => {});
     setBusy(false);
+    onChanged();
   }
+  /** Guarda un dato de la pieza. Quien lo llama espera a que se vuelva a leer. */
+  async function save(changes: Record<string, unknown>) {
+    await api(`/items/${id}`, 'PATCH', changes);
+    await load();
+    onChanged();
+  }
+  const change = (changes: Record<string, unknown>) => act(() => api(`/items/${id}`, 'PATCH', changes));
+  const produce = () => act(() => api(`/items/${id}/run`, 'POST', { action: 'produce' }));
+  /** Lo que se decide en una ventana parte de lo que ya se guardó. */
+  const show = (window: Ventana) =>
+    guardado.settle().then(
+      () => setOpen(window),
+      (error: Error) => setProblem(error.message),
+    );
+  const ask = (more: Partial<Cita> = {}) => onAsk({ id, title: item.title, ...more });
+
+  const nextFree = () =>
+    act(async () => {
+      const { at } = await api<{ at: string | null }>(inProfile(`/slots/next?except=${id}`, item.profile_id));
+      if (!at) throw new Error('No hay horarios definidos. Agrégalos en Ajustes, en Automatización.');
+      await api(`/items/${id}`, 'PATCH', { scheduled_at: at, expected_scheduled_at: item.scheduled_at });
+    });
+  const toggleChannel = (option: ChannelKey, on: boolean) => {
+    act(() => api(`/items/${id}/publications/${channelId(option)}`, on ? 'PUT' : 'DELETE'));
+    if (on) setChannel(channelId(option));
+  };
+  const replace = (chosen: File) =>
+    isVideoFile(chosen.name) ? video.send<ItemView>(item.profile_id, chosen, { target: 'asset', item: id }, () => void act(async () => {})) : act(() => upload(id, chosen));
 
   /** Confirma exactamente lo que se está viendo: si algo cambió, el servidor no la ejecuta y lo dice. */
   const confirmOffer = (id: string) =>
@@ -201,17 +300,66 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, prop
         onConfirmed();
       }
     });
-  const dialog = scheduling && (
-    <Programar
-      item={id}
-      scheduled={confirmed}
-      onClose={() => setScheduling(false)}
-      onScheduled={() => {
-        onConfirmed();
-        load().catch(() => {});
-      }}
-    />
+
+  const done = () => {
+    onConfirmed();
+    onChanged();
+    load().catch(() => {});
+  };
+  const dialog =
+    open === 'programar' || open === 'ahora' ? (
+      <Programar item={id} scheduled={confirmed} now={open === 'ahora'} onClose={() => setOpen(null)} onScheduled={done} />
+    ) : open === 'mover' ? (
+      <Reprogramar item={item} proposed={item.scheduled_at} timezone={timezone} onClose={() => setOpen(null)} onMoved={done} />
+    ) : open === 'eliminar' ? (
+      <Confirmar
+        title="¿Eliminar esta pieza?"
+        detail={publications.some((entry) => entry.status === 'publicada') ? 'Se borra de la app con sus versiones. Lo que ya salió sigue en sus redes.' : 'Se borra con sus versiones y sus textos. No se puede deshacer.'}
+        confirm="Eliminar"
+        onClose={() => setOpen(null)}
+        onConfirm={async () => {
+          await api(`/items/${id}`, 'DELETE');
+          onChanged();
+          onClose();
+        }}
+      />
+    ) : null;
+
+  /** Solo lo que se puede hacer con la pieza como está. */
+  const menu: Accion[] = [
+    ...(item.conversation_id ? [{ icon: 'chat' as const, label: 'Ver la conversación', onAct: () => onThread(item.conversation_id as string, item.message_id ?? undefined) }] : []),
+    ...(allowed.content && !file && item.iteration > 0 && item.format !== 'texto' ? [{ icon: 'subir' as const, label: 'Reemplazar con mi archivo…', disabled: busy || video.busy, onAct: () => own.current?.click() }] : []),
+    ...(allowed.runs.includes('produce') && !working && status !== 'idea' && status !== 'error'
+      ? [{ icon: 'rehacer' as const, label: item.iteration > 0 ? 'Rehacer desde cero' : 'Escribir otro guion', disabled: busy, onAct: produce }]
+      : []),
+    ...(allowed.moves.includes('preproduccion') ? [{ icon: 'deshacer' as const, label: 'Volver al guion', disabled: busy, onAct: () => change({ status: 'preproduccion' }) }] : []),
+    ...(allowed.moves.includes('revision') ? [{ icon: 'deshacer' as const, label: 'Volver a revisión', disabled: busy, onAct: () => change({ status: 'revision' }) }] : []),
+    ...(schedulable ? [{ icon: 'publicar' as const, label: 'Publicar ahora…', disabled: busy, onAct: () => show('ahora') }] : []),
+    { icon: 'borrar', label: 'Eliminar la pieza…', destructive: true, disabled: busy, onAct: () => show('eliminar') },
+  ];
+  const tools = (
+    <>
+      {(slides.length > 0 || looks.length > 0) && !offered && (
+        <span className="sq-central-solo-al-lado">
+          <BotonIcono icon="ampliar" label={wide ? 'Ver los datos' : 'Ampliar la pieza'} aria-pressed={wide} onClick={() => setWide(!wide)} />
+        </span>
+      )}
+      <MenuAcciones label="Más acciones" actions={menu} />
+      <input
+        ref={own}
+        type="file"
+        accept=".jpg,.jpeg,.mp4,.mov"
+        aria-label={isVideoFormat(item.format) ? 'Tu video' : 'Tu archivo'}
+        hidden
+        onChange={({ target }) => {
+          const chosen = target.files?.[0];
+          if (chosen) void replace(chosen);
+          target.value = '';
+        }}
+      />
+    </>
   );
+  const trouble = (problem || failure) && <Mensaje tone="error">{problem || failure}</Mensaje>;
 
   if (offered) {
     const { at, timezone: zone } = offered.publication ?? { at: null, timezone };
@@ -222,10 +370,11 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, prop
         <PanelCentral
           title={item.title}
           what="la pieza"
+          tools={tools}
           onClose={onClose}
           actions={
             <>
-              <Boton disabled={busy} onClick={() => onAsk(item.title, asked)}>
+              <Boton disabled={busy} onClick={() => ask({ copy: asked })}>
                 Pedir un cambio
               </Boton>
               <Boton tone="principal" disabled={busy} onClick={() => confirmOffer(offered.id)}>
@@ -234,33 +383,24 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, prop
             </>
           }
         >
-          {(problem || failure) && (
-            <p className="sq-visor-error cuerpo" role="alert">
-              {problem || failure}
-            </p>
-          )}
-          <div className="sq-visor-ficha">
+          {trouble}
+          <div className="sq-visor-linea">
             <Insignia tone="advertencia">Por confirmar</Insignia>
-            <dl className="sq-visor-datos cuerpo">
-              <dt>Sale</dt>
-              <dd>{at === 'ahora' || !at ? 'Al confirmar' : spokenDate(at, zone)}</dd>
-            </dl>
-            <p className="sq-visor-detalle nota">{offered.summary.detail}</p>
           </div>
+          <div className="sq-renglon">
+            <span>Se publica el</span>
+            {at === 'ahora' || !at ? 'Al confirmar' : spokenDate(at, zone)}
+          </div>
+          <p className="sq-visor-detalle nota">{offered.summary.detail}</p>
           <Salida output={offered.output} />
           <div className="sq-visor-mas">
             {schedulable && (
-              <Boton tone="texto" onClick={() => setScheduling(true)}>
+              <Boton tone="texto" onClick={() => show('programar')}>
                 Elegir otra fecha
               </Boton>
             )}
-            {(hasVersions || annotatable) && (
-              <Boton tone="texto" onClick={() => setComparing(true)}>
-                {hasVersions ? 'Ver versiones' : 'Señalar un instante'}
-              </Boton>
-            )}
-            <Boton tone="texto" onClick={onOpen}>
-              Abrir pieza
+            <Boton tone="texto" onClick={() => setComparing(true)}>
+              {hasVersions ? 'Ver versiones y datos' : 'Ver todos los datos'}
             </Boton>
           </div>
         </PanelCentral>
@@ -269,201 +409,312 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, prop
     );
   }
 
-  return (
+  const laminas = looks.some(({ assets }) => assets.length > 1);
+  const kind = film ? 'del video' : laminas ? 'de las láminas' : 'de la imagen';
+  const media = slides.length > 0 || looks.length > 0;
+  const main =
+    status === 'idea' ? undefined : media ? (
+      <>
+        {film && look ? (
+          <Tomas
+            key={look.iteration}
+            shown={filmOf(look)}
+            against={comparedLook && filmOf(comparedLook)}
+            start={look === lookOf(moment?.version) ? moment?.at : undefined}
+            onMark={annotatable ? (second) => ask({ version: item.iteration, second }) : undefined}
+          />
+        ) : slides.some(isVideo) ? (
+          <Medios assets={slides} />
+        ) : (
+          <Laminas
+            label={look ? nameOfLook(look.iteration) : ''}
+            assets={slides}
+            current={at}
+            onCurrent={setCurrent}
+            against={comparedLook && { label: nameOfLook(comparedLook.iteration), assets: comparedLook.assets }}
+          />
+        )}
+        {!film && comparedLook && comparedLook.assets.length !== slides.length && (
+          <p className="sq-visor-detalle nota">
+            La versión {comparedLook.iteration} tiene {comparedLook.assets.length} láminas y la {look?.iteration}, {slides.length}.
+          </p>
+        )}
+      </>
+    ) : spec ? (
+      <div className="sq-visor-hoja sq-central-desplaza">
+        {editing ? <GuionEditable item={item} spec={spec} guardado={guardado} onSave={save} /> : <Guion spec={spec} />}
+      </div>
+    ) : working ? (
+      <Esqueleto label="La pieza todavía no está lista" shape="pieza" />
+    ) : undefined;
+
+  const [word, tone] = working && status !== 'publicando' ? (['En curso', 'acento'] as const) : waited ? ([`Falta ${materialOf(item).name.replace(/^la /, 'tu ')}`, 'advertencia'] as const) : STATE[status];
+  const primary = working ? null : unsent ? (
+    <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`/items/${id}/publications/${channelId(unsent)}/retry`, 'POST'))}>
+      Reintentar el envío
+    </Boton>
+  ) : !inUse && !sent ? (
+    <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/versions/${shown.number}/restore`, 'POST', { expected: publication?.copy_version }))}>
+      Usar esta versión
+    </Boton>
+  ) : oldLook ? (
+    look?.usable && redrawable && (
+      <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`/items/${id}/versions/${look.iteration}/reproduce`, 'POST'))}>
+        Usar esta versión
+      </Boton>
+    )
+  ) : allowed.approve ? (
+    <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`/items/${id}/approve`, 'POST'))}>
+      {allowed.as_is ? 'Producir la imagen' : missingMaterial(item) ? 'Aprobar el guion' : 'Aprobar y producir'}
+    </Boton>
+  ) : status === 'ajustes' && allowed.runs.includes('revise') ? (
+    <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`/items/${id}/run`, 'POST', { action: 'revise' }))}>
+      Aplicar los cambios
+    </Boton>
+  ) : (status === 'idea' || status === 'error') && allowed.runs.includes('produce') ? (
+    <Boton tone="principal" disabled={busy} onClick={produce}>
+      {status === 'idea' ? 'Producir' : 'Reintentar'}
+    </Boton>
+  ) : null;
+  const schedule = schedulable && !working && (
+    <Boton tone={confirmed || primary ? 'neutro' : 'principal'} disabled={busy} onClick={() => show('programar')}>
+      {confirmed ? 'Cambiar horario' : 'Programar…'}
+    </Boton>
+  );
+  const askable = !working && !oldLook && !sent && status !== 'ajustes';
+  const copyHere = !publication ? null : story ? (
     <>
-    <PanelCentral
-      title={item.title}
-      what="la pieza"
-      onClose={onClose}
-      actions={
-        <>
-          {(cited || several || (story && item.assets.length > 0)) && !oldLook && !sent && (
-            <Boton disabled={busy} onClick={() => onAsk(item.title, cited, several ? at + 1 : undefined)}>
-              Pedir un cambio
-            </Boton>
-          )}
-          {shown && !inUse && !sent && (
-            <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/versions/${shown.number}/restore`, 'POST', { expected: publication.copy_version }))}>
-              Usar esta versión
-            </Boton>
-          )}
-          {oldLook && look?.usable && redrawable && (
-            <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`/items/${id}/versions/${look.iteration}/reproduce`, 'POST'))}>
-              Usar esta versión
-            </Boton>
-          )}
-          {failed && !oldLook && (
-            <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`/items/${id}/run`, 'POST', { action: 'produce' }))}>
-              Reintentar
-            </Boton>
-          )}
-          {item.allowed.approve && (
-            <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`/items/${id}/approve`, 'POST'))}>
-              {item.allowed.as_is ? 'Producir la imagen' : 'Aprobar preproducción'}
-            </Boton>
-          )}
-          {schedulable && (
-            <Boton tone={confirmed || failed ? 'neutro' : 'principal'} disabled={busy} onClick={() => setScheduling(true)}>
-              {confirmed ? 'Cambiar horario' : 'Programar…'}
-            </Boton>
-          )}
-        </>
-      }
-    >
-      {(problem || failure) && (
-        <p className="sq-visor-error cuerpo" role="alert">
-          {problem || failure}
-        </p>
-      )}
-      {failed && !oldLook && (
-        <p className="sq-visor-error cuerpo" role="alert">
-          No se pudo corregir el video: {item.error} Lo que ves es la versión anterior.
-        </p>
-      )}
-      {(slides.length > 0 || looks.length > 1) && (
-        <div className="sq-visor-imagen">
-          {looks.length > 1 && look && (
-            <Versiones
-              label={film ? 'Versión del video' : looks.some(({ assets }) => assets.length > 1) ? 'Versión de las láminas' : 'Versión de la imagen'}
-              againstLabel={film ? 'Comparar video con' : looks.some(({ assets }) => assets.length > 1) ? 'Comparar láminas con' : 'Comparar imagen con'}
-              versions={looks.map(({ iteration }) => ({ number: iteration, label: nameOfLook(iteration) }))}
-              shown={look.iteration}
-              onShow={(number) => {
-                setPickedLook(number === lookInUse?.iteration ? null : number);
-                setPicked(null);
-              }}
-              against={comparedLook?.iteration ?? null}
-              onAgainst={setAgainstLook}
-            />
-          )}
-          {film && look ? (
-            <Tomas
-              key={look.iteration}
-              shown={filmOf(look)}
-              against={comparedLook && filmOf(comparedLook)}
-              start={look === lookOf(moment?.version) ? moment?.at : undefined}
-              onMark={annotatable ? (at) => onAsk(item.title, undefined, undefined, { version: item.iteration, at }) : undefined}
-            />
-          ) : slides.some(isVideo) ? (
-            <Medios assets={slides} />
-          ) : (
-            slides.length > 0 && (
-              <Laminas
-                label={look ? nameOfLook(look.iteration) : ''}
-                assets={slides}
-                current={at}
-                onCurrent={setCurrent}
-                against={comparedLook && { label: nameOfLook(comparedLook.iteration), assets: comparedLook.assets }}
-              />
-            )
-          )}
-          {!film && comparedLook && comparedLook.assets.length !== slides.length && (
-            <p className="sq-visor-detalle nota">
-              La versión {comparedLook.iteration} tiene {comparedLook.assets.length} láminas y la {look?.iteration}, {slides.length}.
-            </p>
-          )}
-          {oldLook && !sent && (
-            <p className="sq-visor-detalle nota">
-              {!look?.usable
-                ? 'Esta versión se puede ver, pero ya no se puede volver a ella.'
-                : redrawable
-                  ? `Si la usas, vuelven también sus textos${story ? '' : ' y su copy'}.`
-                  : 'Se puede volver a ella cuando la pieza esté en revisión.'}
-            </p>
-          )}
-          {!oldLook && item.format === 'carrusel' && publication.network === 'linkedin' && item.assets.length > 0 && (
-            <p className="nota">
-              <Enlace href={`${appBase}api/items/${id}/documento.pdf`}>Documento PDF de {item.assets.length} páginas</Enlace>
-            </p>
-          )}
+      {!oldLook && !file && composesOnPhoto(item) && item.assets.length > 0 && <TextoDeStory slides={spec?.slides ?? []} />}
+      <p className="sq-visor-detalle nota">La story sale sin texto aparte.</p>
+    </>
+  ) : inUse && !compared && allowed.content && !sent && (shown || !(status === 'idea' || working)) ? (
+    <>
+      <Campo key={`${here}-copy`} kind="largo" label="Texto" quiet value={publication.copy} max={MAX_CAPTION[publication.network]} placeholder="Este canal todavía no tiene texto" guardado={guardado} onSave={(copy) => api(path, 'PATCH', { copy, first_comment: publication.first_comment }).then(done)} />
+      {!publication.copy.trim() && item.iteration > 0 && (
+        <div className="sq-visor-mas">
+          <Boton onClick={() => ask({ text: `Escribe el texto para ${nameOf(publication)}.` })}>Pedir el texto</Boton>
         </div>
       )}
-      <div className="sq-visor-ficha">
-        <Insignia tone={tone}>{state}</Insignia>
-        {publication.withdrawn && !sent && (
-          <p className="sq-visor-detalle cuerpo">Falta aprobar lo que sale en este canal. No sale hasta que lo apruebes.</p>
-        )}
-        {channels.length > 1 && (
-          <Selector
-            label="Canal"
-            value={here}
-            options={channels}
-            onChange={(value) => {
-              setChannel(value);
+      <Campo key={`${here}-comentario`} kind="corto" label="Primer comentario" value={publication.first_comment} placeholder="Sin comentario" guardado={guardado} onSave={(first_comment) => api(path, 'PATCH', { copy: publication.copy, first_comment }).then(done)} />
+    </>
+  ) : shown ? (
+    <>
+      <section className="sq-visor-texto cuerpo" aria-label="Texto">
+        {compared ? <Comparacion before={compared.copy} after={shown.copy} /> : <p>{shown.copy}</p>}
+      </section>
+      {(shown.first_comment || compared?.first_comment) && (
+        <section className="sq-visor-texto cuerpo" aria-label="Primer comentario">
+          <h4 className="etiqueta">Primer comentario</h4>
+          {compared ? <Comparacion before={compared.first_comment} after={shown.first_comment} /> : <p>{shown.first_comment}</p>}
+        </section>
+      )}
+      {shown.request && !inUse && <p className="sq-visor-detalle nota">Se pidió: «{shown.request}»</p>}
+    </>
+  ) : (
+    <p className="sq-visor-detalle cuerpo">{status === 'idea' || working ? 'El texto se escribe al producirla.' : 'Este canal todavía no tiene texto.'}</p>
+  );
+  const state = publication && channelState(publication, item);
+  /** Cómo está este canal, si no es como ya se dijo de la pieza. */
+  const channelTone = state && state[0] !== word ? state : null;
+  const received = publication?.status === 'publicada' ? (publication.assets?.filter((asset) => isVideo(asset) && !item.assets.includes(asset)) ?? []) : [];
+  const receivedFile = publication && file?.versions?.[channelId(publication)];
+
+  return (
+    <>
+      <PanelCentral
+        title={item.title || 'Pieza sin título'}
+        what="la pieza"
+        tools={tools}
+        main={main}
+        wide={wide}
+        onClose={onClose}
+        actions={
+          <>
+            {working && (
+              <>
+                <Boton onClick={onWork}>Escribir al productor</Boton>
+                <Boton disabled={busy} onClick={() => act(() => api(`/jobs/${working.id}/cancel`, 'POST'))}>
+                  Detener
+                </Boton>
+              </>
+            )}
+            {askable && (
+              <Boton disabled={busy} onClick={() => ask({ copy: cited, ...(several && { slide: at + 1 }) })}>
+                Pedir un cambio
+              </Boton>
+            )}
+            {allowed.as_is && !working && (
+              <Boton disabled={busy} onClick={() => act(() => api(`/items/${id}/approve-as-is`, 'POST'))}>
+                Usar la foto sola
+              </Boton>
+            )}
+            {schedule}
+            {primary}
+          </>
+        }
+      >
+        {trouble}
+        <div className="sq-visor-linea">
+          <Insignia tone={tone}>{word}</Insignia>
+          <span className="sq-visor-tipo cuerpo">
+            <Icono name={FORMAT_ICON[item.format]} />
+            {FORMAT_LABEL[item.format]}
+          </span>
+          {item.iteration > 0 && looks.length < 2 && <span className="sq-visor-version cuerpo">Versión {item.iteration}</span>}
+        </div>
+        {looks.length > 1 && look && (
+          <Versiones
+            label={`Versión ${kind}`}
+            againstLabel={film ? 'Comparar video con' : laminas ? 'Comparar láminas con' : 'Comparar imagen con'}
+            versions={looks.map(({ iteration }) => ({ number: iteration, label: nameOfLook(iteration) }))}
+            shown={look.iteration}
+            onShow={(number) => {
+              setPickedLook(number === lookInUse?.iteration ? null : number);
               setPicked(null);
-              setAgainst(null);
             }}
+            against={comparedLook?.iteration ?? null}
+            onAgainst={setAgainstLook}
           />
         )}
-        <dl className="sq-visor-datos cuerpo">
-          {item.scheduled_at && !sent && (
-            <>
-              <dt>Sale</dt>
-              <dd>{spokenDate(item.scheduled_at, timezone)}</dd>
-            </>
+        {oldLook && !sent && (
+          <p className="sq-visor-detalle nota">
+            {!look?.usable
+              ? 'Esta versión se puede ver, pero ya no se puede volver a ella.'
+              : redrawable
+                ? `Si la usas, vuelven también sus textos${story ? '' : ' y su copy'}.`
+                : 'Se puede volver a ella cuando la pieza esté en revisión.'}
+          </p>
+        )}
+        {working && <EnMarcha item={id} profile={profile} pulse={`${pulse}/${working.id}/${working.status}`} />}
+        <VideoProgress upload={video} limit={limit} />
+        {failed && !oldLook ? (
+          <Mensaje tone="error">No se pudo corregir el video: {item.error} Lo que ves es la versión anterior.</Mensaje>
+        ) : (
+          // Lo que falló en un canal se lee con ese canal.
+          item.error && !working && !publications.some(({ error }) => error === item.error) && <Mensaje tone="error">{item.error}</Mensaje>
+        )}
+        {figuresOf(item) && !sent && <Mensaje tone="advertencia">Cifras sin respaldo en la ficha del servicio ni en las bases: {figuresOf(item)}. Compruébalas antes de aprobar.</Mensaje>}
+        {approvedLook && (
+          <Mensaje tone="advertencia" action={{ label: 'Programar…', onAct: () => show('programar'), disabled: busy }}>
+            Sale la versión {approvedLook.iteration}, que es la que aprobaste. Para que salga la que ves, apruébala otra vez.
+          </Mensaje>
+        )}
+        {allowed.approve && missingMaterial(item) && <p className="sq-visor-detalle cuerpo">Al aprobarlo queda esperando {materialOf(item).name.replace(/^la /, 'tu ')}.</p>}
+        {status === 'idea' && <CamposDePieza item={item} guardado={guardado} onSave={save} onFormat={change as (changes: Partial<Forma>) => void} />}
+        {materialFirst && material}
+        <div className="sq-renglon">
+          <span>{status === 'publicada' ? 'Se publicó el' : 'Se publica el'}</span>
+          {allowed.date ? (
+            <button type="button" className="sq-visor-fecha" disabled={busy} onClick={() => show(status === 'aprobada' ? 'programar' : 'mover')}>
+              <Icono name={status === 'aprobada' ? 'reloj' : 'calendario'} />
+              {item.scheduled_at ? dayAndTime(item.scheduled_at, timezone) : 'Sin fecha'}
+            </button>
+          ) : (
+            item.scheduled_at && dayAndTime(item.scheduled_at, timezone)
           )}
-          {channels.length === 1 && (
-            <>
-              <dt>Canal</dt>
-              <dd>{channels[0].label}</dd>
-            </>
-          )}
-          <dt>Formato</dt>
-          <dd>{FORMAT_LABEL[formatIn(item, publication)]}</dd>
-        </dl>
-        {!item.assets.length && item.spec && guionText(item.spec) && (
-          <section className="sq-visor-texto cuerpo" aria-label="Guion">
-            <h3 className="etiqueta">Guion</h3>
-            <p>{guionText(item.spec)}</p>
+        </div>
+        {allowed.date && status !== 'aprobada' && (isLate(item.scheduled_at) ? (
+          <Mensaje tone="advertencia" action={{ label: 'Usar la siguiente libre', onAct: nextFree, disabled: busy }}>Esa hora ya pasó.</Mensaje>
+        ) : !item.scheduled_at && (
+          <div className="sq-visor-mas">
+            <Boton tone="texto" disabled={busy} onClick={nextFree}>Usar la siguiente libre</Boton>
+          </div>
+        ))}
+        <section className="sq-renglones" aria-label="Canales">
+          {options.map((option) => {
+            const active = publications.find((entry) => channelId(entry) === channelId(option));
+            const out = active?.status === 'publicada' || active?.status === 'publicando';
+            const fixed = active ? out || publications.length === 1 : !option.connected;
+            return (
+              <div key={channelId(option)} className="sq-renglon">
+                <Icono name={NETWORK_ICON[option.network]} size={20} />
+                <span>
+                  {nameOf(option)}
+                  {!option.connected ? <span className="nota">Sin conectar</span> : active && publications.length === 1 && !out && <span className="nota">Necesita al menos un canal</span>}
+                </span>
+                <Interruptor label={nameOf(option)} on={!!active} disabled={busy || !allowed.content || fixed} onChange={(on) => toggleChannel(option, on)} />
+              </div>
+            );
+          })}
+        </section>
+        {publication && (
+          <section className="sq-visor-canal" aria-label="Publicación">
+            <div className="sq-visor-linea">
+              <h3 className="subtitulo">Texto</h3>
+              {channelTone && <Insignia tone={channelTone[1]}>{channelTone[0]}</Insignia>}
+            </div>
+            {publications.length > 1 &&
+              (publications.length < 4 && new Set(publications.map(({ profile_id }) => profile_id)).size === 1 ? (
+                <Segmentado label="Canal" value={here} options={publications.map((entry) => ({ value: channelId(entry), label: NETWORK_LABEL[entry.network] }))} onChange={chooseChannel} />
+              ) : (
+                <Selector label="Canal" value={here} options={publications.map((entry) => ({ value: channelId(entry), label: nameOf(entry), icon: NETWORK_ICON[entry.network] }))} onChange={chooseChannel} />
+              ))}
+            {publication.error && <Mensaje tone="error">{publication.error}</Mensaje>}
+            {publication.withdrawn && !sent && publication.status !== 'error' && <Mensaje tone="advertencia">Cambió después de aprobarse. En este canal no sale hasta que lo apruebes otra vez.</Mensaje>}
+            {receivedFile && (
+              <>
+                <p className="sq-visor-detalle nota">Este canal recibe esta versión del video:</p>
+                <Medios assets={[receivedFile.asset]} />
+              </>
+            )}
+            {file && formatIn(item, publication) !== item.format && <p className="sq-visor-detalle nota">Sale como {FORMAT_LABEL[formatIn(item, publication)].toLowerCase()}.</p>}
+            {shown && !story && (
+              <Versiones
+                label="Versión del texto"
+                versions={versions.map(({ number }) => ({ number, label: `Versión ${number}${number === publication.copy_version ? ' · en uso' : ''}` }))}
+                shown={shown.number}
+                onShow={(number) => {
+                  setPicked(number === publication.copy_version ? null : number);
+                  setPickedLook(null);
+                }}
+                against={compared?.number ?? null}
+                onAgainst={setAgainst}
+              />
+            )}
+            {copyHere}
+            {report && <Informe report={report} />}
+            {(publication.permalink || received.length > 0 || (item.format === 'carrusel' && publication.network === 'linkedin' && !oldLook && item.assets.length > 0)) && (
+              <p className="sq-visor-enlaces cuerpo">
+                {publication.permalink && <Enlace href={publication.permalink}>Ver en {NETWORK_LABEL[publication.network]}</Enlace>}
+                {received.map((asset) => (
+                  <Enlace key={asset} href={`${appBase}media/${asset}`}>Ver el video que recibió este canal</Enlace>
+                ))}
+                {item.format === 'carrusel' && publication.network === 'linkedin' && !oldLook && item.assets.length > 0 && (
+                  <Enlace href={`${appBase}api/items/${id}/documento.pdf`}>Documento PDF de {item.assets.length} páginas</Enlace>
+                )}
+              </p>
+            )}
           </section>
         )}
-        {shown && !story && (
-          <Versiones
-            versions={versions.map(({ number }) => ({ number, label: `Versión ${number}${number === publication.copy_version ? ' · en uso' : ''}` }))}
-            shown={shown.number}
-            onShow={(number) => {
-              setPicked(number === publication.copy_version ? null : number);
-              setPickedLook(null);
-            }}
-            against={compared?.number ?? null}
-            onAgainst={setAgainst}
-          />
-        )}
-        {story ? (
-          !oldLook && !item.final_file && composesOnPhoto(item) && item.assets.length > 0 && <TextoDeStory slides={item.spec?.slides ?? []} />
-        ) : shown ? (
-          <>
-            <section className="sq-visor-texto cuerpo" aria-label="Texto">
-              {compared ? <Comparacion before={compared.copy} after={shown.copy} /> : <p>{shown.copy}</p>}
-            </section>
-            {(shown.first_comment || compared?.first_comment) && (
-              <section className="sq-visor-texto cuerpo" aria-label="Primer comentario">
-                <h3 className="nota">Primer comentario</h3>
-                {compared ? <Comparacion before={compared.first_comment} after={shown.first_comment} /> : <p>{shown.first_comment}</p>}
-              </section>
-            )}
-            <p className="sq-visor-detalle nota">
-              {origin(shown)}
-              {shown.request && ` Pediste: «${shown.request}»`}
-            </p>
-          </>
-        ) : (
-          <p className="cuerpo">Este canal todavía no tiene texto.</p>
-        )}
-        {report && (story || shown) && <Informe report={report} />}
-        <div className="sq-visor-mas">
-          {proposal && comparing && (
+        {item.cleaned_at && <p className="sq-visor-detalle nota">Terminó: el {spokenDate(item.cleaned_at, timezone)} se borraron sus archivos intermedios. Queda lo que se publicó.</p>}
+        {item.perfil_actual && <p className="sq-visor-detalle nota">Se aprobó antes de guardar con qué se hizo: si la cambias, usa el perfil como está ahora.</p>}
+        <DetallesAvanzados
+          item={item}
+          timezone={timezone}
+          guardado={guardado}
+          run={run}
+          material={materialFirst ? undefined : material || undefined}
+          fieldsShown={status === 'idea'}
+          onSave={save}
+          onFormat={change as (changes: Partial<Forma>) => void}
+          onAct={(what) => void act(what)}
+          onFile={onFile}
+        />
+        {proposal && comparing && (
+          <div className="sq-visor-mas">
             <Boton tone="texto" onClick={() => setComparing(false)}>
               Ver lo que sale
             </Boton>
-          )}
-          <Boton tone="texto" onClick={onOpen}>
-            Abrir pieza
-          </Boton>
-        </div>
-      </div>
-    </PanelCentral>
-    {dialog}
+          </div>
+        )}
+      </PanelCentral>
+      {dialog}
     </>
   );
+
+  function chooseChannel(value: string) {
+    setChannel(value);
+    setPicked(null);
+    setAgainst(null);
+  }
 }

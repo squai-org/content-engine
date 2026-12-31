@@ -117,6 +117,9 @@ test('Video en partes: se corta, sigue desde lo confirmado y queda una sola copi
     sent = [];
     cut = true;
     const dialog = page.getByRole('dialog');
+    // La grabación ya está: cambiarla queda con lo demás que se consulta.
+    await dialog.getByRole('button', { name: 'Detalles avanzados' }).click();
+    await dialog.getByRole('button', { name: 'Material' }).click();
     const input = dialog.locator('input[type=file][accept^=".mp4,.mov,.m4v"]');
     await input.setInputFiles(file);
     await dialog.getByRole('button', { name: 'Reintentar', exact: true }).waitFor();

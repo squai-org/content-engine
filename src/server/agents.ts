@@ -1582,7 +1582,10 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
   const folder = compositionFolder(ctx.config);
   const delivered = folder.delivery(item.id, iteration);
   const backdrop = durationKey(source) === null && version.replay ? leerReproduccion(ctx, source, version.replay).backdrop : undefined;
-  if (durationKey(source) === null && delivered) {
+  const own = lifecycle.ownFiles(ctx, version);
+  if (own) {
+    updated = await record(async () => own);
+  } else if (durationKey(source) === null && delivered) {
     folder.restore(item.id, iteration);
     updated = await record(async (files) => {
       const { assets, report } = await drawSlides(run, folder.work(item.id), { ...measureOf(ctx, source, iteration), instagram: false }, spec.slides.length, files);

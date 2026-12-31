@@ -22,7 +22,7 @@ async function openPiece(t: TestContext, context: BrowserContextOptions = {}, sc
   return { ...app, stored, writes, id };
 }
 
-/** Abre la pieza desde la agenda, como lo hace la persona. */
+/** Abre la pieza desde la agenda y, en ella, el cambio de su fecha, como lo hace la persona. */
 async function reopen(page: Page, scheduled: string | null) {
   // La agenda abre en el mes de hoy, diciembre de 2027: hay que ir al de la pieza.
   if (scheduled) {
@@ -33,16 +33,20 @@ async function reopen(page: Page, scheduled: string | null) {
     }
   }
   await page.getByRole('button', { name: /Pieza con fecha/ }).click();
-  await page.getByRole('textbox', { name: 'Fecha' }).waitFor();
-  if (scheduled) await step('la pieza termina de cargar', true, async () => (await field(page).inputValue()) !== '');
-  else await page.getByRole('button', { name: 'Eliminar' }).waitFor();
+  await openDate(page);
 }
 
-const field = (page: Page) => page.getByRole('textbox', { name: 'Fecha' });
-const hour = (page: Page) => page.getByRole('button', { name: /^Hora:/ });
+/** El cambio de fecha, desde la que dice la pieza. */
+async function openDate(page: Page) {
+  await page.getByRole('dialog', { name: 'Pieza con fecha' }).getByRole('button', { name: /^(Sin fecha|\p{L}+ \d+ \p{L}+, \d+:\d\d)$/u }).click();
+  await field(page).waitFor();
+}
+
+const field = (page: Page) => page.getByRole('textbox', { name: 'Nueva fecha' });
+const hour = (page: Page) => page.getByRole('button', { name: /^Nueva hora:/ });
 const shownDate = (page: Page) => async () => field(page).inputValue();
 const trigger = (page: Page) => page.getByRole('button', { name: /^Abrir calendario/ });
-const calendar = (page: Page) => page.getByRole('dialog', { name: 'Calendario: Fecha' });
+const calendar = (page: Page) => page.getByRole('dialog', { name: 'Calendario: Nueva fecha' });
 const isOpen = (page: Page) => async () => calendar(page).isVisible();
 const day = (page: Page, name: string) => calendar(page).getByRole('button', { name, exact: true });
 const month = (page: Page) => async () => {
@@ -56,7 +60,7 @@ const focusedDay = (page: Page) => async () => page.evaluate(() => document.acti
 test('elegir un día, guardarlo y verlo al recargar, sin cambiar la hora ni publicar', options, async (t) => {
   const { page, stored, writes, id } = await openPiece(t);
   await step('la fecha se lee en la zona del servidor', '31/12/2027', shownDate(page));
-  await step('la hora también', 'Hora: 21:30', async () => hour(page).getAttribute('aria-label'));
+  await step('la hora también', 'Nueva hora: 21:30', async () => hour(page).getAttribute('aria-label'));
 
   await trigger(page).click();
   await step('abre en el mes de la fecha', 'dic 2027', month(page));
@@ -86,12 +90,12 @@ test('elegir un día, guardarlo y verlo al recargar, sin cambiar la hora ni publ
   await step('y cierra', false, isOpen(page));
   await step('el foco vuelve al botón', true, async () => trigger(page).evaluate((node) => node === document.activeElement));
 
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
   await step('se guarda a las 21:30 de Bogotá', '2028-03-01T02:30:00.000Z', async () => stored().scheduled_at);
   await page.reload();
-  await reopen(page, stored().scheduled_at);
+  await openDate(page);
   await step('recargar muestra el mismo día', '29/02/2028', shownDate(page));
-  await step('y la misma hora', 'Hora: 21:30', async () => hour(page).getAttribute('aria-label'));
+  await step('y la misma hora', 'Nueva hora: 21:30', async () => hour(page).getAttribute('aria-label'));
   assert.deepEqual(writes, [`PATCH /api/items/${id}`], 'solo se guarda la pieza');
   assert.equal(stored().status, 'idea');
 });
@@ -101,7 +105,7 @@ test('Cancelar, Escape y tocar fuera cierran sin guardar', options, async (t) =>
   const closings: [string, () => Promise<unknown>][] = [
     ['Cancelar', () => press(page, 'Cancelar')],
     ['Escape', () => page.keyboard.press('Escape')],
-    ['tocar fuera', () => page.getByRole('dialog').filter({ hasText: 'Eliminar' }).click({ position: { x: 200, y: 12 } })],
+    ['tocar fuera', () => page.getByRole('dialog', { name: 'Reprogramar' }).click({ position: { x: 200, y: 12 } })],
   ];
   for (const [name, close] of closings) {
     await trigger(page).click();
@@ -110,7 +114,7 @@ test('Cancelar, Escape y tocar fuera cierran sin guardar', options, async (t) =>
     await close();
     await step(`${name} cierra el calendario`, false, isOpen(page));
     await step(`${name} no cambia la fecha`, '31/12/2027', shownDate(page));
-    await step(`${name} deja la pieza abierta`, true, async () => field(page).isVisible());
+    await step(`${name} deja abierto el cambio de fecha`, true, async () => field(page).isVisible());
   }
   assert.deepEqual(writes, []);
   assert.equal(stored().scheduled_at, SCHEDULED);
@@ -153,7 +157,7 @@ test('escribir la fecha: avisa lo que ya pasó o no se entiende y conserva la ú
     await field(page).fill(text);
     await field(page).press('Enter');
   };
-  const labelInk = async () => page.getByText('Fecha', { exact: true }).evaluate((node) => getComputedStyle(node).color);
+  const labelInk = async () => page.getByText('Nueva fecha', { exact: true }).evaluate((node) => getComputedStyle(node).color);
   const hint = await page.getByText('DD/MM/AAAA').evaluate((node) => getComputedStyle(node).color);
   await type('29/12/2027');
   await step('una fecha pasada se avisa', ['29/12/2027 ya pasó.'], alert);
@@ -207,6 +211,6 @@ test('una pieza sin fecha recibe el mediodía al elegir el día', options, async
   await trigger(page).click();
   await day(page, '31 de diciembre de 2027').click();
   await press(page, 'Aceptar');
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
   await step('queda a las 12:00 de Bogotá', '2027-12-31T17:00:00.000Z', async () => stored().scheduled_at);
 });

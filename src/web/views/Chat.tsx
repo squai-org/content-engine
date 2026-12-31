@@ -1,15 +1,14 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { type Activity, api, appBase, type ConversationView, type CopyRef } from '../api.ts';
+import { type Activity, api, appBase, type ConversationView } from '../api.ts';
 import { Boton } from '../components/Boton.tsx';
 import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
 import { BotonIcono } from '../components/BotonIcono.tsx';
-import type { Momento, OpenPiece } from '../components/Tarjetas.tsx';
 import { ContenidoDeSkill } from '../components/ContenidoDeSkill.tsx';
-import { Visor } from '../components/Visor.tsx';
+import { Esqueleto } from '../components/Esqueleto.tsx';
+import type { OpenPiece } from '../components/Tarjetas.tsx';
+import { Vacio } from '../components/Vacio.tsx';
 import { useDraft } from '../drafts.ts';
 import { useThread } from '../hilo.ts';
-import { openProposal } from '../publicaciones.ts';
-import type { Aim } from '../views.tsx';
 
 /** Cuántos mensajes trae un hilo al abrirse, y cuántos más cada vez que se piden anteriores. */
 const PAGE = 60;
@@ -42,9 +41,11 @@ function useActivity(path: string | null, message: number | undefined, onEnd: ()
 /** Cambia cuando algo del hilo avanza. */
 const pulseOf = (thread: ConversationView | null) => thread?.messages.flatMap(({ cards }) => cards.map(({ id, status }) => `${id}:${status}`)).join() ?? '';
 
+/** Lo que el hilo le da a lo que se ve en su lugar. */
+export type Hilo = { thread: ConversationView | null; pulse: string; reload: () => void };
+
 type Props = {
   profile: string;
-  timezone: string;
   thread?: string;
   /** Es la conversación fija del perfil. */
   main: boolean;
@@ -52,26 +53,23 @@ type Props = {
   message?: number;
   /** La cabecera, con el nombre del hilo y lo que va antes de él. */
   header: (title: string, before?: ReactNode) => ReactNode;
-  /** Al cambiar, el hilo se vuelve a leer: alguien escribió en él desde una tarea. */
+  /** Al cambiar, el hilo se vuelve a leer: alguien escribió en él desde Producción. */
   changes: number;
   /** Algo del hilo avanzó. */
   onPulse: (pulse: string) => void;
-  /** La pieza abierta en el centro, en el lugar del hilo, y qué se vino a ver de ella. */
-  piece?: string;
-  aim: Aim | null;
-  onPiece: (aim: Aim) => void;
-  onClosePiece: () => void;
-  /** La tarea abierta en el panel. */
+  /** Lo que se ve en el lugar del hilo, como una pieza. El hilo sigue debajo, como estaba. */
+  center: (hilo: Hilo) => ReactNode;
+  onOpen: OpenPiece;
+  /** El trabajo abierto en el panel. */
   work?: string;
   onWork: (work: string) => void;
   onThread: (id: string) => void;
   /** Vuelve al Calendario, si se vino de allí. */
   onBack?: () => void;
-  onOpen: (item: string) => void;
 };
 
 /** Un hilo del perfil, o uno nuevo mientras no se envía el primer mensaje. */
-export function Chat({ profile, timezone, thread: id, main, message: target, header, changes, onPulse, piece, aim, onPiece, onClosePiece, work, onWork, onThread, onBack, onOpen }: Props) {
+export function Chat({ profile, thread: id, main, message: target, header, changes, onPulse, center, onOpen, work, onWork, onThread, onBack }: Props) {
   const path = id ? `/profiles/${profile}/conversations/${id}` : null;
   const [count, setCount] = useState(PAGE);
   const query = `?ultimos=${count}${target ? `&mensaje=${target}` : ''}`;
@@ -82,26 +80,8 @@ export function Chat({ profile, timezone, thread: id, main, message: target, hea
   const activity = live ?? last?.activity;
   const pulse = pulseOf(thread);
   useEffect(() => onPulse(pulse), [pulse]);
-  const seen = aim?.item === piece ? aim : null;
-  /** Pide el foco para la caja cuando la pieza deja de taparla. */
-  const [focus, setFocus] = useState(0);
-  const asked = useRef(false);
-  useEffect(() => {
-    if (piece || !asked.current) return;
-    asked.current = false;
-    setFocus((value) => value + 1);
-  }, [piece]);
-
-  /** La skill propuesta cuyo contenido se está leyendo. Una pieza abierta va en su lugar. */
+  /** La skill propuesta cuyo contenido se está leyendo. Lo que se abra en el centro va en su lugar. */
   const [skill, setSkill] = useState<{ proposal: string; name: string } | null>(null);
-
-  const open: OpenPiece = (item, copy, slide, moment) => onPiece({ item, copy, slide, moment });
-
-  function ask(item: string, title: string, version?: CopyRef, seen?: number, watched?: Momento) {
-    draft.change(({ refs }) => ({ refs: [...refs.filter((ref) => ref.id !== item), { id: item, title, name: refs.find((ref) => ref.id === item)?.name, ...(version && { copy: version }), ...(seen && { slide: seen }), ...(watched && { version: watched.version, second: watched.at }) }] }));
-    asked.current = true;
-    onClosePiece();
-  }
 
   async function act(action: 'retry' | 'stop', message: number) {
     try {
@@ -127,7 +107,6 @@ export function Chat({ profile, timezone, thread: id, main, message: target, hea
             profile={profile}
             thread={id}
             draft={draft}
-            focus={focus}
             query={query}
             onStop={waiting && last ? () => act('stop', last.id) : undefined}
             onSent={(sent) => (id ? setThread(sent) : onThread(sent.id))}
@@ -147,45 +126,20 @@ export function Chat({ profile, timezone, thread: id, main, message: target, hea
           </Boton>
         </div>
       )}
-      {thread && <Messages thread={thread} live={live} work={work ?? null} onWork={onWork} onOpen={open} onSkill={(proposal, name) => setSkill({ proposal, name })} onRetry={(message) => act('retry', message)} onChanged={reload} />}
+      {thread && <Messages thread={thread} live={live} work={work ?? null} onWork={onWork} onOpen={onOpen} onSkill={(proposal, name) => setSkill({ proposal, name })} onRetry={(message) => act('retry', message)} onChanged={reload} />}
       {thread && !thread.messages.length && (
-        <div className="sq-chat-vacio cuerpo">
-          <h2 className="titulo-3">Sin mensajes</h2>
-          <p>Pide una pieza, una idea o un cambio, o pregunta por lo que está pendiente en este perfil.</p>
-        </div>
+        <Vacio icon="chat" title="Sin mensajes">
+          Pide una pieza, una idea o un cambio, o pregunta por lo que está pendiente en este perfil.
+        </Vacio>
       )}
-      {id && !thread && !error && (
-        <div className="sq-chat-mensajes" role="status" aria-busy="true" aria-label="Cargando la conversación">
-          <span className="sq-chat-hueco" />
-          <span className="sq-chat-hueco" />
-          <span className="sq-chat-hueco" />
-        </div>
-      )}
+      {id && !thread && !error && <Esqueleto label="Cargando la conversación" />}
       {!id && (
-        <div className="sq-chat-vacio cuerpo">
-          <h2 className="titulo-3">Sin mensajes</h2>
-          <p>Pide una idea o pregunta por los pendientes, las fechas o el estado de una pieza de este perfil.</p>
-        </div>
+        <Vacio icon="chat" title="Sin mensajes">
+          Pide una idea o pregunta por los pendientes, las fechas o el estado de una pieza de este perfil.
+        </Vacio>
       )}
     </ChatSurface>
-    {skill && !piece && <ContenidoDeSkill profile={profile} {...skill} onClose={() => setSkill(null)} />}
-    {piece && (
-      <Visor
-        key={`${piece}/${seen?.copy ? `${seen.copy.profile_id}/${seen.copy.network}/${seen.copy.number}` : ''}/${seen?.slide ?? ''}/${seen?.moment ? `${seen.moment.version}@${seen.moment.at}` : ''}`}
-        item={piece}
-        profile={profile}
-        timezone={timezone}
-        target={seen?.copy}
-        slide={seen?.slide}
-        moment={seen?.moment}
-        proposal={thread && openProposal(thread.messages, piece)}
-        onConfirmed={reload}
-        pulse={pulse}
-        onClose={onClosePiece}
-        onAsk={(title, version, slide, moment) => ask(piece, title, version, slide, moment)}
-        onOpen={() => onOpen(piece)}
-      />
-    )}
+    {center({ thread, pulse, reload }) || (skill && <ContenidoDeSkill profile={profile} {...skill} onClose={() => setSkill(null)} />)}
     </>
   );
 }

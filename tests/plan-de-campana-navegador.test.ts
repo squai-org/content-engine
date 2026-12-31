@@ -109,7 +109,7 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
   await create().focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
-  const open = () => card(plan).getByRole('button', { name: 'Abrir pieza «Sin planillas»' });
+  const open = () => card(plan).getByRole('button', { name: 'Ver detalle de «Sin planillas»' });
   await step('solo se crea la segunda, una vez, y ya no se puede elegir', [true, 0, ['Sin planillas']], async () => [await open().isVisible(), await box('2. Sin planillas').count(), pieces()]);
   await say('Crea la segunda', 'crear_piezas', { plan: ctx.store.coordination.assignments(ctx.store.conversations.list('squai')[0].id).at(-1)!.id, ideas: [{ numero: 2, formato: '', indicacion: '' }] });
   await step('pedirla otra vez en el chat no la repite', ['Sin planillas'], async () => pieces());
@@ -121,18 +121,20 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
   // En un teléfono y con el dedo.
   await page.setViewportSize({ width: 390, height: 844 });
   await step('sin desborde horizontal en el teléfono', true, () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-  const area = await box('3. El conteo del viernes').boundingBox();
-  assert.ok(area && area.height >= 40 && area.width >= 200, `La fila se puede tocar: ${JSON.stringify(area)}`);
+  // La app pasa a una columna un instante después de que cambia la ventana.
+  await step('la fila se puede tocar', true, async () => {
+    const area = await box('3. El conteo del viernes').boundingBox();
+    return !!area && area.x >= 0 && area.x + area.width <= 390 && area.height >= 40 && area.width >= 200;
+  });
   await box('3. El conteo del viernes').click();
   await step('tocar la fila la marca', 'Crear 1 pieza', () => create().innerText());
   await shot(page, '04-telefono');
   await page.setViewportSize({ width: 1440, height: 900 });
 
   await open().click();
-  await page.getByRole('dialog', { name: 'Sin planillas' }).getByRole('button', { name: 'Abrir pieza' }).click();
-  await page.getByText('Origen de la idea').click();
+  await page.getByRole('button', { name: 'Detalles avanzados' }).click();
+  await page.getByRole('button', { name: 'Origen de la idea' }).click();
   await step('la pieza dice por qué se propuso', true, () => page.getByRole('dialog').getByText('Es lo que más preguntan.').isVisible());
-  await page.keyboard.press('Escape');
   await closePiece(page);
 
   // La estrategia: un pilar por otro. La persona ve el cambio y confirma.

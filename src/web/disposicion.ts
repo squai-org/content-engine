@@ -1,8 +1,8 @@
-/** Cómo se reparten la ventana el menú, el centro y las tareas, según lo que quepa y lo que la persona eligió. */
+/** Cómo se reparten la ventana el menú, el centro y Producción, según lo que quepa y lo que la persona eligió. */
 import { useEffect, useState } from 'react';
 import { menuFolded, saveMenuFolded, saveTasksClosed, saveTasksWidth, tasksClosed, tasksWidth } from './preferences.ts';
 
-/** `telefono`: una sola columna con pestañas abajo. `mediana`: el menú en íconos y las tareas encima. `amplia`: los tres paneles. */
+/** `telefono`: una sola columna con pestañas abajo. `mediana`: el menú en íconos y Producción encima. `amplia`: los tres paneles. */
 export type Tamano = 'telefono' | 'mediana' | 'amplia';
 const PHONE = '(max-width: 600px)';
 const MEDIUM = '(max-width: 1023px)';
@@ -26,7 +26,7 @@ export function useTamano(): Tamano {
 export const MENU = 264;
 export const RAIL = 64;
 const GAP = 12;
-/** El ancho de las tareas: lo normal, lo menos, lo más, y lo que siempre le queda al centro. */
+/** El ancho de Producción: lo normal, lo menos, lo más, y lo que siempre le queda al centro. */
 const NORMAL = 400;
 export const NARROWEST = 320;
 const WIDEST = 640;
@@ -36,9 +36,14 @@ const CENTER = 400;
 export const widest = (total: number, menu: number) => Math.max(NARROWEST, Math.min(WIDEST, total - menu - 4 * GAP - CENTER));
 export const fitted = (wanted: number, total: number, menu: number) => Math.round(Math.max(NARROWEST, Math.min(widest(total, menu), wanted)));
 
-/** El menú y el panel Tareas de una ventana amplia. Lo que la persona elige se recuerda en este navegador. */
-export function useDisposicion(size: Tamano) {
+/**
+ * El menú y el panel Producción de una ventana amplia. Lo que la persona elige se recuerda en este navegador. Mientras hay
+ * una pieza abierta (`crowded`) el menú se pliega solo, para dejarle sitio, y desplegarlo vale hasta que se cierre.
+ */
+export function useDisposicion(size: Tamano, crowded: boolean) {
   const [folded, setFolded] = useState(menuFolded);
+  const [kept, setKept] = useState(false);
+  useEffect(() => setKept(false), [crowded]);
   const [closed, setClosed] = useState(tasksClosed);
   const [wanted, setWanted] = useState(() => tasksWidth() ?? NORMAL);
   const [total, setTotal] = useState(() => window.innerWidth);
@@ -47,11 +52,12 @@ export function useDisposicion(size: Tamano) {
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
-  const rail = size === 'mediana' || (size === 'amplia' && folded);
+  const rail = size === 'mediana' || (size === 'amplia' && (crowded ? !kept : folded));
   const menu = rail ? RAIL : MENU;
   return {
     rail,
     fold: (value: boolean) => {
+      if (crowded) return setKept(!value);
       setFolded(value);
       saveMenuFolded(value);
     },

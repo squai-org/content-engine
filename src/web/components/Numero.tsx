@@ -1,6 +1,6 @@
 import './Numero.css';
 
-/** Cuántas tareas esperan a la persona. Con ninguna no se ve. */
+/** Cuántas cosas esperan a la persona. Con ninguna no se ve. */
 export function Numero({ count }: { count: number }) {
   if (!count) return null;
   return (

@@ -1,21 +1,19 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { type AppStatus, api, appBase, type FileLink, type ItemView, type Profile, SQUAI, type Taxonomy, Unauthorized } from './api.ts';
+import { type AppStatus, api, appBase, type FileLink, type ItemView, principalOf, type Profile, SQUAI, type Taxonomy, Unauthorized } from './api.ts';
 import { Ajustes } from './components/Ajustes.tsx';
+import { Ayuda } from './components/Ayuda.tsx';
 import { Cabecera, type CabeceraProps } from './components/Cabecera.tsx';
 import { Disposicion, Fondo } from './components/Disposicion.tsx';
 import { Cajon, Menu, type MenuProps, Pestanas } from './components/Menu.tsx';
-import { Tareas, waitingIn } from './components/Tareas.tsx';
+import { type Cita, Tareas, waitingIn } from './components/Tareas.tsx';
 import { useDisposicion, useTamano } from './disposicion.ts';
-import { parsePlace, type Place, placeHref, settled, type View } from './place.ts';
+import { NEW_PIECE, parsePlace, type Place, placeHref, settled, type View } from './place.ts';
 import { savedProfile, saveProfile } from './preferences.ts';
 import { useBoard } from './trabajo.ts';
 import { Icon } from './ui.tsx';
 import { type Aim, type Shell, VIEWS } from './views.tsx';
-import { ItemModal } from './views/ItemModal.tsx';
 import { GENERAL, type LibraryTab } from './views/Library.tsx';
 import type { LogsScope } from './views/Logs.tsx';
-
-export type Draft = { scheduled_at: string | null; profile?: string };
 
 function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
@@ -55,7 +53,7 @@ function Login({ onDone }: { onDone: () => void }) {
 
 /** Lo que cada paso del historial recuerda: de qué vista se vino, cuántos pasos después y qué abrió. */
 type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' };
-/** Lo que se ve en el panel cuando no se mira una tarea. */
+/** Lo que se ve en Producción cuando no se mira un trabajo por dentro. */
 const LIST = 'lista';
 
 export function App() {
@@ -73,23 +71,21 @@ export function App() {
       : undefined,
   );
   const [items, setItems] = useState<ItemView[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [run, setRun] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogsScope | undefined>(undefined);
   const [file, setFile] = useState<string | undefined>(undefined);
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [profilesError, setProfilesError] = useState('');
   const [storedProfile, setStoredProfile] = useState(savedProfile);
-  /** Cuántas tareas esperan a la persona en cada perfil. */
+  /** Cuántas cosas esperan a la persona en cada perfil. */
   const [waiting, setWaiting] = useState<Record<string, number>>({});
   const [aim, setAim] = useState<Aim | null>(null);
+  const [cited, setCited] = useState<Cita | null>(null);
   const [pulse, setPulse] = useState('');
   const [changes, setChanges] = useState(0);
   const [drawer, setDrawer] = useState(false);
   const [settings, setSettings] = useState(false);
   const size = useTamano();
-  const layout = useDisposicion(size);
+  const layout = useDisposicion(size, place.piece !== undefined);
   // En Estudio y en el chat manda el perfil de la URL: un enlace o volver atrás también cambian el activo.
   const linked = place.view === 'principal' || place.view === 'chat' ? place.profile : undefined;
   const wanted = linked && profiles?.some(({ id }) => id === linked) ? linked : storedProfile;
@@ -155,12 +151,6 @@ export function App() {
     return () => clearInterval(timer);
   }, [locked, status, refresh]);
 
-  const close = useCallback(() => {
-    setSelected(null);
-    setRun(null);
-    setDraft(null);
-  }, []);
-
   const signedIn = status !== null;
   const { value: board, error: boardError, reload: reloadBoard } = useBoard(signedIn ? profile : null, pulse);
   const loadProfiles = useCallback(async () => {
@@ -190,9 +180,12 @@ export function App() {
   const go = (to: Place) => {
     const next = settled(to);
     const href = placeHref(next, appBase);
-    // Se recuerda de qué vista se viene, para que el chat ofrezca volver a ella. Abrir algo en la misma no lo cambia.
-    const opened = next.view !== place.view ? undefined : next.piece && next.piece !== place.piece ? 'piece' : next.work && next.work !== place.work ? 'work' : undefined;
-    const from: Step = opened ? { from: step().from, depth: (step().depth ?? 0) + 1, opened } : { from: place.view };
+    // Se recuerda de qué vista se viene, para que el chat ofrezca volver a ella. Abrir algo en la misma no lo cambia, y una
+    // pieza abierta desde otra vista tampoco: al cerrarla se vuelve a esa vista, y lo que se abra desde ella viene de allí.
+    const now = step();
+    const opened = next.piece && next.piece !== place.piece ? 'piece' : next.view === place.view && next.work && next.work !== place.work ? 'work' : undefined;
+    const kept = (next.view === place.view && opened) || (now.opened === 'piece' && now.from !== place.view);
+    const from: Step = kept ? { from: now.from, depth: (now.depth ?? 0) + 1, opened } : { from: place.view, opened };
     if (href !== window.location.pathname + window.location.search) window.history.pushState(from, '', href);
     setLogs(undefined);
     setFile(undefined);
@@ -222,22 +215,12 @@ export function App() {
     if (place.view === 'biblioteca') go({ view: 'biblioteca', profile: id });
     if (place.view === 'principal' || place.view === 'chat') go({ view: 'principal', profile: id });
   };
-  const open = (id: string) => {
-    setDraft(null);
-    setSelected(id);
-  };
-  const openRun = (id: string, runId: string) => {
-    open(id);
-    setRun(runId);
-  };
   const showLogs = (scope: LogsScope) => {
-    close();
     go({ view: 'servidor' });
     setLogs(scope);
   };
 
   const showFile = ({ kind, name, profile = SQUAI.id }: FileLink) => {
-    close();
     go({ view: 'biblioteca', profile: kind === 'redes' ? GENERAL : profile });
     setFile(name);
     setLibraryTab(kind);
@@ -252,7 +235,7 @@ export function App() {
   const remember = (closed: boolean) => size === 'amplia' && chatting && layout.close(closed);
   const showTasks = (work = LIST) => {
     remember(false);
-    // De una tarea a otra se sigue en el mismo paso.
+    // De un trabajo a otro se sigue en el mismo paso.
     if (place.work && work !== place.work) adjust({ work });
     else if (work !== LIST || size !== 'amplia' || !chatting) go({ ...place, work });
   };
@@ -260,14 +243,26 @@ export function App() {
     remember(true);
     if (place.work !== undefined) shut('work');
   };
-  /** Una pieza se abre donde está el chat. Desde otra vista se va a Estudio, y es lo que se ve al cerrarla. */
+  /** Una pieza se abre donde está el chat, con el perfil que la tiene. Desde otra vista se va a Estudio, y al cerrarla se vuelve. */
   const openPiece = (next: Aim) => {
     setAim(next);
-    const here: Place = chatting ? place : { view: 'principal', profile };
-    // Donde Tareas va encima, taparía la pieza.
+    const owner = next.profile ?? items.find(({ id }) => id === next.item)?.profile_id ?? profile;
+    const same = chatting && owner === profile;
+    const here: Place = same ? place : { view: 'principal', profile: owner };
+    // Donde Producción va encima, taparía la pieza.
     const to: Place = { ...here, piece: next.item, work: size === 'amplia' ? here.work : undefined };
-    if (place.piece && chatting) adjust(to);
+    if (place.piece && same) adjust(to);
     else go(to);
+  };
+  const pieceCreated = ({ id, profile_id }: ItemView) => {
+    refresh();
+    setAim(null);
+    adjust(profile_id === profile ? { piece: id } : { view: 'principal', profile: profile_id, thread: undefined, message: undefined, work: undefined, piece: id });
+  };
+  const changed = () => {
+    reloadBoard();
+    refresh();
+    setChanges((count) => count + 1);
   };
   const header = (own: Pick<CabeceraProps, 'title' | 'before'>) => (
     <Cabecera
@@ -308,15 +303,16 @@ export function App() {
     aim,
     openPiece,
     closePiece: () => shut('piece'),
+    pieceCreated,
+    pieceChanged: changed,
+    askChange: (item, about) => {
+      if (about) setCited(about);
+      showTasks(`pieza-${item}`);
+    },
+    showFile,
     refresh,
     boot,
-    openItem: open,
-    openRun,
     adjust,
-    createItem: (scheduled_at, owner) => {
-      setSelected(null);
-      setDraft({ scheduled_at, profile: owner });
-    },
     showLogs,
     connection,
     logs,
@@ -348,16 +344,16 @@ export function App() {
               items={items}
               selected={!place.work || place.work === LIST ? null : place.work}
               piece={place.piece}
+              over={size !== 'amplia'}
               pulse={`${pulse}/${changes}`}
               onSelect={(work) => showTasks(work ?? LIST)}
-              onPiece={(item, copy) => openPiece({ item, copy })}
+              onPiece={(item, copy, slide, moment) => openPiece({ item, copy, slide, moment })}
               onThread={(thread) => go({ view: 'chat', profile, thread })}
-              onEdit={open}
-              onChanged={() => {
-                reloadBoard();
-                refresh();
-                setChanges((count) => count + 1);
-              }}
+              onNew={() => openPiece({ item: NEW_PIECE })}
+              cited={cited}
+              onCited={() => setCited(null)}
+              thread={(place.view === 'chat' && place.thread) || principalOf(profile)}
+              onChanged={changed}
               onClose={closeTasks}
             />
           )
@@ -372,29 +368,7 @@ export function App() {
       {settings && (
         <Ajustes size={size} status={status} profiles={profiles} review={items.filter((item) => item.status === 'revision').length} onView={choose} onClose={() => setSettings(false)} />
       )}
-      {(selected !== null || draft !== null) && (
-        <ItemModal
-          key={selected ?? 'nuevo'}
-          itemId={selected}
-          runId={run}
-          draft={draft}
-          profile={draft?.profile ?? profile}
-          timezone={status.timezone}
-          onClose={close}
-          onChanged={refresh}
-          onShowLogs={showLogs}
-          onOpenThread={(owner, thread, message) => {
-            close();
-            go({ view: 'chat', profile: owner, thread, message });
-          }}
-          onShowFile={showFile}
-          onCreated={(id) => {
-            setDraft(null);
-            setSelected(id);
-            refresh();
-          }}
-        />
-      )}
+      <Ayuda />
     </>
   );
 }

@@ -228,48 +228,10 @@
   border-radius: var(--radio-capsula);
 }
 
-.sq-chat-fallo {
-  display: flex;
-  align-items: center;
-  gap: var(--espacio-12);
-  padding: var(--espacio-16);
-  border-radius: var(--radio-16);
-  background: var(--error-tinte);
-  color: var(--error);
-}
-
-.sq-chat-fallo > svg {
-  flex: none;
-}
-
-.sq-chat-fallo > p {
-  flex: 1;
-  min-width: 0;
-  color: var(--texto-2);
-}
-
-/* El relleno propio del botón de texto queda dentro del margen del mensaje. */
-.sq-chat-fallo > .sq-boton-texto.sq-boton {
-  margin: calc(-1 * var(--espacio-8));
-  color: var(--error);
-}
-
 .sq-chat-antes {
   display: flex;
   justify-content: center;
   padding-bottom: var(--espacio-16);
-}
-
-.sq-chat-vacio {
-  max-width: 464px;
-  margin: var(--espacio-48) auto 0;
-  text-align: center;
-  color: var(--texto-2);
-}
-
-.sq-chat-vacio > h2 {
-  margin-bottom: var(--espacio-8);
-  color: var(--texto-1);
 }
 
 .sq-chat-oculto {
@@ -306,4 +268,15 @@
 .content:has(> .sq-chat) {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+/* La misma caja al pie del panel: sin otro vidrio sobre el del panel. */
+.sq-chat-en-panel {
+  display: block;
+}
+
+.sq-chat-en-panel > .sq-chat-caja {
+  background: var(--relleno-2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }

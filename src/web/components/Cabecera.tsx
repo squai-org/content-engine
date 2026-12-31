@@ -19,7 +19,7 @@ export type CabeceraProps = {
   onProfile: (id: string) => void;
   /** Abre el menú, donde no está a la vista. */
   onMenu?: () => void;
-  /** Abre Tareas, si está cerrado, y cuántas esperan a la persona. */
+  /** Abre Producción, si está cerrado, y cuántas cosas esperan a la persona. */
   tasks?: { waiting: number; onOpen: () => void };
 };
 
@@ -29,7 +29,7 @@ export function Cabecera({ title, before, profile, profiles, profilesError, onLo
     <header className="sq-cabecera">
       {onMenu && <BotonIcono icon="lateral" label="Mostrar el menú" mirrored onClick={onMenu} />}
       {before}
-      {title === undefined ? <span className="sq-cabecera-hueco" /> : <h1 className="titulo-3" title={title}>{title}</h1>}
+      {title === undefined ? <span className="sq-cabecera-hueco" /> : <h1 className="titulo-3">{title}</h1>}
       <Selector
         label="Perfil"
         value={profile}
@@ -40,7 +40,7 @@ export function Cabecera({ title, before, profile, profiles, profilesError, onLo
       />
       {tasks && (
         <Boton onClick={tasks.onOpen}>
-          Tareas
+          Producción
           <Numero count={tasks.waiting} />
         </Boton>
       )}
