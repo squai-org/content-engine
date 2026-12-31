@@ -63,7 +63,7 @@ test('un ajuste de un agente se dice con palabras y avisa que rige en lo que est
   const { propose } = await brandScene();
   const { summary } = await propose([{ archivo: 'agents/revisor.md', anterior: 'maxTurns: 20', instruccion: 'maxTurns: 40' }]);
   assert.deepEqual(summary.change!.rows.map(({ line }) => line), ['Máximo de turnos: de 20 a 40']);
-  assert.deepEqual(summary.change!.notes, ['Afecta a todos los perfiles.', 'Los ajustes del agente rigen también en las piezas en curso.']);
+  assert.deepEqual(summary.change!.notes, ['Afecta a todos los perfiles. Los ajustes del agente rigen también en las piezas en curso.']);
 });
 
 test('lo que se restaura o se retira dice qué pasa, y deshacerlo queda dicho', async () => {
