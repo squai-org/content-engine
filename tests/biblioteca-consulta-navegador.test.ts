@@ -95,6 +95,10 @@ test('Biblioteca se consulta por secciones, con la lista y el detalle al lado, e
     assert.ok(await row('Identidad visual').isVisible(), 'la lista sigue al lado');
     await readOnly();
     await close();
+    const listed = consulting.locator('[data-entry]');
+    assert.equal(await listed.count(), 10);
+    await consulting.getByRole('button', { name: 'Ver más', exact: true }).click();
+    assert.ok((await listed.count()) > 10, '«Ver más» trae los demás');
     await row('post-foto-squai').click();
     await consulting.locator('iframe').first().waitFor();
     await readOnly();

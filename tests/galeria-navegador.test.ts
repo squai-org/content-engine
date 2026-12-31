@@ -75,19 +75,24 @@ test('las piezas creadas se ven en grande, por orden de salida, se filtran y al 
   await step('el botón dice cuántos filtros hay', true, () => page.getByRole('button', { name: 'Filtrar: 1 activo' }).isVisible());
   await filters.getByRole('button', { name: 'Borrar filtros' }).click();
   await page.keyboard.press('Escape');
-  await step('las que no caben se dibujan al bajar', true, async () => (await page.locator('.sq-teja').count()) < 44);
-
-  // Se baja hasta el final, por tandas.
+  // De a diez, con un enlace al final.
+  const tiles = page.locator('.sq-teja');
+  const more = page.getByRole('button', { name: 'Ver más', exact: true });
+  await step('de entrada se ven diez', 10, () => tiles.count());
+  await capture(page, 'biblioteca-ver-mas');
+  await more.press('Enter');
+  await step('«Ver más» suma diez y el foco sigue en la primera nueva', [20, true], async () => [await tiles.count(), await tiles.nth(10).evaluate((node) => node === document.activeElement)]);
+  await more.click();
+  await more.click();
+  await more.click();
+  await step('al final están todas y el enlace se va', [44, 0], async () => [await tiles.count(), await more.count()]);
   const last = page.getByRole('button', { name: /^Anterior 28,/ });
-  await step('al bajar llegan todas', true, async () => {
-    await inside(page).evaluate((node) => node.scrollTo(0, node.scrollHeight));
-    return last.isVisible();
-  });
   await last.scrollIntoViewIfNeeded();
   const top = await inside(page).evaluate((node) => node.scrollTop);
   await last.click();
   await step('la pieza se abre en el centro', true, () => page.getByRole('dialog', { name: 'Anterior 28' }).isVisible());
   await closePiece(page);
+  await step('siguen todas las que se habían pedido', 44, () => tiles.count());
   await step('al cerrarla se vuelve al mismo punto, con el foco en ella', [true, true], async () => [
     Math.abs((await inside(page).evaluate((node) => node.scrollTop)) - top) < 4,
     await last.evaluate((node) => node === document.activeElement),
