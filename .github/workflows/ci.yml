@@ -29,19 +29,31 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
-      # Las pruebas de navegador, render y mezcla se saltan sin el headless shell de Playwright ni FFmpeg.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - uses: actions/cache@v4
         with:
           path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/playwright-core/browsers.json') }}
-      - run: npx playwright-core install --with-deps --only-shell chromium
-      # La misma versión que instala el servidor, contra una API falsa: sin credenciales ni gasto.
-      - run: npm install -g "@anthropic-ai/claude-code@$(cat deploy/claude-code.version)"
-      - run: npm run typecheck
-        if: matrix.shard == 1
-      - run: npm run build
-        if: matrix.shard == 1
+      - name: Preparar dependencias y compilar la web de pruebas
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Las pruebas de navegador, render y mezcla se saltan sin el headless shell de Playwright ni FFmpeg.
+          # Playwright también usa apt. Ambas instalaciones deben ir en serie.
+          (
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+            npx playwright-core install --with-deps --only-shell chromium
+          ) &
+          browser=$!
+          # La misma versión que instala el servidor, contra una API falsa: sin credenciales ni gasto.
+          npm install -g "@anthropic-ai/claude-code@$(cat deploy/claude-code.version)" &
+          claude=$!
+          web="$RUNNER_TEMP/web"
+          npm run build -- --outDir "$web"
+          echo "CE_TEST_WEB_DIR=$web" >> "$GITHUB_ENV"
+          if [[ ${{ matrix.shard }} == 1 ]]; then npm run typecheck; fi
+          wait "$claude"
+          wait "$browser"
       - name: Verificar el build bajo /v2
         if: matrix.shard == 2 && (github.ref == 'refs/heads/v2' || github.base_ref == 'v2')
         env:
