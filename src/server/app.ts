@@ -75,6 +75,7 @@ import { register as registerReports } from './routes/reports.ts';
 import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
 import { previewDesign, register as registerTemplates } from './routes/templates.ts';
 import { isDesign } from './plantillas.ts';
+import { ATTENDANTS } from './attendants.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST, READ_ONLY } from './workspace.ts';
 
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
@@ -435,12 +436,12 @@ export function createApp(ctx: Context): Hono {
     return c.json({ ...delivery, video: video && prefix + video });
   });
 
-  /** El MP4 guardado de una versión compuesta en carpeta, para compararla con otras. */
+  /** El MP4 guardado de una versión, para compararla con otras. */
   app.get('/api/items/:id/composicion/video', (c) => {
     const item = store.getItem(c.req.param('id'));
     if (!item) return c.json({ error: 'No existe.' }, 404);
     const iteration = Number(c.req.query('version'));
-    const path = Number.isInteger(iteration) ? compositions.deliveredVideo(item.id, iteration) : null;
+    const path = Number.isInteger(iteration) ? lifecycle.versionVideo(ctx, item.id, iteration) : null;
     const sent = path ? sendFile(c, dirname(path), basename(path)) : null;
     if (!sent) return c.json({ error: 'No existe.' }, 404);
     sent.headers.set('Content-Type', 'video/mp4');
@@ -751,7 +752,11 @@ export function createApp(ctx: Context): Hono {
     if (scope.kind === 'manifiesto' && c.req.param('name') === MANIFEST) {
       throw new InputError('El manifiesto de contexto no se borra: edítalo.');
     }
-    scope.files.remove(scope.kind, c.req.param('name'));
+    if (scope.kind === 'manifiesto' && c.req.param('name') === ATTENDANTS) throw new InputError('El documento que dice quién atiende cada encargo no se borra: edítalo.');
+    const name = c.req.param('name');
+    // Un componente retirado se recupera desde el chat: queda en su historial.
+    if (scope.kind !== 'componentes') scope.files.remove(scope.kind, name);
+    else if (scope.files.read(scope.kind, name) !== null) scope.files.retire(scope.kind, name, 'archivos');
     return c.json({ ok: true });
   });
 
