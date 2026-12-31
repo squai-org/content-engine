@@ -218,19 +218,18 @@ export function writePages(dir: string, pages: string[], except: number[] = []):
   });
 }
 
-const OWN_DESIGN = 'El diseño es tuyo: nace de lo que dice esta pieza y de la marca del perfil.';
-const START = 'Las plantillas muestran cómo se ha resuelto antes; puedes partir de una, tomar una parte o no usar ninguna. Lo que cambies se queda en esta pieza.';
+const KEPT = 'Lo que cambies de una plantilla se queda en esta pieza.';
 
-/** Qué se le pide al componer. El diseño es suyo: aquí van solo la entrega, las medidas y los límites del render. */
+/** Qué se le pide al componer: la entrega, las medidas y los límites del render. Cómo se compone lo dice su skill. */
 export function slidesBrief(dir: string, { usual: { width, height }, fixed, instagram }: Measure, material: string[]): string {
   const other = fixed ? '' : ` Esa es la medida de siempre: si la pieza pide otra, dila en \`${slideFile(1)}\` con \`<meta name="size" content="ANCHOxALTO">\` y vale para todas.${instagram ? ` Instagram acepta ${INSTAGRAM.text}.` : ''}`;
   return [
     [
       `Compón las láminas en la carpeta \`${dir}\`, una por archivo: \`${slideFile(1)}\`, \`${slideFile(2)}\` y así, en orden. Cada una es una página HTML de ${width}×${height} px.${other}`,
-      `Es la única carpeta donde puedes escribir. Si ya tiene trabajo tuyo, parte de él; si quieres probar direcciones distintas antes de decidir, hazlo en \`${DRAFTS}/\`, que no se entrega.`,
+      `Es la única carpeta donde puedes escribir. Si ya tiene trabajo tuyo, parte de él. Lo que dejes en \`${DRAFTS}/\` no se entrega.`,
     ].join(' '),
-    material.some((line) => line.startsWith(`\`${TEMPLATES}/`)) ? `${OWN_DESIGN} ${START}` : OWN_DESIGN,
-    `Mira cada lámina con la herramienta \`ver\` de \`${SLIDES_SERVER}\`: te la muestra como va a salir. Corrige lo que no funcione y entrega cuando estés conforme.`,
+    ...(material.some((line) => line.startsWith(`\`${TEMPLATES}/`)) ? [KEPT] : []),
+    `La herramienta \`ver\` de \`${SLIDES_SERVER}\` muestra cada lámina como va a salir.`,
     'Al dibujarlas no hay red: usa rutas relativas a archivos de la carpeta.',
     `Material en la carpeta:\n${material.map((line) => `- ${line}`).join('\n')}`,
   ].join('\n\n');

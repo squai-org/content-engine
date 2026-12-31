@@ -205,6 +205,8 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const look = lookOf(pickedLook) ?? lookInUse;
   const comparedLook = looks.find(({ iteration }) => iteration === againstLook && iteration !== look?.iteration);
   const film = item.assets.some(isVideo);
+  /** Un video solo ya ocupa todo el alto: ampliarlo no lo haría más grande. */
+  const widenable = film ? comparedLook !== undefined : item.assets.length > 0 || looks.length > 0;
   const nameOfLook = (iteration: number) => `Versión ${iteration}${iteration === lookInUse?.iteration ? ' · en uso' : ''}`;
   const filmOf = (entry: Look): Toma => ({ label: nameOfLook(entry.iteration), src: entry === lookInUse ? `${appBase}media/${item.assets.find(isVideo)}` : `${appBase}api/items/${id}/composicion/video?version=${entry.iteration}` });
   /** Se miran láminas o un video que no son las que saldrían: no se pide un cambio ni se programa sobre ellas. */
@@ -336,7 +338,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   ];
   const tools = (
     <>
-      {(slides.length > 0 || looks.length > 0) && !offered && (
+      {widenable && !offered && (
         <span className="sq-central-solo-al-lado">
           <BotonIcono icon="ampliar" label={wide ? 'Ver los datos' : 'Ampliar la pieza'} aria-pressed={wide} onClick={() => setWide(!wide)} />
         </span>
@@ -523,7 +525,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
         what="la pieza"
         tools={tools}
         main={main}
-        wide={wide}
+        wide={wide && widenable}
         onClose={onClose}
         actions={
           <>

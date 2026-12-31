@@ -60,7 +60,8 @@ test('encendida, ve el resultado, el encargo y la marca, sin herramientas ni la 
   assert.deepEqual(Object.keys((critic.schema as { properties: object }).properties), ['observaciones'], 'ni nota ni veredicto');
   assert.equal(composing.length, 2);
   assert.match(composing[1].prompt, /Lámina 2: el título se pierde/);
-  assert.match(composing[1].prompt, /Decide tú/);
+  assert.doesNotMatch(composing[1].prompt, /Decide tú/);
+  assert.match(composing[1].prompt, /anotó/);
   assert.doesNotMatch(composing[1].prompt, /falló/);
   assert.equal(item.iteration, 1);
 });
