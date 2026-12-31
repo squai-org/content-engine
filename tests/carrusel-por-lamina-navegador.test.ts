@@ -116,6 +116,20 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
   await step('el visor abre en la portada, a su medida y con el copy', ['Lámina 1 de 4', true, [1080, 1350], COPY], async () => [
     await where(), await painted(1, CREAM), (await look(image(1))).size, await text(),
   ]);
+  /** Lo que mide la lámina y el alto que tiene para ella. */
+  const room = async () => {
+    const [seen, last, frame] = await Promise.all([image(1).boundingBox(), panel.getByText('Lámina 1 de 4').boundingBox(), panel.boundingBox()]);
+    return { width: seen!.width, height: seen!.height, below: frame!.y + frame!.height - last!.y - last!.height, frame: frame!.height };
+  };
+  await step('la lámina ocupa el alto que haya y sus miniaturas quedan a la vista', [true, true, true], async () => {
+    const { width, height, below, frame } = await room();
+    return [height > frame * 0.6, Math.abs(width / height - 0.8) < 0.01, below >= 0 && below < 64];
+  });
+  const { width: narrow } = await room();
+  await panel.getByRole('button', { name: 'Ampliar la pieza' }).click();
+  await step('ampliada se ve más grande, con las miniaturas a la vista', [true, true], async () => [(await room()).width > narrow * 1.2, (await room()).below >= 0]);
+  await panel.getByRole('button', { name: 'Ver los datos' }).click();
+  await step('y vuelve a su tamaño, con sus datos al lado', [true, COPY], async () => [Math.abs((await room()).width - narrow) < 1, await text()]);
   await thumb(1).focus();
   await page.keyboard.press('ArrowRight');
   await step('con el teclado se pasa a la siguiente, y el foco va con ella', ['Lámina 2 de 4', true, true, 'true'], async () => [

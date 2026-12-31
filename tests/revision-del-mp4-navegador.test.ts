@@ -36,7 +36,7 @@ let made: string[] | undefined;
 /** Dos MP4 distintos, los mismos para todos los recorridos. */
 const filmed = () => made ??= ['navy', 'darkgreen'].map((color, index) => {
   const file = join(folder, `${index + 1}.mp4`);
-  execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=270x480:r=10:d=5`, '-f', 'lavfi', '-i', 'sine=duration=5', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '5', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file]);
+  execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=540x960:r=10:d=5`, '-f', 'lavfi', '-i', 'sine=duration=5', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '5', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file]);
   return file;
 });
 
@@ -104,6 +104,12 @@ for (const [kind, { seed, phone }] of Object.entries(KINDS)) {
     const panel = page.getByRole('dialog', { name: TITLE });
     const film = panel.locator('video');
     await step('el MP4 carga en el panel', true, () => loaded(film));
+    if (!phone) {
+      await step('ocupa el alto que haya, y «Pedir un cambio» queda justo debajo', [true, true], async () => {
+        const [seen, mark, frame] = await Promise.all([film.boundingBox(), panel.getByRole('button', { name: /^Pedir un cambio en/ }).boundingBox(), panel.boundingBox()]);
+        return [seen!.height > frame!.height * 0.6, mark!.y - seen!.y - seen!.height < 24];
+      });
+    }
     await film.evaluate((node) => { (node as HTMLVideoElement).currentTime = 3.5; });
     const mark = panel.getByRole('button', { name: 'Pedir un cambio en 0:03.5' });
     await mark.waitFor();
