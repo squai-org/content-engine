@@ -43,10 +43,20 @@ export const saveResource: ActionKind<Payload> = {
       },
     };
   },
+  adds: true,
+  attachments: ({ attachment }) => [attachment],
+  standing(ctx, profile, _payload, { outcome, resource_id }) {
+    const { resources } = ctx.workspace.profile(profile);
+    if (resource_id) return resources.list().some(({ id }) => id === resource_id) ? 'vigente' : 'retirada';
+    // Una confirmada antes de anotar su recurso solo dice cómo se llamaba.
+    const saved = ({ name }: { name: string }) => !!outcome?.startsWith(`«${name}»`);
+    if (resources.list().some(saved)) return 'vigente';
+    return resources.retired().some(saved) ? 'retirada' : 'corregida';
+  },
   async run(ctx, { profile, attachment, kind, description }) {
     const uploads = await validateResources(attachmentForm(ctx, profile, attachment, { kind, description }), ctx.config.chromiumPath);
     const [saved] = ctx.workspace.profile(profile).resources.save(uploads.map((upload) => ({ ...upload, origin: { type: 'subida' } })));
     queueReading(ctx);
-    return `«${saved.name}» ya está en la Biblioteca de ${ctx.store.getProfile(profile)?.name ?? profile}, como ${KIND_NAME[kind]}.`;
+    return { outcome: `«${saved.name}» ya está en la Biblioteca de ${ctx.store.getProfile(profile)?.name ?? profile}, como ${KIND_NAME[kind]}.`, resource_id: saved.id };
   },
 };

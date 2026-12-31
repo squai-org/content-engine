@@ -634,6 +634,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'publications', 'published_at', 'TEXT');
   // Cómo se respondió cada mensaje del chat: vacía en los de antes.
   addColumn(db, 'conversation_messages', 'activity', 'TEXT');
+  addColumn(db, 'agent_runs', 'recovered', 'INTEGER NOT NULL DEFAULT 0');
   addColumn(db, 'channels', 'scopes', 'TEXT');
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
   // De dónde salió una plantilla visual importada de una HTML: el original y el informe de la importación.
@@ -712,6 +713,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'assignments', 'target', 'TEXT');
   addColumn(db, 'assignments', 'plan', 'TEXT');
   addColumn(db, 'assignments', 'specialist', 'TEXT');
+  addColumn(db, 'action_proposals', 'resource_id', 'TEXT');
   for (const column of [...USAGE_SUMS, 'session_id']) {
     const type = column === 'session_id' ? "TEXT NOT NULL DEFAULT ''" : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
     addColumn(db, 'jobs', column, type);

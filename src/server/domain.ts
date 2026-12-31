@@ -623,6 +623,8 @@ export type AgentRun = {
   version: string;
   session: (typeof SESSION_STARTS)[number];
   reason: string;
+  /** Cuántos caracteres de lo guardado volvieron al rehacer la sesión. */
+  recovered: number;
   ok: boolean;
   retries: number;
   cost_usd: number;
@@ -2311,7 +2313,13 @@ export type ProviderSession = { id: string; context: string; spent_usd: number }
  * La sesión de un hilo y cómo quedó tras su última respuesta. `pieces`: la huella de cada pieza que ya conoce. `tokens`:
  * cuánto ocupa. `warm_until`: hasta cuándo la conserva en caché el proveedor.
  */
-export type ThreadSession = ProviderSession & { pieces: Record<string, string>; tokens: number; warm_until: string };
+export type ThreadSession = ProviderSession & {
+  pieces: Record<string, string>;
+  tokens: number;
+  warm_until: string;
+  /** Las piezas, los recursos y los adjuntos del hilo que la sesión pudo leer. Sin él si es de antes de guardarlo. */
+  sources?: string[];
+};
 export type Conversation = {
   id: string;
   profile_id: string;
@@ -2330,9 +2338,22 @@ export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_a
   proposal: boolean;
 };
 /** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
+/** Una pieza en el registro del hilo. `version`, la que se citó al decidir; `current`, la vigente. */
+export type ThreadPiece = { id: string; title: string; version: number; current: number };
+type ThreadEntry = { id: string; /** El mensaje de la persona donde se dijo. */ message: number; kind: string; title: string; piece: ThreadPiece | null };
+/** Lo decidido en un hilo que ya no cabe entero en una sesión. Se calcula de los mensajes, los encargos y las propuestas; no se guarda. */
+export type ThreadRecord = {
+  /** `confirmed`: si la persona confirmó algo desde ese mensaje. Si no, el objetivo es una suposición. */
+  goal: { message: number; text: string; confirmed: boolean } | null;
+  decisions: (ThreadEntry & { outcome: string | null })[];
+  pending: ThreadEntry[];
+  cited: { message: number; title: string; ref: Reference }[];
+};
 export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
   /** Cuántos mensajes hay antes de los que trae. */
   earlier: number;
+  /** null mientras el hilo cabe entero en una sesión. */
+  record: ThreadRecord | null;
   messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs' | 'attachments'> & {
     refs: (Reference & { title: string | null })[];
     attachments: AttachmentView[];
@@ -2419,6 +2440,8 @@ export type ActionProposal = {
   error: string | null;
   outcome: string | null;
   item_id: string | null;
+  /** El recurso visual que guardó al confirmarse; null si no guardó ninguno, o si es de antes de anotarlo. */
+  resource_id: string | null;
   confirmed_by: string | null;
   confirmed_at: string | null;
   created_at: string;
