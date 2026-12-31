@@ -69,6 +69,7 @@ import {
   storyMaterial,
   takesVoice,
   type SoundCredit,
+  RENEWED_EVENT,
 } from './domain.ts';
 import * as channels from './channels.ts';
 import { type Files, isUpload, mediaFolder, readBackdrop, type StagedRecording } from './media.ts';
@@ -189,8 +190,21 @@ export function requireVideoSkills(ctx: Context, item: Item): Item {
  */
 export function withSlidesSkill(ctx: Context, item: Item): Item {
   if (!item.insumos || perfilDePieza(ctx, item).read('skills', SLIDES_SKILL) || !ctx.workspace.profile(item.profile_id).read('skills', SLIDES_SKILL)) return item;
-  const updated = ctx.store.updateItem(item.id, { insumos: renewInstructions(ctx, { ...item, insumos: item.insumos }) });
-  ctx.store.addEvent(item.id, 'aviso', 'Se aprobó antes de componer las láminas en carpeta: usa las instrucciones de ahora, con la marca con que se aprobó.');
+  const updated = renew(ctx, { ...item, insumos: item.insumos });
+  ctx.store.addEvent(item.id, RENEWED_EVENT, 'Se aprobó antes de componer las láminas en carpeta: usa las instrucciones de ahora, con la marca con que se aprobó.');
+  return updated;
+}
+
+/**
+ * Cambia las instrucciones fijadas de la pieza (agentes, skills con sus auxiliares y manifiesto) por las de ahora, porque
+ * la persona lo pide. La marca, las plantillas y lo ya producido quedan como estaban.
+ */
+export function renewSkills(ctx: Context, id: string): Item {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (!item.insumos || !allowed(item, busy(ctx, id)).renew) throw new LifecycleError('Esta pieza no tiene instrucciones que renovar ahora.', 409);
+  const updated = renew(ctx, { ...item, insumos: item.insumos });
+  ctx.store.addEvent(id, RENEWED_EVENT, 'Se renovaron las instrucciones: la pieza usa las de ahora, con la marca con que se aprobó.');
   return updated;
 }
 
@@ -198,11 +212,11 @@ function queueRun(
   ctx: Context,
   action: PieceAction,
   item: Item,
-  version: number | null = null,
+  target: Job['target'] = null,
 ): Job | null {
   if (item.final_file) throw new LifecycleError(FINAL, 409);
   const agent = agentFor(ctx, action);
-  if (action === 'revise' && !item.annotations.length) {
+  if (action === 'revise' && target === null && !item.annotations.length) {
     throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
   }
   // Corregir solo el copy de un video no compone de nuevo.
@@ -214,7 +228,7 @@ function queueRun(
   // La pieza que nació de su material y no se completó no tiene de qué preproducirse: la vuelve a completar el planner.
   const job = action === 'produce' && preproducing(item) && !item.title && !missingMaterial(item)
     ? ctx.store.enqueue('plan', agentFor(ctx, 'plan'), item.id)
-    : ctx.store.enqueue(action, agent, item.id, version);
+    : ctx.store.enqueue(action, agent, item.id, target);
   if (job) enter(ctx, item, runningStatus(action, item));
   return job;
 }
@@ -370,12 +384,25 @@ function markApproved(ctx: Context, item: Item, by: string, next?: Status, insum
   return approved;
 }
 
+function warnRejected(ctx: Context, item: Item, rejected: string[] = []): void {
+  if (rejected.length) ctx.store.addEvent(item.id, 'aviso', `No se fijan como auxiliares de skills, por su tipo o su tamaño: ${rejected.join(', ')}.`);
+}
+
+/** Fija las instrucciones de ahora en los insumos de la pieza y avisa lo que quedó fuera. */
+function renew(ctx: Context, item: Item & { insumos: string }): Item {
+  const { hash, missing, rejected } = renewInstructions(ctx, item);
+  warnRejected(ctx, item, rejected);
+  if (missing.length) ctx.store.addEvent(item.id, 'aviso', `Las instrucciones citan recursos que no están: ${missing.map((key) => `recurso:${key}`).join(', ')}.`);
+  return ctx.store.updateItem(item.id, { insumos: hash });
+}
+
 /**
  * Fija los insumos de producción de la pieza y devuelve su huella. Una versión de recurso que la plantilla nombra y el
  * perfil no tiene queda como aviso: no se sustituye por otra.
  */
 function fixInsumos(ctx: Context, item: Item): string {
-  const { hash, missing } = captureInsumos(ctx, item);
+  const { hash, missing, rejected } = captureInsumos(ctx, item);
+  warnRejected(ctx, item, rejected);
   if (missing.length) {
     ctx.store.addEvent(item.id, 'aviso', `Faltan en el perfil ${missing.map((key) => `recurso:${key}`).join(', ')}: no se sustituyen por otra versión.`);
   }
@@ -698,7 +725,7 @@ export function allowed(item: Item, working = false): Allowed {
   if (item.final_file) {
     // El archivo ya está hecho: se revisa y se aprueba, y nadie lo produce ni lo corrige.
     const moves = HUMAN_MOVES[item.status].filter((to) => item.assets.length > 0 && (to === 'revision' || to === 'aprobada'));
-    return { moves, runs: [], content, format: false, date: !DATE_LOCKED.includes(item.status), footage: false, conversions: item.status === 'publicada', approve: false, as_is: false };
+    return { moves, runs: [], content, format: false, date: !DATE_LOCKED.includes(item.status), footage: false, conversions: item.status === 'publicada', approve: false, as_is: false, renew: false };
   }
   return {
     // Sin una versión no hay nada que revisar; sin medios (un reel cuyo render falló), nada que aprobar. Un texto es solo copy.
@@ -716,6 +743,7 @@ export function allowed(item: Item, working = false): Allowed {
     conversions: item.status === 'publicada',
     approve: item.status === 'preproduccion' && item.spec !== null && !working,
     as_is: item.status === 'preproduccion' && item.spec !== null && !working && publishesPhotoAsIs(item),
+    renew: item.insumos !== null && item.cleaned_at === null && item.status !== 'publicada' && !working,
   };
 }
 
@@ -858,9 +886,9 @@ export function requestRun(ctx: Context, action: Action, itemId: string | null):
   }
   const failed = action === 'produce' && item.status === 'error' ? ctx.store.latestJob(item.id) : null;
   // Reintentar una corrección la continúa: producir empezaría otra pieza y dejaría sin aplicar lo que se anotó.
-  const job = failed?.action === 'revise' && (failed.target !== null || item.annotations.length)
-    ? queueRun(ctx, 'revise', item)
-    : queueRun(ctx, action, item);
+  // Si solo se regeneraba una parte, se repite esa ejecución: avisa que ya no existe y la pieza vuelve a revisión.
+  const again = failed?.action === 'revise' && (failed.target !== null || item.annotations.length > 0);
+  const job = again ? queueRun(ctx, 'revise', item, item.annotations.length ? null : failed.target) : queueRun(ctx, action, item);
   if (!job) throw new LifecycleError('Ya hay una ejecución en curso para esta pieza.', 400);
   return job;
 }

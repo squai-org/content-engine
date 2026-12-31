@@ -82,17 +82,21 @@ function libraryEntry(ctx: Context, profile: string, { id, section, title, detai
 function systemEntries(ctx: Context, profile: string, shown: Entry[]): Entry[] {
   const files = ctx.workspace.files(profile);
   const known = new Set(shown.flatMap(({ file }) => (file ? [fileKey(file)] : [])));
-  const retired = RETIRABLE.flatMap((kind) => files.retired(kind).map((name) => ({
+  const retired = [...RETIRABLE, 'skills' as const].flatMap((kind) => files.retired(kind).map((name) => ({
     id: `${RETIRED}:${kind}/${name}`, section: SYSTEM, title: fileTitle(kind, name), detail: 'retirado', owner: 'perfil',
     content: '', file: { kind, name, own: true },
   })));
+  // Una skill General que falta se recupera para todos: se nombra con su id de siempre.
+  const skills = ctx.workspace.files(null).retired('skills').map((name) => ({
+    id: `skills:skills/${name}`, section: SYSTEM, title: fileTitle('skills', name), detail: 'retirado', owner: 'general', content: '', file: { kind: 'skills' as const, name },
+  }));
   // Un recurso retirado se nombra para poder recuperarlo.
   const resources = [[ctx.workspace.profile(profile).resources, 'perfil'], [ctx.workspace.generalResources, 'general']] as const;
   const gone = resources.flatMap(([library, owner]) => library.retired().map((resource) => ({
     id: `${RETIRED}:recurso/${resource.id}`, section: SYSTEM, title: resource.name, detail: 'retirado', owner, version: String(resource.version),
     content: [resource.kind, provenanceOf(resource), resource.description ?? ''].join('\n'),
   })));
-  return [...retired, ...gone, ...KINDS.flatMap((kind) =>
+  return [...retired, ...skills, ...gone, ...KINDS.flatMap((kind) =>
     files.list(kind)
       // Los dibujos del catálogo de video acompañan a la lista de skills, pero no son archivos de texto.
       .filter((name) => !known.has(fileKey({ kind, name })) && !name.endsWith('.svg'))

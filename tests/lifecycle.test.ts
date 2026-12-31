@@ -289,6 +289,7 @@ test('la pieza dice qué permite su estado', async () => {
     footage: true,
     approve: false,
     as_is: false,
+    renew: false,
   });
   const revisada = await reach(setup(async () => structuredClone(proposal)).ctx, 'revision');
   assert.deepEqual(lifecycle.allowed(revisada), {
@@ -301,6 +302,7 @@ test('la pieza dice qué permite su estado', async () => {
     footage: false,
     approve: false,
     as_is: false,
+    renew: true,
   });
 });
 

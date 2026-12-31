@@ -108,7 +108,7 @@ test('se encuentran, se abren y se cambian los agentes y el manifiesto, con su h
 });
 
 test('se restaura una versión guardada: muestra qué cambia, deja una versión nueva y descartar no la toca', async () => {
-  const { ctx, results, say, cards, agree } = await scene();
+  const { ctx, results, say, cards, decide, agree } = await scene();
   const files = ctx.workspace.profile('squai');
   for (const line of ['Uno.', 'Dos.', 'Tres.']) files.write('bases', 'icp.md', `# Cliente ideal\n\n${line}\n`, 'archivos');
   const old = files.versions('bases', 'icp.md').find(({ id }) => files.version('bases', 'icp.md', id)?.content.includes('Uno.'))?.id ?? 0;
@@ -241,6 +241,7 @@ test('una ficha, un research y una plantilla se retiran desde el chat, y se recu
   const { ctx, results, say, cards, agree } = await scene();
   const files = ctx.workspace.files('squai', true);
   const kept = {
+    'bases/cierres.md': '# Cierres\n\nSin urgencia.\n',
     'servicios/taller.md': '# Taller\n\nDos horas.\n',
     'research/precios.md': '# Precios\n\nLos de otoño.\n',
     'templates/cierre.html': '<meta name="formats" content="post">\n<meta name="size" content="1080x1080">\n<p>Cierre</p>\n',
@@ -259,9 +260,45 @@ test('una ficha, un research y una plantilla se retiran desde el chat, y se recu
     assert.equal(files.read(kind, name), content, file);
   }
   // Lo que la app necesita para trabajar se cambia, no se quita.
-  for (const file of ['bases/icp.md', 'templates/tokens.css', 'agents/productor.md', 'contexto/manifiesto.md']) {
+  for (const file of ['bases/icp.md', 'templates/tokens.css', 'research/indice.md', 'agents/productor.md', 'contexto/manifiesto.md']) {
     assert.deepEqual(await cards(await say(`Quita ${file}`, change({ archivo: file, borrar: true }))), [], file);
   }
+});
+
+test('lo que se borró sin el chat se encuentra y se recupera, también una skill de la app', async () => {
+  const { ctx, results, say, agree } = await scene();
+  const files = ctx.workspace.files(null);
+  const skill = '---\nname: cierres\ndescription: Cómo cerrar.\n---\n\nSin urgencia.\n';
+  files.write('skills', 'cierres', skill, 'archivos');
+  files.remove('skills', 'cierres');
+  const own = ctx.workspace.files('squai', true);
+  own.write('servicios', 'taller.md', '# Taller\n', 'archivos');
+  own.remove('servicios', 'taller.md');
+
+  await say('¿Qué falta?', ['buscar', { texto: 'cierres', seccion: 'sistema' }]);
+  assert.ok((results.at(-1) ?? '').includes('skills:skills/cierres'), results.at(-1));
+  const card = await agree('Recupera la skill', change({ archivo: 'skills:skills/cierres', restaurar: 1 }));
+  assert.match(card.summary.detail, /todos los perfiles/);
+  assert.equal(files.read('skills', 'cierres'), skill);
+
+  await say('¿Y las fichas?', ['buscar', { texto: 'taller', seccion: 'sistema' }]);
+  assert.ok((results.at(-1) ?? '').includes('retirado:servicios/taller.md'), results.at(-1));
+  await agree('Recupérala', change({ archivo: 'retirado:servicios/taller.md', restaurar: 1 }));
+  assert.equal(own.read('servicios', 'taller.md'), '# Taller\n');
+});
+
+test('el índice del research no nombra el que se retiró', async () => {
+  const { ctx, agree } = await scene();
+  const files = ctx.workspace.profile('squai');
+  const index = () => files.read('research', 'indice.md') ?? '';
+  const week = '2026-10-05.md';
+  files.write('research', week, '# Semana\n', 'planner');
+  files.writeResearchIndex('planner');
+  assert.ok(index().includes(week));
+  await agree('Quita esa semana', change({ archivo: `research/${week}`, borrar: true }));
+  assert.ok(!index().includes(week));
+  await agree('Tráela', change({ archivo: `retirado:research/${week}`, restaurar: 1 }));
+  assert.ok(index().includes(week));
 });
 
 test('una skill oficial se consulta y no se cambia', async () => {

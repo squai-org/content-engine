@@ -14,11 +14,11 @@ import {
   type ProfileIdentity,
   resourceKey,
   spokenRhythm,
-  type VisualResource,
 } from '../domain.ts';
 import { provenance, reach, stillPromoted } from '../learnings.ts';
 import { noteDetail, readNote } from '../memory-notes.ts';
 import { sheetOf } from '../plantillas.ts';
+import { type Shelf, textOf } from '../resource-search.ts';
 import * as routines from '../routines.ts';
 import * as sounds from '../sounds.ts';
 import type { Kind } from '../workspace.ts';
@@ -45,6 +45,9 @@ const DOCUMENTS: [Kind, string, 'perfil' | 'todos'][] = [
   ['especialistas', 'Especialista', 'perfil'],
 ];
 
+/** Si es de los documentos con que trabaja todo perfil, y no uno que se agregó. */
+export const isOwnBase = (kind: Kind, name: string) => kind === 'bases' && Object.hasOwn(BASES, name);
+
 /** Cómo se llama un archivo de cada tipo en una frase; uno sin nombre propio usa el de su carpeta. */
 const KIND_LABEL: Partial<Record<Kind, string>> = {
   ...Object.fromEntries(DOCUMENTS),
@@ -60,6 +63,8 @@ export function fileTitle(kind: Kind, name: string): string {
 }
 
 const description = (content: string) => /^description:\s*(.+)$/m.exec(content)?.[1].trim() ?? '';
+/** La descripción de un componente: el comentario de su cabecera. */
+export const aboutComponent = (content: string) => /<!--([\s\S]*?)-->/.exec(content)?.[1].trim() ?? '';
 const bare = (name: string) => name.replace(/\.(md|html)$/, '');
 
 /** Lo que ve `profile` en la Biblioteca (sin él, General), con la vista en la que está cada cosa. */
@@ -74,7 +79,8 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     owner: LibraryScope,
     open: LibraryEntry['open'],
     detail = '',
-  ) => list.push({ section, id: `${section}:${id}`, title, owner, open, detail });
+    search = '',
+  ) => list.push({ section, id: `${section}:${id}`, title, owner, open, detail, ...(search && { search }) });
   const file = (section: LibrarySection, kind: Kind, name: string, title: string, detail = '') =>
     add(section, `${kind}/${name}`, title, files.scope(kind, name), { type: 'file', kind, name }, detail);
 
@@ -107,7 +113,8 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
   for (const [kind, detail, of] of DOCUMENTS) {
     if (!profile && of === 'perfil') continue;
     for (const name of files.list(kind)) {
-      const about = kind === 'componentes' || kind === 'especialistas' ? description(files.read(kind, name) ?? '') : '';
+      const content = kind === 'componentes' || kind === 'especialistas' ? files.read(kind, name) ?? '' : '';
+      const about = kind === 'componentes' ? aboutComponent(content).replace(/\s+/g, ' ') : description(content);
       file('recursos', kind, name, bare(name), about || detail);
     }
   }
@@ -116,17 +123,17 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     file('skills', 'skills', name, name, description(files.read('skills', name) ?? ''));
   }
 
-  const resources: VisualResource[] = profile ? workspace.profile(profile.id).resources.list() : workspace.generalResources.list();
+  const shelf: Shelf = { profile: profile?.id ?? null, library: profile ? workspace.profile(profile.id).resources : workspace.generalResources, descriptions: store.resourceDescriptions };
   const library = profile ? `/profiles/${profile.id}/resources` : '/resources';
-  for (const resource of resources) {
+  for (const resource of shelf.library.list()) {
     const owner = profile ? (resource.scope ?? 'general') : 'general';
     // El logo de marca sale solo de los del perfil; uno General es un recurso más.
     const section = resource.kind === 'logo' && owner === 'perfil' ? 'marca' : 'recursos';
-    add(section, `resource/${resource.id}`, resource.name, owner, { type: 'resource', url: `${library}/${resourceKey(resource)}`, detail: `${library}/${resource.id}/detail` }, resource.kind);
+    add(section, `resource/${resource.id}`, resource.name, owner, { type: 'resource', url: `${library}/${resourceKey(resource)}`, detail: `${library}/${resource.id}/detail` }, resource.kind, textOf(shelf, resource));
   }
-  const { music, imported, effects } = sounds.library(ctx, new URL(ctx.config.publicUrl).pathname.replace(/\/$/, ''));
+  const { music, imported, effects } = sounds.library(ctx);
   for (const sound of [...music, ...imported]) {
-    add('recursos', `sound/${sound.id}`, sound.title, 'general', { type: 'audio', url: sound.url, facts: sounds.facts(ctx, sound) }, 'Sonido');
+    add('recursos', `sound/${sound.id}`, sound.title, 'general', { type: 'audio', url: sound.url, facts: sounds.facts(ctx, sound) }, 'Sonido', sounds.facts(ctx, sound).map(([, value]) => value).join(' '));
   }
   for (const { name, url } of effects) add('recursos', `efecto/${name}`, name, 'general', { type: 'audio', url, facts: [] }, 'Efecto de sonido');
 

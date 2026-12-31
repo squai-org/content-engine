@@ -40,6 +40,9 @@ test('la Biblioteca enseña todo lo que se administraba en Mantenimiento, y los 
   await search.fill('nada de esto existe');
   await step('una búsqueda sin resultados lo dice', true, () => main.getByRole('heading', { name: 'Sin resultados' }).isVisible());
 
+  await search.fill('aula vacía');
+  await step('un recurso se encuentra por lo que se ve en él', 1, () => main.locator('[data-entry^="recursos:resource/"]').count());
+
   // Un recurso: qué es, de dónde salió y sus versiones.
   await search.fill('aula');
   await capture(page, 'retiro-biblioteca-busqueda');
@@ -50,7 +53,7 @@ test('la Biblioteca enseña todo lo que se administraba en Mantenimiento, y los 
   await capture(page, 'retiro-recurso');
   await back();
 
-  await open('sello', 'recursos:componentes/sello.html');
+  await open('sello de cierre', 'recursos:componentes/sello.html');
   await step('un componente se ve sin abrir su código', true, () => main.locator('iframe').first().isVisible());
   await back();
   await open('lluvia', (await main.locator('[data-entry^="recursos:sound/"]').first().getAttribute('data-entry'))!);

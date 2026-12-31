@@ -72,6 +72,8 @@ export type LibraryEntry = {
   id: string;
   title: string;
   detail: string;
+  /** Lo demás que se sabe y no se ve en la fila, para encontrarla. */
+  search?: string;
   owner: LibraryScope;
   open:
     | { type: 'file'; kind: string; name: string }
@@ -107,7 +109,6 @@ export type BrandSource = keyof typeof BRAND_SOURCES;
 /** El índice de la guía que entregó la persona: nombra sus archivos y dice qué trae. Es lo que se versiona. */
 export const GUIDE = 'guia-de-marca.md' satisfies BrandSource;
 export const isBrandFile = (kind: string, name: string) => Object.hasOwn(BRAND_SOURCES, name) && BRAND_SOURCES[name as BrandSource].kind === kind;
-export const BRAND_IN_CHAT = 'La marca se cambia pidiéndolo en el chat del perfil.';
 /** Los valores vigentes de la identidad visual; `use` dice si los usan las imágenes o el video. */
 export type BrandValues = {
   /** Los archivos de la guía que entregó la persona, tal como llegaron. */
@@ -351,6 +352,9 @@ export const FIN_DE_VIDA_MS = 3 * 24 * 60 * 60 * 1000;
  */
 export type InsumoRecurso = { resource: VisualResource; sha256: string; listed: boolean };
 
+/** Un archivo auxiliar de una skill tal como quedó en los insumos: su huella, de quién era y su versión en el historial. */
+export type SkillFile = { sha256: string; origin: 'perfil' | 'general'; version: number | null };
+
 /**
  * Los insumos de producción de una pieza aprobada (ADR 0004): lo que lee la producción del perfil dueño, fijado por
  * huella SHA-256 en la carpeta de insumos de la pieza, que no rota con el historial de edición. Su huella es la de este documento, así
@@ -362,6 +366,11 @@ export type Insumos = {
   files: Record<string, string>;
   /** Las skills de las plantillas del perfil, para distinguirlas de las genéricas de formato. */
   profile_skills: string[];
+  /**
+   * Los auxiliares de cada skill, por nombre de skill y ruta relativa a su carpeta. No existe en los insumos fijados antes
+   * de conservarlos: esos no tienen auxiliares.
+   */
+  skill_files?: Record<string, Record<string, SkillFile>>;
   /** Los recursos de la biblioteca y los que nombran las plantillas, por `<id>-v<n>`. */
   resources: Record<string, InsumoRecurso>;
   /** Las plantillas que cita la pieza, cada una en su versión, por `plantilla:<id>-v<n>`. */
@@ -560,6 +569,16 @@ export function currentFigures(events: ItemEvent[]): string | null {
   return previous?.kind === FIGURES_EVENT ? previous.detail : null;
 }
 
+/** La pieza usa auxiliares de skills que no son los de cuando se aprobó, porque entonces no se conservaban. */
+export const UNPINNED_EVENT = 'auxiliares';
+export const RENEWED_EVENT = 'renovacion';
+
+/** El aviso de auxiliares sin fijar que todavía rige, o null. Aprobar otra vez o renovar las instrucciones lo cierra. `events` va del más nuevo al más viejo. */
+export function unpinnedWarning(events: ItemEvent[]): string | null {
+  const last = events.find(({ kind }) => kind === UNPINNED_EVENT || kind === RENEWED_EVENT || kind === 'aprobacion');
+  return last?.kind === UNPINNED_EVENT ? last.detail : null;
+}
+
 /** Los eventos de la preproducción: llegar a ella, aprobarla y pasar de etapa. */
 const STAGE_EVENTS = ['preproduccion', 'aprobacion', 'estado'];
 
@@ -738,6 +757,8 @@ export type Allowed = {
   approve: boolean;
   /** La preproducción de una story con su foto se aprueba tal cual: se publica la foto sola, sin producirla. */
   as_is: boolean;
+  /** Las instrucciones fijadas de la pieza se pueden cambiar por las de ahora. */
+  renew: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */
@@ -1869,11 +1890,11 @@ export function appliedRules(value: unknown): AppliedRule[] {
   });
 }
 
-/** Un archivo de Archivos: de qué tipo, cómo se llama y de qué perfil es (sin perfil, de squai). */
+/** Un archivo del workspace: de qué tipo, cómo se llama y de qué perfil es (sin perfil, de squai). */
 export type FileLink = { kind: 'bases' | 'servicios' | 'redes'; name: string; profile?: string };
 
 /**
- * La base de una regla aplicada como archivo de Archivos: una base o ficha de servicio de un perfil, o las reglas
+ * La base de una regla aplicada como archivo: una base o ficha de servicio de un perfil, o las reglas
  * de una red. Las rutas de antes de los perfiles (`bases/x.md`) son de squai. null si la ruta no es de esas.
  */
 export function ruleFile(path: string): FileLink | null {
@@ -1962,7 +1983,7 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
 /** Las migraciones históricas conservan la ruta. Las preferencias se leen como parte de la marca. */
 export const SISTEMA_DE_DISENO = { document: 'sistema-de-diseno.md' };
 
-/** Los bloques de valores que se validan al guardar su documento desde Archivos. */
+/** Los bloques de valores que se validan al guardar su documento. */
 export const VALUE_SCHEMAS: readonly ValueSchema[] = [SISTEMA_DE_VIDEO];
 
 export const decimal = (value: number) => String(Math.round(value * 100) / 100).replace('.', ',');

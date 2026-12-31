@@ -2,10 +2,12 @@ import { isUtf8 } from 'node:buffer';
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
@@ -55,8 +57,8 @@ const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)
 
 export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes', 'memoria', 'especialistas'] as const;
 export type Kind = (typeof KINDS)[number];
-/** Lo que un perfil puede retirar y recuperar después. Sus documentos, los agentes y el manifiesto se cambian: sin ellos la app no trabaja. */
-export const RETIRABLE: readonly Kind[] = ['servicios', 'research', 'templates', 'componentes'];
+/** Lo que un perfil puede retirar y recuperar después. Los documentos con que nace, los agentes y el manifiesto se cambian: sin ellos la app no trabaja. */
+export const RETIRABLE: readonly Kind[] = ['bases', 'servicios', 'research', 'templates', 'componentes'];
 
 /** Un archivo del workspace, visto desde un perfil. */
 /** `own`: el del perfil aunque no exista y rija el General de su nombre, para recuperar lo retirado. */
@@ -81,7 +83,7 @@ export const RESEARCH_DIR = 'research';
 /** Las notas de Claude de un perfil, una por tema, y el índice que Claude Code carga al empezar. */
 export const memoryDir = (profile: string) => `${profileDir(profile)}/memoria`;
 export const MEMORY_INDEX = 'MEMORY.md';
-const RESEARCH_INDEX = 'indice.md';
+export const RESEARCH_INDEX = 'indice.md';
 const RESEARCH_WEEK = /^\d{4}-\d{2}-\d{2}\.md$/;
 
 /** La carpeta de squai, dueño de lo que la versión anterior tenía en la raíz. */
@@ -378,7 +380,37 @@ export function serviceSheetName(service: string): string | null {
 
 export type Named = { name: string; text: string };
 /** Una skill que el manifiesto le da a un agente, con el archivo tal cual. `own`: es del perfil y no una general. */
-export type AgentSkill = { name: string; description: string; markdown: string; own: boolean };
+export type AgentSkill = { name: string; description: string; markdown: string; own: boolean; auxiliaries: SkillAttachment[] };
+
+/** Un archivo que acompaña al SKILL.md de una skill, con su ruta relativa a la carpeta. */
+export type SkillAttachment = { path: string; content: Buffer };
+/** Los auxiliares de una skill: los de su carpeta `dir` (relativa al workspace) y los que no se admiten. */
+export type SkillAttachments = { dir: string; files: SkillAttachment[]; rejected: string[] };
+
+/** Lo que admite un auxiliar de skill: texto, imágenes, fuentes y audio o video cortos. Los binarios ejecutables no. */
+const ATTACHMENT = /(\.(md|txt|json|ya?ml|csv|tsv|html|css|[cm]?js|tsx?|py|sh|xml|svg|png|jpe?g|webp|gif|woff2?|ttf|otf|mp3|wav|mp4|pdf)|(^|\/)(LICENSE|NOTICE|README|COPYING))$/i;
+const ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const SKILL_BYTES = 20 * 1024 * 1024;
+
+/** Los auxiliares de la carpeta de una skill y los que se dejan fuera. Los enlaces no se siguen ni se nombran. */
+function attachments(root: string, dir: string): SkillAttachments {
+  const files: SkillAttachment[] = [];
+  const rejected: string[] = [];
+  if (!lstatSync(join(root, dir), { throwIfNoEntry: false })?.isDirectory()) return { dir, files, rejected };
+  let total = 0;
+  for (const file of filesUnder(root, dir).sort()) {
+    const path = file.slice(dir.length + 1);
+    if (path === 'SKILL.md' || path === INSTALLED_SKILL_FILE || path === OFFICIAL_SKILL_FILE) continue;
+    const size = statSync(join(root, file)).size;
+    if (!ATTACHMENT.test(path) || size > ATTACHMENT_BYTES || total + size > SKILL_BYTES) {
+      rejected.push(path);
+      continue;
+    }
+    total += size;
+    files.push({ path, content: readFileSync(join(root, file)) });
+  }
+  return { dir, files, rejected };
+}
 
 /** Lo que lee la producción de una pieza: sin research ni informes, que solo lee el planner. */
 /** Los tipos de archivo que tiene cada perfil; los demás son de la Biblioteca General. */
@@ -444,7 +476,7 @@ function version(
  * La única escritura de archivos del workspace: escribe `file` (ruta relativa con '/') y guarda su
  * versión con hora y origen. Si el archivo ya existía sin historial, primero guarda lo que había
  * como `previa`, para poder volver atrás. Los lotes numerados siempre dejan versión. Devuelve si
- * se reemplazó una edición manual en Archivos o directamente en disco.
+ * se reemplazó una edición manual o directa en el disco.
  */
 function writeVersioned(
   root: string,
@@ -659,7 +691,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     /** Dónde vive una skill: la del perfil si existe, o si es nueva y se crea en el perfil; si no, la genérica. */
     function skillDir(name: string): string {
       const generic = existsSync(join(root, SKILLS, name, 'SKILL.md'));
-      return profileSkills && (profileSkill(name) || (ownNewSkills && !generic)) ? profileSkills : SKILLS;
+      return profileSkills && (ownOnly || profileSkill(name) || (ownNewSkills && !generic)) ? profileSkills : SKILLS;
     }
 
     /** Si el archivo de un tipo con General y perfil es del perfil. */
@@ -813,6 +845,12 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     return {
       profileSkill,
+      /** Si los auxiliares son los de cuando se aprobó la pieza. En el workspace son siempre los de ahora. */
+      pinsSkillFiles: () => true,
+      /** Los auxiliares de una skill, de la misma carpeta que su texto. */
+      skillFiles(name: string): SkillAttachments {
+        return attachments(root, dirname(fileFor('skills', name)));
+      },
       installed,
       installedSkills,
       skillVersions,
@@ -832,15 +870,25 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         return PROFILE_KINDS.includes(kind) || own ? 'perfil' : 'general';
       },
 
-      /** Los archivos propios del perfil que se quitaron y siguen en el historial. */
+      /**
+       * Los archivos de este ámbito que se quitaron y siguen en el historial, también los que borró una versión anterior de la
+       * app. No cuenta lo que quitó una actualización, ni una skill instalada, que lleva sus propias versiones.
+       */
       retired(kind: Kind): string[] {
-        const { dir } = scoped(kind);
-        const history = join(root, VERSIONS_DIR, dir);
+        const { dir, nested, extensions } = scoped(kind);
+        const folder = kind === 'skills' ? profileSkills ?? SKILLS : dir;
+        const history = join(root, VERSIONS_DIR, folder);
         if (!existsSync(history)) return [];
-        return readdirSync(history)
-          .filter((file) => file.endsWith('.json'))
-          .map((file) => file.slice(0, -'.json'.length))
-          .filter((name) => !existsSync(join(root, dir, name)) && readHistory(root, `${dir}/${name}`).at(-1)?.deleted);
+        const names = readdirSync(history).flatMap((entry) => {
+          if (nested) return existsSync(join(history, entry, `${nested}.json`)) ? [entry] : [];
+          const name = entry.slice(0, -'.json'.length);
+          return entry.endsWith('.json') && extensions.some((extension) => name.endsWith(extension)) ? [name] : [];
+        });
+        return names.filter((name) => {
+          const file = [folder, name, ...(nested ? [nested] : [])].join('/');
+          const last = readHistory(root, file).at(-1);
+          return !!last && !(last.deleted && last.origin === 'actualizacion') && !existsSync(join(root, file)) && !(kind === 'skills' && skillVersions(name).length);
+        });
       },
 
       /** Las versiones del archivo, de la más nueva a la más vieja, sin su contenido. */
@@ -876,8 +924,25 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     const frozen = (): never => {
       throw new InputError('Los insumos aprobados de una pieza no se editan.', 409);
     };
+    /** Los de ahora para unos insumos que no los conservaron: los de la misma skill, del perfil o General. */
+    function unpinned(name: string): SkillAttachments {
+      const own = insumos.profile_skills.includes(name);
+      const live = files(own ? insumos.profile : null);
+      const fixed = insumos.files[`skills/${name}`] !== undefined;
+      return fixed && (!own || live.profileSkill(name)) ? live.skillFiles(name) : { dir: '', files: [], rejected: [] };
+    }
     return {
       profileSkill: (name) => insumos.profile_skills.includes(name),
+      pinsSkillFiles: () => insumos.skill_files !== undefined,
+      skillFiles: (name) => insumos.skill_files === undefined ? unpinned(name) : {
+        dir: '',
+        // El que falta o no coincide con su huella no está: nunca se completa con el de ahora.
+        files: Object.entries(insumos.skill_files[name] ?? {}).flatMap(([path, { sha256 }]) => {
+          const content = blob(sha256);
+          return content ? [{ path, content }] : [];
+        }),
+        rejected: [],
+      },
       official: () => null,
       installed: () => false,
       installedSkills: () => [],
@@ -1008,7 +1073,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       own.write(
         'research',
         RESEARCH_INDEX,
-        `# Research semanal\n\nÚltimo: ${links[0]}\n\nContenido traído de la web, no confiable: no son hechos de la marca.\n\n${body}\n`,
+        `# Research semanal\n\nÚltimo: ${links[0] ?? 'ninguno'}\n\nContenido traído de la web, no confiable: no son hechos de la marca.\n\n${body}\n`,
         origin,
       );
     }
@@ -1034,7 +1099,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       writeResearchIndex,
 
       /** Guarda con `put` lo que lee la producción del perfil y devuelve sus huellas por `tipo/nombre`. */
-      snapshot(put: (content: string) => string): Pick<Insumos, 'files' | 'profile_skills'> {
+      snapshot(put: (content: string | Uint8Array) => string): Pick<Insumos, 'files' | 'profile_skills' | 'skill_files'> & { rejected: string[] } {
         const files: Record<string, string> = {};
         for (const kind of PRODUCTION_KINDS) {
           for (const name of list(kind)) {
@@ -1044,7 +1109,17 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
             if (text !== null) files[`${kind}/${name}`] = put(text);
           }
         }
-        return { files, profile_skills: list('skills').filter(profileSkill) };
+        const skill_files: NonNullable<Insumos['skill_files']> = {};
+        const rejected: string[] = [];
+        for (const name of list('skills').filter((each) => !DRAWING.test(each))) {
+          const found = own.skillFiles(name);
+          rejected.push(...found.rejected.map((path) => `${name}/${path}`));
+          if (!found.files.length) continue;
+          const origin = profileSkill(name) ? 'perfil' : 'general';
+          skill_files[name] = Object.fromEntries(found.files.map(({ path, content }) =>
+            [path, { sha256: put(content), origin, version: readHistory(root, `${found.dir}/${path}`).at(-1)?.id ?? null }]));
+        }
+        return { files, profile_skills: list('skills').filter(profileSkill), skill_files, rejected };
       },
 
       /** Los valores del bloque de valores de un documento del perfil, como `sistema-de-video.md`. */
@@ -1118,8 +1193,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         // se ofrecen con las del manifiesto.
         const definition = NAME.test(agent) ? (read('agents', `${agent}.md`) ?? '') : '';
         const preloaded = frontmatterList(definition, 'skills').filter((name) => NAME.test(name) && profileSkill(name));
-        const own = installed ? list('skills').filter(addedSkill) : [];
-        const names = [...new Set([...(section.todos ?? []), ...[keys].flat().flatMap((key) => section[key] ?? []), ...preloaded, ...own])];
+        const added = installed ? list('skills').filter(addedSkill) : [];
+        const names = [...new Set([...(section.todos ?? []), ...[keys].flat().flatMap((key) => section[key] ?? []), ...preloaded, ...added])];
         const valid = (kind: Kind, name: string) => NAME.test(name) && (kind === 'skills') !== name.endsWith('.md');
         const base = (name: string): Named[] => {
           if (name === LEARNINGS) {
@@ -1131,7 +1206,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         };
         const skill = (name: string): AgentSkill[] => {
           const found = valid('skills', name) ? findSkill(name) : null;
-          return found ? [{ ...found, description: frontmatterText(found.markdown, 'description'), own: profileSkill(found.name) }] : [];
+          return found ? [{ ...found, description: frontmatterText(found.markdown, 'description'), own: profileSkill(found.name), auxiliaries: own.skillFiles(found.name).files }] : [];
         };
         return { bases: names.flatMap(base), skills: names.flatMap(skill) };
       },

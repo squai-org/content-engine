@@ -47,6 +47,19 @@ test('deshacer devuelve todos los archivos del cambio y quita el que se creó', 
   assert.equal(files.read('bases', 'cierres.md'), null);
 });
 
+test('dos cambios seguidos se deshacen del último al primero', async () => {
+  const { ctx, call, agree } = await scene();
+  const files = ctx.workspace.profile('squai');
+  const undo = async (id: string) => (await call('POST', `/profiles/squai/proposals/${id}/undo`)).status;
+  const first = await agree('Más cercano', change({ archivo: 'bases/voz-y-tono.md', anterior: 'Tono formal.', instruccion: 'Tono cercano.' }));
+  const second = await agree('Más sobrio', change({ archivo: 'bases/voz-y-tono.md', anterior: 'Tono cercano.', instruccion: 'Tono sobrio.' }));
+  assert.equal(await undo(first.id), 409, 'primero va el último');
+  assert.equal(await undo(second.id), 200);
+  assert.equal(files.read('bases', 'voz-y-tono.md'), voice('Tono cercano.'));
+  assert.equal(await undo(first.id), 200);
+  assert.equal(files.read('bases', 'voz-y-tono.md'), voice('Tono formal.'));
+});
+
 test('no pisa lo que cambió después ni lo de otro perfil', async () => {
   const { ctx, call, agree } = await scene();
   const files = ctx.workspace.profile('squai');

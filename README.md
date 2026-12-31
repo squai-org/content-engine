@@ -56,7 +56,7 @@ Para una versión concreta: `content-engine-deploy <sha>`. Si el servicio no res
 
 El despliegue instala ffmpeg si falta y actualiza la unidad de systemd. Al arrancar, el servidor crea en `data/workspace` los archivos mínimos que falten y aplica en orden las actualizaciones numeradas de `src/server/workspace-updates/index.ts`. Cada número se registra una vez en SQLite. Si una actualización falla, el arranque se detiene y el error queda en los logs.
 
-En Archivos, «Actualizaciones del workspace» indica qué cambios manuales se reemplazaron. «Revertir actualización N» o `npm run workspace:revert -- N` con el entorno del servidor restaura todos los archivos afectados en todos los perfiles, incluidos los binarios, incluso si hubo cambios posteriores. Las copias previas en SQLite son independientes de la retención del historial. El siguiente arranque respeta la reversión.
+En Servidor, la pestaña Actualizaciones indica qué cambios manuales se reemplazaron. «Revertir» o `npm run workspace:revert -- N` con el entorno del servidor restaura todos los archivos afectados en todos los perfiles, incluidos los binarios, incluso si hubo cambios posteriores. Las copias previas en SQLite son independientes de la retención del historial. El siguiente arranque respeta la reversión.
 
 ## Operación
 

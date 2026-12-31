@@ -145,7 +145,7 @@ Diseño de post o carrusel que el perfil vuelve a usar. Su nombre es una etiquet
 _Avoid_: template (en prosa), diseño, tema
 
 **Edición de una plantilla**:
-Templates abre el archivo HTML del perfil en Diseño y Código. La vista previa usa los estilos del perfil y contenido de muestra. Guardar escribe una versión del archivo y el historial permite recuperar el contenido anterior. Abrir la plantilla deja intactos el archivo y las piezas ya generadas.
+La Biblioteca muestra la plantilla con los estilos del perfil y contenido de muestra, sus formatos y sus versiones. Se cambia, se restaura y se retira en el chat. Las piezas ya generadas no cambian.
 
 **Guía de marca original**:
 El manual, documento o imágenes con que la persona dice cómo es su marca, tal como los entregó en el chat. Rige al confirmarla, para las piezas nuevas de ese perfil, y es la fuente prioritaria: los demás documentos de la **marca del perfil** solo completan lo que no dice. Su índice es `guia-de-marca.md`. Un adjunto que nadie confirmó como guía es solo una referencia. Ver [ADR 0025](docs/adr/0025-guia-de-marca-original.md).
@@ -244,8 +244,16 @@ Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurr
 _Avoid_: sugerencia, permiso
 
 **Cambio de un archivo**:
-La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución, y las notas de la **memoria del perfil**, que orientan y no son insumos. Las notas también se borran. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
+La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución, y las notas de la **memoria del perfil**, que orientan y no son insumos. Las notas también se borran, y lo que un perfil agregó (documentos, fichas, research, plantillas y componentes) se retira y se recupera. Lo confirmado se deshace desde su tarjeta, sin pedirle nada a un agente, mientras el archivo siga como el cambio lo dejó. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
 _Avoid_: edición, cambio de marca (para uno que no es de la marca)
+
+**Insumos**:
+Lo que la producción de una pieza aprobada lee de su perfil, fijado por huella al aprobarla (ADR 0004): documentos, agentes, manifiesto, el texto y los **auxiliares** de sus skills, plantillas y recursos. Lo que falta o no coincide con su huella se dice y no se completa con lo de ahora. La persona cambia agentes, skills y manifiesto de una pieza con **Renovar instrucciones**, que conserva la marca, las plantillas y lo ya producido, y suma los recursos que citen las nuevas. La app también las renueva sola, y lo avisa, al componer láminas de una pieza aprobada antes de componerlas en carpeta; las aprobadas con el motor de video anterior se fijan de nuevo por completo, y volver a aprobar también. Los insumos fijados antes de conservar auxiliares usan los de ahora, y la pieza lo avisa.
+_Avoid_: copia, caché
+
+**Auxiliar de una skill**:
+Un archivo de la carpeta de una skill distinto de su `SKILL.md`, que el agente abre cuando lo necesita. Se admite por tipo y tamaño; nunca se ejecuta.
+_Avoid_: adjunto, recurso
 
 **Componente de marca**:
 Subcomposición de HyperFrames (`componentes/<nombre>.html`) que un perfil o General guarda para que el productor la reutilice. Se crea, cambia, retira y recupera por chat; cita los recursos de Biblioteca por su versión.
@@ -347,22 +355,22 @@ Las imágenes de una pieza en un momento, con el número de la versión de la pi
 _Avoid_: variante, iteración
 
 **Versión de un archivo**:
-El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (Archivos, el chat, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. Archivos muestra el historial de los documentos y la diferencia entre dos versiones. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
+El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (el chat, el editor que tenía la app, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. La Biblioteca muestra el historial con el número de cada versión, que es el que se pide al restaurar. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
 
 **Bloque de valores**:
 Una lista de líneas `clave: valor` al inicio de un documento del perfil. En `sistema-de-diseno.md` son preferencias de copy y diseño que las skills interpretan y la persona puede cambiar o quitar. En `sistema-de-video.md` el servidor valida los datos técnicos que usa, como duración por formato, zona segura y nivel de voz. Si falta un dato técnico necesario, la ejecución indica su nombre y su documento. Las claves de video que solo leía el motor anterior se ignoran.
 _Avoid_: constantes, configuración (para estos valores), parámetros
 
 **Actualización del workspace**:
-Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Archivos avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.
+Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Servidor → Actualizaciones avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.
 _Avoid_: backup, revisión, snapshot
 
 **Biblioteca de sonidos**:
-Los temas de música y los efectos de sonido compartidos entre perfiles, en la vista Sonidos. La persona sube cada tema a mano y lo etiqueta con ánimo, BPM, duración y enlace de origen, que respalda la licencia. El ánimo sale de una lista editable de la biblioteca. Los efectos llegan al workspace por una actualización; los primeros son los 6 sintetizados del video de prueba (pop, whoosh, step, ding, sparkle, tap). La lista inicial de temas de Pixabay sin Content ID está en `docs/musica-pixabay.md`; Pixabay no permite bajarlos de forma automática.
+Los temas de música y los efectos de sonido compartidos entre perfiles. Cada uno se guarda en el chat, desde un audio adjunto o un enlace de una fuente autorizada, con lo que se sepa de él: ánimo, BPM, duración, autor, licencia y enlace de origen. Ahí también se corrige y se borra. Los efectos llegan al workspace por una actualización; los primeros son los 6 sintetizados del video de prueba (pop, whoosh, step, ding, sparkle, tap). La lista inicial de temas de Pixabay sin Content ID está en `docs/musica-pixabay.md`; Pixabay no permite bajarlos de forma automática.
 _Avoid_: banco de audio, librería de música, assets de audio
 
 **Research semanal**:
-Lo que el planner investiga en la web para planificar una semana. Se guarda un archivo por semana en la carpeta `research` (fuera de las bases, visible en Archivos) y un índice apunta al último. Es contenido traído de la web, no confiable: solo el planner lo recibe, marcado así; el productor y el revisor no lo leen y no es fuente válida de cifras ni hechos de la marca.
+Lo que el planner investiga en la web para planificar una semana. Se guarda un archivo por semana en la carpeta `research` (fuera de las bases, visible en la Biblioteca) y un índice apunta al último. Es contenido traído de la web, no confiable: solo el planner lo recibe, marcado así; el productor y el revisor no lo leen y no es fuente válida de cifras ni hechos de la marca.
 _Avoid_: research (a secas, es también la base `research.md`), investigación, histórico de research
 
 **Reglas aplicadas**:

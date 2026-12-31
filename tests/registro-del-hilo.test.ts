@@ -285,7 +285,7 @@ test('lo que se deshizo desde su tarjeta deja de estar decidido y vuelve a regir
 test('un sonido guardado desde el chat y después borrado deja de estar decidido, y su adjunto no se vuelve a leer', async () => {
   const { ctx, attach, decide, fill, view, say } = await scene();
   const audio = await attach('calma.mp3', Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64)]));
-  const none = { sonido: '', enlace: '', titulo: '', descripcion: '', etiquetas: [], animo: '', bpm: 0, autor: '', licencia: '', atribucion: '', origen: '' };
+  const none = { sonido: '', enlace: '', titulo: '', descripcion: '', etiquetas: [], animo: '', bpm: 0, duracion: 0, quitar: [], autor: '', licencia: '', atribucion: '', origen: '' };
   const saved = await decide('Guárdala', 'proponer_sonido', { ...none, accion: 'guardar', adjunto: audio.id, tipo: 'musica' }, { attachments: [audio] });
   const [{ id }] = ctx.store.listMusic();
   await fill();

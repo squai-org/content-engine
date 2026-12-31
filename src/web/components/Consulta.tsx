@@ -11,7 +11,7 @@ import {
   type LibrarySection,
   type ResourceDetail,
 } from '../../server/domain.ts';
-import { ACTION_LABEL, api, appBase, type FileLink, type FileVersion, inProfile, RESOURCE_LABEL, type RoutineView, spokenDate, spokenRhythm, STATUS_LABEL, type TemplatePreview } from '../api.ts';
+import { ACTION_LABEL, api, appBase, type FileLink, type FileVersion, type Format, FORMAT_LABEL, inProfile, RESOURCE_LABEL, type RoutineView, spokenDate, spokenRhythm, STATUS_LABEL, type TemplatePreview } from '../api.ts';
 import { originLabel, when } from '../historial.ts';
 import { Frame, Icon, Markdown, splitFrontmatter } from '../ui.tsx';
 import { Boton } from './Boton.tsx';
@@ -86,7 +86,7 @@ export function Consulta({ scope, name, view, onView, onAsk, file }: Props) {
   }, [open]);
 
   const words = plain(query).split(/\s+/).filter(Boolean);
-  const matching = (entries ?? []).filter(({ title, detail }) => words.every((word) => plain(`${title} ${detail}`).includes(word)));
+  const matching = (entries ?? []).filter(({ title, detail, search }) => words.every((word) => plain(`${title} ${detail} ${search ?? ''}`).includes(word)));
   const shown = matching.filter((entry) => view === 'todo' || entry.section === view);
   const count = (of: ConsultaView) => matching.filter((entry) => of === 'todo' || entry.section === of).length;
   const owner = (entry: LibraryEntry) => (entry.owner === 'perfil' ? name : 'General');
@@ -207,15 +207,14 @@ function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack, 
       ) : open.type === 'file' ? (
         <Documento kind={open.kind} name={open.name} profile={profile} about={entry.detail} onAsk={() => onAsk(`Quiero cambiar «${entry.title}» de ${owner}: `)} />
       ) : open.type === 'template' ? (
-        <>
-          <Template name={open.name} profile={profile} />
+        <Template name={open.name} profile={profile}>
           <Parte title="Para qué sirve" empty={!open.context}>
             <p className="sq-consulta-hoja cuerpo">{open.context}</p>
           </Parte>
           <Boton onClick={() => onAsk(open.context ? `Quiero cambiar la plantilla «${entry.title}» de ${owner}: ` : `Propón para qué sirve la plantilla «${entry.title}» de ${owner}`)}>
             {open.context ? 'Pedir un cambio en el chat' : 'Pedir una propuesta en el chat'}
           </Boton>
-        </>
+        </Template>
       ) : open.type === 'resource' ? (
         <Recurso path={open.detail} own={scope === 'general' || entry.owner === 'perfil'} onAsk={() => onAsk(`Quiero cambiar el recurso «${entry.title}» de ${owner}: `)} />
       ) : open.type === 'audio' ? (
@@ -533,50 +532,83 @@ function Documento({ kind, name, profile, about, onAsk }: { kind: string; name: 
         </div>
       )}
       {!official && kind !== 'informes' && <Boton onClick={onAsk}>Pedir un cambio en el chat</Boton>}
-      <section className="sq-consulta-historial">
-        <h3 className="etiqueta">Historial</h3>
-        {versions.length === 0 ? (
-          <p className="sq-consulta-nota cuerpo">Sin cambios desde que se creó.</p>
-        ) : (
-          <ul className="sq-consulta-lista">
-            {versions.map((version, index) => (
-              <li key={version.id}>
-                <button
-                  type="button"
-                  className="sq-consulta-fila"
-                  aria-current={version.id === (past?.id ?? versions[0].id) || undefined}
-                  onClick={() => show(version)}
-                >
-                  <span className="sq-consulta-texto">
-                    <span className="cuerpo">{when(version.at)} · {originLabel(version)}</span>
-                  </span>
-                  {index === 0 && <span className="sq-consulta-insignia etiqueta">Vigente</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <Historial versions={versions} shown={past?.id} onShow={show} />
     </>
   );
 }
 
-function Template({ name, profile }: { name: string; profile?: string }) {
+/** Las versiones de un archivo, con el número con que se piden en el chat. Sin `shown` se ve la vigente. */
+function Historial({ versions, shown, onShow }: { versions: FileVersion[]; shown?: number; onShow: (version: FileVersion) => void }) {
+  return (
+    <section className="sq-consulta-historial">
+      <h3 className="etiqueta">Historial</h3>
+      {versions.length === 0 ? (
+        <p className="sq-consulta-nota cuerpo">Sin cambios desde que se creó.</p>
+      ) : (
+        <ul className="sq-consulta-lista">
+          {versions.map((version, index) => (
+            <li key={version.id}>
+              <button
+                type="button"
+                className="sq-consulta-fila"
+                aria-current={version.id === (shown ?? versions[0].id) || undefined}
+                onClick={() => onShow(version)}
+              >
+                <span className="sq-consulta-texto">
+                  <span className="cuerpo">Versión {version.id} · {when(version.at)} · {originLabel(version)}</span>
+                </span>
+                {index === 0 && <span className="sq-consulta-insignia etiqueta">Vigente</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Una plantilla: cómo se ve con contenido de muestra, para qué formatos es y sus versiones. */
+function Template({ name, profile, children }: { name: string; profile?: string; children: ReactNode }) {
+  const [versions, setVersions] = useState<FileVersion[]>([]);
+  const [past, setPast] = useState<number | null>(null);
   const [preview, setPreview] = useState<TemplatePreview | null>(null);
   const [error, setError] = useState('');
+  const path = `/files/templates/${name}`;
   useEffect(() => {
-    api<{ content: string }>(inProfile(`/files/templates/${name}`, profile))
+    api<FileVersion[]>(inProfile(`${path}/versions`, profile)).then(setVersions, () => {});
+  }, [path, profile]);
+  useEffect(() => {
+    let current = true;
+    setError('');
+    api<{ content: string }>(inProfile(past === null ? path : `${path}/versions/${past}`, profile))
       .then(({ content }) => api<TemplatePreview>('/templates/preview', 'POST', { content, service: '', profile }))
-      .then(setPreview, (failure: Error) => setError(failure.message));
-  }, [name, profile]);
+      .then((found) => current && setPreview(found), (failure: Error) => current && setError(failure.message));
+    return () => {
+      current = false;
+    };
+  }, [path, past, profile]);
 
-  if (error) return <p className="sq-consulta-error" role="alert">Sin vista previa: {error}</p>;
-  if (!preview) return <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>;
-  if (preview.engine === 'hyperframes') return <p className="sq-consulta-nota cuerpo">Template de video anterior: ya no se usa.</p>;
   return (
-    <div className="sq-consulta-laminas">
-      {preview.slides.map((html, index) => <Frame key={index} html={html} width={preview.width} height={preview.height} fit={360} />)}
-    </div>
+    <>
+      {error ? (
+        <p className="sq-consulta-error" role="alert">Sin vista previa: {error}</p>
+      ) : !preview ? (
+        <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>
+      ) : preview.engine === 'hyperframes' ? (
+        <p className="sq-consulta-nota cuerpo">Template de video anterior: ya no se usa.</p>
+      ) : (
+        <>
+          <div className="sq-consulta-laminas">
+            {preview.slides.map((html, index) => <Frame key={index} html={html} width={preview.width} height={preview.height} fit={360} />)}
+          </div>
+          <p className="sq-consulta-nota cuerpo">
+            {[...preview.formats.map((format) => FORMAT_LABEL[format as Format] ?? format), `${preview.width} × ${preview.height}`].join(' · ')}
+          </p>
+        </>
+      )}
+      {children}
+      <Historial versions={versions} shown={past ?? undefined} onShow={({ id }) => setPast(id === versions[0].id ? null : id)} />
+    </>
   );
 }
 
@@ -589,14 +621,16 @@ function Recurso({ path, own, onAsk }: { path: string; own: boolean; onAsk: () =
   const [detail, setDetail] = useState<ResourceDetail | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
+    setError('');
     api<ResourceDetail>(`${path}${version === null ? '' : `?version=${version}`}`).then(setDetail, (failure: Error) => setError(failure.message));
   }, [path, version]);
 
-  if (error) return <p className="sq-consulta-error" role="alert">{error}</p>;
-  if (!detail) return <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>;
+  const failed = error && <p className="sq-consulta-error" role="alert">{error}</p>;
+  if (!detail) return failed || <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>;
   const url = `${appBase}api${detail.preview}`;
   return (
     <>
+      {failed}
       {detail.kind === 'fuente' ? (
         <>
           <style>{`@font-face { font-family: "sq-consulta-muestra"; src: url("${url}"); }`}</style>
@@ -629,7 +663,11 @@ function Recurso({ path, own, onAsk }: { path: string; own: boolean; onAsk: () =
         {own && detail.unread && detail.current && (
           <Boton tone="texto" disabled={reading} onClick={() => {
             setReading(true);
-            api(path.replace(/detail$/, 'describe'), 'POST', {}).catch((failure: Error) => setError(failure.message));
+            setError('');
+            api(path.replace(/detail$/, 'describe'), 'POST', {}).catch((failure: Error) => {
+              setReading(false);
+              setError(failure.message);
+            });
           }}
           >
             Leer de nuevo

@@ -29,6 +29,7 @@ import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
 import { RECORDED_FORMATS } from './recordings.ts';
 import { imageContent } from './resource-tools.ts';
+import { REMOVABLE } from './sound-saving.ts';
 import { readMessages, sentInThread } from './thread.ts';
 import { requireSpecialist } from './specialists.ts';
 import { DAY_NAMES } from './routines.ts';
@@ -705,7 +706,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
               seccion: { ...string, description: 'Al añadir, el título de la sección a la que pertenece; vacío para el final del documento.' },
               instruccion: { ...string, description: 'El texto nuevo; vacío para quitar `anterior`.' },
               restaurar: { type: 'integer', description: 'El número de la versión de `historial` a la que vuelve el archivo entero, con los demás campos vacíos; 0 para cambiar el texto.' },
-              borrar: { type: 'boolean', description: 'true quita entera una nota de la memoria o retira una ficha, un research, una plantilla o un componente del perfil, con los demás campos vacíos. No sirve para los demás archivos.' },
+              borrar: { type: 'boolean', description: 'true quita entera una nota de la memoria o retira un documento agregado, una ficha, un research, una plantilla o un componente del perfil, con los demás campos vacíos. No sirve para los demás archivos.' },
             },
             required: ['archivo', 'anterior', 'seccion', 'instruccion', 'restaurar', 'borrar'],
             additionalProperties: false,
@@ -801,12 +802,15 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       type: 'object',
       properties: {
         adjunto: { ...string, description: 'El id del adjunto.' },
-        tipo: { ...string, enum: RESOURCE_KINDS.filter((kind) => kind !== 'logo'), description: 'Qué es. `svg` es una forma.' },
+        tipo: { ...string, enum: RESOURCE_KINDS, description: 'Qué es. `svg` es una forma. `logo` solo se guarda en `general`: el de un perfil es de su marca.' },
         descripcion: { ...string, description: 'Lo que la persona contó de él; vacío si no contó nada.' },
+        paquete: { ...string, description: 'El nombre del paquete del que viene; vacío si no viene de uno.' },
+        procedencia: { ...string, description: 'De dónde salió, si la persona lo dijo. Va junto con `condiciones`. Vacías las dos al sustituir, se conservan las del anterior.' },
+        condiciones: { ...string, description: 'La licencia o las condiciones de uso.' },
         ambito: { ...string, enum: ['perfil', 'general'], description: '`general` lo comparte con todos los perfiles. Al sustituir se conserva el del recurso.' },
         reemplaza: { ...string, description: 'El id del recurso que sustituye, del mismo tipo; vacío si es uno nuevo.' },
       },
-      required: ['adjunto', 'tipo', 'descripcion', 'ambito', 'reemplaza'],
+      required: ['adjunto', 'tipo', 'descripcion', 'paquete', 'procedencia', 'condiciones', 'ambito', 'reemplaza'],
       additionalProperties: false,
     },
     run(turn, args) {
@@ -830,7 +834,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   },
   {
     name: 'proponer_sonido',
-    description: 'Prepara guardar en los sonidos de la Biblioteca un audio adjunto en este chat o de un enlace de una fuente autorizada, corregir los datos de uno o borrarlo, y se lo muestra a la persona para que lo confirme. Los sonidos son de todos los perfiles.',
+    description: 'Prepara guardar en los sonidos de la Biblioteca un audio adjunto en este chat o de un enlace de una fuente autorizada, corregir los datos de uno o borrarlo, y se lo muestra a la persona para que lo confirme. Los sonidos son de todos los perfiles. Un dato vacío, o un número en 0, queda como está.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -838,18 +842,20 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
         sonido: { ...string, description: 'Al corregir o borrar, su id como lo devuelve `buscar`; vacío al guardar.' },
         adjunto: { ...string, description: 'Al guardar, el id del audio adjunto; vacío si llega por enlace.' },
         enlace: { ...string, description: 'Al guardar, el enlace del audio; vacío si es un adjunto.' },
-        tipo: { ...string, enum: ['', ...SOUND_KINDS], description: 'Al guardar, qué es; vacío en lo demás.' },
+        tipo: { ...string, enum: ['', ...SOUND_KINDS], description: 'Al guardar, qué es. Al corregir, solo si cambia.' },
         titulo: string,
         descripcion: string,
         etiquetas: { type: 'array', items: string },
         animo: string,
         bpm: { type: 'integer', minimum: 0 },
+        duracion: { type: 'number', minimum: 0, description: 'En segundos.' },
         autor: string,
         licencia: string,
         atribucion: string,
         origen: { ...string, description: 'El enlace de donde salió.' },
+        quitar: { type: 'array', items: { ...string, enum: REMOVABLE }, description: 'Al corregir, los datos que se borran.' },
       },
-      required: ['accion', 'sonido', 'adjunto', 'enlace', 'tipo', 'titulo', 'descripcion', 'etiquetas', 'animo', 'bpm', 'autor', 'licencia', 'atribucion', 'origen'],
+      required: ['accion', 'sonido', 'adjunto', 'enlace', 'tipo', 'titulo', 'descripcion', 'etiquetas', 'animo', 'bpm', 'duracion', 'autor', 'licencia', 'atribucion', 'origen', 'quitar'],
       additionalProperties: false,
     },
     run: (turn, args) => proposed(turn, 'sonido', args),

@@ -1,7 +1,7 @@
 /** Los recursos visuales de la Biblioteca desde el chat: guardar uno adjunto, sustituir, retirar, recuperar y volver a una versión anterior. */
 import { attachmentFile, attachmentForm } from './attachments.ts';
 import type { Context } from './context.ts';
-import { InputError, type LibraryScope, RESOURCE_KINDS, type ResourceKind, resourceKey, type VisualResource } from './domain.ts';
+import { InputError, type LibraryScope, RESOURCE_KINDS, type ResourceKind, type ResourcePack, resourceKey, type VisualResource } from './domain.ts';
 import type { ActionKind } from './proposals.ts';
 import { queueReading } from './resource-reading.ts';
 import { descriptionKey } from './resource-search.ts';
@@ -10,7 +10,7 @@ import { citesResource, type ResourceLibrary, validateResources } from './resour
 /** Cómo se nombra cada tipo al confirmarlo. */
 const KIND_NAME: Record<ResourceKind, string> = { fuente: 'fuente', logo: 'logo', imagen: 'imagen', svg: 'forma', icono: 'ícono', ilustracion: 'ilustración' };
 const IMAGES = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'];
-const LOGO = 'El logo es parte de la marca: usa `proponer_logo`.';
+const LOGO = 'El logo de un perfil es parte de su marca: usa `proponer_logo`.';
 
 /** Lo que se sabe sin abrir el archivo. Su contenido se valida al guardarlo, como en cualquier subida. */
 function problem(kind: ResourceKind, mime: string): string | null {
@@ -66,23 +66,29 @@ function stateOf(ctx: Context, profile: string, id: string): string | null {
   return found && `${resourceKey(found.resource)}${found.retired ? ' retirado' : ''}`;
 }
 
-type Saving = { profile: string; scope?: LibraryScope; attachment: string; kind: ResourceKind; description: string; replaces?: string };
+type Saving = { profile: string; scope?: LibraryScope; attachment: string; kind: ResourceKind; description: string; pack?: ResourcePack; replaces?: string };
 
 export const saveResource: ActionKind<Saving> = {
-  prepare(ctx, profile, { adjunto, tipo, descripcion, ambito, reemplaza }) {
+  prepare(ctx, profile, { adjunto, tipo, descripcion, paquete, procedencia, condiciones, ambito, reemplaza }) {
     const { attachment } = attachmentFile(ctx, profile, String(adjunto ?? ''));
     const kind = RESOURCE_KINDS.find((each) => each === tipo);
     if (!kind) throw new InputError(`Usa uno de estos tipos: ${RESOURCE_KINDS.join(', ')}.`);
-    if (kind === 'logo') throw new InputError(LOGO);
     const invalid = problem(kind, attachment.mime);
     if (invalid) throw new InputError(invalid);
     const old = reemplaza ? requireResource(ctx, profile, reemplaza) : null;
     if (old?.retired) throw new InputError(`«${old.resource.name}» está retirado: recupéralo antes de sustituirlo.`, 409);
     if (old && old.resource.kind !== kind) throw new InputError(`«${old.resource.name}» es ${KIND_NAME[old.resource.kind]}: se sustituye por un archivo del mismo tipo.`);
     const scope = old?.scope ?? (ambito === 'general' ? 'general' : 'perfil');
-    const description = typeof descripcion === 'string' ? descripcion.trim() : '';
+    if (kind === 'logo' && scope === 'perfil') throw new InputError(LOGO, 403);
+    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+    const description = text(descripcion);
+    const [source, terms] = [text(procedencia), text(condiciones)];
+    if (!source !== !terms) throw new InputError('La procedencia y las condiciones de uso van juntas: falta una.');
+    // Sustituir no pierde de dónde salió ni con qué licencia, salvo que se diga otra.
+    const pack = source ? { name: text(paquete) || attachment.name, source, terms } : old?.resource.pack;
+    const uses = old ? usesOf(ctx, profile, scope, old.resource.id) : [];
     return {
-      payload: { profile, scope, attachment: attachment.id, kind, description, ...(old && { replaces: old.resource.id }) },
+      payload: { profile, scope, attachment: attachment.id, kind, description, ...(pack && { pack }), ...(old && { replaces: old.resource.id }) },
       target: attachment.id,
       summary: {
         title: old ? `Sustituir «${old.resource.name}» por «${attachment.name}»` : `Guardar «${attachment.name}» en la Biblioteca`,
@@ -90,6 +96,8 @@ export const saveResource: ActionKind<Saving> = {
           reach(ctx, profile, scope),
           `Tipo: ${KIND_NAME[kind]}`,
           ...(description ? [`Descripción: ${description}`] : []),
+          ...(pack ? [`Procedencia: ${pack.name}, ${pack.source}. Condiciones de uso: ${pack.terms}${source ? '' : ' (las del que sustituye)'}`] : []),
+          ...(uses.length ? [`En uso en: ${uses.join(', ')}`] : []),
           old ? `Lo que ya usa la versión ${old.resource.version} no cambia, y se puede volver a ella.` : 'Queda disponible para sus piezas. No publica nada ni cambia la marca.',
         ].join('\n'),
         confirm: old ? 'Sustituir' : 'Guardar en la Biblioteca',
@@ -107,8 +115,8 @@ export const saveResource: ActionKind<Saving> = {
     if (resources.list().some(saved)) return 'vigente';
     return resources.retired().some(saved) ? 'retirada' : 'corregida';
   },
-  async run(ctx, { profile, scope = 'perfil', attachment, kind, description, replaces }) {
-    const uploads = await validateResources(attachmentForm(ctx, profile, attachment, { kind, description }), ctx.config.chromiumPath);
+  async run(ctx, { profile, scope = 'perfil', attachment, kind, description, pack, replaces }) {
+    const uploads = await validateResources(attachmentForm(ctx, profile, attachment, { kind, description, ...(pack && { pack: pack.name, source: pack.source, terms: pack.terms }) }), ctx.config.chromiumPath);
     const [saved] = libraryOf(ctx, profile, scope).save(uploads.map((upload) => ({ ...upload, origin: { type: 'subida' } })), replaces);
     queueReading(ctx);
     const owner = ownerOf(ctx, profile, scope);

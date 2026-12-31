@@ -82,7 +82,7 @@ for (const { name, fields, upload, material, required } of FORMATS) {
       const refused = await call<{ error: string }>('POST', `/api/items/${id}/run`, { action: 'produce' });
       assert.equal(refused.status, 409);
       assert.ok(refused.body.error.includes(missing), refused.body.error);
-      assert.match(refused.body.error, /Biblioteca/);
+      assert.match(refused.body.error, /pide en el chat recuperarla/);
       await drain();
       assert.equal((await get(id)).status, 'idea');
       assert.deepEqual([asked, rendered], [[], []]);
@@ -151,7 +151,7 @@ test('sin las skills, la pieza que esperaba su boceto queda en error con cómo r
   await drain();
   const item = await get(id);
   assert.equal(item.status, 'error');
-  assert.match(item.error ?? '', /composicion-hyperframes.*Biblioteca/);
+  assert.match(item.error ?? '', /composicion-hyperframes.*pide en el chat recuperarla/);
   assert.deepEqual(asked, []);
 });
 

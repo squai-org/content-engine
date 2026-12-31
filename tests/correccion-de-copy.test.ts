@@ -66,7 +66,7 @@ test('regenerar una sola parte ya no existe: su ruta no responde y la que quedó
   // Como la dejó encolada una versión anterior: la pieza en ajustes y la parte en la ejecución.
   const before = await read();
   ctx.store.updateItem(id, { annotations: [{ target: 'copy', text: 'Más corto.' }] });
-  const old = ctx.store.enqueue('revise', 'revisor', id, 'copy' as unknown as number)!.id;
+  const old = ctx.store.enqueue('revise', 'revisor', id, 'copy')!.id;
   ctx.store.setStatus(id, 'ajustes', null);
   await ctx.queue.work();
 
@@ -80,4 +80,16 @@ test('regenerar una sola parte ya no existe: su ruta no responde y la que quedó
   assert.equal(ctx.store.listItemJobs(id).at(-1)?.target, null);
   await ctx.queue.work();
   assert.deepEqual([(await read()).iteration, revisions], [before.iteration + 1, 1]);
+});
+
+test('reintentar una regeneración que falló antes devuelve la pieza a revisión con el aviso', async () => {
+  const { ctx, id, call, read } = await inReview(() => assert.fail('no corre ningún agente'));
+  const old = ctx.store.enqueue('revise', 'revisor', id, 'copy')!.id;
+  ctx.store.failJob(old, 'Se cortó');
+  ctx.store.setStatus(id, 'error', 'Se cortó');
+  assert.equal((await call('POST', `items/${id}/run`, { action: 'produce' })).status, 200);
+  await ctx.queue.work();
+  const { status, iteration, events } = await read();
+  assert.deepEqual([status, iteration], ['revision', 1]);
+  assert.ok(events?.some(({ kind, detail }) => kind === 'aviso' && /ya no existe/.test(detail)));
 });

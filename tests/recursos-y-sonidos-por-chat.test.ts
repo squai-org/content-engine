@@ -7,7 +7,7 @@ import { headlessShell } from './support.ts';
 const upload = { kind: 'imagen' as const, name: 'aula.png', mime: 'image/png', bytes: PNG, origin: { type: 'subida' as const } };
 const state = (recurso: string, accion: 'retirar' | 'restaurar', version = 0): Call => ['proponer_estado_de_recurso', { recurso, accion, version }];
 const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64, 1)]);
-const NONE = { titulo: '', descripcion: '', etiquetas: [], animo: '', bpm: 0, autor: '', licencia: '', atribucion: '', origen: '' };
+const NONE = { titulo: '', descripcion: '', etiquetas: [], animo: '', bpm: 0, duracion: 0, autor: '', licencia: '', atribucion: '', origen: '', quitar: [] as string[] };
 const sound = (args: object): Call => ['proponer_sonido', { accion: 'guardar', sonido: '', adjunto: '', enlace: '', tipo: 'musica', ...NONE, ...args }];
 
 async function library() {
@@ -77,20 +77,21 @@ test('lo General se retira para todos diciéndolo, y el de otro perfil o el logo
 
 test('un adjunto se guarda en General o sustituye a un recurso del mismo tipo', { skip: !(process.env.CHROMIUM_PATH ?? headlessShell()) && 'falta el headless shell de playwright' }, async () => {
   const { ctx, results, say, cards, agree, attach } = await library();
-  const save = (adjunto: string, extra: object = {}): Call => ['proponer_recurso', { adjunto, tipo: 'imagen', descripcion: '', ambito: 'perfil', reemplaza: '', ...extra }];
+  const save = (adjunto: string, extra: object = {}): Call => ['proponer_recurso', { adjunto, tipo: 'imagen', descripcion: '', paquete: '', procedencia: '', condiciones: '', ambito: 'perfil', reemplaza: '', ...extra }];
   const send = async () => {
     const id = await attach('aula.png', PNG);
     return { id, files: [{ id, use: 'recurso' }] };
   };
   const shared = await send();
-  const card = await agree('Para todas las marcas', save(shared.id, { ambito: 'general' }), shared.files);
+  const card = await agree('Para todas las marcas', save(shared.id, { ambito: 'general', procedencia: 'https://example.com/fotos', condiciones: 'CC BY 4.0' }), shared.files);
   assert.match(card.summary.detail, /todos los perfiles/);
   const [general] = ctx.workspace.generalResources.list().filter(({ name }) => name === 'aula.png');
   assert.ok(general);
 
   const next = await send();
   await agree('Cámbiala', save(next.id, { reemplaza: `recursos:${general.id}` }), next.files);
-  assert.equal(ctx.workspace.generalResources.versions(general.id)[0].version, 2);
+  const [now] = ctx.workspace.generalResources.versions(general.id);
+  assert.deepEqual([now.version, now.pack?.terms], [2, 'CC BY 4.0'], 'sustituir no pierde la licencia');
   const other = await send();
   assert.deepEqual(await cards(await say('Que sea ícono', save(other.id, { tipo: 'icono', reemplaza: `recursos:${general.id}` }), other.files)), []);
   assert.match(results.at(-1) ?? '', /mismo tipo/);
@@ -107,8 +108,11 @@ test('un audio adjunto se guarda en los sonidos con su licencia, se corrige y se
   const found = await tell('Búscalo', ['buscar', { texto: 'Tarde' }]);
   const { id } = found.resultados.find(({ titulo }: { titulo: string }) => titulo === 'Tarde');
   assert.match((await tell('Ábrelo', ['abrir', { id }])).contenido, /CC0/);
-  await agree('Es de 90 pulsos', sound({ accion: 'corregir', sonido: id, bpm: 90 }));
-  assert.deepEqual([ctx.store.listMusic()[0].bpm, ctx.store.listMusic()[0].license], [90, 'CC0'], 'lo que no se dice queda igual');
+  await agree('Es de 90 pulsos', sound({ accion: 'corregir', sonido: id, tipo: '', bpm: 90, duracion: 12.5 }));
+  await agree('No es de Ana', sound({ accion: 'corregir', sonido: id, tipo: '', quitar: ['autor'] }));
+  const { bpm, duration, license, author } = ctx.store.listMusic()[0];
+  assert.deepEqual([bpm, duration, license, author], [90, 12.5, 'CC0', ''], 'lo que no se dice queda igual');
+  for (const wrong of [{ origen: 'mi disco' }, { quitar: ['titulo'] }]) assert.deepEqual(await cards(await say('Corrige', sound({ accion: 'corregir', sonido: id, tipo: '', ...wrong }))), [], 'se rechaza antes de confirmar');
 
   const [gone] = await cards(await say('Bórralo', sound({ accion: 'borrar', sonido: id })));
   assert.match(gone.summary.detail, /no se puede recuperar/);
