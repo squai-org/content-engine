@@ -356,6 +356,8 @@ export function toolStory(ctx: Context, profile: string, name: string, body: str
 /** Qué hace ahora quien recibió un encargo, según lo último que registró su ejecución. */
 export function assignmentNow(ctx: Context, profile: string, job: Job): string {
   const last = ctx.store.lastToolEvent(job.id);
+  const source = ctx.store.research.reading(job.id);
+  if (source) return `Leyendo ${new URL(source).hostname}`;
   if (!last) return 'Leyendo el encargo';
   if (last.kind === 'tool_result') return AFTER_LOOKING;
   if (last.name === HELPER_TOOL) return awaiting(last.body);

@@ -132,14 +132,14 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
       return new Set(rows.flatMap(row => row.script ? [row.id, row.script] : [row.id]));
     },
 
-    /** El encargo y su ejecución se guardan juntos o no se guardan. */
-    assign(input: NewAssignment, enqueue: () => Job): Assignment {
+    /** El encargo, su ejecución y lo que `enqueue` guarde de él van juntos o no se guardan. */
+    assign(input: NewAssignment, enqueue: (id: string) => Job): Assignment {
       return transaction(() => {
         const id = randomUUID();
         db.prepare(
           `INSERT INTO assignments (id, profile_id, conversation_id, message_id, kind, brief, refs, target, specialist, status, job_id, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)`,
-        ).run(id, input.profile_id, input.conversation_id, input.message_id, input.kind, input.brief, JSON.stringify(input.refs), input.target && JSON.stringify(input.target), input.specialist ?? null, enqueue().id, now());
+        ).run(id, input.profile_id, input.conversation_id, input.message_id, input.kind, input.brief, JSON.stringify(input.refs), input.target && JSON.stringify(input.target), input.specialist ?? null, enqueue(id).id, now());
         return assignments('id = ?', id)[0];
       });
     },

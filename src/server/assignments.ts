@@ -15,6 +15,8 @@ import { cleanupEdit, youtubeAssignments } from './youtube.ts';
 import { videoAssignments } from './video-analysis.ts';
 import { idea } from './ideas.ts';
 import { investigacion, plan, planView } from './plans.ts';
+import { DEFAULT_MINUTES, limitsOf } from './research.ts';
+import type { NewSource } from './research-store.ts';
 import { copyDeArchivo } from './final-file-copy.ts';
 import { correccion, texto } from './texts.ts';
 import { LifecycleError } from './lifecycle.ts';
@@ -26,7 +28,7 @@ import { type Materials } from './web-sources.ts';
 import { ofAssignment } from './work.ts';
 
 /** Lo que dura un encargo si su agente no declara `maxMinutes`: acota también cuánto retiene un despliegue. */
-const ASSIGNMENT_MINUTES = 10;
+const ASSIGNMENT_MINUTES = DEFAULT_MINUTES;
 const MAX_BRIEF = 4000;
 /** Cuántos encargos puede abrir un solo mensaje. */
 const MAX_PER_MESSAGE = 5;
@@ -70,7 +72,7 @@ export function requireRoom(ctx: Context, { conversation_id, message_id }: Origi
   if (open + more > MAX_PER_MESSAGE) throw new InputError(`Un mensaje admite hasta ${MAX_PER_MESSAGE} encargos.`);
 }
 
-export function assign(ctx: Context, origin: Origin, kind: string, input: { brief: unknown; refs: unknown; target?: Assignment['target']; specialist?: string }): Assignment {
+export function assign(ctx: Context, origin: Origin, kind: string, input: { brief: unknown; refs: unknown; target?: Assignment['target']; specialist?: string; sources?: NewSource[] }): Assignment {
   const brief = text(input.brief, 'el encargo');
   const specialist = input.specialist ?? null;
   const asked = Array.isArray(input.refs) ? input.refs.map(String) : [];
@@ -81,7 +83,12 @@ export function assign(ctx: Context, origin: Origin, kind: string, input: { brie
   const missing = asked.filter((id) => !refs.includes(id));
   if (missing.length) throw new InputError(`No existen en este perfil: ${missing.join(', ')}. Usa los id que devuelve buscar.`);
   if (refs.length > MAX_REFS) throw new InputError(`Señala hasta ${MAX_REFS} referencias.`);
-  return ctx.store.coordination.assign({ ...origin, kind, brief, refs, target: input.target ?? null, specialist }, enqueue(ctx, { kind, specialist }));
+  const { sources = [] } = input;
+  return ctx.store.coordination.assign({ ...origin, kind, brief, refs, target: input.target ?? null, specialist }, (id) => {
+    const job = enqueue(ctx, { kind, specialist })();
+    if (sources.length) ctx.store.research.open(id, sources, limitsOf(ctx, job.agent, sources.length));
+    return job;
+  });
 }
 
 /** Retoma el mismo encargo, con la aclaración de la persona si la hay. Si ya está en marcha, no cambia nada. */
@@ -90,7 +97,10 @@ export function resume(ctx: Context, assignment: Assignment, answer = ''): Assig
   if (status === 'hecho') throw new InputError('Ese encargo ya terminó.', 409);
   if (status !== 'pendiente') {
     const clarified = answer ? `${brief}\n\n${question ? `Pregunta: ${question}\n` : ''}Aclaración: ${text(answer, 'la aclaración')}` : brief;
-    ctx.store.coordination.resume(id, clarified, enqueue(ctx, assignment));
+    ctx.store.coordination.resume(id, clarified, () => {
+      ctx.store.research.resume(id, answer !== '');
+      return enqueue(ctx, assignment)();
+    });
   }
   return ctx.store.coordination.assignment(profile_id, id) as Assignment;
 }
@@ -140,6 +150,7 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
   // Corregir el texto de la cuenta de otro perfil corre como ese perfil: lee sus documentos y no los del dueño de la pieza.
   const profile = assignment.target?.profile_id ?? assignment.profile_id;
   const run: Run = { ctx, job, profile, signal: signal ? AbortSignal.any([signal, limit]) : limit };
+  const current = () => coordination.assignmentOfJob(job.id)?.status === 'pendiente';
   const opened = new Map<string, Opened>();
   const { server, close } = await serveTools(TOOLS_SERVER, [...readTools({ ctx, profile, opened }), agendaTool(ctx, profile)], toolError(ctx));
   let references: References | null = null;
@@ -148,6 +159,8 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
     references = ready;
     const outcome = await ASSIGNMENT_KINDS[assignment.kind].run(run, assignment, { server, references }, opened);
     run.signal?.throwIfAborted();
+    // Un intento que terminó tarde ya no es el del encargo: lo que trae no se guarda.
+    if (!current()) return;
     if ('more' in outcome) {
       // Un tramo terminado cede el carril. Sigue siendo el mismo encargo, con el mismo botón de detener.
       coordination.resume(assignment.id, assignment.brief, enqueue(ctx, assignment));
@@ -162,7 +175,7 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
     if (!('question' in outcome)) log(run, 'step', 'Encargo terminado', outcome.used.map(({ title }) => title).join('\n'));
   } catch (error) {
     if (signal?.aborted) throw error;
-    coordination.end(assignment.id, 'fallido', explain(error, limit.aborted));
+    if (current()) coordination.end(assignment.id, 'fallido', explain(error, limit.aborted));
     // Como en el chat, la persona decide si reintenta.
     throw new FinalError(error instanceof Error ? error.message : String(error));
   } finally {

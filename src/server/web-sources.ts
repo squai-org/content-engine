@@ -31,16 +31,17 @@ export const SOURCES_SCHEMA = {
 /** La herramienta sin el nombre de quien ayudó, si la usó un ayudante. */
 const toolOf = (name = '') => name.split(' · ').at(-1);
 
-/** Las páginas que vio esta ejecución, también por medio de quien le ayudó: las que abrió y las que le devolvió una búsqueda. */
-function seen({ seen: events = [] }: Run): Set<string> {
+/** Las páginas que vio esta ejecución, también por medio de quien le ayudó: las que abrió, las que le devolvió una búsqueda y las que recibió leídas. */
+function seen({ seen: events = [], pages = [] }: Run): Set<string> {
   const calls = new Map(events.flatMap(({ kind, call, name, body }) => (kind === 'tool' && call ? [[call, { name, body }] as const] : [])));
-  return new Set(
-    events.flatMap(({ kind, call, name, body }) => {
+  return new Set([
+    ...pages,
+    ...events.flatMap(({ kind, call, name, body }) => {
       const asked = kind === 'tool_result' && toolOf(name) !== 'error' && call ? calls.get(call) : undefined;
       if (toolOf(asked?.name) === 'WebSearch') return linksIn(body);
       return asked && toolOf(asked.name) === 'WebFetch' ? [String((JSON.parse(asked.body) as { url?: string }).url)] : [];
-    }).map(linkKey),
-  );
+    }),
+  ].map(linkKey));
 }
 
 /** Las fuentes citadas que el agente de verdad vio, como materiales usados. Las demás se descartan y queda en el registro. */

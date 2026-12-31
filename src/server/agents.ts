@@ -787,6 +787,8 @@ export type Run = Execution & {
   profile: string | null;
   /** Lo que hizo el agente, si la ejecución usa la web: con esto se comprueban las fuentes que cita. */
   seen?: AgentEvent[];
+  /** Las páginas que el servidor leyó y le entregó: también se pueden citar. */
+  pages?: string[];
 };
 /** La ejecución de una pieza: trabaja para su perfil dueño. */
 type PieceRun = Run & { profile: string };

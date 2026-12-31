@@ -12,6 +12,7 @@ import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
 import { type Assignment, cardPiece, FORMATS, type Format, InputError, type Item, localClock, normalizeFormat, type Plan, type PlanIdea, type PlanView, type UsedReference, withoutAccents, zonedToUtc } from './domain.ts';
 import { type Cited, IDEA, planningBrief, REFERENCES_SCHEMA, schemaOf, usedOf } from './ideas.ts';
+import { advance, readsNext } from './research.ts';
 import { answersOnly, type Materials, SOURCES_SCHEMA } from './web-sources.ts';
 
 const string = { type: 'string' };
@@ -48,11 +49,11 @@ type Answer = Cited & {
 
 type Found = { answer: Answer; note: string; hypotheses: string[]; used: UsedReference[] };
 
-/** Lo que recibe el planner para un encargo que no crea piezas. */
-function planningPrompt(run: Run, assignment: Assignment, materials: Materials, lines: (name: string) => string[]): string {
+/** Lo que recibe el planner para un encargo que no crea piezas. `sources`: las páginas ya leídas, si no puede navegar. */
+function planningPrompt(run: Run, assignment: Assignment, materials: Materials, lines: (name: string) => string[], sources = ''): string {
   const target = planTarget(run.ctx, assignment.profile_id);
   if (!target) throw new InputError('El perfil ya no existe.', 404);
-  return [...lines(target.profile.name), ...planningBrief(run, assignment, target), materials.references.brief].filter(Boolean).join('\n\n');
+  return [...lines(target.profile.name), ...planningBrief(run, assignment, target, !sources), sources, materials.references.brief].filter(Boolean).join('\n\n');
 }
 
 /** Lo que responde a un encargo que no crea piezas quien lo atiende. */
@@ -78,11 +79,16 @@ export async function findings(run: Run, prompt: string, opened: Map<string, Ope
 }
 
 export const investigacion: AssignmentKind = {
+  needsReferences: (ctx, { id }) => !readsNext(ctx, id),
   async run(run, assignment, materials, opened) {
-    const prompt = planningPrompt(run, assignment, materials, (name) => [
+    const prompt = (sources?: string) => planningPrompt(run, assignment, materials, (name) => [
       `Investiga para ${name}, según este encargo del coordinador. Solo se te pide investigar: no propongas piezas ni un calendario.`,
-    ]);
-    return findings(run, prompt, opened, answersOnly(materials));
+    ], sources);
+    if (!run.ctx.store.research.has(assignment.id)) return findings(run, prompt(), opened, answersOnly(materials));
+    return advance(run, assignment, (sources) => {
+      const request = prompt(sources);
+      return (options) => findings(run, request, opened, { ...answersOnly(materials), web: false, ...options });
+    });
   },
 };
 

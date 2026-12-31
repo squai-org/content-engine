@@ -49,6 +49,7 @@ import { createSessions, SESSIONS_SCHEMA } from './session-store.ts';
 import { CONNECTIONS_SCHEMA, createConnections } from './connections-store.ts';
 import { createRoutines, ROUTINES_SCHEMA } from './routines-store.ts';
 import { COORDINATION_SCHEMA, createCoordination } from './coordination-store.ts';
+import { createResearch, RESEARCH_SCHEMA } from './research-store.ts';
 import { COPY_SCHEMA, createCopies, firstCopies } from './copy-store.ts';
 import { createMemory, MEMORY_SCHEMA } from './memory-store.ts';
 import { readSpec } from './preproduccion.ts';
@@ -617,6 +618,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(AGENT_RUNS_SCHEMA);
   db.exec(ATTACHMENTS_SCHEMA);
   db.exec(COORDINATION_SCHEMA);
+  db.exec(RESEARCH_SCHEMA);
   db.exec(ROUTINES_SCHEMA);
   db.exec(CONNECTIONS_SCHEMA);
   db.exec(COPY_SCHEMA);
@@ -1656,6 +1658,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     attachments: createAttachments(db, now),
     /** Lo que el coordinador delega y propone en esos hilos. */
     coordination: createCoordination(db, now),
+    /** Lo leído y lo gastado de las investigaciones con una lista de fuentes. */
+    research: createResearch(db, now),
     /** Cuándo despierta el coordinador de cada perfil. */
     routines: createRoutines(db, now),
     /** Las cuentas que se conectan desde esos hilos. */
