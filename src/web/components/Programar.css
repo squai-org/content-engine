@@ -1,0 +1,15 @@
+/* El cuándo en una fila: son campos que van juntos. */
+.sq-programar-cuando {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--espacio-16);
+}
+
+.sq-programar-cuando .sq-fecha {
+  width: 176px;
+}
+
+.sq-programar-cuando .sq-eleccion > .sq-selector {
+  min-width: 152px;
+}

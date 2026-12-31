@@ -1,0 +1,45 @@
+/* La vista previa de una publicación, armada con piezas del kit, que no define una. */
+.sq-vista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-12);
+  max-height: min(420px, 48vh);
+  overflow-y: auto;
+  padding: var(--espacio-16);
+  border-radius: var(--radio-12);
+  background: var(--relleno-3);
+  color: var(--texto-1);
+  overflow-wrap: anywhere;
+}
+
+.sq-vista > * {
+  flex: none;
+}
+
+.sq-vista-cuenta {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-12);
+}
+
+.sq-vista-cuenta .nota,
+.sq-vista .nota {
+  color: var(--texto-2);
+}
+
+.sq-vista-texto {
+  white-space: pre-wrap;
+}
+
+.sq-vista :is(.assets img, .assets video) {
+  height: 240px;
+  border-radius: var(--radio-8);
+  box-shadow: none;
+}
+
+/* Con el dedo o en un teléfono, cada red se toca en 40 px. */
+@media (max-width: 600px) {
+  .sq-vista-redes .sq-segmento {
+    height: 40px;
+  }
+}
