@@ -1,5 +1,5 @@
 /**
- * Lo que tenía Mantenimiento, después de retirarlo (#230): la Biblioteca, Perfiles, Servidor y Canales. Se ejecuta sola:
+ * Lo que tenía Mantenimiento, después de retirarlo (#230): la Biblioteca y, en Ajustes, Perfiles y Servidor. Se ejecuta sola:
  * `node --test tests/retiro-de-mantenimiento-navegador.test.ts`. Con `CE_CAPTURAS=<carpeta>` deja capturas para revisar
  * la interfaz. Cada paso dice qué se esperaba y qué se vio.
  */
@@ -31,7 +31,7 @@ test('la Biblioteca enseña todo lo que se administraba en Mantenimiento, y los 
     await search.fill(text);
     await row(id).click();
   };
-  const back = () => main.getByRole('button', { name: 'Volver', exact: true }).click();
+  const back = () => main.getByRole('button', { name: 'Cerrar el detalle' }).click();
   const ask = main.getByRole('button', { name: 'Pedir un cambio en el chat' });
 
   await page.goto(`${url}/?vista=biblioteca&perfil=squai`);
@@ -47,8 +47,10 @@ test('la Biblioteca enseña todo lo que se administraba en Mantenimiento, y los 
   await search.fill('aula');
   await capture(page, 'retiro-biblioteca-busqueda');
   await main.locator('[data-entry^="recursos:resource/"]').click();
-  await step('el recurso dice de dónde salió y sus versiones', [true, 2], async () => [await main.getByText('Subido por la persona', { exact: true }).isVisible(), await main.getByRole('listitem').count()]);
-  await main.getByRole('button', { name: /^Versión 1/ }).click();
+  await step('el recurso dice de dónde salió', true, () => main.getByText('Subido por la persona', { exact: true }).isVisible());
+  await main.getByRole('button', { name: 'Ver: Versión 2' }).click();
+  await step('y sus versiones', 2, () => page.getByRole('option').count());
+  await page.getByRole('option', { name: /^Versión 1/ }).click();
   await step('y qué se sabía de la anterior', true, () => main.getByText('Un aula vacía').isVisible());
   await capture(page, 'retiro-recurso');
   await back();
@@ -71,9 +73,9 @@ test('la Biblioteca enseña todo lo que se administraba en Mantenimiento, y los 
   await step('en el del perfil activo', 'squai', async () => new URL(page.url()).searchParams.get('perfil') ?? '');
 });
 
-test('Perfiles, Servidor y Canales no usan ventanas ni controles del sistema', options, async (t) => {
+test('Perfiles y Servidor, en Ajustes, no usan ventanas ni controles del sistema', options, async (t) => {
   const asked: string[] = [];
-  const { page, url, ctx } = await openApp(t, [], {}, async (page, ctx) => {
+  const { page, url, ctx } = await openApp(t, [], { permissions: ['clipboard-read', 'clipboard-write'] }, async (page, ctx) => {
     page.on('dialog', async (dialog) => {
       asked.push(dialog.message());
       await dialog.dismiss();
@@ -83,47 +85,40 @@ test('Perfiles, Servidor y Canales no usan ventanas ni controles del sistema', o
     ctx.log.error('prueba', 'Algo falló ayer');
   });
   page.setDefaultTimeout(15_000);
-  const main = page.getByRole('main');
+  const window = page.getByRole('dialog', { name: 'Ajustes' });
 
   await page.goto(`${url}/?vista=perfiles&perfil=squai`);
-  await main.getByRole('button', { name: 'Desconectar' }).click();
+  await window.getByRole('button', { name: 'Desconectar Instagram' }).click();
   const leave = page.getByRole('dialog', { name: '¿Desconectar Instagram de Squai?' });
   await capture(page, 'retiro-canales-desconectar');
   await leave.getByRole('button', { name: 'Cancelar' }).click();
   await step('cancelar no desconecta', 'squai', async () => ctx.store.getChannel('squai', 'instagram')?.username ?? '');
-  await main.getByRole('button', { name: 'Biblioteca' }).click();
-  await step('su ficha y su estrategia se abren en su Biblioteca', '?vista=biblioteca&perfil=squai', async () => new URL(page.url()).search);
 
   // Un enlace guardado a la Cola abre Servidor.
   await page.goto(`${url}/?vista=cola`);
-  await step('la Cola abre Servidor', true, () => main.getByRole('heading', { name: 'Servidor' }).isVisible());
-  await main.getByRole('tab', { name: 'Registros' }).click();
-  await main.getByRole('button', { name: /^Nivel:/ }).click();
-  await page.getByRole('option', { name: 'Error' }).click();
-  await main.getByText('Algo falló ayer').first().waitFor();
-  await step('sin controles del sistema', 0, () => main.locator(NATIVE).count());
-  // «Desde» admite un día que ya pasó.
-  const from = main.getByLabel('Desde', { exact: true });
-  await from.fill('01/02/2025');
-  await from.press('Enter');
-  await step('admite un día pasado', ['01/02/2025', 0], async () => [await from.inputValue(), await main.getByRole('alert').count()]);
+  await step('la Cola abre Servidor', true, () => window.getByRole('heading', { name: 'Servidor' }).isVisible());
+  await window.getByRole('button', { name: /^Nivel:/ }).click();
+  await page.getByRole('option', { name: 'Errores' }).click();
+  await window.getByText('1 registro', { exact: true }).waitFor();
+  await step('sin controles del sistema', 0, () => window.locator(NATIVE).count());
+  await window.getByRole('button', { name: 'Copiar los registros' }).click();
+  await step('copia lo que se filtró', true, async () => (await page.evaluate(() => navigator.clipboard.readText())).includes('Algo falló ayer'));
   await capture(page, 'retiro-registros');
 
-  await main.getByRole('tab', { name: 'Actualizaciones' }).click();
-  await main.getByRole('button', { name: 'Revertir la actualización 9001' }).click();
+  await window.getByRole('button', { name: 'Revertir la actualización 9001' }).click();
   const revert = page.getByRole('dialog', { name: '¿Revertir la actualización 9001?' });
   await capture(page, 'retiro-revertir');
   await revert.getByRole('button', { name: 'Revertir' }).click();
-  await step('revertir deja los documentos como estaban', [true, null], async () => [await main.getByText('Revertida').isVisible(), ctx.workspace.files(null).read('skills', 'de-prueba')]);
+  await step('revertir deja los documentos como estaban', [true, null], async () => [await window.getByText('Revertida', { exact: true }).isVisible(), ctx.workspace.files(null).read('skills', 'de-prueba')]);
   assert.deepEqual(asked, [], 'ninguna ventana del navegador');
 });
 
-test('en el teléfono y en oscuro caben la Biblioteca, los registros y las actualizaciones', options, async (t) => {
+test('en el teléfono y en oscuro caben la Biblioteca y Servidor', options, async (t) => {
   const { page, url } = await openApp(t, [], { hasTouch: true, colorScheme: 'dark' });
   page.setDefaultTimeout(15_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const main = page.getByRole('main');
-  await page.goto(`${url}/?vista=biblioteca&perfil=squai`);
+  await page.goto(`${url}/?vista=biblioteca&perfil=squai&seccion=recursos`);
   await main.locator('[data-entry]').first().waitFor();
   await step('la lista', true, fits(page));
   await main.locator('[data-entry="recursos:bases/icp.md"]').click();
@@ -131,9 +126,7 @@ test('en el teléfono y en oscuro caben la Biblioteca, los registros y las actua
   await step('un documento', true, fits(page));
   await capture(page, 'retiro-documento-telefono-oscuro');
   await page.goto(`${url}/?vista=servidor`);
-  for (const name of ['Registros', 'Actualizaciones']) {
-    await main.getByRole('tab', { name }).click();
-    await step(name, true, fits(page));
-    await capture(page, `retiro-${name.toLowerCase()}-telefono-oscuro`);
-  }
+  await page.getByRole('heading', { name: 'Actualizaciones de los documentos' }).waitFor();
+  await step('Servidor', true, fits(page));
+  await capture(page, 'retiro-servidor-telefono-oscuro');
 });

@@ -3,7 +3,6 @@ import { annotationLabel, type AttachmentView, type Format, type ItemView, type 
 
 export type {
   AgentRun,
-  AgentSummary,
   Propuesta,
   AppView,
   Annotation,
@@ -23,10 +22,7 @@ export type {
   ItemView,
   Job,
   JobEvent,
-  Learning,
-  LearningScope,
   LogEntry,
-  LogLevel,
   MediaInsight,
   PerformanceDimension,
   RankedPiece,
@@ -34,7 +30,6 @@ export type {
   PlannerProfiles,
   Network,
   Profile,
-  ProfileIdentity,
   ProfileType,
   Publication,
   PublicationStatus,
@@ -42,11 +37,10 @@ export type {
   ServerSnapshot,
   Slide,
   Status,
-  Usage,
   VersionOrigin,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
-export type { RoutineCard, RoutineView, Activity, ActivityStep, AttachmentUse, AttachmentView, Card, CardPiece, CardPublication, ConversationSummary, CopyRef, ConversationView, Mention, Output, Pending, Work, WorkBoard, WorkDetail, WorkHelper } from '../server/domain.ts';
+export type { RoutineCard, RoutineView, Activity, ActivityStep, AttachmentUse, AttachmentView, Card, CardPiece, CardPublication, ConversationSummary, CopyRef, ConversationView, Mention, Output, Pending, ResearchView, Work, WorkBoard, WorkDetail, WorkHelper } from '../server/domain.ts';
 export { ATTACHMENT_MAX_MB, contextTokens, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
 export {
   accountName,
@@ -54,7 +48,6 @@ export {
   canActivate,
   channelId,
   conversionsSummary,
-  currentFigures,
   DAY_MS,
   DEFAULT_TIME,
   FORMATS,
@@ -81,7 +74,6 @@ export {
   isVideoFormat,
   missingMaterial,
   localClock,
-  LOG_LEVELS,
   logLine,
   MAX_CAPTION,
   NETWORK_LABEL,

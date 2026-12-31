@@ -33,9 +33,14 @@ test('El visor separa lo medido, lo visto y lo declarado de cada archivo, y uno 
   });
   page.setDefaultTimeout(15_000);
   const report = page.getByRole('region', { name: 'Revisión del archivo' });
+  const fold = report.getByRole('button', { name: 'Revisión del archivo' });
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await openPiece(page, id);
   const expected = ['Archivo Comprobado', 'Imagen Sin comprobar', 'Aspecto visual Declarado', 'Aspecto visual Sin comprobar'];
+  await step('viene plegada', 'false', () => fold.getAttribute('aria-expanded'));
+  await fold.focus();
+  await page.keyboard.press('Enter');
   await step('cada comprobación dice su estado', expected, () => checks(report));
   assert.match(await report.innerText(), /Vio las láminas 1 y 2 de 4\. No consta que viera las láminas 3 y 4\./);
   await report.scrollIntoViewIfNeeded();
@@ -43,13 +48,21 @@ test('El visor separa lo medido, lo visto y lo declarado de cada archivo, y uno 
   await page.emulateMedia({ colorScheme: 'dark' });
   await step('en oscuro también se lee', 'oscuro', appTheme(page));
   await capture(page, '295-02-visor-oscuro');
+  await page.setViewportSize({ width: 900, height: 800 });
+  await step('en intermedio no se desborda', true, fits);
+  await report.scrollIntoViewIfNeeded();
+  await capture(page, '295-02-visor-intermedio');
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // Con el teclado se llega a programar, y ahí está la misma revisión.
   const schedule = page.getByRole('button', { name: 'Programar…' });
   await schedule.focus();
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog').filter({ hasText: 'Aprobar y programar' });
-  await step('al programar se ve la misma', expected, () => checks(dialog.getByRole('region', { name: 'Revisión del archivo' }).first()));
+  const dialog = page.getByRole('dialog', { name: 'Aprobar y programar' });
+  const shown = dialog.getByRole('region', { name: 'Revisión del archivo' });
+  await shown.getByRole('button').click();
+  await step('al programar se ve la misma, una vez aunque haya varias redes', expected, () => checks(shown));
+  await capture(page, '295-02-programar');
   await page.keyboard.press('Escape');
 
   // El mismo nombre con bytes que no se abren: no se confirma, y en el teléfono se lee sin desbordar.
@@ -61,12 +74,15 @@ test('El visor separa lo medido, lo visto y lo declarado de cada archivo, y uno 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await schedule.click();
-  await dialog.getByText(/La lámina 1 no se puede abrir/).first().waitFor();
+  await shown.getByRole('button', { name: 'Revisión del archivo Impide confirmar' }).click();
+  await shown.getByText(/La lámina 1 no se puede abrir/).waitFor();
   await capture(page, '295-03-telefono-programar');
   await page.keyboard.press('Escape');
   await page.reload();
-  await step('el visor dice qué lo impide', 'Archivo Impide confirmar', async () => (await checks(report))[0]);
-  await step('no se desborda', true, () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await step('el visor lo dice sin abrirla', 'Revisión del archivo Impide confirmar', async () => (await fold.innerText()).replace(/\s+/g, ' ').trim());
+  await fold.click();
+  await step('y al abrirla, qué lo impide', 'Archivo Impide confirmar', async () => (await checks(report))[0]);
+  await step('no se desborda', true, fits);
   await report.scrollIntoViewIfNeeded();
   await capture(page, '295-04-telefono-visor');
   assert.equal(ctx.store.getItem(id)?.status, 'revision');

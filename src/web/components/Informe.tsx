@@ -1,64 +1,39 @@
-import type { CheckOrigin, CheckStatus, CopyReport, MediaReport, ReviewCheck } from '../../server/domain.ts';
-import { Insignia, type Tono } from './Insignia.tsx';
+import type { CopyReport, ReviewCheck } from '../../server/domain.ts';
+import { Acordeon } from './Acordeon.tsx';
 import './Informe.css';
 
-const ASPECT: Record<ReviewCheck['aspect'], string> = { limite: 'Largo', cifras: 'Cifras', tono: 'Tono', archivo: 'Archivo', imagen: 'Imagen', audio: 'Audio', visual: 'Aspecto visual' };
-const ORIGIN: Record<CheckOrigin, string> = { servidor: 'Lo midió la app', productor: 'Lo declaró quien lo escribió', juicio: 'Opinión de otra mirada' };
-const STATUS: Record<CheckStatus, [string, Tono]> = {
-  bloqueo: ['Impide confirmar', 'error'],
-  aviso: ['Por revisar', 'advertencia'],
-  superada: ['Comprobado', 'exito'],
-  'sin-comprobar': ['Sin comprobar', 'neutra'],
-  'no-aplica': ['No aplica', 'neutra'],
+export const ASPECT: Record<ReviewCheck['aspect'], string> = { limite: 'Largo', cifras: 'Cifras', tono: 'Tono', archivo: 'Archivo', imagen: 'Imagen', audio: 'Audio', visual: 'Aspecto visual' };
+
+type Props = {
+  /** `name` distingue el destino cuando hay varios. */
+  reports: { name?: string; report?: CopyReport }[];
+  /** Las cifras de la versión que no tienen respaldo, también las que están en las láminas; null si no hay. */
+  figures?: string | null;
 };
 
-/** Una opinión sin observaciones o una declaración no certifican nada: no llevan la palabra ni el color de lo que se midió. */
-const badge = ({ aspect, origin, status }: ReviewCheck): [string, Tono] => {
-  if (status !== 'superada' || origin === 'servidor') return STATUS[status];
-  return origin === 'juicio' ? ['Sin observaciones', 'neutra'] : aspect === 'imagen' ? ['Observado', 'neutra'] : ['Declarado', 'neutra'];
-};
-const sourceOf = ({ aspect, origin }: ReviewCheck) =>
-  origin !== 'productor' || !['imagen', 'audio', 'visual'].includes(aspect) ? ORIGIN[origin] : aspect === 'imagen' ? 'Lo que recibió quien la produjo' : 'Lo declaró quien la produjo';
+/** El largo no va aquí: lo cuenta el campo del texto y, si no cabe, lo dice la confirmación. */
+const asks = ({ aspect, status, action }: ReviewCheck) => aspect !== 'limite' && status !== 'superada' && !!action;
 
-/** Lo que se comprobó del texto de un destino o de sus archivos (`media`), quién lo sostiene y qué quedó sin comprobar. */
-export function Informe({ report, media = false }: { report: MediaReport & Partial<CopyReport>; media?: boolean }) {
-  const title = media ? 'Revisión del archivo' : 'Comprobaciones';
-  const documents = report.documents ?? [];
-  const [first] = report.checks;
-  if (first?.status === 'no-aplica') return <p className="sq-informe-nota nota">Comprobaciones: no aplica. {first.rule}</p>;
+/** Lo que conviene mirar del texto antes de confirmar, plegado. Si nada pide atención, no ocupa lugar. */
+export function Informe({ reports, figures = null }: Props) {
+  const points = reports.flatMap(({ name, report }) =>
+    (report?.checks ?? []).filter(asks).map(({ aspect, evidence, rule }) => ({ about: [name, ASPECT[aspect]].filter(Boolean).join(' · '), evidence, rule })));
+  // Una cifra del texto ya sale con su fuente: no se repite.
+  const rest = (figures ?? '').split(', ').filter((figure) => figure && !points.some(({ evidence }) => evidence.includes(`«${figure}»`)));
+  if (rest.length) points.push({ about: 'Cifras', evidence: rest.join(', '), rule: 'Sin respaldo en la ficha del servicio ni en las bases.' });
+  if (!points.length) return null;
   return (
-    <section className="sq-informe" aria-label={title}>
-      <h4 className="nota">{title}</h4>
-      <ul>
-        {report.checks.map((check, index) => {
-          const [word, tone] = badge(check);
-          return (
-            <li key={index}>
-              <p className="sq-informe-estado">
-                <span className="etiqueta">{ASPECT[check.aspect]}</span>
-                <Insignia tone={tone}>{word}</Insignia>
-              </p>
-              {check.evidence && <p className="cuerpo">{check.evidence}</p>}
-              <p className="nota">
-                {sourceOf(check)}. {check.rule}
-              </p>
-              {check.action && <p className="nota">{check.action}</p>}
-            </li>
-          );
-        })}
+    <Acordeon title="Por revisar" fact={points.length}>
+      <ul className="sq-informe">
+        {points.map(({ about, evidence, rule }, index) => (
+          <li key={index}>
+            <p className="cuerpo">
+              <span className="etiqueta">{about}</span> {evidence}
+            </p>
+            <p className="nota">{rule}</p>
+          </li>
+        ))}
       </ul>
-      {documents.length > 0 && (
-        <details>
-          <summary className="nota">Documentos consultados</summary>
-          <ul>
-            {documents.map(({ name, version }) => (
-              <li key={name} className="nota">
-                {name} · versión {version.slice(0, 7)}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </section>
+    </Acordeon>
   );
 }

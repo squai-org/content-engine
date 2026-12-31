@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { channelId, composesOnPhoto, type CopyRef, formatIn, isSent, isUnresolved, type Look, NETWORK_LABEL, type Slide, slideLines, unpinnedWarning } from '../../server/domain.ts';
+import { channelId, composesOnPhoto, type CopyRef, currentFigures, formatIn, isSent, isUnresolved, type Look, NETWORK_LABEL, type Slide, slideLines } from '../../server/domain.ts';
 import { api, appBase, type Card, type ChannelKey, type FileLink, FORMAT_LABEL, inProfile, isBusy, isVideo, isVideoFormat, type ItemChannel, type ItemView, missingMaterial, spokenDate, type Status, takesBackdrop, upload } from '../api.ts';
 import { attempted, deliveryBadge, RECOVERY_LABEL, recover } from '../envios.ts';
 import { useChanges } from '../cambios.ts';
@@ -20,13 +20,14 @@ import { dayAndTime, FORMAT_ICON, isLate, NETWORK_ICON } from './Ficha.tsx';
 import { Icono } from './Icono.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import { Informe } from './Informe.tsx';
+import { RevisionDeArchivos } from './RevisionDeArchivos.tsx';
 import { Interruptor } from './Interruptor.tsx';
 import { Laminas } from './Laminas.tsx';
 import { Medios } from './Medios.tsx';
 import { Mensaje } from './Mensaje.tsx';
 import { type Accion, MenuAcciones } from './MenuAcciones.tsx';
 import { PanelCentral } from './PanelCentral.tsx';
-import { DetallesAvanzados, figuresOf } from './PiezaAvanzado.tsx';
+import { DetallesAvanzados } from './PiezaAvanzado.tsx';
 import { CamposDePieza, type Forma } from './PiezaCampos.tsx';
 import { Guion, GuionEditable } from './PiezaGuion.tsx';
 import { Material, materialOf } from './PiezaMaterial.tsx';
@@ -184,7 +185,6 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   }
 
   const { allowed, status, spec, final_file: file } = item;
-  const unpinned = unpinnedWarning(item.events ?? []);
   const publications = item.publications ?? [];
   const publication = publications.find((entry) => channelId(entry) === channel) ?? publications[0];
   const here = publication ? channelId(publication) : '';
@@ -287,7 +287,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const nextFree = () =>
     act(async () => {
       const { at } = await api<{ at: string | null }>(inProfile(`/slots/next?except=${id}`, item.profile_id));
-      if (!at) throw new Error('No hay horarios definidos. Agrégalos en Ajustes, en Automatización.');
+      if (!at) throw new Error('No hay horarios definidos. Agrégalos en Ajustes, en el perfil.');
       await api(`/items/${id}`, 'PATCH', { scheduled_at: at, expected_scheduled_at: item.scheduled_at });
     });
   const toggleChannel = (option: ChannelKey, on: boolean) => {
@@ -611,7 +611,6 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
           // Lo que falló en un canal se lee con ese canal.
           item.error && !working && !unsent && <Mensaje tone="error">{item.error}</Mensaje>
         )}
-        {figuresOf(item) && !sent && <Mensaje tone="advertencia">Cifras sin respaldo en la ficha del servicio ni en las bases: {figuresOf(item)}. Compruébalas antes de aprobar.</Mensaje>}
         {approvedLook && (
           <Mensaje tone="advertencia" action={{ label: 'Programar…', onAct: () => show('programar'), disabled: busy }}>
             Sale la versión {approvedLook.iteration}, que es la que aprobaste. Para que salga la que ves, apruébala otra vez.
@@ -706,8 +705,8 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
             )}
             {copyHere}
             {(!allowed.content || sent) && inUse && !compared && <TextoDeCanal key={`${here}-pendiente`} {...writing} publication={publication} editable={false} />}
-            {report && <Informe report={report} />}
-            {mediaReport && <Informe report={mediaReport} media />}
+            {!sent && inUse && !oldLook && <Informe reports={[{ report }]} figures={currentFigures(item.events ?? [])} />}
+            {mediaReport && <RevisionDeArchivos reports={[{ report: mediaReport }]} />}
             {(received.length > 0 || (item.format === 'carrusel' && publication.network === 'linkedin' && !oldLook && item.assets.length > 0)) && (
               <p className="sq-visor-enlaces cuerpo">
                 {received.map((asset) => (
@@ -721,11 +720,6 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
           </section>
         )}
         {item.cleaned_at && <p className="sq-visor-detalle nota">Terminó: el {spokenDate(item.cleaned_at, timezone)} se borraron sus archivos intermedios. Queda lo que se publicó.</p>}
-        {unpinned && !item.cleaned_at && (
-          <Mensaje tone="advertencia" action={allowed.renew && !working ? { label: 'Renovar instrucciones', onAct: () => act(() => api(`/items/${id}/renew-instructions`, 'POST')), disabled: busy } : undefined}>
-            {unpinned}
-          </Mensaje>
-        )}
         {item.perfil_actual && <p className="sq-visor-detalle nota">Se aprobó antes de guardar con qué se hizo: si la cambias, usa el perfil como está ahora.</p>}
         <DetallesAvanzados
           item={item}

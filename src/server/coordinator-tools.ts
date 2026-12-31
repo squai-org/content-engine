@@ -22,6 +22,8 @@ import type { Tool, ToolDeclaration } from './mcp.ts';
 import { PLACES, prepareFile, TEXT_MODES } from './final-file-preparation.ts';
 import { watch, watchAttachment } from './final-file-look.ts';
 import { threadVideo, videoAssignments } from './video-analysis.ts';
+import { fixSources, knownLinks } from './research.ts';
+import type { NewSource } from './research-store.ts';
 import { copyToCorrect } from './lifecycle.ts';
 import { requirePiece } from './pieces.ts';
 import { createPieces } from './plans.ts';
@@ -109,12 +111,11 @@ function openAttachment({ run: { ctx }, profile, message }: Turn, { adjunto, des
 
 /** Quien recibe un encargo navega: solo lleva enlaces de la persona o de las fuentes del hilo. */
 function checkBrief({ run: { ctx }, message: { conversation_id } }: Turn, brief: unknown) {
-  const sources = ctx.store.coordination.assignments(conversation_id).flatMap(({ used }) => used.flatMap(({ url }) => url ?? []));
-  checkLinks(ctx.store.conversations.messages(conversation_id), sources, String(brief));
+  checkLinks(ctx.store.conversations.messages(conversation_id), knownLinks(ctx, conversation_id), String(brief));
 }
 
 /** Encarga un trabajo una sola vez por mensaje, con las piezas que citó la persona entre las referencias. */
-function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, { target, specialist }: { target?: Assignment['target']; specialist?: string } = {}) {
+function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, { target, specialist, sources }: { target?: Assignment['target']; specialist?: string; sources?: NewSource[] } = {}) {
   const { ctx } = turn.run;
   const before = once(turn, kind, brief, specialist ?? null);
   if (before) return { encargo: before.id, estado: before.status, pedido: before.brief, ya_existia: true };
@@ -123,7 +124,7 @@ function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, { ta
   // Las piezas que citó la persona van siempre: son su versión de trabajo.
   const cited = turn.message.refs.map(({ kind, id }) => `${kind === 'recurso' ? 'recursos' : 'piezas'}:${id}`);
   const refs = kind === 'guion-youtube' || Object.hasOwn(videoAssignments, kind) ? asked : [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])];
-  const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target, specialist });
+  const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target, specialist, sources });
   return { encargo: id, estado: status };
 }
 
@@ -244,11 +245,22 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     'Encarga una pieza de texto nueva para el LinkedIn de este perfil. Queda por revisar y aparece sola en el hilo cuando termine. No sirve para cambiar una que ya existe.',
     'Qué quiere la persona, con sus condiciones y lo ya decidido en el hilo. Quien escribe no ve la conversación.',
   ),
-  briefed(
-    'investigacion', 'encargar_investigacion',
-    'Encarga una investigación en los materiales de este perfil y, si hace falta, en la web. Devuelve hallazgos con sus fuentes en el hilo y no crea ninguna pieza.',
-    'Qué quiere saber la persona y para qué, con el alcance que puso y los enlaces que envió. El planner no ve la conversación.',
-  ),
+  {
+    name: 'encargar_investigacion',
+    description: 'Encarga una investigación en los materiales de este perfil y, si hace falta, en la web. Devuelve hallazgos con sus fuentes en el hilo y no crea ninguna pieza.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        encargo: { ...string, description: 'Qué quiere saber la persona y para qué, con el alcance que puso y los enlaces que envió. El planner no ve la conversación.' },
+        referencias: REFERENCES,
+        fuentes: { type: 'array', items: string, description: 'Los enlaces de este hilo que son las únicas páginas de la investigación. El servidor las lee una por una, guarda cada lectura y no abre otras. Vacío si la persona no fijó una lista.' },
+      },
+      required: ['encargo', 'referencias', 'fuentes'],
+      additionalProperties: false,
+    },
+    run: (turn, { encargo, referencias, fuentes }) =>
+      delegate(turn, 'investigacion', encargo, referencias, { sources: fixSources(turn.run.ctx, turn.profile, turn.message.conversation_id, fuentes) }),
+  },
   briefed(
     'plan', 'encargar_plan',
     'Encarga un plan de contenido o una campaña: varias ideas numeradas con su fecha, sus fuentes y los choques con la agenda. No crea piezas: la persona elige.',

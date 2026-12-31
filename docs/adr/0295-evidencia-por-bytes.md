@@ -19,6 +19,8 @@ El productor mira capturas de su carpeta y recibe la medición del audio del MP4
 - **La confirmación cambia si cambian los bytes o aparece un bloqueo.** Medir después un archivo de antes no obliga a confirmar de nuevo. Una tarjeta que ya esperaba cuando se desplegó este cambio sigue valiendo si lo que mostraba no cambió.
 - **Medir espera, así que va después de guardar todo lo de la versión nueva**, incluidos los datos del archivo terminado. Nadie puede aprobar los datos de un archivo y enviar otro.
 
+- **Se muestra plegada, aparte de «Por revisar».** El interruptor del `critico` apaga la revisión del copy, no esta: lo que midió la app y lo que vio el productor existen sin él. Lo que es igual en varios destinos se dice una vez. Un bloqueo se nombra sin abrirla.
+
 ## Descartado
 
 - **Usar los eventos de la ejecución como evidencia**: caducan. Solo sirven en el momento de la captura.

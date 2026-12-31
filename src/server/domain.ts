@@ -63,7 +63,7 @@ export type VisualResource = {
 export type ResourceOrigin = { type: 'subida' } | { type: 'plantilla' } | { type: 'comun'; path: string } | { type: 'restauracion'; version: number };
 /** De quién es un recurso de la Biblioteca: de todos los perfiles (General) o de uno. */
 export type LibraryScope = 'general' | 'perfil';
-/** Las vistas de la Biblioteca además de Todo, en el orden en que se ofrecen. */
+/** Las vistas de la Biblioteca además de las piezas, en el orden en que se ofrecen. */
 export const LIBRARY_SECTIONS = ['marca', 'recursos', 'skills', 'memoria', 'rutinas'] as const;
 export type LibrarySection = (typeof LIBRARY_SECTIONS)[number];
 /** Una entrada de la Biblioteca. `open` dice cómo consultarla; null: todavía no existe. */
@@ -83,7 +83,10 @@ export type LibraryEntry = {
     | { type: 'resource'; url: string; detail: string }
     /** `facts`: lo que se sabe del sonido, como su licencia y su origen. */
     | { type: 'audio'; url: string; facts: [name: string, value: string][] }
-    | { type: 'text'; text: string }
+    /** Un aprendizaje en uso, con su procedencia. Uno promovido ya no se cambia por su cuenta, sino en su documento. */
+    | { type: 'text'; text: string; changeable: boolean }
+    /** Un aprendizaje que espera la decisión de la persona: a qué piezas llega, por qué se propuso y la pieza de donde sale. */
+    | { type: 'pendiente'; scope: string; reason: string; item: string | null }
     /** Un disparador del servidor, igual para todos los perfiles. */
     | { type: 'routine'; hook: Hook }
     | { type: 'rutina'; routine: RoutineView }
@@ -787,7 +790,7 @@ export type ItemView = Item & {
   publications?: Publication[];
   /** Todas las versiones del texto de sus canales, de la primera a la última. */
   copy_versions?: CopyVersion[];
-  /** Solo en el detalle: el informe del texto en uso de cada destino que falta por salir, por `perfil/red`. */
+  /** Solo en el detalle: el informe del texto en uso de cada destino que falta por salir, por `perfil/red`. Falta con la revisión del copy apagada. */
   copy_reports?: Record<string, CopyReport>;
   /** Solo en el detalle: la revisión de los archivos de cada destino, por `perfil/red`. */
   media_reports?: Record<string, MediaReport>;
@@ -1358,7 +1361,7 @@ export type MediaReport = Pick<CopyReport, 'fingerprint' | 'checks'>;
 
 /** Una cuenta donde falta que salga la pieza, con el texto exacto que recibiría. */
 /** `jpg` y `video`: ese destino recibe la copia en JPG, o esa versión del video, y no el archivo original. */
-/** `review` y `media` faltan en las tarjetas guardadas antes de que existieran; `media`, también si no sale ningún archivo. */
+/** `review` falta con la revisión del copy apagada; `media`, si no sale ningún archivo. Las dos faltan en las tarjetas guardadas antes de que existieran. */
 export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean; format: Format; review?: CopyReport; media?: MediaReport; jpg?: true; video?: Pick<VideoVersion, 'asset' | 'from' | 'to'> };
 /** Lo que saldría de una pieza si la persona lo confirma: el archivo, su versión y cada cuenta con su texto. */
 export type Output = Pick<Item, 'title' | 'format' | 'iteration' | 'assets' | 'scheduled_at'> & {
@@ -2371,6 +2374,32 @@ export type Plan = {
   hypotheses: string[];
   ideas: PlanIdea[];
 };
+/** Una página de la lista que fijó una investigación. `origin`: la envió la persona o ya era fuente en el hilo. */
+export type ResearchSource = {
+  url: string;
+  origin: 'persona' | 'hilo';
+  status: 'pendiente' | 'leida' | 'inaccesible';
+  title: string;
+  /** Solo se guardó el comienzo de su texto. */
+  cut: boolean;
+  /** Por qué no se pudo leer. */
+  reason: string;
+};
+/** Lo que una investigación con lista puede gastar en total y lo que lleva. El costo es el que estima Claude Code, no una factura. */
+export type ResearchBudget = {
+  limit_usd: number;
+  spent_usd: number;
+  /** Reservado para llamadas que siguen abiertas o que no dijeron cuánto gastaron. */
+  held_usd: number;
+  left_usd: number;
+  /** Lo que la última llamada gastó de más. */
+  over_usd: number;
+  limit_seconds: number;
+  seconds: number;
+  limit_attempts: number;
+  attempts: number;
+};
+export type ResearchView = { sources: ResearchSource[]; budget: ResearchBudget };
 /** Un trabajo que el coordinador delegó en un especialista desde un mensaje. Su ejecución está en la cola. */
 export type Assignment = {
   id: string;
@@ -2572,6 +2601,8 @@ export type WorkDetail = Work & {
   brief: string | null;
   /** Lo que ya hizo, en palabras de la persona. */
   steps: ActivityStep[];
+  /** Sus fuentes y su saldo, si es una investigación con una lista fija. */
+  research: ResearchView | null;
   /** Quienes ayudaron, en el orden en que se les pidió. */
   helpers: WorkHelper[];
   error: string | null;

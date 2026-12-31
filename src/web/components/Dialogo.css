@@ -11,6 +11,10 @@
   color: var(--texto-1);
 }
 
+.sq-dialogo-ancho {
+  width: min(560px, calc(100% - var(--espacio-32)));
+}
+
 .sq-dialogo::backdrop {
   background: var(--velo);
   -webkit-backdrop-filter: blur(var(--desenfoque-velo));

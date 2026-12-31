@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { api, type Card, currentFigures, type FileLink, type ItemEvent, type ItemView, ruleFile, STATUS_LABEL, type Status, usd } from '../api.ts';
+import { api, type Card, type FileLink, type ItemEvent, type ItemView, ruleFile, STATUS_LABEL, type Status, usd } from '../api.ts';
 import { UNPINNED_EVENT, UNPINNED_WARNING } from '../../server/domain.ts';
 import type { Guardado } from '../guardado.ts';
 import { ItemRuns } from '../views/ItemRuns.tsx';
@@ -138,6 +138,3 @@ export function DetallesAvanzados({ item, timezone, guardado, run, material, fie
     </Acordeon>
   );
 }
-
-/** Las cifras del texto que no tienen respaldo en la ficha del servicio ni en las bases; null si no hay. */
-export const figuresOf = ({ events }: Pick<ItemView, 'events'>) => (events ? currentFigures(events) : null);

@@ -4,11 +4,12 @@ import type { Place, View } from '../place.ts';
 import { foldedProfiles, saveFoldedProfiles } from '../preferences.ts';
 import { BotonIcono } from './BotonIcono.tsx';
 import { Conversaciones } from './Conversaciones.tsx';
+import { Esqueleto } from './Esqueleto.tsx';
 import { Icono, type IconoName } from './Icono.tsx';
 import './Menu.css';
 import { Numero } from './Numero.tsx';
 
-/** Lo que está siempre a la mano. Lo demás se abre desde Ajustes. */
+/** Lo que está siempre a la mano. Lo demás se abre desde el pie del menú. */
 export const PRIMERAS: { view: View; label: string; icon: IconoName }[] = [
   { view: 'principal', label: 'Estudio', icon: 'casa' },
   { view: 'calendario', label: 'Calendario', icon: 'calendario' },
@@ -20,6 +21,8 @@ export type MenuProps = {
   /** El perfil activo. */
   profile: string;
   profiles: Profile[] | null;
+  /** Por qué no llegaron los perfiles: se reintenta desde la cabecera. */
+  profilesError?: string;
   /** Cuántas cosas esperan a la persona en cada perfil. */
   waiting: Record<string, number>;
   /** Al cambiar, los chats se vuelven a pedir. */
@@ -30,7 +33,7 @@ export type MenuProps = {
 };
 
 /** Los chats, en una carpeta por perfil. */
-function Carpetas({ place, profiles, pulse, onThread }: Pick<MenuProps, 'place' | 'profiles' | 'pulse' | 'onThread'>) {
+function Carpetas({ place, profiles, profilesError, pulse, onThread }: Pick<MenuProps, 'place' | 'profiles' | 'profilesError' | 'pulse' | 'onThread'>) {
   const [folded, setFolded] = useState(foldedProfiles);
   const toggle = (id: string) => {
     const next = folded.includes(id) ? folded.filter((each) => each !== id) : [...folded, id];
@@ -39,6 +42,7 @@ function Carpetas({ place, profiles, pulse, onThread }: Pick<MenuProps, 'place' 
   };
   return (
     <div className="sq-menu-carpetas">
+      {!profiles && !profilesError && <Esqueleto label="Cargando los chats" shape="lista" />}
       {profiles?.map(({ id, name }) => {
         const open = !folded.includes(id);
         return (
@@ -75,15 +79,15 @@ export function Menu({ rail, onRail, ...props }: MenuProps & { rail: boolean; /*
         </button>
       ))}
       {rail ? <div className="sq-menu-carpetas" /> : <Carpetas {...props} />}
-      <button type="button" className="sq-menu-item" data-ayuda={rail ? 'Ajustes' : undefined} onClick={onSettings}>
-        <Icono name="ajustes" size={20} />
-        <span className={rail ? 'sq-chat-oculto' : 'sq-menu-texto'}>Ajustes</span>
-      </button>
+      <div className="sq-menu-pie">
+        <BotonIcono icon="ajustes" label="Ajustes" aria-haspopup="dialog" onClick={onSettings} />
+        <BotonIcono icon="barras" label="Analítica" aria-current={place.view === 'analitica' ? 'page' : undefined} onClick={() => onView('analitica')} />
+      </div>
     </nav>
   );
 }
 
-/** El menú encima de lo demás, donde no cabe al lado: perfiles, chats y Ajustes. Elegir algo lo cierra. */
+/** El menú encima de lo demás, donde no cabe al lado: perfiles, chats y el pie. Elegir algo lo cierra. */
 export function Cajon({ onClose, onView, onThread, onSettings, ...props }: MenuProps & { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {

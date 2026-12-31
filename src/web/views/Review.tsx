@@ -1,7 +1,17 @@
 import { FORMAT_LABEL, type ItemView, STATUS_LABEL, type Status } from '../api.ts';
+import { Carga } from '../components/Carga.tsx';
 import { Thumb } from '../ui.tsx';
 
-type Props = { items: ItemView[]; timezone: string; onOpen: (id: string) => void };
+type Props = {
+  items: ItemView[];
+  /** Las piezas ya llegaron: hasta entonces no se dice que no hay. */
+  loaded: boolean;
+  /** Por qué no llegaron. */
+  error: string;
+  onRetry: () => void;
+  timezone: string;
+  onOpen: (id: string) => void;
+};
 
 const SECTIONS: { title: string; statuses: Status[] }[] = [
   { title: 'Esperan tu aprobación', statuses: ['preproduccion'] },
@@ -24,7 +34,7 @@ function when(iso: string | null, timezone: string): string {
   });
 }
 
-export function Review({ items, timezone, onOpen }: Props) {
+export function Review({ items, loaded, error, onRetry, timezone, onOpen }: Props) {
   return (
     <section className="view">
       <header className="toolbar">
@@ -32,6 +42,7 @@ export function Review({ items, timezone, onOpen }: Props) {
       </header>
       <div className="scroll">
         <p className="muted">Ninguna pieza se publica sin tu aprobación: solo las aprobadas salen en su fecha.</p>
+        {!loaded && <Carga label="Cargando las piezas" error={error} onRetry={onRetry} shape="tarjetas" rows={4} />}
         {SECTIONS.map((section) => {
           const rows = items.filter((item) => section.statuses.includes(item.status));
           if (!rows.length) return null;
@@ -58,7 +69,7 @@ export function Review({ items, timezone, onOpen }: Props) {
             </div>
           );
         })}
-        {!items.length && <p className="empty">Aún no hay piezas.</p>}
+        {loaded && !items.length && <p className="empty">Aún no hay piezas.</p>}
       </div>
     </section>
   );
