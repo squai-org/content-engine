@@ -1,12 +1,15 @@
 /** Un hilo guardado, y lo que se dijo en él de una pieza. */
 import { useEffect, useState } from 'react';
-import { api, type ConversationView } from './api.ts';
+import { api, type Card, type ConversationView } from './api.ts';
 import { working } from './components/Tarjetas.tsx';
+import { underway } from './envios.ts';
 
 const POLL_MS = 1000;
+/** Lo que sale a las redes cambia más despacio. */
+const SENDING_MS = 4000;
 
 /**
- * El hilo guardado. Mientras espera una respuesta o un encargo lo vuelve a pedir, también después de recargar o de un corte
+ * El hilo guardado. Mientras espera una respuesta, un encargo o un envío lo vuelve a pedir, también después de recargar o de un corte
  * de red. `pulse`: al cambiar lo pide de inmediato, porque alguien escribió en él desde otro lado.
  */
 export function useThread(url: string | null, pulse?: unknown) {
@@ -14,7 +17,8 @@ export function useThread(url: string | null, pulse?: unknown) {
   const [error, setError] = useState('');
   const [round, setRound] = useState(0);
   const waiting = thread?.messages.at(-1)?.status === 'pendiente';
-  const polling = waiting || !!thread?.messages.some(({ cards }) => cards.some(working));
+  const has = (what: (card: Card) => boolean) => !!thread?.messages.some(({ cards }) => cards.some((card) => what(card)));
+  const polling = waiting || has(working) ? POLL_MS : has(underway) ? SENDING_MS : null;
 
   useEffect(() => {
     if (!url) return;
@@ -30,7 +34,7 @@ export function useThread(url: string | null, pulse?: unknown) {
         if (!live) return;
         setError((failure as Error).message);
       }
-      if (polling) timer = setTimeout(poll, POLL_MS, from);
+      if (polling) timer = setTimeout(poll, polling, from);
     }
     poll(url);
     return () => {

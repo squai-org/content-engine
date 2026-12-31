@@ -39,7 +39,7 @@ function useActivity(path: string | null, message: number | undefined, onEnd: ()
 }
 
 /** Cambia cuando algo del hilo avanza. */
-const pulseOf = (thread: ConversationView | null) => thread?.messages.flatMap(({ cards }) => cards.map(({ id, status }) => `${id}:${status}`)).join() ?? '';
+const pulseOf = (thread: ConversationView | null) => thread?.messages.flatMap(({ cards }) => cards.map(({ id, status, piece }) => `${id}:${status}:${piece?.status ?? ''}`)).join() ?? '';
 
 /** Lo que el hilo le da a lo que se ve en su lugar. */
 export type Hilo = { thread: ConversationView | null; pulse: string; reload: () => void };

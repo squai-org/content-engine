@@ -1,0 +1,47 @@
+/* Cada destino de una pieza en su tarjeta: la red, su estado y, debajo, por qué no salió. Sin tarjetas adentro. */
+.sq-tarjeta .sq-destinos {
+  display: grid;
+  gap: var(--espacio-16);
+  margin: var(--espacio-8) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-destino {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--espacio-4) var(--espacio-12);
+}
+
+.sq-destino > svg {
+  color: var(--texto-2);
+}
+
+.sq-destino-nombre {
+  color: var(--texto-1);
+  font: 600 16px/24px var(--font-texto);
+}
+
+.sq-destino > :not(svg, .sq-destino-nombre) {
+  grid-column: 2;
+}
+
+/* El estado y su enlace, en una línea si caben. */
+.sq-destino-estado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espacio-4) var(--espacio-12);
+}
+
+/* En la fila de su canal, en el detalle: bajo el nombre, con el mensaje a todo el ancho. */
+.sq-renglon-destino {
+  display: grid;
+  gap: var(--espacio-8);
+  padding-bottom: var(--espacio-12);
+}
+
+.sq-renglon-destino > .sq-destino-estado {
+  padding-left: var(--espacio-32);
+}

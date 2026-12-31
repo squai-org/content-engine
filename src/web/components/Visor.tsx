@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { channelId, composesOnPhoto, type CopyRef, formatIn, type Look, NETWORK_LABEL, type Publication, type Slide, slideLines } from '../../server/domain.ts';
-import { api, appBase, type Card, type ChannelKey, type FileLink, FORMAT_LABEL, inProfile, isBusy, isVideo, isVideoFormat, type ItemView, MAX_CAPTION, missingMaterial, spokenDate, type Status, takesBackdrop, upload } from '../api.ts';
+import { channelId, composesOnPhoto, type CopyRef, formatIn, isSent, isUnresolved, type Look, NETWORK_LABEL, type Slide, slideLines } from '../../server/domain.ts';
+import { api, appBase, type Card, type ChannelKey, type FileLink, FORMAT_LABEL, inProfile, isBusy, isVideo, isVideoFormat, type ItemChannel, type ItemView, MAX_CAPTION, missingMaterial, spokenDate, type Status, takesBackdrop, upload } from '../api.ts';
+import { attempted, deliveryBadge, RECOVERY_LABEL, recover } from '../envios.ts';
 import { newGuardado } from '../guardado.ts';
 import type { Proposal } from '../publicaciones.ts';
 import { useWorkDetail } from '../trabajo.ts';
@@ -11,6 +12,7 @@ import { BotonIcono } from './BotonIcono.tsx';
 import { Campo } from './Campo.tsx';
 import { useVideoUpload, VideoProgress } from './CargaVideo.tsx';
 import { Confirmar } from './Confirmar.tsx';
+import { EstadoDeDestino, SalioONo } from './Destinos.tsx';
 import { Enlace } from './Enlace.tsx';
 import { Esqueleto } from './Esqueleto.tsx';
 import { dayAndTime, FORMAT_ICON, isLate, NETWORK_ICON } from './Ficha.tsx';
@@ -87,15 +89,6 @@ const STATE: Record<Status, [string, Tono]> = {
   error: ['Con error', 'error'],
 };
 
-/** Cómo está un canal, cuando no es como está la pieza. */
-function channelState({ status, withdrawn }: Publication, item: ItemView): [string, Tono] | null {
-  if (status === 'publicada') return ['Publicada', 'exito'];
-  if (status === 'publicando') return ['Publicando', 'acento'];
-  if (status === 'error') return ['No salió', 'error'];
-  if (status === 'esperando-reconexion') return ['Espera reconexión', 'advertencia'];
-  return withdrawn && item.status === 'aprobada' ? ['Por aprobar', 'advertencia'] : null;
-}
-
 /** Lo que dice la imagen de una story, para leerlo sin mirarla. */
 function TextoDeStory({ slides }: { slides: Slide[] }) {
   const lines = slides.flatMap(slideLines);
@@ -134,6 +127,8 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   /** La lámina que se mira, desde 0. */
   const [current, setCurrent] = useState((slide ?? 1) - 1);
   const [open, setOpen] = useState<Ventana | null>(null);
+  /** El destino del que la persona va a decir si salió. */
+  const [asking, setAsking] = useState<ItemChannel | null>(null);
   /** Con una propuesta se ve primero lo que va a salir; desde ahí se pueden mirar las otras versiones. */
   const [comparing, setComparing] = useState(false);
   /** La pieza sola, sin sus datos al lado. */
@@ -218,8 +213,8 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const at = Math.min(current, Math.max(0, slides.length - 1));
   const several = item.assets.length > 1;
   const redrawable = status === 'revision' || status === 'error';
-  const sent = publication?.status === 'publicada' || publication?.status === 'publicando';
-  const pending = publications.filter((entry) => entry.status !== 'publicada' && entry.status !== 'publicando');
+  const sent = !!publication && isSent(publication);
+  const pending = publications.filter((entry) => !isSent(entry));
   /** Todo lo que falta por salir ya se confirmó: solo se puede mover. */
   const confirmed = status === 'aprobada' && !pending.some(({ withdrawn }) => withdrawn);
   /** Mirando una versión que no está en uso no se programa: no es la que saldría. */
@@ -233,8 +228,10 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const failed = film && status === 'error' && lastJob?.action === 'revise' && lastJob.status === 'failed';
   /** El video de ahora se corrige por instantes; el que hizo la persona sale como está. */
   const annotatable = film && !oldLook && !sent && allowed.moves.includes('ajustes');
-  /** Un canal no salió: se repite ese envío, no la pieza. */
-  const unsent = publications.find((entry) => entry.status === 'error');
+  /** Desde que se intentó enviar, cada canal dice cómo quedó. */
+  const told = attempted(item.active_channels);
+  /** Algún canal no terminó de salir: se resuelve en su fila, y no se rehace la pieza. */
+  const unsent = status === 'error' && item.active_channels.some(isUnresolved);
   const editing = status === 'preproduccion' && spec !== null && allowed.content;
   const waited = status === 'esperando-material';
   /** La foto, la voz o la grabación. De un post la foto es opcional: se deja con lo demás que se consulta. */
@@ -308,8 +305,17 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
     onChanged();
     load().catch(() => {});
   };
+  /** Lo que se puede hacer con un canal que no salió. */
+  const settle = (destination: ItemChannel) => {
+    const { recovery } = destination;
+    if (recovery === 'programar') void show('programar');
+    else if (recovery === 'decidir') setAsking(destination);
+    else if (recovery) void act(() => recover(id, recovery, [destination]));
+  };
   const dialog =
-    open === 'programar' || open === 'ahora' ? (
+    asking ? (
+      <SalioONo item={id} channel={asking} onClose={() => setAsking(null)} onTold={done} />
+    ) : open === 'programar' || open === 'ahora' ? (
       <Programar item={id} scheduled={confirmed} now={open === 'ahora'} onClose={() => setOpen(null)} onScheduled={done} />
     ) : open === 'mover' ? (
       <Reprogramar item={item} proposed={item.scheduled_at} timezone={timezone} onClose={() => setOpen(null)} onMoved={done} />
@@ -450,12 +456,8 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
       <Esqueleto label="La pieza todavía no está lista" shape="pieza" />
     ) : undefined;
 
-  const [word, tone] = working && status !== 'publicando' ? (['En curso', 'acento'] as const) : waited ? ([`Falta ${materialOf(item).name.replace(/^la /, 'tu ')}`, 'advertencia'] as const) : STATE[status];
-  const primary = working ? null : unsent ? (
-    <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`/items/${id}/publications/${channelId(unsent)}/retry`, 'POST'))}>
-      Reintentar el envío
-    </Boton>
-  ) : !inUse && !sent ? (
+  const [word, tone] = working && status !== 'publicando' ? (['En curso', 'acento'] as const) : waited ? ([`Falta ${materialOf(item).name.replace(/^la /, 'tu ')}`, 'advertencia'] as const) : (deliveryBadge(status, item.active_channels) ?? STATE[status]);
+  const primary = working ? null : !inUse && !sent ? (
     <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/versions/${shown.number}/restore`, 'POST', { expected: publication?.copy_version }))}>
       Usar esta versión
     </Boton>
@@ -473,13 +475,13 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
     <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`/items/${id}/run`, 'POST', { action: 'revise' }))}>
       Aplicar los cambios
     </Boton>
-  ) : (status === 'idea' || status === 'error') && allowed.runs.includes('produce') ? (
+  ) : (status === 'idea' || (status === 'error' && !unsent)) && allowed.runs.includes('produce') ? (
     <Boton tone="principal" disabled={busy} onClick={produce}>
       {status === 'idea' ? 'Producir' : 'Reintentar'}
     </Boton>
   ) : null;
   const schedule = schedulable && !working && (
-    <Boton tone={confirmed || primary ? 'neutro' : 'principal'} disabled={busy} onClick={() => show('programar')}>
+    <Boton tone={confirmed || primary || unsent ? 'neutro' : 'principal'} disabled={busy} onClick={() => show('programar')}>
       {confirmed ? 'Cambiar horario' : 'Programar…'}
     </Boton>
   );
@@ -515,9 +517,6 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   ) : (
     <p className="sq-visor-detalle cuerpo">{status === 'idea' || working ? 'El texto se escribe al producirla.' : 'Este canal todavía no tiene texto.'}</p>
   );
-  const state = publication && channelState(publication, item);
-  /** Cómo está este canal, si no es como ya se dijo de la pieza. */
-  const channelTone = state && state[0] !== word ? state : null;
   const received = publication?.status === 'publicada' ? (publication.assets?.filter((asset) => isVideo(asset) && !item.assets.includes(asset)) ?? []) : [];
   const receivedFile = publication && file?.versions?.[channelId(publication)];
 
@@ -593,7 +592,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
           <Mensaje tone="error">No se pudo corregir el video: {item.error} Lo que ves es la versión anterior.</Mensaje>
         ) : (
           // Lo que falló en un canal se lee con ese canal.
-          item.error && !working && !publications.some(({ error }) => error === item.error) && <Mensaje tone="error">{item.error}</Mensaje>
+          item.error && !working && !unsent && <Mensaje tone="error">{item.error}</Mensaje>
         )}
         {figuresOf(item) && !sent && <Mensaje tone="advertencia">Cifras sin respaldo en la ficha del servicio ni en las bases: {figuresOf(item)}. Compruébalas antes de aprobar.</Mensaje>}
         {approvedLook && (
@@ -625,9 +624,10 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
         <section className="sq-renglones" aria-label="Canales">
           {options.map((option) => {
             const active = publications.find((entry) => channelId(entry) === channelId(option));
-            const out = active?.status === 'publicada' || active?.status === 'publicando';
+            const out = !!active && isSent(active);
+            const destination = told && item.active_channels.find((entry) => channelId(entry) === channelId(option));
             const fixed = active ? out || publications.length === 1 : !option.connected;
-            return (
+            const row = (
               <div key={channelId(option)} className="sq-renglon">
                 <Icono name={NETWORK_ICON[option.network]} size={20} />
                 <span>
@@ -637,21 +637,30 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
                 <Interruptor label={nameOf(option)} on={!!active} disabled={busy || !allowed.content || fixed} onChange={(on) => toggleChannel(option, on)} />
               </div>
             );
+            if (!destination) return row;
+            const { status: state, reason, recovery } = destination;
+            return (
+              <div key={channelId(option)} className="sq-renglon-destino" role="group" aria-label={nameOf(option)}>
+                {row}
+                <EstadoDeDestino channel={destination} />
+                {reason && (
+                  <Mensaje tone={state === 'error' ? 'error' : 'advertencia'} action={recovery ? { label: RECOVERY_LABEL[recovery], onAct: () => settle(destination), disabled: busy } : undefined}>
+                    {reason}
+                  </Mensaje>
+                )}
+              </div>
+            );
           })}
         </section>
         {publication && (
           <section className="sq-visor-canal" aria-label="Publicación">
-            <div className="sq-visor-linea">
-              <h3 className="subtitulo">Texto</h3>
-              {channelTone && <Insignia tone={channelTone[1]}>{channelTone[0]}</Insignia>}
-            </div>
+            <h3 className="subtitulo">Texto</h3>
             {publications.length > 1 &&
               (publications.length < 4 && new Set(publications.map(({ profile_id }) => profile_id)).size === 1 ? (
                 <Segmentado label="Canal" value={here} options={publications.map((entry) => ({ value: channelId(entry), label: NETWORK_LABEL[entry.network] }))} onChange={chooseChannel} />
               ) : (
                 <Selector label="Canal" value={here} options={publications.map((entry) => ({ value: channelId(entry), label: nameOf(entry), icon: NETWORK_ICON[entry.network] }))} onChange={chooseChannel} />
               ))}
-            {publication.error && <Mensaje tone="error">{publication.error}</Mensaje>}
             {publication.withdrawn && !sent && publication.status !== 'error' && <Mensaje tone="advertencia">Cambió después de aprobarse. En este canal no sale hasta que lo apruebes otra vez.</Mensaje>}
             {receivedFile && (
               <>
@@ -675,9 +684,8 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
             )}
             {copyHere}
             {report && <Informe report={report} />}
-            {(publication.permalink || received.length > 0 || (item.format === 'carrusel' && publication.network === 'linkedin' && !oldLook && item.assets.length > 0)) && (
+            {(received.length > 0 || (item.format === 'carrusel' && publication.network === 'linkedin' && !oldLook && item.assets.length > 0)) && (
               <p className="sq-visor-enlaces cuerpo">
-                {publication.permalink && <Enlace href={publication.permalink}>Ver en {NETWORK_LABEL[publication.network]}</Enlace>}
                 {received.map((asset) => (
                   <Enlace key={asset} href={`${appBase}media/${asset}`}>Ver el video que recibió este canal</Enlace>
                 ))}

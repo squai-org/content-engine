@@ -11,6 +11,10 @@ export type PublishRequest = {
   title?: string;
 };
 export type Published = { id: string; permalink: string | null; warning?: string };
+/** Un envío del que no llegó la respuesta. `ref`: lo que se anotó justo antes de pedirle a la red que lo publicara. */
+export type Sent = { at: string; ref: string | null; format: Format; caption: string };
+/** Cómo está ese envío en la red. `ilegible`: con esa cuenta la red no lo dice. */
+export type Found = { state: 'salio'; id: string | null; permalink: string | null } | { state: 'no-salio' } | { state: 'ilegible' };
 
 /**
  * Seam de una red social: cómo se conecta una cuenta, cómo se publica en un canal y de dónde sale su
@@ -32,9 +36,21 @@ export type NetworkClient = {
   authorizeUrl(state: string, company?: boolean): string;
   /** Completa la autorización con el código que devolvió la red y entrega las cuentas que autorizó la persona: al menos una. */
   connect(code: string, company?: boolean, organization?: string): Promise<Account[]>;
-  publish(channel: Channel, publication: PublishRequest): Promise<Published>;
+  /** `sending` se llama justo antes de pedir que se publique, con lo que la red ya le dio para reconocerlo. */
+  publish(channel: Channel, publication: PublishRequest, sending?: (ref: string | null) => void): Promise<Published>;
+  /** Busca un envío sin publicar nada. null si la red todavía lo está procesando. */
+  find(channel: Channel, sent: Sent): Promise<Found | null>;
   insights(channel: Channel, previous?: Insights | null): Promise<Insights>;
 };
 
 /** La red rechazó el token del canal (vencido o revocado): hay que reconectarlo para seguir publicando. */
 export class ChannelDisconnected extends Error {}
+
+/** Cuánto antes del envío puede decir el reloj de la red que salió. */
+const CLOCK_MS = 60_000;
+/** De lo publicado en la cuenta, lo que pudo salir de un envío. */
+export const since = <T extends { at: number }>(posts: T[], sent: Pick<Sent, 'at'>): T[] =>
+  posts.filter(({ at }) => at >= Date.parse(sent.at) - CLOCK_MS);
+
+/** La red no contestó, o falló de su lado: si ya se le había pedido publicar, no se sabe si lo hizo. */
+export class NoAnswer extends Error {}

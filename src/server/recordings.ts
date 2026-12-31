@@ -10,7 +10,7 @@ import type { ReadableStream } from 'node:stream/web';
 import { attachmentFile } from './attachments.ts';
 import { requireCited, withCitedNames } from './citas.ts';
 import type { Context } from './context.ts';
-import { InputError, type Item, recordsVideo } from './domain.ts';
+import { InputError, isSent, isUnresolved, type Item, recordsVideo } from './domain.ts';
 import { hashFile } from './insumos.ts';
 import * as lifecycle from './lifecycle.ts';
 import { FOOTAGE_EXTENSIONS, mediaFolder } from './media.ts';
@@ -49,7 +49,7 @@ function requireOpen(ctx: Context, item: Item): void {
   if (!recordsVideo(item)) {
     throw new InputError(`«${item.title}» no se hace con un video grabado: es ${item.format === 'story' ? 'una story de foto' : `un ${item.format}`}. Su formato no cambia por el adjunto.`, 409);
   }
-  const sending = item.status === 'error' && ctx.store.listPublications(item.id).some(({ status }) => status === 'error' || status === 'publicada');
+  const sending = item.status === 'error' && ctx.store.listPublications(item.id).some((publication) => isSent(publication) || isUnresolved(publication));
   if (sending || !['idea', 'preproduccion', 'esperando-material', 'produciendo', 'revision', 'error'].includes(item.status)) {
     throw new InputError(`«${item.title}» no puede cambiar su grabación ahora: está en ${item.status}.`, 409);
   }

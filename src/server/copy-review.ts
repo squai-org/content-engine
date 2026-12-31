@@ -13,6 +13,7 @@ import {
   type CopyText,
   copyLimitProblems,
   formatIn,
+  isSent,
   type Item,
   localClock,
   MAX_CAPTION,
@@ -168,7 +169,7 @@ export const draftOf = (ctx: Context, item: Item, publication: Publication): Dra
 
 export const reportOf = (ctx: Context, item: Item, publication: Publication): CopyReport => draftOf(ctx, item, publication).report;
 
-const waiting = ({ status }: Publication) => status !== 'publicada' && status !== 'publicando';
+const waiting = (publication: Publication) => !isSent(publication);
 
 /** El informe de cada destino que falta por salir. */
 export const reportsOf = (ctx: Context, item: Item): Record<string, CopyReport> =>
