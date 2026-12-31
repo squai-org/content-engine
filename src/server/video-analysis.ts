@@ -83,8 +83,8 @@ async function measure(run: Run, id: string, name: string, path: string): Promis
 }
 
 function heard({ sound, words }: Measured, language: string): string {
-  if (!sound) return 'El video no tiene sonido que transcribir: no hay voz que citar.';
-  if (!words) return 'No se pudo transcribir el audio: no supongas qué se dice.';
+  if (!sound) return 'El video no tiene sonido que transcribir.';
+  if (!words) return 'No se pudo transcribir el audio.';
   if (!words.length) return 'No se oye a nadie hablar.';
   return `Transcripción automática, con el minuto en que empieza cada línea. Se transcribe en el idioma «${language}»: en otro no es fiable. Sobre música o ruido puede inventar palabras.\n${spokenLines(words)}`;
 }
