@@ -4,8 +4,8 @@ import { basename } from 'node:path';
 import type { Config } from './config.ts';
 import * as credentials from './credentials.ts';
 import type { Store } from './db.ts';
-import { type Account, type Channel, type MediaInsight, InputError, isVideoFormat, MAX_SLIDES } from './domain.ts';
-import { ChannelDisconnected, type Found, type NetworkClient, NoAnswer, type PublishRequest, type Published, type Sent, since } from './networks.ts';
+import { type Account, type Channel, type MediaInsight, type MetricCounts, InputError, isVideoFormat, MAX_SLIDES } from './domain.ts';
+import { ChannelDisconnected, type Found, Gone, type NetworkClient, NoAnswer, type PublishRequest, type Published, type Sent, since } from './networks.ts';
 import { mp4Seconds } from './mp4.ts';
 import { imagesPdf } from './pdf.ts';
 
@@ -31,6 +31,9 @@ const grants = (company = false) => {
   ];
 };
 const isPage = (channel: Pick<Channel, 'accountId'>) => channel.accountId.startsWith('urn:li:organization:');
+/** El identificador de una publicación en su enlace, y en el que LinkedIn da al publicarla. */
+const IN_LINK = /\/(urn:li:(?:share|ugcPost):\d+)\/?$/;
+const URN = /^urn:li:(share|ugcPost):\d+$/;
 class MissingPost extends Error {}
 class InaccessiblePost extends MissingPost {}
 /** La cuenta no dio permiso para esa consulta. */
@@ -113,6 +116,34 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       throw new Error('LinkedIn: cuota de llamadas de Development agotada. Inténtalo más tarde.');
     }
     store.setSetting(key, [...recent, { time, member }]);
+  }
+
+  /** Las cifras acumuladas de una publicación. Una página se consulta de una vez; un perfil personal, cifra por cifra. */
+  async function countsOf(channel: Channel, id: string): Promise<MetricCounts> {
+    const kind = id.match(URN)?.[1];
+    const urn = encodeURIComponent(id);
+    const get = async (path: string) => {
+      const { body } = await call(`${API_URL}/rest/${path}`, { headers: restHeaders(channel, true) });
+      return (body.elements as Payload[])?.[0];
+    };
+    if (isPage(channel)) {
+      const path = `organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(channel.accountId)}&${kind}s=List(${urn})`;
+      const stats = (await get(path))?.totalShareStatistics as Record<string, number> | undefined;
+      if (!stats) throw new MissingPost();
+      return {
+        likes: stats.likeCount ?? null, comments: stats.commentCount ?? null, saved: null,
+        shares: stats.shareCount ?? null, reach: stats.uniqueImpressionsCount ?? null, views: stats.impressionCount ?? null,
+      };
+    }
+    const count = async (metric: string) => {
+      const value = (await get(`memberCreatorPostAnalytics?q=entity&entity=(${kind}:${urn})&aggregation=TOTAL&queryType=${metric}`))?.count;
+      if (typeof value !== 'number') throw new MissingPost();
+      return value;
+    };
+    return {
+      reach: await count('MEMBERS_REACHED'), views: await count('IMPRESSION'), likes: await count('REACTION'),
+      comments: await count('COMMENT'), shares: await count('RESHARE'), saved: null,
+    };
   }
 
   function rest(channel: Channel, path: string, body: Payload) {
@@ -389,10 +420,6 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       const posts = store.channelPosts(channel);
       const media = new Map(previous?.media.map(entry => [entry.permalink, entry]));
       const inaccessible = new Set(previous?.inaccessible);
-      const get = async (path: string) => {
-        const { body } = await call(`${API_URL}/rest/${path}`, { headers: restHeaders(channel, true) });
-        return (body.elements as Payload[])?.[0];
-      };
       let warning = '';
       let measured = false;
       let unanswered = false;
@@ -400,38 +427,14 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       const order = [...media.keys()];
       const queue = [...posts].sort((a, b) => order.indexOf(a.permalink) - order.indexOf(b.permalink));
       for (const post of queue) {
-        const id = post.permalink.match(/\/(urn:li:(share|ugcPost):\d+)\/?$/);
+        const id = post.permalink.match(IN_LINK);
         if (!id) continue;
-        const urn = encodeURIComponent(id[1]);
         const entry: MediaInsight = { id: id[1], caption: post.copy, type: post.format, permalink: post.permalink,
           timestamp: post.published_at, thumbnail: '', saved: null, views: null, reach: null, shares: null, likes: 0, comments: 0 };
         try {
-          if (company) {
-            const path = 'organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity='
-              + encodeURIComponent(channel.accountId) + `&${id[2]}s=List(${urn})`;
-            const stats = (await get(path))?.totalShareStatistics as Record<string, number> | undefined;
-            if (!stats) throw new MissingPost();
-            entry.likes = stats.likeCount ?? 0;
-            entry.comments = stats.commentCount ?? 0;
-            entry.unreported = [];
-            if (stats.likeCount == null) entry.unreported.push('likes');
-            if (stats.commentCount == null) entry.unreported.push('comments');
-            entry.shares = stats.shareCount ?? null;
-            entry.reach = stats.uniqueImpressionsCount ?? null;
-            entry.views = stats.impressionCount ?? null;
-          } else {
-            const path = `memberCreatorPostAnalytics?q=entity&entity=(${id[2]}:${urn})&aggregation=TOTAL&queryType=`;
-            const count = async (metric: string) => {
-              const value = (await get(path + metric))?.count;
-              if (typeof value !== 'number') throw new MissingPost();
-              return value;
-            };
-            entry.reach = await count('MEMBERS_REACHED');
-            entry.views = await count('IMPRESSION');
-            entry.likes = await count('REACTION');
-            entry.comments = await count('COMMENT');
-            entry.shares = await count('RESHARE');
-          }
+          const counts = await countsOf(channel, id[1]);
+          Object.assign(entry, counts, { likes: counts.likes ?? 0, comments: counts.comments ?? 0 });
+          if (company) entry.unreported = (['likes', 'comments'] as const).filter((key) => counts[key] === null);
           measured = true;
           entry.measuredAt = now().getTime();
           inaccessible.delete(post.permalink);
@@ -456,6 +459,16 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       return { fetchedAt: !measured && warning && previous ? previous.fetchedAt : now().getTime(), username: channel.username, followers: 0, mediaCount: posts.length,
         media: [...media.values()].filter(entry => links.has(entry.permalink)),
         inaccessible: [...inaccessible].filter(link => links.has(link)), warning, ...(unanswered && { unanswered: measured ? 'parte' as const : 'todo' as const }) };
+    },
+
+    async measure(channel, { external_id, permalink }) {
+      const id = permalink?.match(IN_LINK)?.[1] ?? external_id;
+      if (!id || !URN.test(id)) return null;
+      return countsOf(channel, id).catch((error: Error) => {
+        if (error instanceof InaccessiblePost) throw new Gone(error.message);
+        if (error instanceof MissingPost) return null;
+        throw error;
+      });
     },
   };
 }

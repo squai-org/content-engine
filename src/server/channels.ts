@@ -23,8 +23,10 @@ import {
   NETWORK_LABEL,
   NETWORKS,
   type ProfileIdentity,
+  type Publication,
+  type PublicationResults,
 } from './domain.ts';
-import { ChannelDisconnected, NoAnswer } from './networks.ts';
+import { ChannelDisconnected, Gone, NoAnswer } from './networks.ts';
 
 /** El destino que nombró el agente: `perfil/red`, o solo la red si es del perfil del hilo. */
 export function readChannel(profile: string, value: unknown): ChannelKey {
@@ -211,6 +213,36 @@ export async function results(ctx: Deps & Pick<Context, 'log'>, channel: Channel
     warning: read.warning,
     unanswered: read.unanswered === 'parte',
   };
+}
+
+/**
+ * Lo acumulado de una publicación, para verlo en su pieza. Pide solo esa: sirve para una story o una de hace meses, que la
+ * lectura de la cuenta no trae. Vale 15 minutos, también la que hizo Analítica. Si ahora no se puede leer, entrega lo último
+ * que se supo y dice por qué.
+ */
+export async function publicationResults(ctx: Deps & Pick<Context, 'log'>, publication: Publication, format: Format, refresh = false): Promise<PublicationResults> {
+  const { profile_id, network, permalink, external_id, published_account } = publication;
+  const channel = ctx.store.getChannel(profile_id, network);
+  const account = channel && ctx.store.getSetting<Insights | null>(insightsKey(channel), null);
+  const entry = permalink ? account?.media.find((media) => media.permalink === permalink) : undefined;
+  const counted = metricCounts(entry);
+  const known = [
+    ctx.store.publicationResults(publication),
+    account && Object.values(counted).some((value) => value !== null) ? { metrics: counted, readAt: entry?.measuredAt ?? account.fetchedAt } : null,
+  ].flatMap((reading) => reading ?? []).sort((a, b) => b.readAt - a.readAt);
+  const last: Pick<PublicationResults, 'metrics' | 'readAt'> = known[0] ?? { metrics: null, readAt: null };
+  if (last.readAt !== null && !refresh && ctx.now().getTime() - last.readAt < INSIGHTS_TTL_MS) return { ...last, trouble: null };
+  if (!channel || !isConnected(channel, ctx.now()) || (published_account !== null && published_account !== channel.accountId)) return { ...last, trouble: 'cuenta' };
+  try {
+    const metrics = await ctx.networks[network].measure(channel, { external_id, permalink, format });
+    if (!metrics) return { ...last, trouble: null };
+    const readAt = ctx.now().getTime();
+    ctx.store.savePublicationResults(publication, metrics, readAt);
+    return { metrics, readAt, trouble: null };
+  } catch (error) {
+    ctx.log.warn('pieza.resultados', `No se leyeron las cifras de la pieza en ${where(ctx, publication)}: ${(error as Error).message}`, { item_id: publication.item_id });
+    return { ...last, trouble: error instanceof ChannelDisconnected ? 'cuenta' : error instanceof Gone ? 'retirada' : 'red' };
+  }
 }
 
 /** Muestra cronológica de la cuenta conectada, sin clasificar las publicaciones. */
