@@ -16,7 +16,7 @@ import { cleanupEdit, youtubeAssignments } from './youtube.ts';
 import { videoAssignments } from './video-analysis.ts';
 import { idea } from './ideas.ts';
 import { investigacion, plan, planView } from './plans.ts';
-import { DEFAULT_MINUTES, limitsOf } from './research.ts';
+import { DEFAULT_MINUTES, exhaustedReason, limitsOf } from './research.ts';
 import type { NewSource } from './research-store.ts';
 import { copyDeArchivo } from './final-file-copy.ts';
 import { correccion, texto } from './texts.ts';
@@ -176,7 +176,7 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
     if (!('question' in outcome)) log(run, 'step', 'Encargo terminado', outcome.used.map(({ title }) => title).join('\n'));
   } catch (error) {
     if (signal?.aborted) throw error;
-    if (current()) coordination.end(assignment.id, 'fallido', explain(error, limit.aborted));
+    if (current()) coordination.end(assignment.id, 'fallido', exhaustedReason(ctx, assignment.id) ?? explain(error, limit.aborted));
     // Como en el chat, la persona decide si reintenta.
     throw new FinalError(error instanceof Error ? error.message : String(error));
   } finally {

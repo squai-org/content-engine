@@ -12,7 +12,7 @@ import { type Assignment, type ConversationSummary, dayStart, durationKey, Input
 import * as lifecycle from './lifecycle.ts';
 import { reviewable } from './proposals.ts';
 import { LANES, laneOf, MAX_ATTEMPTS } from './queue.ts';
-import { readsNext, researchView } from './research.ts';
+import { exhaustedReason, readsNext, researchView } from './research.ts';
 import { say } from './work-messages.ts';
 import { helpers, said, tell } from './work-steps.ts';
 
@@ -134,7 +134,7 @@ const unattended = (ctx: Context, { job, assignment }: Subject): boolean => SERV
 
 /** Repetirlo solo se ofrece si lo que quedó lo admite: un guion sin aprobar se aprueba, no se vuelve a correr. */
 function canRetry(ctx: Context, { job, item, assignment }: Subject): boolean {
-  if (assignment && ctx.store.research.has(assignment.id) && ctx.store.research.exhausted(assignment.id)) return false;
+  if (assignment && exhaustedReason(ctx, assignment.id)) return false;
   if (job.status !== 'failed' && job.status !== 'cancelled') return false;
   if (assignment) return assignment.status === 'fallido' || assignment.status === 'cancelado';
   if (!item) return true;

@@ -173,6 +173,7 @@ test('con el saldo agotado no llama otra vez, dice por qué y registra lo que se
   assert.deepEqual(s.planner.asked.map(({ maxBudgetUsd }) => maxBudgetUsd), [1, 0.8], 'cada llamada recibe lo que queda');
   const { research, can } = await s.detail();
   assert.deepEqual([research!.budget.spent_usd, research!.budget.left_usd, research!.budget.over_usd, can.retry], [2.4, 0, 0.4, false]);
+  assert.equal((await s.cards())[0].error, 'La investigación agotó su saldo estimado. Para seguir, pide otra.', 'no ofrece repetir lo que ya no se puede');
 
   await s.say('Sigue', ['retomar_encargo', { encargo: (await s.cards())[0].id, aclaracion: '' }]);
   await s.drain();
@@ -205,6 +206,7 @@ test('el tiempo activo y los intentos se acumulan aunque se retome', async () =>
   await s.drain();
   const spent = await s.detail();
   assert.deepEqual([spent.research!.budget.seconds, spent.research!.budget.limit_seconds, spent.can.retry], [1200, 1200, false]);
+  assert.match((await s.cards())[0].error!, /agotó su tiempo/);
 
   const many = await scene({ sources: [UNO] });
   many.planner.run = (input) => { spend(input, 0); throw new Error('Se cortó'); };
@@ -212,6 +214,7 @@ test('el tiempo activo y los intentos se acumulan aunque se retome', async () =>
   while ((await many.act('retry')).status === 200) await many.drain();
   const { attempts, limit_attempts } = (await many.detail()).research!.budget;
   assert.deepEqual([attempts, limit_attempts, many.planner.asked.length], [5, 5, 4]);
+  assert.match((await many.cards())[0].error!, /agotó sus intentos/);
 });
 
 test('una fuente que no se deja leer queda dicha y no detiene a las demás; si no se lee ninguna, no se llama a nadie', async () => {
@@ -277,6 +280,20 @@ test('antes de retomar comprueba que el enlace siga autorizado: lo leído de uno
   const { sources } = ((await s.api('GET', `squai/work/encargo-${second.id}`)).body as WorkDetail).research!;
   assert.deepEqual([s.reads, sources.map(({ status, title }) => [status, title])], [[CUATRO, UNO], [['inaccesible', ''], ['leida', 'Título de uno.test']]]);
   assert.doesNotMatch(s.planner.asked[1].prompt, /Texto de https:\/\/cuatro/);
+});
+
+test('si se retira la última fuente que faltaba, la respuesta sigue recibiendo lo que cita el encargo', async () => {
+  const s = await scene({ sources: [] });
+  await s.drain();
+  const CUATRO = 'https://cuatro.test/d';
+  const [gone, cited] = ['Se retira', 'Se cita'].map((title) => s.ctx.store.createItem({ title, format: 'post', profile_id: 'squai' }).id);
+  await s.say(`Suma ${CUATRO}`, ['encargar_investigacion', { encargo: `Compáralas con pieza:${cited}-v3`, referencias: [], fuentes: [UNO, CUATRO] }], [{ kind: 'pieza', id: gone }]);
+  await s.step();
+  s.ctx.store.deleteItem(gone);
+  await s.drain();
+  assert.deepEqual([s.reads, s.planner.asked.length], [[UNO], 2]);
+  assert.match(s.planner.asked[1].prompt, /Estas referencias del encargo no están disponibles/);
+  assert.match((await s.cards())[1].note, /No se usó una referencia: .*Se cita/);
 });
 
 test('sin una lista, la investigación sigue su recorrido: una sola consulta con acceso a la web', async () => {

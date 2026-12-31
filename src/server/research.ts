@@ -1,7 +1,7 @@
 /**
  * Una investigación con una lista fija de fuentes. El servidor lee una por turno, la guarda y cede el carril; cuando no queda
  * ninguna, quien la atiende responde una sola vez con lo guardado y sin acceso a la web. Así una página no puede llevar a
- * otra, y lo que se corta se retoma desde la fuente que faltaba (ADR 0042).
+ * otra, y lo que se corta se retoma desde la fuente que faltaba (ADR 0045).
  */
 import { type AskOptions, log, type Run } from './agents.ts';
 import type { Context } from './context.ts';
@@ -27,6 +27,12 @@ const STOPPED: Record<Exclude<Refusal, 'ajeno'>, string> = {
   tiempo: 'La investigación agotó su tiempo. Para seguir, pide otra.',
   costo: 'La investigación agotó su saldo estimado. Para seguir, pide otra.',
 };
+
+/** Qué se le acabó a una investigación con lista, dicho para la persona; null si todavía se puede retomar o si no es una. */
+export function exhaustedReason({ store: { research } }: Context, assignment: string): string | null {
+  const over = research.has(assignment) ? research.exhausted(assignment) : null;
+  return over && STOPPED[over];
+}
 
 /** Las páginas que ya son fuente en el hilo; con `from`, solo las de encargos de esos mensajes. */
 export const knownLinks = (ctx: Context, conversation: string, from?: Set<number>): string[] =>
@@ -117,6 +123,7 @@ export async function advance(run: Run, assignment: Assignment, prepare: (source
   const { id, conversation_id, profile_id } = assignment;
   if (!conversations.get(profile_id, conversation_id)) throw new InputError('El hilo de esta investigación ya no existe en este perfil.', 404);
   const origin = authorized(ctx, profile_id, conversation_id);
+  const reading = readsNext(ctx, id);
   for (const { position, url, status } of research.sources(id)) {
     if (status !== 'inaccesible' && !origin(url)) research.withdraw(id, position, 'El enlace ya no está en este hilo.');
   }
@@ -125,6 +132,8 @@ export async function advance(run: Run, assignment: Assignment, prepare: (source
     await read(run, id, pending);
     return { more: true };
   }
+  // Este turno era de lectura y empezó sin preparar lo que cita el encargo: se responde en el siguiente.
+  if (reading) return { more: true };
   const sources = research.sources(id);
   const ready = sources.filter(({ status }) => status === 'leida');
   if (!ready.length) throw new InputError(`No se pudo leer ninguna fuente. ${sources.map(({ url, reason }) => `${url}: ${reason}`).join(' ')}`);
