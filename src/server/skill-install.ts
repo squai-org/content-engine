@@ -1,8 +1,7 @@
 /**
  * Instalar una skill desde el chat: la persona envía un archivo o un enlace, ve qué trae y de dónde viene, elige para quién
- * queda y confirma. Nada del paquete se ejecuta. Actualizar o revertir una instalada es de #213 (ADR-0035).
+ * queda y confirma. Nada del paquete se ejecuta (ADR-0035). Lo que se hace después con ella está en `skill-changes.ts`.
  */
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { attachmentFile } from './attachments.ts';
@@ -19,9 +18,17 @@ type Payload = SkillPackage & { profile: string; origin: string };
 const GENERAL = '*';
 
 type Source = { profile: string; conversation_id: string; attachment: unknown; link: unknown; signal?: AbortSignal };
+/** Un paquete ya comprobado y de dónde salió. */
+export type Received = { paquete: SkillPackage; origen: string };
+
+/** Baja la skill de un enlace que envió la persona, en este hilo o cuando la instaló. */
+export async function downloadSkill(ctx: Context, address: string, signal?: AbortSignal): Promise<Received> {
+  const { url, repository } = skillLink(address);
+  return { paquete: readSkillPackage(await ctx.downloadFile(url, signal), repository), origen: address };
+}
 
 /** Baja o abre lo que la persona envió y lo comprueba. Solo un adjunto de este hilo o un enlace que ella envió en él. */
-export async function readSentSkill(ctx: Context, { profile, conversation_id, attachment, link, signal }: Source): Promise<{ paquete: SkillPackage; origen: string }> {
+export async function readSentSkill(ctx: Context, { profile, conversation_id, attachment, link, signal }: Source): Promise<Received> {
   const id = typeof attachment === 'string' ? attachment.trim() : '';
   let asked = typeof link === 'string' ? link.trim() : '';
   if (!id === !asked) throw new InputError('Indica el adjunto o el enlace de la skill, uno de los dos.');
@@ -36,12 +43,10 @@ export async function readSentSkill(ctx: Context, { profile, conversation_id, at
       return { paquete: readSkillPackage(readFileSync(join(folder, file))), origen: `archivo «${found.name}»` };
     }
   }
-  const address = sentLink(messages, asked);
-  const { url, repository } = skillLink(address);
-  return { paquete: readSkillPackage(await ctx.downloadFile(url, signal), repository), origen: address };
+  return downloadSkill(ctx, sentLink(messages, asked), signal);
 }
 
-const nameOf = (ctx: Context, profile: string) => ctx.store.getProfile(profile)?.name ?? profile;
+export const profileName = (ctx: Context, profile: string) => ctx.store.getProfile(profile)?.name ?? profile;
 
 /**
  * Si el nombre ya lo usa una skill que se vería junto a la nueva: en un perfil, las suyas y las Generales; en lo General,
@@ -56,10 +61,10 @@ function taken(ctx: Context, profile: string | null, name: string): boolean {
   });
 }
 
-function requireFree(ctx: Context, profile: string | null, name: string): void {
+export function requireFree(ctx: Context, profile: string | null, name: string): void {
   if (!taken(ctx, profile, name)) return;
-  const where = profile ? `en ${nameOf(ctx, profile)}` : 'en algún perfil o en lo General';
-  throw new InputError(`Ya hay una skill «${name}» ${where}. No se instala otra encima con el mismo nombre.`, 409);
+  const where = profile ? `en ${profileName(ctx, profile)}` : 'en algún perfil o en lo General';
+  throw new InputError(`Ya hay una skill «${name}» ${where}. No puede haber dos con el mismo nombre.`, 409);
 }
 
 export const installSkill: ActionKind<Payload> = {
@@ -86,7 +91,7 @@ export const installSkill: ActionKind<Payload> = {
         choices: {
           label: 'Disponible para',
           value: profile,
-          options: [{ value: profile, label: nameOf(ctx, profile) }, { value: GENERAL, label: 'Todos los perfiles' }],
+          options: [{ value: profile, label: profileName(ctx, profile) }, { value: GENERAL, label: 'Todos los perfiles' }],
         },
       },
     };
@@ -95,8 +100,18 @@ export const installSkill: ActionKind<Payload> = {
     const scope = choice === GENERAL ? null : profile;
     requireFree(ctx, scope, name);
     lifecycle.keepInputs(ctx, scope);
-    const revision = createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0, 12);
-    ctx.workspace.files(scope).installSkill(name, files, { origen: origin, revision, instalada: ctx.now().toISOString() });
-    return `La skill «${name}» quedó instalada para ${scope ? nameOf(ctx, scope) : 'todos los perfiles'}. Se usa desde el siguiente encargo.\nOrigen: ${origin}`;
+    const { number, revision } = changed(ctx, `No se pudo escribir la skill «${name}», y no quedó instalada`, () => ctx.workspace.files(scope).changeSkill(name, 'instalada', files, origin));
+    return `La skill «${name}» quedó instalada para ${scope ? profileName(ctx, scope) : 'todos los perfiles'}. Se usa desde el siguiente encargo.\nVersión en uso: ${number} (revisión ${revision})\nOrigen: ${origin}`;
   },
 };
+
+/** Hace un cambio que se deshace solo si falla. Como no llegó a hacerse nada, se puede confirmar otra vez. */
+export function changed<T>(ctx: Context, failure: string, change: () => T): T {
+  try {
+    return change();
+  } catch (error) {
+    if (error instanceof InputError) throw error;
+    ctx.log.error('skill.fallo', `${failure}: ${(error as Error).message}`);
+    throw new InputError(`${failure}. Confirma otra vez.`, 409);
+  }
+}

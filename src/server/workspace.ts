@@ -11,6 +11,7 @@ import {
 import { dirname, join, relative, sep } from 'node:path';
 import { ATTENDANTS, attendantOf, attendantsProblem } from './attendants.ts';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
+import { installedSkill, repairInstalledSkills, type SkillChange, type SkillFiles, type SkillVersion } from './installed-skills.ts';
 import { profileCriteria } from './workspace-updates/criterios-del-perfil.ts';
 import { assetText } from './workspace-updates/assets.ts';
 import { INITIAL_FILES, profileFiles } from './initial-files.ts';
@@ -634,6 +635,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   mkdirSync(root, { recursive: true });
   migrateToProfile(root, versioning);
   ensureInitialFiles(root, versioning);
+  const profiles = join(root, dirname(PROFILE));
+  repairInstalledSkills(root, [SKILLS, ...(existsSync(profiles) ? readdirSync(profiles).map((id) => `${profileDir(id)}/skills`) : [])], versioning);
 
   /** Si existe ese agente entre los generales. */
   const hasAgent = (name: string) => NAME.test(name) && existsSync(join(root, '.claude/agents', `${name}.md`));
@@ -710,21 +713,27 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return NAME.test(name) && !name.includes('.') && existsSync(join(root, skillDir(name), name, INSTALLED_SKILL_FILE));
     }
 
-    /**
-     * Instala una skill en el perfil o, sin él, en las Generales. El primer archivo es su SKILL.md y se escribe al final:
-     * sin él la skill no existe, así que una instalación cortada no se ofrece.
-     */
-    function installSkill(name: string, [main, ...rest]: { path: string; text: string }[], provenance: object): void {
+    /** Las versiones de una skill instalada en este ámbito: las del perfil o, sin él, las Generales. */
+    const packages = (name: string) => installedSkill(root, `${profileSkills ?? SKILLS}/${name}`, versioning);
+
+    /** De la más vieja a la más nueva; vacío si en este ámbito nunca se instaló una con ese nombre. */
+    const skillVersions = (name: string): SkillVersion[] => (NAME.test(name) && !name.includes('.') ? packages(name).versions() : []);
+
+    /** Cambia entera una skill instalada, o la desactiva con null. Su texto queda además en el historial de archivos. */
+    function changeSkill(name: string, change: SkillChange, content: SkillFiles | null, origin?: string): SkillVersion {
       if (!NAME.test(name) || name.includes('.')) throw new InputError('Nombre inválido.');
       const folder = `${profileSkills ?? SKILLS}/${name}`;
-      if (existsSync(join(root, folder, 'SKILL.md'))) throw new InputError(`Ya existe la skill «${name}».`, 409);
-      // Lo que quedó de una que se quitó, o de una instalación cortada, no es de esta.
-      rmSync(join(root, folder), { recursive: true, force: true });
-      for (const { path, text } of [...rest, { path: INSTALLED_SKILL_FILE, text: `${JSON.stringify(provenance, null, 2)}\n` }]) {
-        mkdirSync(dirname(join(root, folder, path)), { recursive: true });
-        writeFileSync(join(root, folder, path), text);
-      }
-      writeVersioned(root, `${folder}/SKILL.md`, main.text, 'chat', versioning);
+      if (change === 'instalada' && existsSync(join(root, folder, 'SKILL.md'))) throw new InputError(`Ya existe la skill «${name}».`, 409);
+      const version = packages(name).change(change, content, origin);
+      writeVersioned(root, `${folder}/SKILL.md`, content?.[0].text ?? null, change === 'restaurada' ? 'restauracion' : 'chat', versioning);
+      return version;
+    }
+
+    /** Las skills instaladas de este ámbito, también las desactivadas. */
+    function installedSkills(): string[] {
+      const own = profileSkills ?? SKILLS;
+      const folders = [own, `${VERSIONS_DIR}/${own}`].flatMap((dir) => (existsSync(join(root, dir)) ? readdirSync(join(root, dir)) : []));
+      return [...new Set(folders)].filter((name) => skillVersions(name).length > 0).sort();
     }
 
     function editable(kind: Kind, name: string): void {
@@ -755,7 +764,14 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     function write(kind: Kind, name: string, content: string, origin: VersionOrigin): void {
       check(kind, name, content);
-      writeVersioned(root, fileFor(kind, name), content, origin, versioning);
+      const file = fileFor(kind, name);
+      // El texto de una instalada se cambia en la app: es una versión más de ella, con sus mismas referencias.
+      if (kind === 'skills' && installed(name)) {
+        const skill = installedSkill(root, dirname(file), versioning);
+        const [main, ...rest] = skill.current() ?? [];
+        if (main && main.text !== content) skill.change('cambiada', [{ ...main, text: content }, ...rest]);
+      }
+      writeVersioned(root, file, content, origin, versioning);
     }
 
     function findVersion(kind: Kind, name: string, id: number): StoredVersion | null {
@@ -797,7 +813,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     return {
       profileSkill,
       installed,
-      installSkill,
+      installedSkills,
+      skillVersions,
+      changeSkill,
       list,
       read,
       check,
@@ -845,6 +863,13 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       remove(kind: Kind, name: string): void {
         editable(kind, name);
         const path = pathFor(kind, name);
+        // Una instalada se desactiva: sus versiones quedan para volver a ella.
+        if (kind === 'skills' && installed(name)) {
+          const file = fileFor(kind, name);
+          installedSkill(root, dirname(file), versioning).change('desactivada', null);
+          writeVersioned(root, file, null, 'archivos', versioning);
+          return;
+        }
         const folder = specs[kind].nested && !(kind === 'skills' && DRAWING.test(name));
         rmSync(folder ? dirname(path) : path, { recursive: true, force: true });
       },
@@ -868,7 +893,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       profileSkill: (name) => insumos.profile_skills.includes(name),
       official: () => null,
       installed: () => false,
-      installSkill: frozen,
+      installedSkills: () => [],
+      skillVersions: () => [],
+      changeSkill: frozen,
       retired: () => [],
       scope: (kind, name) => PROFILE_KINDS.includes(kind) || (kind === 'skills' && insumos.profile_skills.includes(name)) ? 'perfil' : 'general',
       list: (kind) =>
@@ -942,8 +969,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       ? frozenLibrary(frozen.insumos.resources, frozen.blob)
       : profileResources(root, id, versioning.now);
 
-    /** Lo instalado se mira en el workspace; una pieza con insumos solo recibe las que ya estaban cuando se fijaron. */
-    const live = files(id);
+    /**
+     * Si es una skill que se instaló, aunque después se desactivara: una pieza con insumos conserva las que ya estaban
+     * cuando se fijaron, y `list` no nombra las demás.
+     */
+    const addedSkill = (name: string) => [files(id), files(null)].some((scope) => scope.installed(name) || (!!frozen && scope.skillVersions(name).length > 0));
 
     /** Un archivo común del workspace: con insumos, la copia de la pieza; si no, null y se lee el del workspace. */
     const common = (rel: string): string | null => frozen?.shared(rel) ?? null;
@@ -1091,7 +1121,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         // se ofrecen con las del manifiesto.
         const definition = NAME.test(agent) ? (read('agents', `${agent}.md`) ?? '') : '';
         const preloaded = frontmatterList(definition, 'skills').filter((name) => NAME.test(name) && profileSkill(name));
-        const own = installed ? list('skills').filter((name) => live.installed(name)) : [];
+        const own = installed ? list('skills').filter(addedSkill) : [];
         const names = [...new Set([...(section.todos ?? []), ...[keys].flat().flatMap((key) => section[key] ?? []), ...preloaded, ...own])];
         const valid = (kind: Kind, name: string) => NAME.test(name) && (kind === 'skills') !== name.endsWith('.md');
         const base = (name: string): Named[] => {

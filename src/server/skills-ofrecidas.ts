@@ -52,11 +52,12 @@ export function offerSkills(ctx: { workspace: Workspace; config: { dataDir?: str
   const listed = skills.map((skill) => {
     const { name, description, markdown, own } = skill;
     const shared = general.read('skills', name);
-    if (!own && shared === markdown) return { name, description, path: `${SKILLS}/${name}/SKILL.md` };
+    // Una instalada va siempre en copia: si cambia mientras el encargo trabaja, él sigue leyendo la suya.
+    if (!own && shared === markdown && !general.installed(name)) return { name, description, path: `${SKILLS}/${name}/SKILL.md` };
     const dir = `${own ? `${profileDir(profile)}/skills` : SKILLS}/${name}`;
     if (!ctx.config.dataDir) return { name, description, path: `${dir}/SKILL.md` };
     // Con dos skills del mismo nombre, Claude Code se queda con la del workspace: la de este encargo lleva otro.
-    const alias = shared === null ? name : `${name}-${own ? 'del-perfil' : 'aprobada'}`;
+    const alias = shared === null ? name : `${name}-${own ? 'del-perfil' : general.installed(name) && shared === markdown ? 'instalada' : 'aprobada'}`;
     if (shared !== null) off.push(name);
     const files = new Map<string, Buffer | string>([['SKILL.md', alias === name ? markdown : renamed(markdown, alias)]]);
     // Los insumos de una pieza solo guardan el texto de la skill; sus referencias se copian si sigue siendo la misma.

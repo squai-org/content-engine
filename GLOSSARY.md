@@ -67,6 +67,10 @@ _Avoid_: skill del perfil, skill editable
 Una skill que la persona agregó desde el chat con un SKILL.md, un .zip o un enlace, después de ver de dónde viene y qué trae. Queda en su perfil o en lo General, con su procedencia en `INSTALADA.json`, y se ofrece por su nombre y descripción a los agentes que reciben contexto, sin escribirla en el **manifiesto de contexto**. Solo trae documentos de texto: ni código ni permisos. Ver [ADR 0035](docs/adr/0035-instalar-skills-desde-el-chat.md).
 _Avoid_: plugin, extensión, skill oficial
 
+**Versión de una skill instalada**:
+La skill entera, con sus archivos de apoyo, su origen y su revisión, como quedó al instalarla, actualizarla, cambiarle el texto en la app, activarla o volver a una anterior. La última es la que está en uso y rige desde el siguiente encargo. Desactivada, la skill no se ofrece y sus versiones se conservan. Es propia del perfil donde está instalada o, si es General, la misma para todos. Ver [ADR 0037](docs/adr/0037-versiones-de-una-skill-instalada.md).
+_Avoid_: revisión (es la huella de lo que trae), historial del archivo
+
 **Duración objetivo**:
 Los segundos que debería durar una pieza de video, dentro del rango de su formato en el bloque de valores del sistema de video del perfil (`duracion.motion`, `duracion.reel-grabado`, `duracion.story-video`). La propone el planner y la persona la cambia; al escribir el guion reemplaza al rango del formato (el del motion, o el del reel grabado o la story de video si el guion es para grabar). Sin duración objetivo manda el rango.
 _Avoid_: largo, duración (a secas, para la meta)
