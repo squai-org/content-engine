@@ -40,7 +40,7 @@ Antes de arrancar un respaldo de la misma instalación:
 
 Lo demás que cambió después del respaldo no se recupera, y los archivos de `media` tampoco los copia.
 
-Parar el servicio es la pausa del programador: no hay otro interruptor. Lo que vence mientras está detenido sale al arrancar si pasaron menos de 24 horas. Si pasaron más, queda en error sin publicarse (`programador`). Al enviar, la app comprueba que la cuenta conectada sea la que se aprobó (`conexion-instagram`, `conexion-linkedin`).
+Para pausar el programador de V1 se detiene el servicio. En V2 se puede [arrancar en pausa durante el corte](../deploy/v2/promocion.md) con `DEPLOY_PAUSED=1`. Lo que vence durante la pausa sale al reanudar si pasaron menos de 24 horas. Si pasaron más, queda en error sin publicarse (`programador`). Al enviar, la app comprueba que la cuenta conectada sea la que se aprobó (`conexion-instagram`, `conexion-linkedin`).
 
 ## Lo que encontró el ensayo
 
