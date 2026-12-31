@@ -83,6 +83,34 @@ export function leave(ctx: Context, profile: string, id: string): { url: string;
 /** Lo que trae la vuelta. `trusted`: es el mismo navegador que salió, hacia esa misma red. */
 export type Arrival = { trusted: boolean; code?: string; error?: string; description?: string };
 
+/** Por qué la red no autorizó, o la persona no quiso; null si trae con qué seguir. */
+function refusal(network: Network, { code, error, description }: Omit<Arrival, 'trusted'>): { reason: string; cancelled: boolean } | null {
+  const label = NETWORK_LABEL[network];
+  if (error && CANCELLED.includes(error)) return { reason: `Se canceló la autorización en ${label}.`, cancelled: true };
+  return code ? null : { reason: `${label} no completó la autorización${description || error ? `: ${description || error}` : '.'}`, cancelled: false };
+}
+
+/** Lo más largo que puede ser el lugar de la app al que se vuelve: viaja en una cookie. */
+const BACK_MAX = 500;
+/** De dónde salió la persona a reconectar, como lo dice la URL de la web (`place.ts`). Vacío si no se dijo. */
+export function readBack(value: unknown): string {
+  if (typeof value !== 'string' || !value.startsWith('?') || value.length > BACK_MAX) return '';
+  return String(new URLSearchParams(value));
+}
+
+/** Volvió de reconectar un canal desde una pieza: se renueva la misma cuenta, o queda dicho en la pieza por qué no se pudo. */
+export async function renew(ctx: Context, profile: string, network: Network, { trusted, ...arrival }: Arrival): Promise<void> {
+  const denied = trusted ? refusal(network, arrival) : { reason: REJECTED };
+  try {
+    if (denied) throw new Error(denied.reason);
+    await channels.reconnect(ctx, profile, network, arrival.code as string);
+  } catch (failure) {
+    const { message } = failure as Error;
+    ctx.log.error(`${network}.reconectar`, `No se reconectó la cuenta de ${NETWORK_LABEL[network]} de ${profile}: ${message}`);
+    channels.noteReconnection(ctx, profile, network, message);
+  }
+}
+
 /**
  * La persona volvió de la red: las cuentas que autorizó quedan por confirmar, o queda dicho por qué no se pudo. Una
  * vuelta que ya se usó no cambia nada.
@@ -93,10 +121,11 @@ export async function arrive(ctx: Context, { id, profile_id, network, state, sta
   const label = NETWORK_LABEL[network];
   if (!trusted || state_until <= ctx.now().getTime()) return connections.settle(id, { error: REJECTED });
   if (!connections.spend(state as string)) return;
-  if (error && CANCELLED.includes(error)) return connections.settle(id, { error: `Se canceló la autorización en ${label}.` });
+  const denied = refusal(network, { code, error, description });
+  if (denied?.cancelled) return connections.settle(id, { error: denied.reason });
   try {
-    if (!code) throw new Error(`${label} no completó la autorización${description || error ? `: ${description || error}` : '.'}`);
-    connections.settle(id, { pending: await channels.authorize(ctx, profile_id, network, code) });
+    if (denied) throw new Error(denied.reason);
+    connections.settle(id, { pending: await channels.authorize(ctx, profile_id, network, code as string) });
   } catch (failure) {
     const { message } = failure as Error;
     ctx.log.error(`${network}.conectar`, `No se conectó la cuenta de ${label} de ${profile_id}: ${message}`);

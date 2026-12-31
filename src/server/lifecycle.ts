@@ -1014,7 +1014,8 @@ function settle(ctx: Context, item: Item): void {
  * se envió sin respuesta.
  */
 export async function publishDue(ctx: Context): Promise<void> {
-  await checkUncertain(ctx);
+  const unanswered = ctx.store.uncertainPublications();
+  if (unanswered.length) await checkUncertain(ctx, unanswered);
   const now = ctx.now();
   const until = now.toISOString();
   const media = mediaFolder(ctx.config);
@@ -1112,8 +1113,8 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
 const ANSWER_MS = 2 * 60_000;
 
 /** Le pregunta a la red, a su ritmo, por cada envío del que no llegó la respuesta. */
-async function checkUncertain(ctx: Context): Promise<void> {
-  for (const { item_id, profile_id, network } of ctx.store.uncertainPublications()) {
+async function checkUncertain(ctx: Context, unanswered: Publication[]): Promise<void> {
+  for (const { item_id, profile_id, network } of unanswered) {
     const item = ctx.store.getItem(item_id);
     if (!item || busy(ctx, item_id)) continue;
     const publication = publicationOf(ctx, item_id, profile_id, network);
