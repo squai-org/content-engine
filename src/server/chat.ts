@@ -189,7 +189,8 @@ function startOf(messages: Message[], { last, message }: Window): number {
 export function view(ctx: Context, profile: string, id: string, window: Window = {}): ConversationView {
   // Principal está desde el primer día: se puede abrir antes de escribir en ella.
   if (id === principalOf(profile) && !ctx.store.conversations.get(profile, id)) return { id, profile_id: profile, title: PRINCIPAL, earlier: 0, messages: [] };
-  const { title } = conversation(ctx, profile, id);
+  // Se guardó con el nombre que tenía al abrirla: manda el de ahora.
+  const title = id === principalOf(profile) ? PRINCIPAL : conversation(ctx, profile, id).title;
   const all = ctx.store.conversations.messages(id);
   const earlier = startOf(all, window);
   const saved = all.slice(earlier);

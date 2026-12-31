@@ -54,8 +54,6 @@
   padding: var(--espacio-24) var(--espacio-24) var(--espacio-32);
   overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-color: var(--relleno-1) transparent;
-  scrollbar-width: thin;
 }
 
 /* El problema va sobre las dos columnas. */

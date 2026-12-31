@@ -119,7 +119,7 @@ export type Standing = {
   over: Assignment[];
 };
 
-const OF_PIECE: Partial<Record<Status, Tono>> = { revision: 'advertencia', aprobada: 'exito', publicando: 'acento', publicada: 'exito', error: 'error' };
+const OF_PIECE: Partial<Record<Status, Tono>> = { revision: 'advertencia', aprobada: 'programada', publicando: 'acento', publicada: 'exito', error: 'error' };
 const SETTLED: Status[] = ['aprobada', 'publicando', 'publicada', 'error'];
 
 export function standing({ piece, held, at, assignments, proposal }: PublicationCard, now = new Date().toISOString()): Standing {

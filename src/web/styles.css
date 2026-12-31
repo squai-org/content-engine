@@ -62,6 +62,9 @@
 
 * {
   box-sizing: border-box;
+  /* Barra de scroll del kit, en su versión nativa: delgada, sin fondo ni flechas. */
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--texto-1) 40%, transparent) transparent;
 }
 
 body {

@@ -1,12 +1,13 @@
 import { type ReactNode, useRef, useState } from 'react';
 import { api, type Card, uploadMaterial } from '../api.ts';
+import { opening } from '../writing.ts';
 import './Adjuntos.css';
 import { Boton } from './Boton.tsx';
 import './CargaVideo.css';
 import { useGrabacion } from './Grabacion.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import './Preproduccion.css';
-import { opening, Recorte } from './Recorte.tsx';
+import { Recorte } from './Recorte.tsx';
 import type { OpenPiece } from './Tarjetas.tsx';
 
 type Preproduction = Extract<Card, { type: 'preproduccion' }>;
