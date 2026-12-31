@@ -178,7 +178,7 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
             {consulting ? 'Ocultar propuesta' : 'Ver propuesta'}
           </Boton>
         )}
-        {!(deciding && (wantsVoice || wantsVideo)) && open(status === 'lista' ? 'Revisar video' : 'Abrir pieza', status === 'lista')}
+        {!(deciding && (wantsVoice || wantsVideo)) && open(status === 'lista' || copy ? 'Revisar video' : 'Abrir pieza', status === 'lista')}
       </div>
     </section>
   );

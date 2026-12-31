@@ -17,6 +17,9 @@ import { Avance, Miniatura, Tiempo } from './Trabajo.tsx';
 /** Una idea no espera a la persona: se le sugiere. */
 export const waits = ({ item }: Pending) => item.status !== 'idea';
 
+/** Cuántas piezas y propuestas de una rutina esperan a la persona. */
+export const waitingIn = ({ pending, proposals }: WorkBoard) => pending.filter(waits).length + proposals.length;
+
 const WAITING: Partial<Record<ItemView['status'], [string, Tono]>> = {
   preproduccion: ['Por aprobar', 'advertencia'],
   'esperando-material': ['Falta material', 'advertencia'],
@@ -102,6 +105,8 @@ type Props = {
   onSelect: (id: string | null) => void;
   /** Abre la pieza en el centro. */
   onPiece: (item: string, copy?: CopyRef | null) => void;
+  /** Abre el hilo donde una rutina dejó su propuesta. */
+  onThread: (id: string) => void;
   /** Abre la pieza completa, para completarla o corregirla. */
   onEdit: (item: string) => void;
   /** Se detuvo, se repitió, se produjo o se escribió algo. */
@@ -150,10 +155,10 @@ function Lista(props: Omit<Props, 'selected'>) {
 
 type ListProps = Omit<Props, 'selected' | 'board'>;
 
-function Todas({ board, timezone, onSelect }: ListProps & { board: WorkBoard }) {
+function Todas({ board, timezone, onSelect, onThread }: ListProps & { board: WorkBoard }) {
   const pending = board.pending.filter(waits);
   const active = [...board.running, ...board.waiting];
-  if (!pending.length && !active.length && !board.ended.length) return <Vacio>No hay nada pendiente.</Vacio>;
+  if (!waitingIn(board) && !active.length && !board.ended.length) return <Vacio>No hay nada pendiente.</Vacio>;
   const row = (work: Work) => (
     <Fila
       key={work.id}
@@ -167,7 +172,10 @@ function Todas({ board, timezone, onSelect }: ListProps & { board: WorkBoard }) 
   );
   return (
     <>
-      <Grupo title="Te esperan" count={pending.length}>
+      <Grupo title="Te esperan" count={waitingIn(board)}>
+        {board.proposals.map(({ id, title, updated_at }) => (
+          <Fila key={id} aro="espera" title={title} state={['Rutina', 'advertencia']} line="Responder al coordinador" end={ago(updated_at)} onOpen={() => onThread(id)} />
+        ))}
         {pending.map(({ item, reason }) => (
           <Fila
             key={item.id}
@@ -297,7 +305,7 @@ function FilaPieza({ piece, line, current, onOpen }: { piece: { version: number;
 }
 
 /** Una tarea por dentro: lo que se encargó, lo que se hizo, lo que se dijo y una caja para escribir. */
-function Tarea({ id, profile, timezone, board, items, piece: openedPiece, pulse, onSelect, onPiece, onEdit, onChanged, onClose }: Omit<Props, 'selected' | 'failure'> & { id: string }) {
+function Tarea({ id, profile, timezone, board, items, piece: openedPiece, pulse, onSelect, onPiece, onEdit, onChanged, onClose }: Omit<Props, 'selected' | 'failure' | 'onThread'> & { id: string }) {
   const listed = [...(board?.running ?? []), ...(board?.waiting ?? [])].some((work) => work.id === id);
   const { value: work, error, set } = useWorkDetail(profile, id, String(listed));
   const waiting = board?.pending.filter(waits).find(({ item }) => `pieza-${item.id}` === id);

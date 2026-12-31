@@ -79,11 +79,12 @@ export function seedDefaults(store: Store): void {
 }
 
 /**
- * El agente que corre `action`: el de la primera automatización con esa acción, esté prendida o
- * apagada. Sin automatización para la acción, null.
+ * El agente que corre `action`: el de la primera automatización prendida con esa acción. Una apagada no elige a nadie:
+ * entonces corre el de fábrica. Sin automatización para la acción, null.
  */
 export function agentFor(store: Store, action: Action): string | null {
-  return store.listHooks().find((hook) => hook.action === action)?.agent ?? null;
+  const of = (hook: Pick<Hook, 'action' | 'enabled'>) => hook.enabled && hook.action === action;
+  return (store.listHooks().find(of) ?? DEFAULT_AUTOMATIONS.find(of))?.agent ?? null;
 }
 
 /** Las automatizaciones que se disparan solas sobre la pieza cuando entra a `status`. */

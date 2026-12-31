@@ -8,12 +8,14 @@ import { Muestra } from './Muestra.tsx';
 import { createLabel, Plan } from './Plan.tsx';
 import { Preproduccion, preproductionLabel } from './Preproduccion.tsx';
 import { Progreso } from './Progreso.tsx';
+import { type Rhythm, Rutina } from './Rutina.tsx';
 import { Resultados } from './Resultados.tsx';
 import { ASSIGNMENT_NAME } from '../trabajo.ts';
 import { statements } from '../writing.ts';
 import { Eleccion, Selector } from './Selector.tsx';
 import { Recorte } from './Recorte.tsx';
 import { Miniatura, TarjetaDeTrabajo } from './Trabajo.tsx';
+import { VistaComponente } from './VistaComponente.tsx';
 import './Tarjetas.css';
 
 type Assignment = Extract<Card, { type: 'encargo' }>;
@@ -26,7 +28,7 @@ const ASSIGNMENT_STATUS: Record<Assignment['status'], [string, Tono]> = {
   fallido: ['Falló', 'error'],
   cancelado: ['Detenida', 'neutra'],
 };
-/** Un plan no es una pieza: su estado va en masculino. */
+/** Un plan y el encargo a un especialista propio no son una pieza: su estado va en masculino. */
 const PLAN_STATUS = { ...ASSIGNMENT_STATUS, hecho: ['Listo', 'exito'], cancelado: ['Detenido', 'neutra'] } satisfies typeof ASSIGNMENT_STATUS;
 const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
   propuesta: ['Por confirmar', 'advertencia'],
@@ -42,8 +44,10 @@ const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
 export const working = (card: Card) =>
   card.type === 'preproduccion' ? card.status === 'escribiendo' || card.status === 'produciendo' : card.type === 'encargo' ? card.status === 'pendiente' : card.type === 'propuesta' && (card.status === 'confirmando' || !!card.work?.busy);
 
-/** Abre una pieza en el centro; con `copy`, en esa versión del texto de un canal. */
-export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number) => void;
+/** Un instante, en segundos, del video que tenía la pieza en esa versión. */
+export type Momento = { version: number; at: number };
+/** Abre una pieza en el centro; con `copy`, en esa versión del texto de un canal; y con `moment`, en ese instante del video. */
+export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, moment?: Momento) => void;
 
 /** Lo que se decide desde una tarjeta: mientras se guarda, sus botones esperan; si falla, dice por qué. */
 export function useAct(onDone: () => void) {
@@ -153,6 +157,7 @@ type Props = {
 export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }: Props) {
   const [marked, setMarked] = useState<number[]>([]);
   const [choice, setChoice] = useState<string | null>(null);
+  const [rhythm, setRhythm] = useState<Rhythm | null>(null);
   const underway = (card.type === 'propuesta' || card.type === 'preproduccion' || card.type === 'encargo') && card.progress;
   if (underway) {
     const label = card.type === 'propuesta' ? card.summary.title : card.type === 'preproduccion' ? preproductionLabel(card) : undefined;
@@ -162,13 +167,16 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
     const { id, kind, summary, status, error, outcome, piece, copy, work } = card;
     const done = piece && work && !work.busy;
     const path = `/profiles/${profile}/proposals/${id}`;
+    // Se confirma lo que se ve: con una rutina, los días y la hora que quedaron en la tarjeta.
+    const when = summary.routine && (rhythm ?? summary.routine);
+    const chosen = when ?? (summary.choices && (choice ?? summary.choices.value));
     const said = kind === 'montaje' ? summary.detail : outcome ?? summary.detail;
     // De un ajuste se lee su primera línea, que resume el cambio; de lo demás, cada cosa que se confirma.
     const start = kind === 'ajustar' ? undefined : said === summary.detail && summary.short ? summary.short : statements(said);
     const acts: Act[] =
       status === 'propuesta'
         ? [
-            { path: `${path}/confirm`, label: summary.confirm, tone: 'principal', ...(summary.choices && { body: { choice: choice ?? summary.choices.value } }) },
+            { path: `${path}/confirm`, label: summary.confirm, tone: 'principal', ...(chosen && { body: { choice: when ? { days: when.days, time: when.time } : chosen } }), disabled: when && (!when.days.length || !when.time) },
             { path: `${path}/discard`, label: 'Descartar', tone: 'neutro' },
           ]
         : [];
@@ -179,6 +187,8 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
         {work?.notices.map((notice) => <Recorte key={notice} text={notice} />)}
         {done && <p className="nota">{stage(piece)}</p>}
         {status === 'propuesta' && summary.sample && summary.sample.length > 0 && <Muestra images={summary.sample} />}
+        {status === 'propuesta' && summary.routine && when && <Rutina routine={summary.routine} value={when} onChange={setRhythm} />}
+        {status === 'propuesta' && summary.components?.map((component) => <VistaComponente key={component.name} {...component} />)}
         {status === 'propuesta' && summary.choices && (
           <Eleccion label={summary.choices.label}>
             <Selector label={summary.choices.label} value={choice ?? summary.choices.value} options={summary.choices.options} onChange={setChoice} />
@@ -190,7 +200,7 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
   if (card.type === 'conexion') return <Conexion card={card} profile={profile} onDone={onDone} />;
   if (card.type === 'preproduccion') return <Preproduccion card={card} profile={profile} onOpen={onOpen} onDone={onDone} />;
   if (card.type === 'resultados') return <Resultados card={card} onOpen={onOpen} />;
-  const { id, kind, brief, status, running, now, question, note, error, piece, copy, used, plan } = card;
+  const { id, kind, specialist, brief, status, running, now, question, note, error, piece, copy, used, plan } = card;
   const path = `/profiles/${profile}/assignments/${id}`;
   const video = `${appBase}api${path}/video`;
   // Una idea que ya es pieza deja de estar marcada, también si se creó desde el chat.
@@ -204,9 +214,9 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
         : open.length
           ? [{ path: `${path}/pieces`, label: createLabel(chosen.length), tone: 'principal', body: { ideas: chosen }, disabled: !chosen.length }]
           : [];
-  const [word, tone] = (kind === 'plan' ? PLAN_STATUS : ASSIGNMENT_STATUS)[status];
+  const [word, tone] = (kind === 'plan' || specialist ? PLAN_STATUS : ASSIGNMENT_STATUS)[status];
   return (
-    <Frame title={piece?.title ?? ASSIGNMENT_NAME[kind] ?? 'Encargo'} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} openLabel={copy ? `Ver versión ${copy.number}` : undefined} onOpen={onOpen} onDone={onDone}>
+    <Frame title={piece?.title ?? (specialist ? `Encargo a «${specialist}»` : ASSIGNMENT_NAME[kind] ?? 'Encargo')} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} openLabel={copy ? `Ver versión ${copy.number}` : undefined} onOpen={onOpen} onDone={onDone}>
       {status === 'hecho' ? (
         <>
           {plan ? <Plan plan={plan} summary={note} chosen={chosen} onChoose={setMarked} onOpen={onOpen} /> : <p className="cuerpo">{note}</p>}

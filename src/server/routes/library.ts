@@ -1,4 +1,5 @@
 import type { Hono } from 'hono';
+import { ATTENDANTS } from '../attendants.ts';
 import * as brand from '../brand.ts';
 import type { Context } from '../context.ts';
 import {
@@ -12,11 +13,13 @@ import {
   type LibrarySection,
   type ProfileIdentity,
   resourceKey,
+  spokenRhythm,
   type VisualResource,
 } from '../domain.ts';
 import { provenance, reach, stillPromoted } from '../learnings.ts';
 import { noteDetail, readNote } from '../memory-notes.ts';
 import { sheetOf } from '../plantillas.ts';
+import * as routines from '../routines.ts';
 import * as sounds from '../sounds.ts';
 import type { Kind } from '../workspace.ts';
 import { existingProfile, profileOfRoute } from './request.ts';
@@ -39,6 +42,7 @@ const DOCUMENTS: [Kind, string, 'perfil' | 'todos'][] = [
   ['informes', 'Informe', 'perfil'],
   ['redes', 'Reglas de la red', 'todos'],
   ['componentes', 'Componente', 'todos'],
+  ['especialistas', 'Especialista', 'perfil'],
 ];
 
 /** Cómo se llama un archivo de cada tipo en una frase; uno sin nombre propio usa el de su carpeta. */
@@ -49,6 +53,7 @@ const KIND_LABEL: Partial<Record<Kind, string>> = {
 
 /** El nombre de un archivo para la persona: «Guía de voz y tono», «Ficha de servicio squai-pro». */
 export function fileTitle(kind: Kind, name: string): string {
+  if (kind === 'manifiesto' && name === ATTENDANTS) return 'Quién atiende cada encargo';
   if (kind === 'manifiesto') return 'Manifiesto de contexto';
   if (isBrandFile(kind, name)) return BRAND_SOURCES[name as BrandSource].title;
   return (kind === 'bases' && BASES[name]?.[1]) || `${KIND_LABEL[kind] ?? kind} ${bare(name)}`;
@@ -96,7 +101,7 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
   for (const [kind, detail, of] of DOCUMENTS) {
     if (!profile && of === 'perfil') continue;
     for (const name of files.list(kind)) {
-      const about = kind === 'componentes' ? description(files.read(kind, name) ?? '') : '';
+      const about = kind === 'componentes' || kind === 'especialistas' ? description(files.read(kind, name) ?? '') : '';
       file('recursos', kind, name, bare(name), about || detail);
     }
   }
@@ -128,6 +133,9 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     const [kind, ...name] = learning.promoted_to.split('/');
     const where = promoted ? `Promovido a ${fileTitle(kind as Kind, name.join('/'))}` : `Aprendizaje aprobado para ${reach(ctx, learning)}`;
     add('memoria', `learning/${learning.id}`, learning.text, 'perfil', { type: 'text', text: [learning.text, ...provenance(ctx, learning), ...(promoted ? [where] : [])].join('\n') }, where);
+  }
+  for (const routine of profile ? routines.list(ctx, profile.id) : []) {
+    add('rutinas', `routine/${routine.id}`, routine.name, 'perfil', { type: 'rutina', routine }, `${spokenRhythm(routine.days, routine.time)}${routine.enabled ? '' : ' · En pausa'}`);
   }
   for (const hook of store.listHooks()) {
     add('rutinas', `hook/${hook.id}`, hook.name, 'general', { type: 'routine', hook });

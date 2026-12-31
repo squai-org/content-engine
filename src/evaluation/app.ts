@@ -183,7 +183,10 @@ export function isolatedContext(app: App, dataDir: string, executor: Executor, p
   // Lo mismo que hace el arranque, por si el código es más nuevo que los datos.
   app.updates.applyWorkspaceUpdates(ctx, app.updateList.WORKSPACE_UPDATES);
   app.editorial?.migrateAll(ctx);
+  // Nada se dispara solo en la copia, pero produce el agente que tenía prendido: una automatización apagada no lo elige.
+  const producer = store.listHooks().find((hook) => hook.enabled && hook.action === 'produce');
   for (const hook of store.listHooks()) store.updateHook(hook.id, { enabled: false });
+  if (producer) store.seedHooks([{ ...producer, id: 'evaluacion', name: 'Evaluación', trigger: 'weekly', status: null, weekday: null, time: null }]);
   for (const file of [join(workspace.root, CRITERIA_FILE), historyPath(workspace.root, CRITERIA_FILE)]) rmSync(file, { force: true });
   return ctx;
 }

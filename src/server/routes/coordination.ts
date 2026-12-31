@@ -5,6 +5,7 @@ import * as assignments from '../assignments.ts';
 import type { Context } from '../context.ts';
 import { createPieces } from '../plans.ts';
 import * as proposals from '../proposals.ts';
+import * as routines from '../routines.ts';
 import { profileOfRoute, sendFile } from './request.ts';
 
 /** Quien confirma: la sesión tiene un solo usuario (`app.ts`). */
@@ -48,5 +49,8 @@ export function register(app: Hono, ctx: Context): void {
     const { choice } = await c.req.json<{ choice?: unknown }>().catch(() => ({ choice: undefined }));
     return c.json(await proposals.confirm(ctx, profile, c.req.param('proposal'), USER, choice));
   });
+  app.get('/api/profiles/:id/routines', (c) => c.json(routines.list(ctx, profileOfRoute(ctx, c).id)));
+  app.post('/api/profiles/:id/routines/:routine/pause', (c) => c.json(routines.enable(ctx, profileOfRoute(ctx, c).id, c.req.param('routine'), false)));
+  app.post('/api/profiles/:id/routines/:routine/resume', (c) => c.json(routines.enable(ctx, profileOfRoute(ctx, c).id, c.req.param('routine'), true)));
   app.post('/api/profiles/:id/proposals/:proposal/discard', (c) => c.json(proposals.discard(ctx, profileOfRoute(ctx, c).id, c.req.param('proposal'))));
 }

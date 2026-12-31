@@ -18,7 +18,6 @@ const NOT_ASKED: Record<TextField, (current: string) => string> = {
 };
 
 export const copyDeArchivo: AssignmentKind = {
-  agent: 'productor',
   async run(run, { id, brief, refs, target }, materials, opened) {
     const { ctx } = run;
     if (!target?.fields) throw new InputError('Falta qué texto se escribe.');
@@ -34,7 +33,7 @@ export const copyDeArchivo: AssignmentKind = {
     const guest = profile_id !== item.profile_id;
     // Lo de la cuenta de otro perfil no llega a nadie más (ADR 0007).
     const others = ctx.store.listPublications(item_id).filter((entry) => entry.profile_id === item.profile_id && (guest || entry.network !== network) && entry.copy.trim());
-    const written = await write(run, target, item, guest ? [] : refs, materials, CORRECTION_SCHEMA, contextBrief(ctx, this.agent, item, profile_id, network === 'linkedin' ? 'texto' : item.format, 'abrir'), [
+    const written = await write(run, target, item, guest ? [] : refs, materials, CORRECTION_SCHEMA, contextBrief(ctx, run.job.agent, item, profile_id, network === 'linkedin' ? 'texto' : item.format, 'abrir'), [
       `Escribe ${textNames(fields)} con que este archivo, ya terminado, sale en ${where(ctx, target)}. El archivo no cambia.`,
       guest ? finishedPieceBrief(item, null, []) : section('Pieza', itemBrief(item)),
       section('Qué pide la persona', brief),
