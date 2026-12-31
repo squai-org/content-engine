@@ -130,3 +130,49 @@ test('usa lo que acaba de leer Analítica sin volver a preguntar', async () => {
   assert.equal((await read(path)).metrics?.reach, 33);
   assert.equal(network.asked.length, asked);
 });
+
+test('una respuesta a medias no tapa las cifras: se vuelve a preguntar o se dice que la red falló', async () => {
+  const link = 'https://www.instagram.com/p/media/';
+  let insights = () => counted({ reach: 640, saved: 3 });
+  const { ctx, clock, publish, read } = await piece((url) =>
+    url.pathname.endsWith('/insights') ? insights()
+      : url.pathname.endsWith('/media') ? Response.json({ data: [{ id: 'm4', permalink: link, like_count: 2, comments_count: 1, timestamp: '2026-12-30T12:00:00+0000' }] })
+        : Response.json({ like_count: 2, comments_count: 1 }));
+  const path = publish('instagram', { permalink: link, external_id: 'm4' });
+  assert.equal((await read(path)).metrics?.reach, 640);
+  clock.advance(16 * MINUTE);
+  // Límite de consultas de Meta: ni falta un permiso ni se borró.
+  insights = () => meta(4, 'Application request limit reached');
+  const app = createApp(ctx);
+  await app.request('/api/insights?profile=squai&network=instagram', { headers: { cookie: await login(app) } });
+  const now = await read(path);
+  assert.deepEqual([now.metrics?.reach, now.readAt, now.trouble], [640, Date.parse(NOW), 'red']);
+  insights = () => meta(10, 'Application does not have permission for this action');
+  assert.deepEqual((await read(path)).metrics, { likes: 2, comments: 1, reach: null, saved: null, shares: null, views: null }, 'sin el permiso quedan los conteos');
+  const story = publish('instagram', { permalink: 'https://www.instagram.com/stories/squai/2/', external_id: 's2' }, { format: 'story' });
+  insights = () => meta(4);
+  assert.equal((await read(story)).trouble, 'red');
+});
+
+test('lo que no se sabe cuál es no se da por retirado, y una vieja sin identificador se busca hasta el final', async () => {
+  const { ctx, network, publish, get, read } = await piece((url) =>
+    url.pathname.endsWith('/insights') ? counted({ reach: 5 })
+      : url.pathname.endsWith('/media') ? Response.json(url.searchParams.get('after') ? { data: [{ id: 'm200', permalink: 'https://www.instagram.com/p/antigua/' }] } : { data: [], paging: { cursors: { after: 'x' }, next: 'https://graph.test/mas' } })
+        : Response.json({ like_count: 1 }));
+  const { id } = ctx.store.createItem({ title: 'Dicha a mano', format: 'post' }, [{ profile_id: 'squai', network: 'instagram' }]);
+  ctx.store.updatePublication(id, 'squai', 'instagram', { status: 'publicada' });
+  assert.deepEqual((await get(`/api/items/${id}/publications/squai/instagram/results`)).body, { metrics: null, readAt: null, trouble: null });
+  assert.equal(network.asked.length, 0);
+  assert.equal((await read(publish('instagram', { permalink: 'https://www.instagram.com/p/antigua/' }))).metrics?.reach, 5);
+});
+
+test('de un perfil personal de LinkedIn se ven las cifras que sí llegaron', async () => {
+  const count: Record<string, number | undefined> = { MEMBERS_REACHED: 60, IMPRESSION: 90, REACTION: 4, COMMENT: 0 };
+  const { network, publish, read } = await piece((url) => Response.json({ elements: [{ count: count[url.searchParams.get('queryType') ?? ''] }] }));
+  const link = (id: number) => ({ permalink: `https://www.linkedin.com/feed/update/urn:li:share:${id}/` });
+  assert.deepEqual((await read(publish('linkedin', link(8), { profile: 'ana' }))).metrics, { likes: 4, comments: 0, reach: 60, saved: null, shares: null, views: 90 });
+  delete count.MEMBERS_REACHED;
+  network.asked.length = 0;
+  assert.equal((await read(publish('linkedin', link(9), { profile: 'ana' }))).metrics, null);
+  assert.equal(network.asked.length, 1, 'recién salida no gasta las cinco consultas');
+});

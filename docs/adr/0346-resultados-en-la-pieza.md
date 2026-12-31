@@ -2,7 +2,7 @@
 
 Estado: aceptado (2026-12-31)
 
-Amplía los ADR [0036](0036-la-pieza-entera-en-el-centro.md) y [0334](0334-analitica-en-una-ventana.md).
+Amplía el ADR [0334](0334-analitica-en-una-ventana.md). Reemplaza del [0036](0036-la-pieza-entera-en-el-centro.md), solo para las cifras, que lo que se consulta vaya en «Detalles avanzados»: es a lo que se vuelve en una pieza publicada.
 
 ## Contexto
 
@@ -13,7 +13,7 @@ Una pieza publicada solo decía que había salido. Sus cifras estaban en Analít
 - **Una franja debajo de la pieza**, una cuenta a la vez. El selector lleva el ícono de la red y el nombre del perfil, y cambia también el texto y el enlace. Con una sola cuenta no hay selector.
 - **Los nombres y las reglas de Analítica.** Cada red con sus palabras, «Sin dato» donde no dio la cifra y nunca un cero inventado. De una story solo van las que Instagram cuenta.
 - **Sin cifras no hay franja**, solo «Aún sin cifras». La cuenta y el enlace quedan con el texto.
-- **Se lee solo esa publicación**, al abrir la pieza y aparte de ella. Sirve para cualquier fecha y no gasta la cuota de la cuenta. Vale 15 minutos, también la lectura que hizo Analítica.
+- **Se lee solo esa publicación**, al abrir la pieza y aparte de ella. Sirve para cualquier fecha y gasta mucha menos cuota que leer la cuenta. Vale 15 minutos, también la lectura que hizo Analítica.
 - **Queda guardada la última lectura** (`publication_results`). Si la red no contesta, la cuenta se desconectó o la publicación ya no está, se ve esa, con su fecha y el motivo.
 - **Lo que ya salió en todas partes no lista sus canales**: no hay nada que elegir ahí.
 

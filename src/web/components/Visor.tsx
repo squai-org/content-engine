@@ -196,7 +196,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const profileOf = (entry: ChannelKey) => options.find((option) => channelId(option) === channelId(entry))?.profile_name ?? entry.profile_id;
   const nameOf = (entry: ChannelKey) => `${profileOf(entry)} en ${NETWORK_LABEL[entry.network]}`;
   const published = publications.filter((entry) => entry.status === 'publicada').map((entry): Publicada => ({
-    id: channelId(entry), network: entry.network, profile: profileOf(entry), label: nameOf(entry), permalink: entry.permalink, story: formatIn(item, entry) === 'story',
+    id: channelId(entry), profile_id: entry.profile_id, network: entry.network, profile: profileOf(entry), label: nameOf(entry), permalink: entry.permalink, story: formatIn(item, entry) === 'story',
   }));
   /** Ya salió en todas partes: sus canales no se eligen y se mira cuenta por cuenta. */
   const over = published.length > 0 && published.length === publications.length;
@@ -218,7 +218,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const comparedLook = looks.find(({ iteration }) => iteration === againstLook && iteration !== look?.iteration);
   const film = item.assets.some(isVideo);
   /** Un video solo ya ocupa todo el alto: ampliarlo no lo haría más grande, salvo que lleve debajo sus resultados. */
-  const widenable = film ? comparedLook !== undefined || published.length > 0 : item.assets.length > 0 || looks.length > 0;
+  const widenable = film ? comparedLook !== undefined || seen !== undefined : item.assets.length > 0 || looks.length > 0;
   const nameOfLook = (iteration: number) => `Versión ${iteration}${iteration === lookInUse?.iteration ? ' · en uso' : ''}`;
   const filmOf = (entry: Look): Toma => ({ label: nameOfLook(entry.iteration), src: entry === lookInUse ? `${appBase}media/${item.assets.find(isVideo)}` : `${appBase}api/items/${id}/composicion/video?version=${entry.iteration}` });
   /** Se miran láminas o un video que no son las que saldrían: no se pide un cambio ni se programa sobre ellas. */
@@ -437,8 +437,9 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const laminas = looks.some(({ assets }) => assets.length > 1);
   const kind = film ? 'del video' : laminas ? 'de las láminas' : 'de la imagen';
   const media = slides.length > 0 || looks.length > 0;
-  const figures = published.length > 0 && (
-    <PiezaResultados all={published} value={seen ?? published[0]} results={results} timezone={timezone} onChange={chooseChannel} onAccounts={onAccounts} />
+  // Mirando un canal que todavía no sale no hay cifras que mostrar: serían de otra cuenta.
+  const figures = seen && (
+    <PiezaResultados all={published} value={seen} results={results} timezone={timezone} onChange={chooseChannel} onAccounts={onAccounts} />
   );
   const work =
     status === 'idea' ? undefined : media ? (
@@ -687,7 +688,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
             <div className="sq-visor-linea">
               <h3 className="subtitulo">Texto</h3>
               {/* Con las cifras a la vista la cuenta se cambia allí, y aquí solo se lee cuál es. */}
-              {over && seen && published.length > 1 && (results.any ? <Cuenta of={seen} /> : <Cuentas all={published} value={seen} onChange={chooseChannel} />)}
+              {over && seen && (results.any ? published.length > 1 && <Cuenta of={seen} /> : <Cuentas all={published} value={seen} onChange={chooseChannel} />)}
             </div>
             {!over && publications.length > 1 &&
               (publications.length < 4 && new Set(publications.map(({ profile_id }) => profile_id)).size === 1 ? (

@@ -228,7 +228,8 @@ export async function publicationResults(ctx: Deps & Pick<Context, 'log'>, publi
   const counted = metricCounts(entry);
   const known = [
     ctx.store.publicationResults(publication),
-    account && Object.values(counted).some((value) => value !== null) ? { metrics: counted, readAt: entry?.measuredAt ?? account.fetchedAt } : null,
+    // Sin el alcance la red respondió a medias: se le vuelve a preguntar por esta.
+    account && counted.reach !== null ? { metrics: counted, readAt: entry?.measuredAt ?? account.fetchedAt } : null,
   ].flatMap((reading) => reading ?? []).sort((a, b) => b.readAt - a.readAt);
   const last: Pick<PublicationResults, 'metrics' | 'readAt'> = known[0] ?? { metrics: null, readAt: null };
   if (last.readAt !== null && !refresh && ctx.now().getTime() - last.readAt < INSIGHTS_TTL_MS) return { ...last, trouble: null };

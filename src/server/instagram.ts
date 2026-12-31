@@ -28,7 +28,7 @@ const MEDIA_FIELDS =
 
 /** La publicación no existe o esa cuenta no la puede ver. */
 const NOT_FOUND = 100;
-/** Le falta un permiso, o la story todavía no tiene los espectadores que Meta exige para contarlos. */
+/** Le falta un permiso, como en los códigos del 200 al 299, o la story todavía no tiene los espectadores que Meta exige. */
 const NOT_YET = 10;
 /** Fallos de Meta y no de lo que se le pidió: puede haberlo hecho igual. */
 const PLATFORM_FAILURES = [-2, -1, 1, 2];
@@ -242,16 +242,22 @@ export function graphInstagram(deps: Deps): NetworkClient {
   }
 
   /** El identificador de una publicación de antes de guardarlo, por su enlace. */
-  async function idOf(channel: Channel, permalink: string | null): Promise<string | undefined> {
-    if (!permalink) return undefined;
-    const list = await api(channel, `${channel.accountId}/media`, { fields: 'id,permalink', limit: String(PERIOD_LIMIT) });
-    const found = ((list.data as Payload[] | undefined) ?? []).find((entry) => entry.permalink === permalink);
-    return found && String(found.id);
+  async function idOf(channel: Channel, permalink: string): Promise<string> {
+    let after: string | undefined;
+    do {
+      const list = await api(channel, `${channel.accountId}/media`, { fields: 'id,permalink', limit: String(PERIOD_LIMIT), ...(after && { after }) });
+      const found = ((list.data as Payload[] | undefined) ?? []).find((entry) => entry.permalink === permalink);
+      if (found) return String(found.id);
+      const { cursors, next } = (list.paging ?? {}) as { cursors?: { after?: string }; next?: string };
+      after = next && cursors?.after;
+    } while (after);
+    throw new Gone('Instagram no lista esa publicación.');
   }
 
   async function measure(channel: Channel, { external_id, permalink, format }: Posted): Promise<MetricCounts | null> {
-    const id = external_id ?? (await idOf(channel, permalink));
-    if (!id) throw new Gone('Instagram no lista esa publicación.');
+    // Se supo que salió, pero no cuál es.
+    if (!external_id && !permalink) return null;
+    const id = external_id ?? (await idOf(channel, permalink as string));
     const gone = (error: Error) => {
       if (error instanceof Rejected && error.code === NOT_FOUND) throw new Gone(error.message);
       throw error;
@@ -259,10 +265,11 @@ export function graphInstagram(deps: Deps): NetworkClient {
     const story = format === 'story';
     const counts = story ? {} : await api(channel, id, { fields: 'like_count,comments_count' }).catch(gone);
     const given = await metrics(channel, id, story ? STORY_SETS : METRIC_SETS).catch((error: Error): Record<string, number> => {
-      if (error instanceof ChannelDisconnected || error instanceof NoAnswer) throw error;
-      // Las cifras de una story se acaban al día; lo demás es que falta el permiso y quedan los conteos.
-      if (story && !(error instanceof Rejected && error.code === NOT_YET)) throw new Gone(error.message);
-      return {};
+      const code = error instanceof Rejected ? error.code : undefined;
+      // Las cifras de una story se acaban al día.
+      if (story && code === NOT_FOUND) throw new Gone(error.message);
+      if (code === NOT_FOUND || code === NOT_YET || (code !== undefined && code >= 200 && code < 300)) return {};
+      throw error;
     });
     const number = (value: unknown) => (typeof value === 'number' ? value : null);
     const all = {

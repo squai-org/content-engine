@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
-import type { MetricCounts, PublicationResults, Spec } from '../src/server/domain.ts';
+import type { MetricCounts, Network, PublicationResults, Spec } from '../src/server/domain.ts';
 import { linkedinAccount, PHOTO, slide } from './support.ts';
 import { capture, openApp, options, step } from './web-support.ts';
 
@@ -17,7 +17,7 @@ const counts = (metrics: Partial<MetricCounts>): PublicationResults =>
 const NOTHING: PublicationResults = { metrics: null, readAt: null, trouble: null };
 
 /** Un carrusel que salió en el Instagram y el LinkedIn de Squai y en el LinkedIn de Ana. `answers` se cambia desde la prueba. */
-async function published(t: Parameters<typeof openApp>[0], context: Parameters<typeof openApp>[2] = {}) {
+async function published(t: Parameters<typeof openApp>[0], context: Parameters<typeof openApp>[2] = {}, channels: readonly (readonly [string, Network])[] = [['squai', 'instagram'], ['squai', 'linkedin'], ['ana', 'linkedin']]) {
   const answers: Record<string, PublicationResults | Promise<PublicationResults>> = {
     'squai/instagram': counts({ likes: 1204, comments: 38, reach: 18642, saved: 412, shares: 96, views: 24310 }),
     'squai/linkedin': counts({ likes: 41, comments: 0, reach: 1420, shares: 7, views: 2208 }),
@@ -31,7 +31,6 @@ async function published(t: Parameters<typeof openApp>[0], context: Parameters<t
     ctx.store.saveChannel('squai', 'linkedin', linkedinAccount(ctx.now()));
     ctx.store.saveChannel('ana', 'linkedin', { ...linkedinAccount(ctx.now()), accountId: 'ana' });
     await page.route('**/media/*.jpg', (route) => route.fulfill({ contentType: 'image/jpeg', body: Buffer.from(PHOTO.split(',')[1], 'base64') }));
-    const channels = [['squai', 'instagram'], ['squai', 'linkedin'], ['ana', 'linkedin']] as const;
     piece = ctx.store.createItem({ title: TITLE, format: 'carrusel' }, channels.map(([profile_id, network]) => ({ profile_id, network }))).id;
     ctx.store.updateItem(piece, { spec, assets: ['uno.jpg', 'dos.jpg'], iteration: 1 });
     for (const publication of ctx.store.listPublications(piece)) {
@@ -100,7 +99,7 @@ test('las cifras van debajo de la pieza y la cuenta cambia también el texto y e
     for (const width of [1440, 1280, 1160, 1040, 960, 900, 820, 760, 680, 600, 480, 390, 360]) {
       await page.setViewportSize({ width, height: 860 });
       await step(`a ${width}, con el menú ${menu}, todo en su sitio`, [], () => clashes(page));
-      if (width === 900 || width === 390) await capture(page, `pieza-resultados-${width}-${menu.replaceAll(' ', '-')}`);
+      if ([1440, 900, 390].includes(width)) await capture(page, `pieza-resultados-${width}-${menu.replaceAll(' ', '-')}`);
     }
     await page.setViewportSize({ width: 1440, height: 860 });
     const toggle = page.getByRole('button', { name: /^(Recoger|Mostrar) el menú$/ });
@@ -145,4 +144,17 @@ test('sin cifras solo lo dice, y una red que falla se puede volver a leer', opti
     const at = new URL(page.url()).searchParams;
     return [at.get('ajustes'), at.get('ajustes-perfil')];
   });
+});
+
+test('con una sola cuenta se dice cuál es, sin selector', options, async (t) => {
+  const { answers, panel, strip, open, figures } = await published(t, {}, [['squai', 'linkedin']]);
+  const account = panel.getByRole('img', { name: 'Squai en LinkedIn' });
+  await open();
+  await step('en la franja', ['1.420 Alcance', 1, 0], async () => [(await figures())[0], await strip.getByRole('img', { name: 'Squai en LinkedIn' }).count(), await strip.getByRole('group').count()]);
+  answers['squai/linkedin'] = { ...counts({ reach: 60 }), readAt: Date.parse('2026-12-30T23:40:00Z'), trouble: 'retirada' };
+  await open();
+  await step('si la red dejó de darlas, lo dice con la fecha', true, async () => /LinkedIn ya no entrega sus cifras\. Estas son del mié 30 dic,? 18:40\./.test(await strip.innerText()));
+  answers['squai/linkedin'] = NOTHING;
+  await open();
+  await step('sin cifras, junto al texto', [1, 1, 0], async () => [await panel.getByText('Aún sin cifras', { exact: true }).count(), await account.count(), await strip.count()]);
 });

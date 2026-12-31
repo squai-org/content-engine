@@ -137,11 +137,13 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     }
     const count = async (metric: string) => {
       const value = (await get(`memberCreatorPostAnalytics?q=entity&entity=(${kind}:${urn})&aggregation=TOTAL&queryType=${metric}`))?.count;
-      if (typeof value !== 'number') throw new MissingPost();
-      return value;
+      return typeof value === 'number' ? value : null;
     };
+    // Sin alcance todavía no la midió: no se gastan las otras cuatro consultas.
+    const reach = await count('MEMBERS_REACHED');
+    if (reach === null) throw new MissingPost();
     return {
-      reach: await count('MEMBERS_REACHED'), views: await count('IMPRESSION'), likes: await count('REACTION'),
+      reach, views: await count('IMPRESSION'), likes: await count('REACTION'),
       comments: await count('COMMENT'), shares: await count('RESHARE'), saved: null,
     };
   }
@@ -433,6 +435,8 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
           timestamp: post.published_at, thumbnail: '', saved: null, views: null, reach: null, shares: null, likes: 0, comments: 0 };
         try {
           const counts = await countsOf(channel, id[1]);
+          // En Analítica un perfil personal se suma con todas sus cifras o conserva las de antes.
+          if (!company && Object.entries(counts).some(([key, value]) => key !== 'saved' && value === null)) throw new MissingPost();
           Object.assign(entry, counts, { likes: counts.likes ?? 0, comments: counts.comments ?? 0 });
           if (company) entry.unreported = (['likes', 'comments'] as const).filter((key) => counts[key] === null);
           measured = true;

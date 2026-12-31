@@ -1045,6 +1045,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     /** Desactiva la pieza en el canal: su publicación se borra. */
     removePublication(itemId: string, profile: string, network: Network): void {
       db.prepare('DELETE FROM publications WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
+      db.prepare('DELETE FROM publication_results WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
       db.prepare('DELETE FROM copy_versions WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
       db.prepare('DELETE FROM copy_reports WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
     },

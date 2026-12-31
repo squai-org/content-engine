@@ -14,6 +14,7 @@ import { Selector } from './Selector.tsx';
 export type Publicada = {
   /** El canal, como `perfil/red`. */
   id: string;
+  profile_id: string;
   network: Network;
   /** El nombre del perfil, que con el ícono de la red dice la cuenta. */
   profile: string;
@@ -105,6 +106,16 @@ export function PiezaResultados({ all, value, results, timezone, onChange, onAcc
   const shape = `sq-publicado-cifras${story ? ' sq-publicado-pocas' : ''}`;
   const { metrics, readAt, trouble } = reading ?? { metrics: null, readAt: null, trouble: null };
   const when = readAt !== null && dayAndTime(new Date(readAt).toISOString(), timezone);
+  /** Lo que se puede resolver, con su acción. */
+  const notice = trouble === 'red' ? {
+    text: `${red} no entregó las cifras.`,
+    label: 'Reintentar',
+    onAct: () => {
+      // El botón desaparece al preguntar otra vez: el foco se queda en el panel, para seguir con el teclado.
+      document.activeElement?.closest('dialog')?.focus({ preventScroll: true });
+      results.retry(id);
+    },
+  } : trouble === 'cuenta' ? { text: 'La cuenta en que salió está desconectada.', label: 'Reconectar', onAct: () => onAccounts(value.profile_id) } : null;
   return (
     <section className="sq-publicado" aria-label="Resultados">
       <Cuentas all={all} value={value} onChange={onChange} />
@@ -114,20 +125,7 @@ export function PiezaResultados({ all, value, results, timezone, onChange, onAcc
         </div>
       ) : (
         <>
-          {trouble === 'red' && (
-            <Mensaje tone="advertencia" action={{ label: 'Reintentar', onAct: () => {
-              // El botón desaparece al preguntar otra vez: el foco se queda en el panel, para seguir con el teclado.
-              document.activeElement?.closest('dialog')?.focus({ preventScroll: true });
-              results.retry(id);
-            } }}>
-              {red} no entregó las cifras.{when && ` Cifras del ${when}.`}
-            </Mensaje>
-          )}
-          {trouble === 'cuenta' && (
-            <Mensaje tone="advertencia" action={{ label: 'Reconectar', onAct: () => onAccounts(id.split('/')[0]) }}>
-              La cuenta en que salió está desconectada.{when && ` Cifras del ${when}.`}
-            </Mensaje>
-          )}
+          {notice && <Mensaje tone="advertencia" action={{ label: notice.label, onAct: notice.onAct }}>{notice.text}{when && ` Cifras del ${when}.`}</Mensaje>}
           {metrics ? (
             <dl className={shape}>
               {figures.map(([metric, name]) => {
@@ -141,7 +139,7 @@ export function PiezaResultados({ all, value, results, timezone, onChange, onAcc
               })}
             </dl>
           ) : silent(reading) && <p className="sq-publicado-nada cuerpo">{whyNot(network, reading)}</p>}
-          {trouble === 'retirada' && metrics && <p className="sq-publicado-nada nota">Últimas cifras, del {when}.</p>}
+          {trouble === 'retirada' && metrics && <p className="sq-publicado-nada nota">{red} ya no entrega sus cifras. Estas son del {when}.</p>}
         </>
       )}
       <VerPublicacion of={value} />
