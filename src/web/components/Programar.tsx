@@ -5,11 +5,10 @@ import { Boton } from './Boton.tsx';
 import { CampoFecha } from './CampoFecha.tsx';
 import { Dialogo } from './Dialogo.tsx';
 import { Esqueleto } from './Esqueleto.tsx';
-import { Informe } from './Informe.tsx';
 import { Mensaje } from './Mensaje.tsx';
 import { Eleccion, Selector } from './Selector.tsx';
 import { SelectorHora } from './SelectorHora.tsx';
-import { destinationName, namedReports, VistaPorRed } from './VistaPorRed.tsx';
+import { destinationName, VistaPorRed } from './VistaPorRed.tsx';
 import './Programar.css';
 
 /** Cuánto se espera la pieza antes de abrir el diálogo sin ella, para que el clic no parezca perdido. */
@@ -123,7 +122,6 @@ export function Programar({ item, scheduled, now: sooner, onClose, onScheduled }
                 {destinationName(destination, output.destinations)}: cuenta sin conectar. Sale cuando la conectes.
               </Mensaje>
             ))}
-            <Informe reports={namedReports(output.destinations)} />
             {output.blocked && <Mensaje tone="error">{output.blocked}</Mensaje>}
           </>
         ) : (

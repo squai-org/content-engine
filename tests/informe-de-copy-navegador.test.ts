@@ -82,6 +82,7 @@ test('Encendida, lo que pide mirar algo va plegado, y lo que está bien no se di
   await openPiece(page, id);
   const panel = page.getByRole('dialog', { name: 'Menos esperas' });
   const report = panel.getByRole('region', { name: 'Por revisar' });
+  await panel.getByRole('button', { name: 'Detalles avanzados' }).click();
   const fold = report.getByRole('button', { name: 'Por revisar' });
   await step('viene plegado, con cuántos son', ['false', 'Por revisar 2'], async () => [await fold.getAttribute('aria-expanded'), (await fold.innerText()).replace(/\s+/g, ' ').trim()]);
   assert.equal(await panel.locator('.sq-mensaje').count(), 0);
@@ -104,8 +105,8 @@ test('Encendida, lo que pide mirar algo va plegado, y lo que está bien no se di
   await page.setViewportSize({ width: 1440, height: 900 });
   await panel.getByRole('button', { name: 'Programar…' }).click();
   const program = page.getByRole('dialog', { name: 'Aprobar y programar' });
-  await program.getByRole('button', { name: 'Por revisar' }).click();
-  await program.getByText('«35»').waitFor();
+  await program.getByRole('group', { name: 'Así se verá en LinkedIn' }).waitFor();
+  assert.equal(await program.getByText('Por revisar').count(), 0);
   assert.equal(await program.locator('.sq-mensaje').count(), 0);
   await capture(page, '294-encendida-programar');
 });

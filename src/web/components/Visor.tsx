@@ -18,8 +18,7 @@ import { Enlace } from './Enlace.tsx';
 import { Esqueleto } from './Esqueleto.tsx';
 import { dayAndTime, FORMAT_ICON, isLate, NETWORK_ICON, stateOf } from './Ficha.tsx';
 import { Icono } from './Icono.tsx';
-import { Insignia } from './Insignia.tsx';
-import { Informe } from './Informe.tsx';
+import { Insignia, type Tono } from './Insignia.tsx';
 import { Interruptor } from './Interruptor.tsx';
 import { Laminas } from './Laminas.tsx';
 import { Medios } from './Medios.tsx';
@@ -714,7 +713,6 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
             {copyHere}
             {seen?.permalink && !results.any && <p className="sq-visor-enlaces cuerpo"><VerPublicacion of={seen} /></p>}
             {(!allowed.content || sent) && inUse && !compared && <TextoDeCanal key={`${here}-pendiente`} {...writing} publication={publication} editable={false} />}
-            {!sent && inUse && !oldLook && <Informe reports={[{ report }]} figures={currentFigures(item.events ?? [])} />}
             {(received.length > 0 || (item.format === 'carrusel' && publication.network === 'linkedin' && !oldLook && item.assets.length > 0)) && (
               <p className="sq-visor-enlaces cuerpo">
                 {received.map((asset) => (
@@ -728,12 +726,12 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
           </section>
         )}
         {item.cleaned_at && <p className="sq-visor-detalle nota">Terminó: el {spokenDate(item.cleaned_at, timezone)} se borraron sus archivos intermedios. Queda lo que se publicó.</p>}
-        {item.perfil_actual && <p className="sq-visor-detalle nota">Se aprobó antes de guardar con qué se hizo: si la cambias, usa el perfil como está ahora.</p>}
         <DetallesAvanzados
           item={item}
           timezone={timezone}
           guardado={guardado}
           run={run}
+          report={publication && !sent && inUse && !oldLook ? report : undefined}
           files={mediaReport}
           material={materialFirst ? undefined : material || undefined}
           fieldsShown={status === 'idea'}

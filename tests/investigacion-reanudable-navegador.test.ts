@@ -1,9 +1,9 @@
-/** Las fuentes y el saldo de una investigación con lista, en el panel Producción: escritorio y teléfono, claro y oscuro. */
+/** Una investigación con lista se reintenta desde Producción sin mostrar fuentes ni saldo. */
 import { test } from 'node:test';
 import type { BrowserContextOptions } from 'playwright-core';
 import { InputError } from '../src/server/domain.ts';
 import { useTool } from './support.ts';
-import { appTheme, capture, openApp, options, step } from './web-support.ts';
+import { capture, openApp, options, step } from './web-support.ts';
 
 const [UNO, DOS, TRES] = ['https://uno.test/informe', 'https://dos.test/b', 'https://tres.test/c'];
 
@@ -13,7 +13,7 @@ const VIEWS: [string, BrowserContextOptions][] = [
 ];
 
 for (const [name, context] of VIEWS) {
-  test(`el panel dice qué fuentes terminaron, cuáles faltan y el saldo, y se vuelve a intentar con el teclado (${name})`, options, async (t) => {
+  test(`el panel no muestra fuentes ni saldo, y se vuelve a intentar con el teclado (${name})`, options, async (t) => {
     let fails = true;
     const { page, ctx, url } = await openApp(t, [], context, async (_page, ctx) => {
       ctx.readPage = async (address) => {
@@ -42,19 +42,11 @@ for (const [name, context] of VIEWS) {
     await feed.getByRole('button', { name: /^Investigación/ }).click();
 
     const panel = page.getByRole('complementary', { name: 'Investigación', exact: true });
-    const sources = panel.getByRole('region', { name: 'Fuentes' });
-    const lines = async () => (await sources.getByRole('listitem').allInnerTexts()).map((text) => text.replace('\n(abre en otra pestaña)', ''));
-    await step('una leída y dos pendientes', ['Informe de inventario\nLeída', 'dos.test/b\nPendiente', 'tres.test/c\nPendiente'], lines);
-    await capture(page, `investigacion-avance-${name}`);
-
+    const hidden = () => step('ni fuentes ni saldo en pantalla', 0, () => panel.getByText(/Saldo|Pendiente|uno\.test\/|No se pudo leer/).count());
+    await hidden();
     while (await ctx.queue.work('encargo'));
-    await step('las tres terminaron, y una no se pudo leer', ['Informe de inventario\nLeída', 'dos.test/b\nNo se pudo leer. La página no existe.', 'tres.test/c\nLeída'], lines);
-    await step('el saldo es una estimación', [true, true], async () => [
-      await sources.getByText('Saldo estimado: US$ 5.00 de US$ 6.00').isVisible(), await sources.getByText(/Es una estimación, no una factura/).isVisible(),
-    ]);
-    await step('se ve en su tema y nada se sale del panel', [context.colorScheme === 'dark' ? 'oscuro' : 'claro', true], async () => [
-      await appTheme(page)(), await sources.evaluate((node) => node.scrollWidth <= node.clientWidth && document.documentElement.scrollWidth <= innerWidth),
-    ]);
+    await panel.getByRole('button', { name: 'Reintentar' }).waitFor();
+    await hidden();
     await capture(page, `investigacion-fallo-${name}`);
 
     fails = false;
@@ -63,8 +55,6 @@ for (const [name, context] of VIEWS) {
     await step('vuelve a la cola', true, async () => ctx.store.activeJobs().length > 0);
     await ctx.queue.work('encargo');
     await step('termina en el mismo encargo', true, () => panel.getByText('Terminado', { exact: true }).isVisible());
-    await sources.getByRole('link', { name: /Informe de inventario/ }).focus();
-    await step('se llega a la fuente con el teclado', true, () => sources.getByRole('link', { name: /Informe de inventario/ }).evaluate((node) => node === document.activeElement));
     // En el teléfono el panel ocupa la pantalla: el chat está en su pestaña.
     if (context.isMobile) await page.getByRole('button', { name: 'Estudio' }).click();
     await step('el chat sigue disponible', false, () => composer.isDisabled());
