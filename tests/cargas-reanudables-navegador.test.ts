@@ -3,11 +3,11 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { chromium, type Page } from 'playwright-core';
-import { build } from 'vite';
+import { buildWeb } from './build-web.ts';
 import { createApp } from '../src/server/app.ts';
 import { activate, headlessShell, proposal, setup } from './support.ts';
 
@@ -24,7 +24,7 @@ test('Video en partes: se corta, sigue desde lo confirmado y queda una sola copi
   const source = mkdtempSync(join(tmpdir(), 'ce-clip-'));
   const file = join(source, 'toma.mp4');
   writeFileSync(file, clip);
-  await build({ configFile: resolve('vite.config.ts'), logLevel: 'error', build: { outDir: webDir, emptyOutDir: true } });
+  await buildWeb(webDir);
   const { ctx } = setup(async () => proposal, {
     PUBLIC_URL: 'http://127.0.0.1', CLOUDFLARE_UPLOAD_MAX_BYTES: '1024', VIDEO_UPLOAD_MAX_BYTES: String(2 * 1024 * 1024),
   });

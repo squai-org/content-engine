@@ -3,11 +3,11 @@ import { once } from 'node:events';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { serve } from '@hono/node-server';
 import { chromium } from 'playwright-core';
-import { build } from 'vite';
+import { buildWeb } from './build-web.ts';
 import { createApp } from '../src/server/app.ts';
 import { headlessShell, setup } from './support.ts';
 
@@ -17,7 +17,7 @@ test('Templates abre el HTML original de foto y carrusel en Diseño y Código si
   skip: shell ? false : 'no hay headless shell de playwright', timeout: 180_000,
 }, async () => {
   const webDir = mkdtempSync(join(tmpdir(), 'ce-web-'));
-  await build({ configFile: resolve('vite.config.ts'), logLevel: 'error', build: { outDir: webDir, emptyOutDir: true } });
+  await buildWeb(webDir);
   const { ctx } = setup(async () => { throw new Error('No corresponde llamar a Claude'); }, { PUBLIC_URL: 'http://127.0.0.1' });
   const files = ctx.workspace.profile('squai');
   const templates = ['post-foto-squai.html', 'carrusel-squai.html'];
