@@ -27,7 +27,7 @@ function refusal(ctx: Context, item: Item, destinations: Output['destinations'])
   if (item.status !== 'aprobada' && !allowed.moves.includes('aprobada')) return `«${item.title}» no se puede programar ahora: está en ${item.status}.`;
   // Una cuenta que se desconectó se conoce; una que nunca se conectó no se puede confirmar.
   const unknown = destinations.find(({ username, connected }) => !username && !connected);
-  if (unknown) return `${place(unknown)} no tiene cuenta. Conéctala en Perfiles o quita ese canal de la pieza.`;
+  if (unknown) return `${place(unknown)} no tiene cuenta. Conéctala en Ajustes, en su perfil, o quita ese canal de la pieza.`;
   const long = item.format === 'carrusel' ? carouselProblem(item.assets.length, destinations.map(({ network }) => network)) : '';
   if (long) return long;
   if (item.final_file) return missing(ctx, item).join(' ') || null;

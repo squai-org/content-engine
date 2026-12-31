@@ -1,5 +1,5 @@
 /**
- * Las pantallas que mostraban las listas editoriales, después de retirarlas (#236): Perfiles, Automatización y
+ * Las pantallas que mostraban las listas editoriales, después de retirarlas (#236): los perfiles en Ajustes y
  * Analítica. Se ejecuta sola: `node --test tests/retiro-de-listas-navegador.test.ts`. Con `CE_CAPTURAS=<carpeta>` deja
  * capturas para revisar la interfaz. Es evidencia para #230.
  */
@@ -25,16 +25,11 @@ test('un perfil muestra su planificación y no sus listas, y cada cambio se guar
   page.setDefaultTimeout(15_000);
   const planning = () => ctx.store.getPlanning('squai');
   await page.goto(`${url}/?vista=perfiles&perfil=squai`);
-  await step('no hay pestaña de listas', ['Canales', 'Planificación'], () => page.getByRole('tab').allTextContents());
-  await page.getByRole('tab', { name: 'Planificación' }).click();
-  const main = page.getByRole('main');
-  await step('sus secciones', ['Piezas', 'Rendimiento e informe', 'Horarios de publicación'], () => main.getByRole('heading', { level: 3 }).allTextContents());
-  await step('sus números', FIELDS, () => main.getByRole('spinbutton').evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).labels?.[0]?.textContent ?? '')));
+  const main = page.getByRole('dialog', { name: 'Ajustes' });
+  await step('sus grupos', ['Canales', 'Planificación'], () => main.getByRole('heading', { level: 4 }).allTextContents());
+  await main.getByRole('button', { name: 'Detalles avanzados' }).click();
+  await step('sus números', FIELDS, () => main.getByRole('spinbutton').evaluateAll((fields) => fields.map((field) => field.getAttribute('aria-label') ?? '')));
   await step('sin las listas', 0, () => main.getByText(/taxonom|pilar|gancho|embudo|llamados? a la acción/i).count());
-  await step('los campos de una fila quedan a la misma altura aunque una ayuda ocupe más renglones', true, () => main.locator('.sq-planificacion-campos').evaluateAll((rows) => rows.every((row) => {
-    const boxes = [...row.querySelectorAll('.sq-numerico')].map((field) => field.getBoundingClientRect());
-    return boxes.every((box) => boxes.filter(({ top }) => Math.abs(top - box.top) < 20).every(({ top }) => top === box.top));
-  })));
   await step('sin listas nativas', 0, () => main.locator('select').count());
   await capture(page, 'planificacion-claro');
 
@@ -51,7 +46,7 @@ test('un perfil muestra su planificación y no sus listas, y cada cambio se guar
   await titles.fill('12');
   await titles.press('Enter');
   await step('Enter guarda', 12, async () => planning().recent_titles);
-  await step('y lo dice en su campo', true, () => main.locator('.sq-campo').filter({ has: page.getByRole('spinbutton', { name: 'Títulos recientes' }) }).getByText('Guardado').isVisible());
+  await step('y lo dice', true, () => main.getByText('Guardado', { exact: true }).isVisible());
 
   // Un valor inválido se explica en su campo y no se guarda.
   await titles.fill('0');
@@ -64,26 +59,28 @@ test('un perfil muestra su planificación y no sus listas, y cada cambio se guar
 
   // Los horarios se agregan y se quitan también con el teclado; uno repetido no se agrega.
   const slots = planning().slots;
+  const add = main.getByRole('button', { name: 'Agregar hora', exact: true });
+  await add.press('Enter');
   await main.getByRole('button', { name: /^Día:/ }).focus();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await step('elige el día', 'Día: Domingo', async () => main.getByRole('button', { name: /^Día:/ }).getAttribute('aria-label'));
-  const add = page.getByRole('button', { name: 'Agregar horario' });
-  await add.focus();
-  await page.keyboard.press('Enter');
+  await main.getByRole('button', { name: 'Agregar', exact: true }).press('Enter');
   await step('agrega el horario', slots.length + 1, async () => planning().slots.length);
-  await step('y lo muestra', true, () => main.getByText('Domingo, 12:00', { exact: true }).isVisible());
-  await page.keyboard.press('Enter');
-  await step('el mismo no se repite, y el foco sigue en el botón', ['Ese horario ya está en la lista.', slots.length + 1, true], async () => [
-    await main.getByRole('status').last().textContent(), planning().slots.length, await add.evaluate((button) => button === document.activeElement),
-  ]);
+  await step('lo muestra, y el foco vuelve al botón', [true, true], async () => [await main.getByText('Domingo, 12:00', { exact: true }).isVisible(), await add.evaluate((button) => button === document.activeElement)]);
+  await add.press('Enter');
+  await main.getByRole('button', { name: /^Día:/ }).click();
+  await page.getByRole('option', { name: 'Domingo' }).click();
+  await main.getByRole('button', { name: 'Agregar', exact: true }).click();
+  await step('el mismo no se repite', [true, slots.length + 1], async () => [await main.getByText('Esa hora ya está en la lista.').isVisible(), planning().slots.length]);
   await capture(page, 'planificacion-horario');
-  await page.getByRole('button', { name: 'Quitar Domingo, 12:00' }).press('Enter');
+  await main.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await main.getByRole('button', { name: 'Quitar Domingo, 12:00' }).press('Enter');
   await step('lo quita, y el foco no se pierde', [slots, true], async () => [planning().slots, await add.evaluate((button) => button === document.activeElement)]);
 
   await page.reload();
-  await page.getByRole('tab', { name: 'Planificación' }).click();
+  await main.getByRole('button', { name: 'Detalles avanzados' }).click();
   await step('sigue al recargar', '9', () => main.getByRole('spinbutton', { name: 'Títulos recientes' }).inputValue());
 });
 
@@ -91,14 +88,14 @@ test('un cambio que el servidor no guarda se dice en su lugar y no se pierde lo 
   const { page, url, ctx } = await openApp(t);
   page.setDefaultTimeout(15_000);
   await page.goto(`${url}/?vista=perfiles&perfil=squai`);
-  await page.getByRole('tab', { name: 'Planificación' }).click();
+  await page.getByRole('button', { name: 'Detalles avanzados' }).click();
   const field = page.getByRole('spinbutton', { name: 'Días del informe' });
   await field.waitFor();
   const saved = ctx.store.getPlanning('squai');
   await page.route('**/api/profiles/squai/planning', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"No se pudo guardar."}' }) : route.continue()));
   await field.fill('21');
   await field.blur();
-  await step('el campo dice por qué', 'No se pudo guardar.', () => page.getByRole('main').getByRole('alert').textContent());
+  await step('el campo dice por qué', 'No se pudo guardar.', () => page.getByRole('dialog', { name: 'Ajustes' }).getByRole('alert').textContent());
   assert.equal(await field.inputValue(), '21');
   assert.deepEqual(ctx.store.getPlanning('squai'), saved);
   await page.unroute('**/api/profiles/squai/planning');
@@ -107,31 +104,24 @@ test('un cambio que el servidor no guarda se dice en su lugar y no se pierde lo 
   await step('al volver a intentarlo se guarda', 21, async () => ctx.store.getPlanning('squai').report_days);
 });
 
-test('en el teléfono y en oscuro la planificación cabe, y Automatización usa la misma', options, async (t) => {
+test('en el teléfono y en oscuro la planificación cabe y se toca bien', options, async (t) => {
   const { page, url, ctx } = await openApp(t, [], { hasTouch: true, colorScheme: 'dark' }, async (_page, ctx) => ctx.store.saveChannel('squai', 'instagram', ACCOUNT));
   page.setDefaultTimeout(15_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${url}/?vista=perfiles&perfil=squai`);
-  await page.getByRole('tab', { name: 'Planificación' }).click();
-  const add = page.getByRole('button', { name: 'Agregar horario' });
-  await add.scrollIntoViewIfNeeded();
+  await page.getByRole('button', { name: 'Detalles avanzados' }).click();
+  const last = page.getByRole('button', { name: 'Sumar 1: Días del informe' });
+  await last.scrollIntoViewIfNeeded();
   await step('no se desborda a lo ancho', true, fits(page));
-  await step('se llega al final', true, () => add.isVisible());
+  await step('se llega al final', true, () => last.isVisible());
   await step('los botones se tocan bien', true, async () => {
-    const box = await page.getByRole('button', { name: 'Sumar 1: Días del informe' }).boundingBox();
+    const box = await last.boundingBox();
     return !!box && box.width >= 44 && box.height >= 44;
   });
+  const before = ctx.store.getPlanning('squai').report_days;
+  await last.tap();
+  await step('y guarda', before + 1, async () => ctx.store.getPlanning('squai').report_days);
   await capture(page, 'planificacion-telefono-oscuro');
-
-  await page.goto(`${url}/?vista=automatizacion`);
-  const main = page.getByRole('main');
-  await step('Automatización la muestra por perfil', true, () => main.getByRole('heading', { name: 'Planner de Squai' }).isVisible());
-  await step('sin las listas ni selectores del sistema', [0, 0], async () => [await main.getByText(/taxonom/i).count(), await main.locator('select').count()]);
-  await step('cabe', true, fits(page));
-  const before = ctx.store.getPlanning('squai').performance_days;
-  await main.getByRole('button', { name: 'Sumar 1: Días del rendimiento' }).click();
-  await step('y guarda', before + 1, async () => ctx.store.getPlanning('squai').performance_days);
-  await capture(page, 'automatizacion-telefono-oscuro');
 });
 
 test('Analítica conserva cómo se clasificó el histórico y no inventa lo que nadie anotó', options, async (t) => {
@@ -196,11 +186,11 @@ test('dos marcas recorren alta, encargo, campaña, corrección, aprendizaje y re
   await page.goto(`${url}/?vista=perfiles`);
   await page.getByRole('button', { name: 'Nuevo perfil', exact: true }).click();
   await page.getByRole('textbox', { name: 'Nombre', exact: true }).fill('Gama');
-  await page.getByRole('tab', { name: 'Empresa', exact: true }).click();
+  await page.getByRole('button', { name: 'Empresa', exact: true }).click();
   await page.getByRole('button', { name: /^Copiar configuración de:/ }).click();
   await page.getByRole('option', { name: 'Acme', exact: true }).click();
   await page.getByRole('button', { name: 'Crear perfil', exact: true }).click();
-  await step('el perfil nuevo abre sin pestaña de listas', [true, 0], async () => [await page.getByRole('heading', { name: 'Gama', level: 1 }).isVisible(), await page.getByRole('tab', { name: /taxonom/i }).count()]);
+  await step('el perfil nuevo abre sin listas', [true, 0], async () => [await page.getByRole('heading', { name: 'Gama', level: 3 }).isVisible(), await page.getByRole('dialog').getByText(/taxonom/i).count()]);
 
   for (const [id, name, other] of [['acme', 'Acme', 'Beta'], ['beta', 'Beta', 'Acme']]) {
     await page.goto(`${url}/?vista=chat&perfil=${id}`);

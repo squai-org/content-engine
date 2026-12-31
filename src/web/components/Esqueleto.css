@@ -87,6 +87,35 @@
   border-radius: var(--radio-8);
 }
 
+.sq-esqueleto-ajustes {
+  gap: 0;
+}
+
+.sq-esqueleto-ajustes > div {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-24);
+  min-height: 60px;
+}
+
+.sq-esqueleto-ajustes > div + div {
+  border-top: 1px solid var(--separador);
+}
+
+.sq-esqueleto-ajustes span > i:first-child {
+  width: 32%;
+}
+
+.sq-esqueleto-ajustes span > i:last-child {
+  width: 58%;
+}
+
+.sq-esqueleto-ajustes > div > i {
+  flex: none;
+  width: 88px;
+  height: 32px;
+}
+
 .sq-esqueleto-pieza {
   height: 100%;
   place-items: center;

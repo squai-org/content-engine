@@ -2783,7 +2783,7 @@ async function planProfile(run: Run, target: PlanTarget, from: string, to: strin
   if (!created.length) {
     const detail = ideas.length
       ? `descartó ${rejected.slice(0, 3).join('; ')}`
-      : 'no propuso ninguna idea en dos intentos. Abre la ejecución en Servidor para leer su razonamiento';
+      : 'no propuso ninguna idea en dos intentos. Abre el plan en Producción para ver qué hizo';
     return `El planner no devolvió ideas válidas${named ? ` para ${profile.name}` : ''}: ${detail}`;
   }
   log(run, 'step', `Parrilla creada${of}`, created.map((item) => `${item.format} · ${item.title}`).join('\n'));

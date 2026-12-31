@@ -9,7 +9,7 @@ import { Icono, type IconoName } from './Icono.tsx';
 import './Menu.css';
 import { Numero } from './Numero.tsx';
 
-/** Lo que está siempre a la mano. Lo demás se abre desde Ajustes. */
+/** Lo que está siempre a la mano. Lo demás se abre desde el pie del menú. */
 export const PRIMERAS: { view: View; label: string; icon: IconoName }[] = [
   { view: 'principal', label: 'Estudio', icon: 'casa' },
   { view: 'calendario', label: 'Calendario', icon: 'calendario' },
@@ -79,15 +79,15 @@ export function Menu({ rail, onRail, ...props }: MenuProps & { rail: boolean; /*
         </button>
       ))}
       {rail ? <div className="sq-menu-carpetas" /> : <Carpetas {...props} />}
-      <button type="button" className="sq-menu-item" data-ayuda={rail ? 'Ajustes' : undefined} onClick={onSettings}>
-        <Icono name="ajustes" size={20} />
-        <span className={rail ? 'sq-chat-oculto' : 'sq-menu-texto'}>Ajustes</span>
-      </button>
+      <div className="sq-menu-pie">
+        <BotonIcono icon="ajustes" label="Ajustes" aria-haspopup="dialog" onClick={onSettings} />
+        <BotonIcono icon="barras" label="Analítica" aria-current={place.view === 'analitica' ? 'page' : undefined} onClick={() => onView('analitica')} />
+      </div>
     </nav>
   );
 }
 
-/** El menú encima de lo demás, donde no cabe al lado: perfiles, chats y Ajustes. Elegir algo lo cierra. */
+/** El menú encima de lo demás, donde no cabe al lado: perfiles, chats y el pie. Elegir algo lo cierra. */
 export function Cajon({ onClose, onView, onThread, onSettings, ...props }: MenuProps & { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
