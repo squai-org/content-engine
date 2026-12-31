@@ -43,7 +43,7 @@ function materialsOf(ctx: Context, piece: Piece, { profile_id, network }: Review
   const files = own ? perfilDePieza(ctx, piece) : ctx.workspace.profile(profile_id);
   const today = localClock(ctx.now(), ctx.config.timezone).date;
   const read = (kind: 'bases' | 'redes', file: string, name = file) => ({ name, text: files.read(kind, file)?.trim() ?? '' });
-  const { bases, skills } = files.agentContext(CRITIC, CRITERIA);
+  const { bases, skills } = files.agentContext(CRITIC, CRITERIA, [], { installed: false });
   const criteria = skills.map(({ name, markdown }) => ({ name: `skills/${name}`, text: markdown }));
   const all = [
     read('bases', 'ficha.md'),

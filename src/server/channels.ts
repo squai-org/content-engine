@@ -112,7 +112,9 @@ export function setAccount(ctx: Deps, profile: string, network: Network, account
 
 /** Autoriza y usa la cuenta en un solo paso, desde la pestaña Canales. */
 export async function connect(ctx: Deps, profile: string, network: Network, code: string, organization?: string): Promise<Channel> {
-  const [account] = await authorize(ctx, profile, network, code, organization);
+  const [account, another] = await authorize(ctx, profile, network, code, organization);
+  // Aquí no hay dónde elegir entre páginas: se indica cuál al conectar, o se elige en la tarjeta de un hilo.
+  if (network === 'linkedin' && another) throw new InputError('Administras varias páginas. Indica el ID de la página al conectar.');
   return setAccount(ctx, profile, network, account);
 }
 

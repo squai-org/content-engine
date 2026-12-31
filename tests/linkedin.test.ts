@@ -128,6 +128,7 @@ test('linkedin: credenciales en ajustes y conexión oauth desde la pestaña cana
     avatar: 'https://cdn.test/ana.jpg',
     token: 'li-tok',
     expiresAt: ctx.now().getTime() + 60 * DAY,
+    scopes: ['openid', 'profile', 'w_member_social'],
   });
   assert.equal((await linkedinOf())?.connected, true);
 
