@@ -44,6 +44,7 @@ export function register(app: Hono, ctx: Context): void {
     createPieces(ctx, profile, c.req.param('assignment'), ideas);
     return c.json(cardOf(profile, c.req.param('assignment')));
   });
+  app.get('/api/profiles/:id/proposals/:proposal/skill', (c) => c.json(proposals.skillContents(ctx, profileOfRoute(ctx, c).id, c.req.param('proposal'))));
   app.post('/api/profiles/:id/proposals/:proposal/confirm', async (c) => {
     const profile = profileOfRoute(ctx, c).id;
     const { choice } = await c.req.json<{ choice?: unknown }>().catch(() => ({ choice: undefined }));
