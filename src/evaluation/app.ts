@@ -170,6 +170,7 @@ export function isolatedContext(app: App, dataDir: string, executor: Executor, p
     photos: ports.photos ?? ((url) => app.engines.downloadPhoto(url, config.photoSources)),
     soundSource: ports.soundSource ?? app.engines.downloadSound,
     readPage: async () => { throw new Error('La evaluación no abre enlaces.'); },
+    downloadFile: async () => { throw new Error('La evaluación no abre enlaces.'); },
     media: ports.media ?? app.engines.mediaTools(config),
     networks: { instagram: closedNetwork, linkedin: closedNetwork },
     monitor,

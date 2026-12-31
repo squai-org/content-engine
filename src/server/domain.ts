@@ -12,6 +12,9 @@ export const STATUSES = [
 ] as const;
 export type Status = (typeof STATUSES)[number];
 
+/** Un valor de una línea que YAML lee tal cual: entre comillas completas, o sin nada que signifique otra cosa. */
+export const PLAIN_VALUE = /^(?:"[^"\\]*"|'[^']*'|(?![-?:]\s|[,[\]{}#&*!|>'"%@`])(?:(?!:(?:\s|$)|\s#|---).)+)$/;
+
 /** Un día en milisegundos. */
 export const DAY_MS = 86_400_000;
 
@@ -2314,7 +2317,7 @@ export type ActionProposal = {
   /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
   expected_version: string | null;
   /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró; `sample`, las imágenes de un diseño, por su dirección en la app. `components`, el código de cada componente que cambia. `short` es el detalle con sus fragmentos recortados: la tarjeta lo muestra y abre el entero. */
-  summary: { title: string; detail: string; short?: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices; routine?: RoutineCard; components?: ComponentPreview[] };
+  summary: { title: string; detail: string; short?: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices; routine?: RoutineCard; components?: ComponentPreview[]; skill?: { name: string } };
   status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
   /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
   error: string | null;

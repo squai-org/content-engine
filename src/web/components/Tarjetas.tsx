@@ -47,6 +47,8 @@ export const working = (card: Card) =>
 /** Un instante, en segundos, del video que tenía la pieza en esa versión. */
 export type Momento = { version: number; at: number };
 /** Abre una pieza en el centro; con `copy`, en esa versión del texto de un canal; y con `moment`, en ese instante del video. */
+/** Abre en el centro lo que trae la skill que una propuesta quiere instalar. */
+export type OpenSkill = (proposal: string, name: string) => void;
 export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, moment?: Momento) => void;
 
 /** Lo que se decide desde una tarjeta: mientras se guarda, sus botones esperan; si falla, dice por qué. */
@@ -150,11 +152,12 @@ type Props = {
   /** Abre un trabajo en el panel. */
   onWork: (id: string) => void;
   onOpen: OpenPiece;
+  onSkill: OpenSkill;
   onDone: () => void;
 };
 
 /** Una tarjeta del hilo. Solo existen estas y la de una publicación (`Publicacion.tsx`): lo que escribe el agente llega como texto, nunca como interfaz. */
-export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }: Props) {
+export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onSkill, onDone }: Props) {
   const [marked, setMarked] = useState<number[]>([]);
   const [choice, setChoice] = useState<string | null>(null);
   const [rhythm, setRhythm] = useState<Rhythm | null>(null);
@@ -183,6 +186,13 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
     return (
       <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
         {!done && <Recorte text={said} start={start} />}
+        {summary.skill && (
+          <span className="sq-recorte-mas">
+            <Boton tone="texto" onClick={() => onSkill(id, summary.skill!.name)}>
+              Ver contenido
+            </Boton>
+          </span>
+        )}
         {kind === 'montaje' && outcome && <p className="nota">{outcome}</p>}
         {work?.notices.map((notice) => <Recorte key={notice} text={notice} />)}
         {done && <p className="nota">{stage(piece)}</p>}
