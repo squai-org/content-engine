@@ -97,7 +97,8 @@ test('se baja el archivo entero, con su tope, y nunca una página ni una direcci
 });
 
 test('dos archivos que caerían en el mismo sitio, o un archivo que también es carpeta, se rechazan', () => {
-  for (const entries of [{ 'r.md': '1', 'R.md': '2' }, { 'r//a.md': '1' }, { 'a.md': '1', 'a.md/b.md': '2' }, { 'SKILL.md/b.md': '1' }, { './r.md': '1' }]) {
+  const clashes: Record<string, string>[] = [{ 'r.md': '1', 'R.md': '2' }, { 'r//a.md': '1' }, { 'a.md': '1', 'a.md/b.md': '2' }, { 'SKILL.md/b.md': '1' }, { './r.md': '1' }];
+  for (const entries of clashes) {
     assert.throws(() => read(zip({ 'SKILL.md': skillFile(), ...entries })), /ruta|chocan|SKILL\.md/, Object.keys(entries).join());
   }
   assert.throws(() => read(zip({ 'SKILL.md': skillFile(), 'nota\u202Egpj.md': 'x' })), /nombre que no se admite/);
