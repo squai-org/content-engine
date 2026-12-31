@@ -52,14 +52,13 @@ type Props = {
   tab: LibraryTab;
   onTab: (tab: LibraryTab) => void;
   initial?: string;
-  services: string[];
 };
 
 /**
  * Un solo menú para documentos, skills, sonidos y recursos visuales. Al elegir General o un perfil se ve de dónde es
  * cada cosa y solo se gestiona lo de ese ámbito.
  */
-export function Library({ scope, onScope, onAsk, tab, onTab, initial, services }: Props) {
+export function Library({ scope, onScope, onAsk, tab, onTab, initial }: Props) {
   const [loaded, setLoaded] = useState<Profile[] | null>(null);
   const profiles = loaded ?? [];
   useEffect(() => {
@@ -127,15 +126,15 @@ export function Library({ scope, onScope, onAsk, tab, onTab, initial, services }
       ) : (
         <div className="library-body" key={key}>
           {missing && <p className="error-text">No existe ese perfil.</p>}
-          {(general || (loaded && !missing)) && <Section spec={spec} scope={scope} general={general} owner={owner} initial={initial} services={services} onGeneral={() => onScope(GENERAL)} onProfile={() => profiles[0] && onScope(profiles[0].id)} />}
+          {(general || (loaded && !missing)) && <Section spec={spec} scope={scope} general={general} owner={owner} initial={initial} onGeneral={() => onScope(GENERAL)} onProfile={() => profiles[0] && onScope(profiles[0].id)} />}
         </div>
       )}
     </section>
   );
 }
 
-function Section({ spec, scope, general, owner, initial, services, onGeneral, onProfile }: {
-  spec: TabSpec; scope: string; general: boolean; owner: string; initial?: string; services: string[];
+function Section({ spec, scope, general, owner, initial, onGeneral, onProfile }: {
+  spec: TabSpec; scope: string; general: boolean; owner: string; initial?: string;
   onGeneral: () => void; onProfile: () => void;
 }) {
   if (general && spec.only === 'perfil') {
@@ -161,7 +160,7 @@ function Section({ spec, scope, general, owner, initial, services, onGeneral, on
   }
   switch (spec.id) {
     case 'templates':
-      return <Templates key={scope} profile={scope} services={services} />;
+      return <Templates key={scope} profile={scope} />;
     case 'sonidos':
       return <Sounds />;
     case 'skills':

@@ -26,7 +26,7 @@ Preconditions:
 
 ## Gotchas
 
-- The checkboxes and weekday selects have no accessible name. Use `nth` within `main` and confirm through `GET api/hooks`. A new default automation shifts the indexes: check the ARIA snapshot first.
+- The weekday and agent pickers are buttons named `Día de <automation>: …` and `Agente de <automation>: …`. The checkboxes have no accessible name: use `nth` within `main` and confirm through `GET api/hooks`. A new default automation shifts the indexes: check the ARIA snapshot first.
 - `Aprobar preproducción` approves and produces a piece whose preproduction ends without needing material. With it off, the piece waits in `preproduccion` for human approval.
 - The weekly automations fire on their own at their weekday and time (Sunday 18:00 and Monday 08:00, America/Bogota). An instance left running across those times enqueues jobs.
 - Without `--with-claude` a fired job does not produce a plan (see [Cola y agentes](./cola-agentes.md)).

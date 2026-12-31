@@ -97,7 +97,7 @@ test('rendimiento reciente: ranking por (guardados + compartidos) / alcance, agr
   assert.deepEqual(performance.groups.hook, [
     { value: 'Situación vivida', pieces: 3, interactions: 47, saves_shares: 47, reach: 400, conversions: 2 },
     { value: 'Creencia corregida', pieces: 3, interactions: 42, saves_shares: 35, reach: 300, conversions: 3 },
-    { value: '', pieces: 2, interactions: 0, saves_shares: 0, reach: 50, conversions: 0 },
+    { value: '', pieces: 2, interactions: 0, saves_shares: 0, reach: 50, conversions: null },
   ]);
   assert.deepEqual(performance.groups.format.map((group) => group.value), ['carrusel', 'reel', 'post', 'story']);
   assert.deepEqual(performance.groups.situation.map((group) => group.value), ['Dirige un colegio', '']);

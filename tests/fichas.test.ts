@@ -120,11 +120,6 @@ test('una pieza sin servicio o de un servicio sin ficha se produce igual, y un s
   clock.set('2026-12-04T15:00:00Z');
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
-  await app.request('/api/profiles/squai/taxonomy', {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ pillars: ['Anti-humo'], services: ['One', 'Grow', 'Learn', 'Squai Pro', 'Élite'], funnel: [], ctas: [] }),
-  });
   const produce = async (service?: string) => {
     activate(ctx);
     const created = await app.request('/api/items', {

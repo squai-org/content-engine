@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
@@ -71,11 +73,8 @@ async function world(answers: (input: ExecutorInput, call: number) => unknown, t
 test('una pieza nace de un video sin título: el planner por pieza la completa, la ubica en un hueco libre y al aprobar se produce sin esperar material', async () => {
   const { ctx, folderRenders, prompts, composed, request, upload } = await world(() => pieza('2026-11-18T09:00:00-05:00'));
 
-  const saved = await request('/api/profiles/squai/taxonomy', {
-    method: 'PUT',
-    body: JSON.stringify({ pillars: ['Pilar del catálogo antiguo'], hooks: ['Gancho del catálogo antiguo'] }),
-  });
-  assert.equal(saved.status, 200);
+  // Un respaldo puede traer de vuelta las listas de antes: no llegan al planner.
+  writeFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/taxonomia.json'), JSON.stringify({ pillars: ['Pilar del catálogo antiguo'], hooks: ['Gancho del catálogo antiguo'] }));
   const created = await upload();
   assert.equal(created.status, 201);
   const nueva = (await created.json()) as ItemView;

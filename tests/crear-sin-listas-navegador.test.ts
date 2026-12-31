@@ -8,11 +8,9 @@ import { EDITORIAL_NOTES } from '../src/server/domain.ts';
 import { capture, openApp, options, step } from './web-support.ts';
 
 test('una pieza se crea con solo el tema, y corregirla conserva lo que ya no se pide', options, async (t) => {
-  const { page, url, ctx } = await openApp(t, [], { hasTouch: true }, async (page, ctx) => {
+  const { page, url, ctx } = await openApp(t, [], { hasTouch: true }, async (_page, ctx) => {
     ctx.store.saveChannel('squai', 'instagram', { accountId: 'squai', username: 'squai', avatar: '', token: 'tok', expiresAt: null });
     for (const { id } of ctx.store.listHooks()) ctx.store.updateHook(id, { enabled: false });
-    // Las sugerencias del perfil no cargan: no pueden impedir crear.
-    await page.route('**/api/profiles/*/taxonomy', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"No disponible"}' }));
   });
   page.setDefaultTimeout(15_000);
   const form = page.getByRole('dialog', { name: 'Nueva idea' });

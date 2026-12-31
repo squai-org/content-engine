@@ -28,6 +28,9 @@ function twoProfiles(): string {
       write(`bases/perfiles/${id}/${name}`, decoy);
       write(`.versiones/bases/perfiles/${id}/${name}.json`, decoy);
     }
+    // Las listas editoriales de antes, mientras se retiran: ni las del propio perfil (#236).
+    write(`bases/perfiles/${id}/taxonomia.json`, 'LISTAS');
+    write(`.versiones/bases/perfiles/${id}/taxonomia.json.json`, 'LISTAS');
   }
   for (const folder of GENERAL) write(`${folder}/comun.md`, 'GENERAL');
   write('.versiones/.claude/skills/copy/SKILL.md.json', 'GENERAL');

@@ -67,15 +67,15 @@
  {
   "click": {
    "role": "tab",
-   "name": "Taxonomía",
+   "name": "Planificación",
    "exact": true
   }
  },
  {
   "see": {
    "role": "heading",
-   "name": "Planificación",
-   "level": 2
+   "name": "Horarios de publicación",
+   "level": 3
   }
  },
  {
