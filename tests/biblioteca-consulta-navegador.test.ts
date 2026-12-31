@@ -15,7 +15,7 @@ const shell = headlessShell();
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
 
-test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el ámbito del perfil', {
+test('Biblioteca se consulta por secciones, con la lista y el detalle al lado, en solo lectura y con lo del perfil elegido', {
   skip: shell ? false : 'no hay headless shell de playwright', timeout: 180_000,
 }, async (t) => {
   const webDir = mkdtempSync(join(tmpdir(), 'ce-web-'));
@@ -44,6 +44,8 @@ test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el �
   const view = (name: string) => page.getByRole('group', { name: 'Vistas de la Biblioteca' }).getByRole('button', { name: new RegExp(`^${name}`) });
   const row = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}\\b`) }).first();
   const consulting = page.locator('.sq-consulta');
+  const ask = consulting.getByRole('button', { name: 'Pedir un cambio en el chat' });
+  const close = () => consulting.getByRole('button', { name: 'Cerrar el detalle' }).click();
   const shot = async (name: string) => {
     if (!captures) return;
     mkdirSync(captures, { recursive: true });
@@ -78,21 +80,21 @@ test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el �
     if (request.method() !== 'GET' && pathname !== '/api/templates/preview') writes.push(`${request.method()} ${pathname}`);
   });
 
-  await step('las seis vistas', 'Todo, Marca, Recursos, Skills, Memoria y Rutinas, con Todo elegida', async () => {
-    for (const name of ['Todo', 'Marca', 'Recursos', 'Skills', 'Memoria', 'Rutinas']) await view(name).waitFor();
-    assert.equal(await view('Todo').getAttribute('aria-pressed'), 'true');
-    await row('Estrategia').waitFor();
-    await shot('todo');
+  await step('las secciones', 'Piezas, Marca, Recursos, Skills, Memoria y Rutinas, con Piezas elegida', async () => {
+    for (const name of ['Piezas', 'Marca', 'Recursos', 'Skills', 'Memoria', 'Rutinas']) await view(name).waitFor();
+    assert.equal(await view('Piezas').getAttribute('aria-pressed'), 'true');
+    await page.getByRole('heading', { name: 'Todavía no hay piezas' }).waitFor();
+    await shot('sin-piezas');
   });
 
   await step('marca sin edición', 'la identidad y los templates se abren en solo lectura', async () => {
     await view('Marca').click();
     await shot('marca');
     await row('Guía de voz y tono').click();
-    await consulting.getByText('Solo lectura').waitFor();
-    await consulting.getByText('Sin cambios desde que se creó.').or(consulting.getByText('Vigente')).first().waitFor();
+    await ask.waitFor();
+    assert.ok(await row('Identidad visual').isVisible(), 'la lista sigue al lado');
     await readOnly();
-    await consulting.getByRole('button', { name: 'Volver', exact: true }).click();
+    await close();
     await row('post-foto-squai').click();
     await consulting.locator('iframe').first().waitFor();
     await readOnly();
@@ -100,30 +102,39 @@ test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el �
     await page.keyboard.press('Escape');
   });
 
-  await step('estrategia vigente', 'contenido vigente, fuentes e historial desde Recursos', async () => {
+  await step('estrategia vigente', 'contenido en uso, fuentes y versiones desde Recursos', async () => {
     await view('Recursos').click();
     await row('Estrategia').click();
     await consulting.getByText('Educar antes de vender.').waitFor();
     await consulting.getByRole('button', { name: 'Research y hallazgos de Squai' }).waitFor();
     await shot('estrategia');
-    await consulting.getByRole('list').locator('button').nth(1).click();
+    await consulting.getByRole('button', { name: /^Ver: Versión/ }).click();
+    await page.getByRole('option').nth(1).click();
     await consulting.getByText('Primera versión.').waitFor();
+    await consulting.getByText('no está en uso').waitFor();
+    await consulting.getByRole('button', { name: 'Volver a esta versión' }).waitFor();
     await readOnly();
   });
 
-  await step('las mismas fichas desde Todo y Skills', 'sin edición al abrir una skill', async () => {
+  await step('las mismas fichas desde Skills y desde el buscador', 'sin edición, y lo encontrado se agrupa por sección', async () => {
     await view('Skills').click();
     await consulting.locator('[data-entry^="skills:"]').first().click();
-    await consulting.getByText('Solo lectura').waitFor();
+    await ask.waitFor();
     await readOnly();
-    await view('Todo').click();
+    const search = page.getByRole('searchbox', { name: 'Buscar en la Biblioteca' });
+    await search.fill('voz');
+    await consulting.getByRole('region', { name: 'Marca', exact: true }).waitFor();
     await row('Voz y tono').click();
+    await ask.waitFor();
+    assert.equal(await view('Marca').getAttribute('aria-pressed'), 'true');
     await readOnly();
+    await search.fill('');
+    assert.equal(await view('Skills').getAttribute('aria-pressed'), 'true', 'al borrar la búsqueda se vuelve a donde se estaba');
   });
 
   await step('pestañas sin contenido', 'Memoria y Rutinas dicen el paso siguiente y no ofrecen cargar ni instalar', async () => {
     await view('Memoria').click();
-    await consulting.getByText('Aquí aparecerán las notas que Claude tome de tus correcciones y resultados, y los aprendizajes que apruebes. Las notas se corrigen y se borran en el chat.').waitFor();
+    await page.getByRole('heading', { name: 'Todavía no hay memoria' }).waitFor();
     await readOnly();
     await view('Rutinas').click();
     await readOnly();
@@ -131,11 +142,11 @@ test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el �
   });
 
   await step('otro perfil', 'sin datos de Squai; la estrategia se pide en el chat', async () => {
-    await page.getByRole('button', { name: /^Ámbito de la Biblioteca:/ }).click();
+    await page.getByRole('button', { name: /^Perfil:/ }).click();
     await page.getByRole('option', { name: 'Lago' }).click();
     await view('Recursos').click();
     await row('Estrategia').click();
-    await consulting.getByText('Pídela en el chat: «Crea la estrategia de Lago».', { exact: false }).waitFor();
+    await consulting.getByRole('heading', { name: 'Lago todavía no tiene estrategia' }).waitFor();
     assert.equal(await consulting.getByText('Educar antes de vender.').count(), 0);
     await shot('estrategia-vacia');
     assert.equal(new URL(page.url()).searchParams.get('perfil'), 'lago');
@@ -160,16 +171,16 @@ test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el �
     assert.notEqual(style.backgroundColor, style.idle);
     await shot('foco');
     await page.keyboard.press('Enter');
-    await consulting.getByRole('button', { name: 'Volver', exact: true }).waitFor();
+    await consulting.getByRole('button', { name: 'Cerrar el detalle' }).waitFor();
     await page.keyboard.press('Escape');
-    await first.waitFor();
+    await consulting.getByRole('button', { name: 'Cerrar el detalle' }).waitFor({ state: 'detached' });
     assert.ok(await first.evaluate((element) => element === document.activeElement));
   });
 
-  await step('ventana estrecha y tema oscuro', 'las seis vistas caben a 375 px sin desplazamiento lateral', async () => {
+  await step('ventana estrecha y tema oscuro', 'las secciones caben a 375 px sin desplazamiento lateral', async () => {
     await page.setViewportSize({ width: 375, height: 760 });
     await page.emulateMedia({ colorScheme: 'dark' });
-    for (const name of ['Todo', 'Marca', 'Recursos', 'Skills', 'Memoria', 'Rutinas']) assert.ok(await view(name).isVisible());
+    for (const name of ['Piezas', 'Marca', 'Recursos', 'Skills', 'Memoria', 'Rutinas']) assert.ok(await view(name).isVisible());
     await narrowEnough(page);
     await page.waitForTimeout(500);
     await shot('estrecho-oscuro');

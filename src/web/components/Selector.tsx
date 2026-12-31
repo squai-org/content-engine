@@ -4,7 +4,7 @@ import { Busqueda } from './Busqueda.tsx';
 import { Icono, type IconoName } from './Icono.tsx';
 import './Selector.css';
 
-export type Option = { value: string; label: string; icon?: IconoName };
+export type Option = { value: string; label: string; icon?: IconoName; /** Lo que dice el botón al elegirla, si la opción se explica más en la lista. */ short?: string };
 
 type Props = {
   /** Qué se elige. Es el nombre accesible, junto con lo elegido. */
@@ -158,7 +158,7 @@ export function Selector({ label, value, options, onChange, compact, disabled, e
         ref={button}
         type="button"
         className={`sq-selector${compact ? ' sq-selector-compacto' : ''}`}
-        aria-label={`${label}: ${selected?.label ?? (error ? 'sin cargar' : 'cargando')}`}
+        aria-label={`${label}: ${selected?.short ?? selected?.label ?? (error ? 'sin cargar' : 'cargando')}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-busy={options === null && !error}
@@ -179,7 +179,7 @@ export function Selector({ label, value, options, onChange, compact, disabled, e
         }}
       >
         {selected?.icon && <Icono name={selected.icon} size={20} />}
-        {!compact && <span className="sq-selector-valor">{selected?.label ?? (error ? 'Sin cargar' : 'Cargando…')}</span>}
+        {!compact && <span className="sq-selector-valor">{selected?.short ?? selected?.label ?? (error ? 'Sin cargar' : 'Cargando…')}</span>}
         {!compact && (
           <span className="sq-selector-flecha">
             <Icono name="abajo" />

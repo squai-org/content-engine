@@ -11,6 +11,10 @@ export type CabeceraProps = {
   title?: string;
   /** Antes del título. */
   before?: ReactNode;
+  /** El buscador de una vista que lo lleva. */
+  search?: ReactNode;
+  /** En la Biblioteca se elige también lo General: lo elegido, `general` o un perfil. */
+  scope?: string;
   profile: string;
   /** `null` mientras cargan. */
   profiles: Profile[] | null;
@@ -24,16 +28,21 @@ export type CabeceraProps = {
 };
 
 /** Arriba del centro: dónde se está, con qué perfil, y cómo volver a lo que está cerrado. */
-export function Cabecera({ title, before, profile, profiles, profilesError, onLoadProfiles, onProfile, onMenu, tasks }: CabeceraProps) {
+export function Cabecera({ title, before, search, scope, profile, profiles, profilesError, onLoadProfiles, onProfile, onMenu, tasks }: CabeceraProps) {
+  const names = profiles?.map(({ id, name }) => ({ value: id, label: name })) ?? null;
+  const options = scope === undefined ? names : names && [{ value: 'general', label: 'General' }, ...names];
+  const value = scope ?? profile;
   return (
     <header className="sq-cabecera">
       {onMenu && <BotonIcono icon="lateral" label="Mostrar el menú" mirrored onClick={onMenu} />}
       {before}
       {title === undefined ? <span className="sq-cabecera-hueco" /> : <h1 className="titulo-3">{title}</h1>}
+      {search}
       <Selector
         label="Perfil"
-        value={profile}
-        options={profiles && profiles.map(({ id, name }) => ({ value: id, label: name }))}
+        value={value}
+        // La URL puede pedir un perfil que no existe: se dice cuál.
+        options={options && (options.some((option) => option.value === value) ? options : [...options, { value, label: value }])}
         error={profilesError}
         onLoad={onLoadProfiles}
         onChange={onProfile}

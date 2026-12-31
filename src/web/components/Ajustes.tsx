@@ -84,7 +84,6 @@ export function Ajustes({ size, status, profiles, review, onView, onClose }: Pro
       ),
     },
     { name: 'Revisión', view: 'revision', body: <Dato name="Piezas en revisión">{review}</Dato> },
-    { name: 'Aprendizajes', view: 'aprendizajes', body: <p className="cuerpo">Lo que se aprendió de tus correcciones y de los resultados, para aceptarlo o quitarlo.</p> },
     { name: 'Analítica', view: 'analitica', body: <p className="cuerpo">Las cifras de lo publicado en cada cuenta.</p> },
     { name: 'Automatización', view: 'automatizacion', body: <p className="cuerpo">Lo que se hace solo cuando cambia una pieza o llega un día de la semana.</p> },
     { name: 'Credenciales', view: 'ajustes', body: <p className="cuerpo">Las claves de las aplicaciones de Meta y de LinkedIn.</p> },

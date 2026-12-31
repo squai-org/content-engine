@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { type AppStatus, type CopyRef, type FileLink, type ItemView, principalOf } from './api.ts';
+import { type AppStatus, type CopyRef, type FileLink, type ItemView, principalOf, type Profile } from './api.ts';
 import type { CabeceraProps } from './components/Cabecera.tsx';
 import { NuevaIdea } from './components/NuevaIdea.tsx';
 import type { Cita } from './components/Tareas.tsx';
@@ -12,7 +12,6 @@ import { Analytics } from './views/Analytics.tsx';
 import { Automation } from './views/Automation.tsx';
 import { Calendar } from './views/Calendar.tsx';
 import { Chat, type Hilo } from './views/Chat.tsx';
-import { Learnings } from './views/Learnings.tsx';
 import { GENERAL, Library } from './views/Library.tsx';
 import type { LogsScope } from './views/Logs.tsx';
 import { Profiles } from './views/Profiles.tsx';
@@ -38,6 +37,8 @@ export type Shell = {
   status: AppStatus;
   /** El perfil activo: el elegido arriba del centro, para todo lo que no indique otro. */
   profile: string;
+  /** `null` mientras cargan. */
+  profiles: Profile[] | null;
   items: ItemView[];
   /** Las piezas ya llegaron; si no, por qué. */
   itemsLoaded: boolean;
@@ -48,7 +49,7 @@ export type Shell = {
   /** Cambia el día, el modo o el filtro de la vista abierta. */
   adjust: (change: Partial<Place>) => void;
   /** La cabecera de una vista que lleva la suya. */
-  header: (own: Pick<CabeceraProps, 'title' | 'before'>) => ReactNode;
+  header: (own: Pick<CabeceraProps, 'title' | 'before' | 'search' | 'scope'>) => ReactNode;
   /** A dónde devuelve la flecha, si se vino del Calendario a buscar un mensaje. */
   back?: () => void;
   /** Cambia cuando se hizo algo desde Producción o desde una pieza. */
@@ -173,10 +174,6 @@ export const VIEWS: Record<View, ViewSpec> = {
       <Review items={items} loaded={itemsLoaded} error={itemsError} onRetry={refresh} timezone={status.timezone} onOpen={(item) => openPiece({ item })} />
     ),
   },
-  aprendizajes: {
-    label: 'Aprendizajes',
-    render: ({ profile, openPiece }) => <Learnings key={profile} profile={profile} onOpen={(item) => openPiece({ item })} />,
-  },
   analitica: { label: 'Analítica', render: ({ profile }) => <Analytics key={profile} profile={profile} /> },
   perfiles: {
     label: 'Perfiles',
@@ -194,10 +191,19 @@ export const VIEWS: Record<View, ViewSpec> = {
   },
   biblioteca: {
     label: 'Biblioteca',
-    render: ({ go, library, profile }) => (
+    render: ({ status, items, itemsLoaded, itemsError, refresh, profiles, place, go, adjust, header, openPiece, library, profile }) => (
       <Library
         scope={library.scope}
-        onScope={(profile) => go({ view: 'biblioteca', profile })}
+        profiles={profiles}
+        section={place.section ?? 'piezas'}
+        onSection={(section) => adjust({ section: section === 'piezas' ? undefined : section })}
+        header={header}
+        items={items}
+        itemsLoaded={itemsLoaded}
+        itemsError={itemsError}
+        onRetryItems={refresh}
+        timezone={status.timezone}
+        onPiece={(item) => openPiece({ item })}
         onAsk={(text) => {
           // Lo general se pide en el chat del perfil activo.
           const asked = library.scope === GENERAL ? profile : library.scope;
