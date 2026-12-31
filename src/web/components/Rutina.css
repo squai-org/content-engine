@@ -1,0 +1,57 @@
+.sq-rutina {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-12);
+}
+
+.sq-rutina dl,
+.sq-rutina dd {
+  margin: 0;
+}
+
+.sq-rutina dt {
+  color: var(--texto-2);
+}
+
+.sq-rutina dd + dt {
+  margin-top: var(--espacio-8);
+}
+
+.sq-rutina-dias {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+}
+
+/* Filtros del kit: tono sin contorno, y elegido con acento y un check. */
+.sq-rutina-dia {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 var(--espacio-12);
+  border: 0;
+  border-radius: var(--radio-8);
+  background: var(--relleno-2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-1);
+  font: 600 14px/20px var(--font-texto);
+}
+
+.sq-rutina-dia:hover:not(:disabled) {
+  background: var(--relleno-1);
+}
+
+.sq-rutina-dia[aria-pressed='true'],
+.sq-rutina-dia[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--acento-tonal);
+  color: var(--acento-texto);
+}
+
+@media (pointer: coarse) {
+  .sq-rutina-dia {
+    height: 44px;
+  }
+}

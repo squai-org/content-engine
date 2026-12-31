@@ -145,6 +145,18 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
     await card.getByRole('button', { name: /^(Revisar|Programar|Descartar)$/ }).count(),
   ]);
 
+  const tasks = page.getByRole('complementary', { name: 'Tareas', exact: true });
+  await tasks.getByRole('button', { name: 'Programadas', exact: true }).click();
+  const coming = tasks.getByRole('button', { name: /Qué delegar.*31 mar, 23:59/s });
+  await step('en Tareas lleva su reloj, del morado del calendario', [1, true], async () => coming.locator('.sq-aro').evaluate((mark) => {
+    const probe = mark.appendChild(document.createElement('i'));
+    probe.style.color = 'var(--purple)';
+    const same = getComputedStyle(probe).color === getComputedStyle(mark).color;
+    probe.remove();
+    return [mark.querySelectorAll('svg').length, same];
+  }));
+  await shot(page, '227-03b-programadas');
+
   await page.goto(`${url}/?vista=calendario&perfil=squai`);
   const chip = page.getByRole('button', { name: /Qué delegar/ }).last();
   await step('la agenda la muestra el 31 a las 23:59', [true, true], async () => [

@@ -3,7 +3,7 @@ import { type Activity, api, appBase, type ConversationView, type CopyRef } from
 import { Boton } from '../components/Boton.tsx';
 import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
 import { BotonIcono } from '../components/BotonIcono.tsx';
-import type { OpenPiece } from '../components/Tarjetas.tsx';
+import type { Momento, OpenPiece } from '../components/Tarjetas.tsx';
 import { Visor } from '../components/Visor.tsx';
 import { useDraft } from '../drafts.ts';
 import { useThread } from '../hilo.ts';
@@ -91,10 +91,10 @@ export function Chat({ profile, timezone, thread: id, main, message: target, hea
     setFocus((value) => value + 1);
   }, [piece]);
 
-  const open: OpenPiece = (item, copy, slide) => onPiece({ item, copy, slide });
+  const open: OpenPiece = (item, copy, slide, moment) => onPiece({ item, copy, slide, moment });
 
-  function ask(item: string, title: string, version?: CopyRef, seen?: number) {
-    draft.change(({ refs }) => ({ refs: [...refs.filter((ref) => ref.id !== item), { id: item, title, name: refs.find((ref) => ref.id === item)?.name, ...(version && { copy: version }), ...(seen && { slide: seen }) }] }));
+  function ask(item: string, title: string, version?: CopyRef, seen?: number, watched?: Momento) {
+    draft.change(({ refs }) => ({ refs: [...refs.filter((ref) => ref.id !== item), { id: item, title, name: refs.find((ref) => ref.id === item)?.name, ...(version && { copy: version }), ...(seen && { slide: seen }), ...(watched && { version: watched.version, second: watched.at }) }] }));
     asked.current = true;
     onClosePiece();
   }
@@ -166,17 +166,18 @@ export function Chat({ profile, timezone, thread: id, main, message: target, hea
     </ChatSurface>
     {piece && (
       <Visor
-        key={`${piece}/${seen?.copy ? `${seen.copy.profile_id}/${seen.copy.network}/${seen.copy.number}` : ''}/${seen?.slide ?? ''}`}
+        key={`${piece}/${seen?.copy ? `${seen.copy.profile_id}/${seen.copy.network}/${seen.copy.number}` : ''}/${seen?.slide ?? ''}/${seen?.moment ? `${seen.moment.version}@${seen.moment.at}` : ''}`}
         item={piece}
         profile={profile}
         timezone={timezone}
         target={seen?.copy}
         slide={seen?.slide}
+        moment={seen?.moment}
         proposal={thread && openProposal(thread.messages, piece)}
         onConfirmed={reload}
         pulse={pulse}
         onClose={onClosePiece}
-        onAsk={(title, version, slide) => ask(piece, title, version, slide)}
+        onAsk={(title, version, slide, moment) => ask(piece, title, version, slide, moment)}
         onOpen={() => onOpen(piece)}
       />
     )}
