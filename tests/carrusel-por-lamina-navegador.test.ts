@@ -224,6 +224,8 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
   await shot(page, '220-04-error-oscuro');
 
   // En un teléfono.
+  // Su chat, abierto al lado, la taparía.
+  await side.getByRole('button', { name: 'Cerrar panel' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await step('en un teléfono ocupa la pantalla y cabe entera', [true, true], async () => [
     await fillsPhone(panel), await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

@@ -130,7 +130,8 @@ for (const [kind, { seed, phone }] of Object.entries(KINDS)) {
     await step('la tarjeta sale ahí mismo y dice qué cambia y cuándo', true, () => side.getByRole('region', adjust).getByText('En 0:03.5: Texto más grande').isVisible());
 
     // En el hilo quedó igual, y desde el mensaje se vuelve al mismo instante.
-    await side.getByRole('button', { name: 'Cerrar panel' }).click();
+    // En el teléfono el chat va encima de la pieza, y volver lleva a ella.
+    await side.getByRole('button', { name: phone ? 'Volver' : 'Cerrar panel' }).click();
     await closePiece(page);
     const change = feed.getByRole('region', adjust);
     await feed.getByRole('button', { name: /En 0:03\.5/ }).click();

@@ -121,8 +121,11 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
   // En un teléfono y con el dedo.
   await page.setViewportSize({ width: 390, height: 844 });
   await step('sin desborde horizontal en el teléfono', true, () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-  const area = await box('3. El conteo del viernes').boundingBox();
-  assert.ok(area && area.height >= 40 && area.width >= 200, `La fila se puede tocar: ${JSON.stringify(area)}`);
+  // La app pasa a una columna un instante después de que cambia la ventana.
+  await step('la fila se puede tocar', true, async () => {
+    const area = await box('3. El conteo del viernes').boundingBox();
+    return !!area && area.x >= 0 && area.x + area.width <= 390 && area.height >= 40 && area.width >= 200;
+  });
   await box('3. El conteo del viernes').click();
   await step('tocar la fila la marca', 'Crear 1 pieza', () => create().innerText());
   await shot(page, '04-telefono');

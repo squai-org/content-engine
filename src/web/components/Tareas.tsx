@@ -142,6 +142,8 @@ type Props = {
   selected: string | null;
   /** La pieza abierta en el centro. */
   piece?: string;
+  /** Va encima del centro, no al lado. */
+  over?: boolean;
   /** Al cambiar, lo que se dijo de la pieza se vuelve a leer. */
   pulse: unknown;
   onSelect: (id: string | null) => void;
@@ -386,7 +388,7 @@ function FilaPieza({ piece, line, onOpen }: { piece: { version: number; image: s
 const LAST = '?ultimos=60';
 
 /** Un trabajo por dentro: lo que se encargó, lo que se hizo, lo que se dijo y una caja para escribir. */
-function Tarea({ id, profile, timezone, board, items, piece: openedPiece, pulse, cited, onCited, thread: hilo, onSelect, onPiece, onChanged, onClose }: Omit<Props, 'selected' | 'failure' | 'onThread' | 'onNew'> & { id: string }) {
+function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, pulse, cited, onCited, thread: hilo, onSelect, onPiece, onChanged, onClose }: Omit<Props, 'selected' | 'failure' | 'onThread' | 'onNew'> & { id: string }) {
   const listed = [...(board?.running ?? []), ...(board?.waiting ?? [])].some((work) => work.id === id);
   const { value: work, error, set } = useWorkDetail(profile, id, String(listed));
   const waiting = board?.pending.filter(waits).find(({ item }) => `pieza-${item.id}` === id);
@@ -437,7 +439,8 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, pulse,
     const last = thread?.messages.at(-1);
     if (last) setThread(await api<ConversationView>(`${base}/messages/${last.id}/stop${LAST}`, 'POST'));
   };
-  const back = () => onSelect(null);
+  // Encima de su pieza, volver es volver a ella.
+  const back = over && pieceId && pieceId === openedPiece ? onClose : () => onSelect(null);
 
   if (!work && !item) {
     return (

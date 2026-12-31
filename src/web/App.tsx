@@ -344,6 +344,7 @@ export function App() {
               items={items}
               selected={!place.work || place.work === LIST ? null : place.work}
               piece={place.piece}
+              over={size !== 'amplia'}
               pulse={`${pulse}/${changes}`}
               onSelect={(work) => showTasks(work ?? LIST)}
               onPiece={(item, copy, slide, moment) => openPiece({ item, copy, slide, moment })}

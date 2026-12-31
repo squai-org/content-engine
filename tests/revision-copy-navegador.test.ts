@@ -153,7 +153,8 @@ test('Pedir un texto de LinkedIn, revisarlo en el lugar del chat, corregirlo y v
   await shot(page, '218-03-error-oscuro');
   await page.keyboard.press('Escape');
 
-  // En el teléfono ocupa toda la pantalla, y el botón de volver lo cierra.
+  // En el teléfono ocupa toda la pantalla, y el botón de volver lo cierra. Su chat, abierto al lado, la taparía.
+  await side.getByRole('button', { name: 'Cerrar panel' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await composer.fill('Otro borrador');
   await feed.getByRole('button', { name: 'Ver versión 2' }).click();

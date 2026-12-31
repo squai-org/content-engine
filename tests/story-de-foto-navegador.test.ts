@@ -197,6 +197,8 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   await openPiece(page, id);
   await step('vuelven la foto y el texto de la primera, como versión nueva', [true, FIRST, 4], async () => [near((await look(image)).corner, GREEN), await words.innerText(), piece().iteration]);
 
+  // Su chat, abierto al lado, la taparía.
+  await side.getByRole('button', { name: 'Cerrar panel' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await step('en un teléfono la story se ve entera y nada se sale del ancho', [true, true], async () => {
     const seen = (await image.boundingBox())!;
