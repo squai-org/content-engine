@@ -10,6 +10,7 @@ import {
   type PerformanceDimension,
   type RankedPiece,
 } from '../api.ts';
+import { Selector } from '../components/Selector.tsx';
 import { Icon } from '../ui.tsx';
 
 type Source = { profile_id: string; network: string; username: string };
@@ -32,8 +33,8 @@ const rateOf = (savesShares: number, reach: number) => (reach > 0 ? savesShares 
 
 function RankedList({ title, pieces }: { title: string; pieces: RankedPiece[] }) {
   return (
-    <div className="taxonomy-card">
-      <div className="taxonomy-head">
+    <div className="result-card">
+      <div className="result-head">
         <b>{title}</b>
       </div>
       {pieces.map((piece) => (
@@ -98,13 +99,7 @@ function Reports({ profile }: { profile: string }) {
       <h2>Informes semanales</h2>
       {!names.length && <p className="empty">Aún no hay informes. El primero sale con la automatización Informe semanal.</p>}
       {names.length > 1 && (
-        <select value={open} aria-label="Informe" onChange={(event) => setOpen(event.target.value)}>
-          {names.map((name) => (
-            <option key={name} value={name}>
-              {name.replace(/\.md$/, '')}
-            </option>
-          ))}
-        </select>
+        <Selector label="Informe" value={open} options={names.map((name) => ({ value: name, label: name.replace(/\.md$/, '') }))} onChange={setOpen} />
       )}
       {open && <pre className="prose">{content}</pre>}
     </div>
@@ -157,14 +152,16 @@ export function Analytics({ profile }: { profile: string }) {
       <header className="toolbar">
         <h1 className="title">Analítica</h1>
         {connected && (
-          <select aria-label="Canal" value={selected} disabled={loading} onChange={event => {
-            setData(null);
-            setSelected(event.target.value);
-          }}>
-            {sources?.map(source => (
-              <option key={query(source)} value={query(source)}>{source.profile_id} · {source.network} · {source.username}</option>
-            ))}
-          </select>
+          <Selector
+            label="Canal"
+            value={selected}
+            disabled={loading}
+            options={(sources ?? []).map((source) => ({ value: query(source), label: `${source.profile_id} · ${source.network} · ${source.username}` }))}
+            onChange={(channel) => {
+              setData(null);
+              setSelected(channel);
+            }}
+          />
         )}
         <div className="spacer" />
         {data && (
@@ -215,15 +212,17 @@ export function Analytics({ profile }: { profile: string }) {
                 {conversionsSummary(data.performance)}
               </p>
               {data.performance.warning && <p className="banner">{data.performance.warning}</p>}
-              <div className="taxonomy">
+              <div className="results">
                 <RankedList title="Mejores" pieces={data.performance.best} />
                 <RankedList title="Peores" pieces={data.performance.worst} />
                 {PERFORMANCE_DIMENSIONS.map((dimension) => {
                   const groups = data.performance.groups[dimension];
+                  // Lo que ninguna pieza de este tiempo lleva anotado no se compara.
+                  if (dimension !== 'format' && !groups.some(({ value }) => value)) return null;
                   const best = Math.max(0, ...groups.map((group) => rateOf(group.saves_shares, group.reach))) || 1;
                   return (
-                    <div key={dimension} className="taxonomy-card">
-                      <div className="taxonomy-head">
+                    <div key={dimension} className="result-card">
+                      <div className="result-head">
                         <b>{DIMENSION_TITLES[dimension].title}</b>
                       </div>
                       {groups.map((group) => {
@@ -234,7 +233,7 @@ export function Analytics({ profile }: { profile: string }) {
                             <span className="muted">
                               {percent.format(rate)} · {group.pieces} {group.pieces === 1 ? 'pieza' : 'piezas'} · alcance{' '}
                               {number.format(group.reach)}
-                              {group.conversions > 0 && ` · ${group.conversions} conversiones`}
+                              {group.conversions !== null && ` · ${group.conversions} conversiones`}
                             </span>
                             <span className="meter">
                               <i style={{ width: `${(rate / best) * 100}%` }} />

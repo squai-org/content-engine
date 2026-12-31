@@ -36,7 +36,7 @@ const squai = profileDir(SQUAI.id);
 
 /**
  * Los archivos mínimos de un perfil, empresa o persona: lo demás (estrategia, que es opcional,
- * fichas de servicio, taxonomía y templates propios) lo escribe cada quien. Ruta relativa → contenido.
+ * fichas de servicio y templates propios) lo escribe cada quien. Ruta relativa → contenido.
  */
 export function profileFiles(id: string): Record<string, string> {
   const dir = profileDir(id);

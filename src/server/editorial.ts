@@ -17,8 +17,9 @@ import { serviceSheetName } from './workspace.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING, SQUAI_TAXONOMY } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
 /**
- * Recupera las listas de la taxonomía de cada perfil como contexto opcional de su estrategia y enlaza sus servicios con
- * las fichas que ya existen (#234). No borra ni cambia la taxonomía: el acceso anterior sigue mientras dura la transición.
+ * Recupera las listas editoriales que un perfil tenía antes como contexto opcional de su estrategia, enlaza sus servicios
+ * con las fichas que ya existen (#234) y retira las listas cuando no queda nada por confirmar (#236). Es lo único que las
+ * lee: aquí no se crean, y la app no tiene otro uso para ellas.
  *
  * Cada perfil tiene su registro en settings, que se guarda antes de escribir la estrategia. Con él un arranque cortado
  * se reanuda, repetir no hace nada y revertir sabe qué retirar. Un dato ya registrado nunca se vuelve a escribir.
@@ -32,6 +33,8 @@ type Saved = Omit<EditorialBalance, 'state' | 'at'> & { state: 'en curso' | 'hec
 
 const STRATEGY = 'estrategia.md';
 const settingKey = (profile: string) => `editorial:${profile}`;
+/** Donde la app guardaba las listas de squai antes de los perfiles. */
+const LEGACY_KEY = 'taxonomy';
 
 /** Las listas que pasan a la estrategia y cómo se reconoce que ella ya trata ese tema. */
 const LISTS: [Exclude<keyof Taxonomy, 'services'>, string][] = [
@@ -85,10 +88,18 @@ function services(files: Files, all: string[], factory: (value: string) => boole
   });
 }
 
+/** Las listas de antes que todavía no se retiran: las de su archivo y, en squai, las que quedaron en la base. */
+function listsOf({ workspace, store }: Pick<Parts, 'workspace' | 'store'>, profile: string): { stored: Partial<Taxonomy> | null; confirmed: Partial<Taxonomy>[] } {
+  const { stored, confirmed } = workspace.taxonomySource(profile);
+  const legacy = profile === SQUAI.id ? store.getSetting<Partial<Taxonomy> | null>(LEGACY_KEY, null) : null;
+  return { stored: stored || legacy ? { ...legacy, ...stored } : null, confirmed };
+}
+
 /** Decide qué hacer con cada dato que el registro todavía no tiene. `write` dice si aún se puede añadir a la estrategia. */
-function classify({ workspace, store }: Parts, profile: ProfileIdentity, strategy: string, known: EditorialEntry[], write: boolean): EditorialEntry[] {
-  const taxonomy = workspace.taxonomy(profile);
-  const { confirmed } = workspace.taxonomySource(profile.id);
+function classify(parts: Parts, profile: ProfileIdentity, strategy: string, known: EditorialEntry[], write: boolean): EditorialEntry[] {
+  const { workspace, store } = parts;
+  const { stored, confirmed } = listsOf(parts, profile.id);
+  const taxonomy = stored ?? {};
   const isFactory = (field: keyof Taxonomy, value: string) => clean(SQUAI_TAXONOMY[field]).includes(value);
   const unconfirmed = (field: keyof Taxonomy, value: string) =>
     profile.id === SQUAI.id && isFactory(field, value) && !confirmed.some((version) => clean(version[field]).includes(value));
@@ -107,7 +118,8 @@ function classify({ workspace, store }: Parts, profile: ProfileIdentity, strateg
   });
   const found = [
     ...lists,
-    ...services(workspace.files(profile.id), clean(taxonomy.services), (value) => unconfirmed('services', value)),
+    // Una persona no vende servicios.
+    ...services(workspace.files(profile.id), profile.type === 'persona' ? [] : clean(taxonomy.services), (value) => unconfirmed('services', value)),
     ...frequency(store.getPlanning(profile.id)),
   ];
   return found.filter((one) => !known.some((other) => same(one, other)));
@@ -145,14 +157,40 @@ function write(files: Files, { before, after, block }: Change): boolean {
 
 const savedOf = ({ store }: Pick<Parts, 'store'>, profile: string) => store.getSetting<Saved | null>(settingKey(profile), null);
 
-/** Si el perfil ya usa lo migrado: el arranque no debe volver a crear su taxonomía de fábrica. */
-export function isMigrated(parts: Pick<Parts, 'store'>, profile: string): boolean {
-  const saved = savedOf(parts, profile);
-  return !!saved && saved.state !== 'revertido';
+/** Todo lo que dicen dos copias de las listas de un perfil: una que vuelve recortada no borra lo que ya estaba guardado. */
+function joined(one: Partial<Taxonomy> | null, other: Partial<Taxonomy>): Partial<Taxonomy> {
+  const lists = { ...one, ...other };
+  for (const key of Object.keys(lists) as (keyof Taxonomy)[]) {
+    const [before, after] = [one?.[key], other[key]];
+    if (Array.isArray(before) && Array.isArray(after)) lists[key] = [...new Set([...before, ...after])];
+  }
+  return lists;
 }
 
-/** Migra un perfil o termina lo que quedó a medias. Repetirla solo anota los datos nuevos; tras una reversión empieza de cero. */
+/**
+ * Retira las listas de un perfil ya migrado, si no queda nada por confirmar: con un pendiente siguen en su sitio. El
+ * registro guarda antes todo lo que tenían, así que un corte aquí se termina en el siguiente arranque.
+ */
+function retire(parts: Parts, profile: string): void {
+  const { workspace, store, now } = parts;
+  const { stored } = listsOf(parts, profile);
+  if (!stored || pending(balance(parts, profile)).length) return;
+  // Unas listas sin nada que pasar a la estrategia tampoco dejaron registro.
+  const saved: Saved = savedOf(parts, profile) ?? { state: 'hecho', at: now().toISOString(), original: null, entries: [], kept: false, change: null };
+  store.setSetting(settingKey(profile), { ...saved, original: joined(saved.original, stored) });
+  if (workspace.taxonomySource(profile).stored) workspace.writeTaxonomy(profile, null);
+  if (profile === SQUAI.id) store.deleteSetting(LEGACY_KEY);
+}
+
+/** Migra un perfil o termina lo que quedó a medias, y retira sus listas. Repetirla solo anota los datos nuevos; tras una reversión empieza de cero. */
 export function migrate(parts: Parts, profile: ProfileIdentity): EditorialBalance {
+  recover(parts, profile);
+  retire(parts, profile.id);
+  return balance(parts, profile.id);
+}
+
+/** Pasa a la estrategia, y enlaza con sus fichas, lo que el registro del perfil todavía no tiene. */
+function recover(parts: Parts, profile: ProfileIdentity): void {
   const { workspace, store, now } = parts;
   const files = workspace.files(profile.id);
   const save = (saved: Saved) => store.setSetting(settingKey(profile.id), saved);
@@ -162,10 +200,10 @@ export function migrate(parts: Parts, profile: ProfileIdentity): EditorialBalanc
     save(saved);
   }
   const done = saved?.state === 'hecho' ? saved : null;
-  const { stored } = workspace.taxonomySource(profile.id);
+  const { stored } = listsOf(parts, profile.id);
   const before = files.read('bases', STRATEGY);
   const entries = classify(parts, profile, before ?? '', done?.entries ?? [], !done?.change);
-  if (!entries.length) return balance(parts, profile.id);
+  if (!entries.length) return;
 
   const change = done?.change ?? changeFor(profile, before, entries);
   const next: Saved = {
@@ -183,7 +221,6 @@ export function migrate(parts: Parts, profile: ProfileIdentity): EditorialBalanc
     write(files, change);
   }
   save(next);
-  return balance(parts, profile.id);
 }
 
 /** Al arrancar: migra cada perfil por separado, salvo los revertidos. Uno que falla queda como estaba para el siguiente arranque. */
@@ -198,7 +235,10 @@ export function migrateAll(parts: Parts): void {
   }
 }
 
-/** Retira de la estrategia solo lo que añadió la migración. Los cambios posteriores se conservan. */
+/**
+ * Retira de la estrategia solo lo que añadió la migración y devuelve las listas a su archivo, donde las busca la versión
+ * anterior de la app. Los cambios posteriores de la estrategia se conservan. Esta versión no vuelve a usar esas listas.
+ */
 export function revert(parts: Parts, profile: ProfileIdentity): EditorialBalance {
   const interrupted = savedOf(parts, profile.id)?.state === 'en curso';
   if (interrupted) migrate(parts, profile);
@@ -214,6 +254,7 @@ export function revert(parts: Parts, profile: ProfileIdentity): EditorialBalance
     else if (current.includes(block)) files.write('bases', STRATEGY, current.replace(block, () => ''), 'restauracion');
     else kept = true;
   }
+  if (saved.original && !parts.workspace.taxonomySource(profile.id).stored) parts.workspace.writeTaxonomy(profile.id, saved.original);
   parts.store.setSetting(settingKey(profile.id), { ...saved, state: 'revertido', kept });
   return balance(parts, profile.id);
 }
@@ -221,8 +262,8 @@ export function revert(parts: Parts, profile: ProfileIdentity): EditorialBalance
 /** Lo que la persona decide de un dato pendiente: la ficha con que se enlaza un servicio, o null para no usarlo. */
 type Decision = Pick<EditorialEntry, 'field' | 'value'> & { sheet: string | null };
 
-/** Resuelve datos pendientes, todos o ninguno. No escribe en la estrategia ni en las fichas. */
-function resolve(parts: Pick<Parts, 'workspace' | 'store'>, profile: string, decisions: Decision[]): void {
+/** Resuelve datos pendientes, todos o ninguno, y con el último retira las listas. No escribe en la estrategia ni en las fichas. */
+function resolve(parts: Parts, profile: string, decisions: Decision[]): void {
   const saved = savedOf(parts, profile);
   const open = pending(balance(parts, profile));
   if (!saved || !decisions.every((decision) => open.some((one) => same(one, decision)))) throw new InputError('Ese dato no está pendiente en el perfil.', 404);
@@ -233,6 +274,7 @@ function resolve(parts: Pick<Parts, 'workspace' | 'store'>, profile: string, dec
     return { ...entry(one.field, one.value, 'migrado', 'Se reutiliza su ficha.'), linked: decision.sheet };
   });
   parts.store.setSetting(settingKey(profile), { ...saved, entries });
+  retire(parts, profile);
 }
 
 /** La persona decide no usar un dato pendiente. */

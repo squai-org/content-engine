@@ -38,7 +38,6 @@ import {
   isConnected,
   type Planning,
   PLANNING_NUMBERS,
-  type ProfileIdentity,
   type Publication,
   weekStart,
   BRAND_IN_CHAT,
@@ -215,25 +214,8 @@ export function createApp(ctx: Context): Hono {
     return c.json(store.getPlanning(profile));
   }
 
-  async function saveTaxonomy(c: Request, profile: ProfileIdentity) {
-    const body = (await c.req.json()) as Record<string, unknown>;
-    const clean = (value: unknown) =>
-      Array.isArray(value) ? value.map((entry) => String(entry).trim()).filter(Boolean) : [];
-    const taxonomy = {
-      pillars: clean(body.pillars),
-      services: clean(body.services),
-      funnel: clean(body.funnel),
-      ctas: clean(body.ctas),
-      hooks: clean(body.hooks),
-      situations: clean(body.situations),
-    };
-    return c.json(workspace.setTaxonomy(taxonomy, 'archivos', profile));
-  }
-
   app.get('/api/profiles/:id/planning', (c) => c.json(store.getPlanning(profileOf(c).id)));
   app.put('/api/profiles/:id/planning', (c) => savePlanning(c, profileOf(c).id));
-  app.get('/api/profiles/:id/taxonomy', (c) => c.json(workspace.taxonomy(profileOf(c))));
-  app.put('/api/profiles/:id/taxonomy', (c) => saveTaxonomy(c, profileOf(c)));
 
   /** El siguiente horario del perfil que no ocupa otra pieza suya. */
   app.get('/api/slots/next', (c) => {
@@ -466,7 +448,6 @@ export function createApp(ctx: Context): Hono {
   function withChannels(item: Item): ItemView {
     return {
       ...lifecycle.view(ctx, item),
-      taxonomy: workspace.taxonomy(existing(item.profile_id)),
       publications: store.listPublications(item.id),
       copy_versions: store.copies.ofItem(item.id),
       channels: lifecycle.channelOptions(ctx, item),
