@@ -18,9 +18,9 @@ type Asked = { model: string; system?: unknown; messages: unknown[]; tools?: { n
 
 /**
  * Una API que hace que el agente use esas herramientas, una por turno, y responda. `helper` son las de un subagente, que se
- * reconoce porque sus instrucciones traen SOY-SUBAGENTE. Guarda lo que recibió de cada uno.
+ * reconoce porque sus instrucciones traen SOY-SUBAGENTE. Guarda lo que recibió de cada uno. Un `null` responde solo texto.
  */
-export async function fakeApi(calls: Call[], helper: Call[] = []) {
+export async function fakeApi(calls: (Call | null)[], helper: Call[] = [], inputTokens: () => number = () => 1) {
   const requests: string[] = [];
   const helped: Asked[] = [];
   const steps = { main: 0, helper: 0 };
@@ -33,10 +33,10 @@ export async function fakeApi(calls: Call[], helper: Call[] = []) {
     const sub = !main && JSON.stringify(asked.system ?? '').includes('SOY-SUBAGENTE');
     if (main) requests.push(body);
     if (sub) helped.push(asked);
-    const call = main ? (calls[steps.main++] ?? { name: 'StructuredOutput', input: { listo: true } }) : sub ? (helper[steps.helper++] ?? null) : null;
+    const call = main ? (steps.main < calls.length ? calls[steps.main++] : (steps.main++, { name: 'StructuredOutput', input: { listo: true } })) : sub ? (helper[steps.helper++] ?? null) : null;
     const block = call ? { type: 'tool_use', id: `uso_${main ? 'a' : 'b'}_${steps.main}_${steps.helper}`, name: call.name, input: {} } : { type: 'text', text: '' };
     const delta = call ? { type: 'input_json_delta', partial_json: JSON.stringify(call.input) } : { type: 'text_delta', text: 'fin' };
-    const usage = { input_tokens: 1, output_tokens: 1 };
+    const usage = { input_tokens: inputTokens(), output_tokens: 1 };
     const events = [
       { type: 'message_start', message: { id: `m${Math.random()}`, type: 'message', role: 'assistant', model: asked.model, content: [], stop_reason: null, stop_sequence: null, usage } },
       { type: 'content_block_start', index: 0, content_block: block },
