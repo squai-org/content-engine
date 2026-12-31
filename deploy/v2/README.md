@@ -18,6 +18,7 @@ Los cambios del producto se despliegan automáticamente. Los scripts y las unida
 ```sh
 sudo install -o root -g root -m 755 deploy/v2/deploy.sh /usr/local/libexec/content-engine-v2/deploy.sh
 sudo install -o root -g root -m 755 deploy/v2/build.sh /usr/local/libexec/content-engine-v2/build.sh
+sudo install -o root -g root -m 755 deploy/v2/backup.sh /usr/local/libexec/content-engine-v2/backup.sh
 sudo install -o root -g root -m 644 deploy/v2/content-engine-v2-deploy.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl restart content-engine-v2-deploy.timer
@@ -64,6 +65,6 @@ Una respuesta del chat cuenta en `busy` de `/api/health`, igual que una producci
 
 La copia inicial única está en el workspace independiente de V2. El script de clonación nunca se invoca desde CI y rechaza una instalación existente. Las automatizaciones heredadas se desactivaron en la copia. Las autorizaciones de redes se validaron con lecturas. Antes de reconectar, comprobar que cada proveedor admite el retorno de V2 indicado en la configuración.
 
-Hay un respaldo inicial, uno previo al último despliegue y copias diarias de V2. Ante un fallo de salud se intenta volver al código anterior y se bloquea el SHA fallido. Revisar migraciones, escrituras y envíos aceptados antes de restaurar datos. La recuperación requiere comprobar el estado de la cola para evitar duplicados.
+Hay un respaldo inicial, uno previo al último despliegue y copias diarias de V2. Ante un fallo de salud se intenta volver al código anterior y se bloquea el SHA fallido. Revisar migraciones, escrituras y envíos aceptados antes de restaurar datos. La recuperación requiere comprobar el estado de la cola para evitar duplicados. Un respaldo no sabe lo que salió después: compararlo antes de arrancarlo, como dice [el ensayo](../../docs/ensayo-del-corte.md).
 
 Al finalizar #194, ensayar #230 y obtener aprobación antes de cambiar el destino de producción. Promover el mismo workspace V2. Los cambios exclusivos de V1 posteriores a la copia quedan fuera. Eliminar el workspace anterior únicamente después de verificar la promoción y el respaldo.
