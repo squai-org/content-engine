@@ -31,7 +31,8 @@ type Lectura = { data?: AccountResults; failure?: 'red' | 'cuenta' };
 const keyOf = ({ profile_id, network }: Cuenta) => `${profile_id}/${network}`;
 const plain = new Intl.NumberFormat('es-CO', { useGrouping: 'always' } as Intl.NumberFormatOptions);
 const count = (total: number) => `${plain.format(total)} ${total === 1 ? 'publicación' : 'publicaciones'}`;
-const NOTHING = `Nada publicado en los últimos ${ANALYTICS_DAYS} días.`;
+const NOTHING = 'Nada publicado';
+const UNMEASURED = 'Aún sin cifras';
 
 /** La suma de una cifra y de cuántas publicaciones se supo. Sin ninguna, no es cero: no hay dato. */
 function add(posts: AccountPost[], metric: Metric) {
@@ -162,7 +163,7 @@ function Red({ network, accounts, readings, nameOf, timezone, busy, onProfile, o
             </Mensaje>
           ))}
           {known.length > 0 && every.length === 0 && <p className="sq-analitica-nada cuerpo">{NOTHING}</p>}
-          {every.length > 0 && !measured(every) && <p className="sq-analitica-nada cuerpo">Las cifras aparecen cuando {label} las entregue.</p>}
+          {every.length > 0 && !measured(every) && <p className="sq-analitica-nada cuerpo">{UNMEASURED}</p>}
           {measured(every) && (
             <>
               <div className="sq-analitica-cifras">
@@ -191,7 +192,7 @@ function Red({ network, accounts, readings, nameOf, timezone, busy, onProfile, o
                           <b className="etiqueta">{name}</b> <span className="nota">{followers(reading?.data)}</span>
                         </span>
                         {!measured(own) ? (
-                          <span className="sq-analitica-ancha">{reading?.data?.posts.length === 0 ? 'Nada publicado' : 'Sin cifras'}</span>
+                          <span className="sq-analitica-ancha">{reading?.data?.posts.length === 0 ? NOTHING : UNMEASURED}</span>
                         ) : (
                           CIFRAS[network].map(([metric, figure]) => {
                             const { total } = add(own, metric);

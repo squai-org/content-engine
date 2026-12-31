@@ -105,7 +105,7 @@ test('cada red espera con su esqueleto y una que falla no detiene a la otra', op
   await step('sin ninguna lectura no se inventan cifras', [0, ['Instagram no respondió. Ana: sin una lectura anterior.', 'La cuenta de Squai está desconectada.']], async () => [
     (await figures('Instagram')).length, await network('Instagram').locator('.sq-mensaje-texto').allTextContents(),
   ]);
-  await step('lo que la red aún no midió no llena la ventana de vacíos', [true, 0], async () => [await network('LinkedIn').getByText('Las cifras aparecen cuando LinkedIn las entregue.').isVisible(), (await figures('LinkedIn')).length]);
+  await step('lo que la red aún no midió no llena la ventana de vacíos', [true, 0], async () => [await network('LinkedIn').getByText('Aún sin cifras').isVisible(), (await figures('LinkedIn')).length]);
   await network('Instagram').getByRole('button', { name: 'Reconectar' }).click();
   await page.getByRole('heading', { name: 'Squai', level: 1 }).waitFor();
   await step('y lleva a sus cuentas', 0, () => modal.count());
@@ -117,7 +117,7 @@ test('en el teléfono se abre desde el menú, el perfil es un selector y todo ca
   await page.getByRole('button', { name: 'Mostrar el menú' }).click();
   await page.getByRole('dialog', { name: 'Perfiles y chats' }).getByRole('button', { name: 'Analítica' }).click();
   await step('ocupa la pantalla y no se desborda', [390, true], async () => [(await modal.boundingBox())?.width ?? 0, await fits(page)]);
-  await network('LinkedIn').getByText('Nada publicado en los últimos 30 días.').waitFor();
+  await network('LinkedIn').getByText('Nada publicado', { exact: true }).waitFor();
   await capture(page, 'analitica-telefono');
   await modal.getByRole('button', { name: /^Perfil:/ }).click();
   await page.getByRole('option', { name: 'Ana', exact: true }).click();
