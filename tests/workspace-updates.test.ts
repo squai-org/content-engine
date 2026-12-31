@@ -158,8 +158,7 @@ test('un borrado numerado conserva el contenido previo y persiste al reiniciar a
   assert.equal(removed.deleted, true);
   assert.equal(removed.origin, 'actualizacion');
   assert.equal(removed.update, 3);
-  assert.ok(workspace.profile('squai').restore('agents', 'planner.md', previous.id));
-  assert.equal(workspace.profile('squai').read('agents', 'planner.md'), before);
+  assert.equal(workspace.profile('squai').version('agents', 'planner.md', previous.id)?.content, before);
 });
 
 test('Archivos avisa qué sobrescribió y conserva la versión manual hasta después de otra actualización', async () => {

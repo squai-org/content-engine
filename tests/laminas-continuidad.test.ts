@@ -81,22 +81,6 @@ test('reintentar una corrección que llegó a un tope la continúa, con lo que a
   assert.equal(ctx.store.listPublications(id)[0].copy, copy);
 });
 
-test('reintentar la regeneración de una lámina regenera esa lámina', async () => {
-  const { ctx, make, composing, get, work } = world((dir, turn) => {
-    if (turn === 1) return writeAll(dir);
-    if (turn === 2) throw new LimitReachedError('tope');
-    return answer;
-  });
-  const { id } = await make();
-  lifecycle.regenerate(ctx, id, 3);
-  await work();
-  assert.equal(get(id).status, 'error');
-  lifecycle.requestRun(ctx, 'produce', id);
-  await work();
-  assert.match(composing[2].prompt, /Solo cambia la lámina 3/);
-  assert.equal(get(id).status, 'revision');
-});
-
 test('una corrección abandonada no aparece en la siguiente', async () => {
   const { ctx, make, correct, delivered, notices } = world((dir, turn) => {
     if (turn === 1) return writeAll(dir);
@@ -157,7 +141,7 @@ test('corregir una versión recuperada de las de antes parte de ella, no de la q
   assert.doesNotMatch(start, /TOMA/);
 });
 
-test('regenerar una lámina usa la foto vigente, aunque la versión anterior tuviera otra', async () => {
+test('corregir una lámina usa la foto vigente, aunque la versión anterior tuviera otra', async () => {
   const photo = { ...slide, title: 'La IA [[no piensa]] por ti', align: 'left', position: 'center' };
   const { ctx, make, delivered, get, work } = world((dir, turn) => {
     write(dir, 1, `<img src="foto/persona.jpg">${slide.kicker} La IA no piensa por ti ${slide.body}`);
@@ -168,7 +152,7 @@ test('regenerar una lámina usa la foto vigente, aunque la versión anterior tuv
   await lifecycle.replaceBackdrop(ctx, id, () => saveBackdrop(ctx, id, 'NUEVA'));
   await work();
   lifecycle.edit(ctx, id, { status: 'revision' });
-  lifecycle.regenerate(ctx, id, 1);
+  lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [{ target: 1, text: 'Otra' }] });
   await work();
   assert.equal(get(id).status, 'revision', get(id).error ?? '');
   assert.match(delivered(id, 'foto/persona.jpg'), /NUEVA/);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { channelId, composesOnPhoto, type CopyRef, formatIn, isSent, isUnresolved, type Look, NETWORK_LABEL, type Slide, slideLines } from '../../server/domain.ts';
+import { channelId, composesOnPhoto, type CopyRef, formatIn, isSent, isUnresolved, type Look, NETWORK_LABEL, type Slide, slideLines, unpinnedWarning } from '../../server/domain.ts';
 import { api, appBase, type Card, type ChannelKey, type FileLink, FORMAT_LABEL, inProfile, isBusy, isVideo, isVideoFormat, type ItemChannel, type ItemView, MAX_CAPTION, missingMaterial, spokenDate, type Status, takesBackdrop, upload } from '../api.ts';
 import { attempted, deliveryBadge, RECOVERY_LABEL, recover } from '../envios.ts';
 import { newGuardado } from '../guardado.ts';
@@ -179,6 +179,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   }
 
   const { allowed, status, spec, final_file: file } = item;
+  const unpinned = unpinnedWarning(item.events ?? []);
   const publications = item.publications ?? [];
   const publication = publications.find((entry) => channelId(entry) === channel) ?? publications[0];
   const here = publication ? channelId(publication) : '';
@@ -340,6 +341,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
     ...(allowed.runs.includes('produce') && !working && status !== 'idea' && status !== 'error'
       ? [{ icon: 'rehacer' as const, label: item.iteration > 0 ? 'Rehacer desde cero' : 'Escribir otro guion', disabled: busy, onAct: produce }]
       : []),
+    ...(allowed.renew && !working ? [{ icon: 'rehacer' as const, label: 'Renovar instrucciones', disabled: busy, onAct: () => act(() => api(`/items/${id}/renew-instructions`, 'POST')) }] : []),
     ...(allowed.moves.includes('preproduccion') ? [{ icon: 'deshacer' as const, label: 'Volver al guion', disabled: busy, onAct: () => change({ status: 'preproduccion' }) }] : []),
     ...(allowed.moves.includes('revision') ? [{ icon: 'deshacer' as const, label: 'Volver a revisión', disabled: busy, onAct: () => change({ status: 'revision' }) }] : []),
     ...(schedulable ? [{ icon: 'publicar' as const, label: 'Publicar ahora…', disabled: busy, onAct: () => show('ahora') }] : []),
@@ -697,6 +699,11 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
           </section>
         )}
         {item.cleaned_at && <p className="sq-visor-detalle nota">Terminó: el {spokenDate(item.cleaned_at, timezone)} se borraron sus archivos intermedios. Queda lo que se publicó.</p>}
+        {unpinned && !item.cleaned_at && (
+          <Mensaje tone="advertencia" action={allowed.renew && !working ? { label: 'Renovar instrucciones', onAct: () => act(() => api(`/items/${id}/renew-instructions`, 'POST')), disabled: busy } : undefined}>
+            {unpinned}
+          </Mensaje>
+        )}
         {item.perfil_actual && <p className="sq-visor-detalle nota">Se aprobó antes de guardar con qué se hizo: si la cambias, usa el perfil como está ahora.</p>}
         <DetallesAvanzados
           item={item}

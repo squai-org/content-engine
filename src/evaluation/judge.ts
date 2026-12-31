@@ -1,4 +1,4 @@
-// El modelo que califica. Los criterios viven en el documento del agente `evaluador`, que se edita en Biblioteca: cada
+// El modelo que califica. Los criterios viven en el documento del agente `evaluador`, que se cambia en el chat: cada
 // `## Sección` es un criterio y lo de antes vale para todos. Agregar, quitar o cambiar un criterio no toca el código.
 //
 // Lo que sigue de la guía de Anthropic (https://www.anthropic.com/research/demystifying-evals-for-ai-agents): un juez aparte

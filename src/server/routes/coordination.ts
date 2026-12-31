@@ -53,5 +53,6 @@ export function register(app: Hono, ctx: Context): void {
   app.get('/api/profiles/:id/routines', (c) => c.json(routines.list(ctx, profileOfRoute(ctx, c).id)));
   app.post('/api/profiles/:id/routines/:routine/pause', (c) => c.json(routines.enable(ctx, profileOfRoute(ctx, c).id, c.req.param('routine'), false)));
   app.post('/api/profiles/:id/routines/:routine/resume', (c) => c.json(routines.enable(ctx, profileOfRoute(ctx, c).id, c.req.param('routine'), true)));
+  app.post('/api/profiles/:id/proposals/:proposal/undo', (c) => c.json(proposals.undo(ctx, profileOfRoute(ctx, c).id, c.req.param('proposal'))));
   app.post('/api/profiles/:id/proposals/:proposal/discard', (c) => c.json(proposals.discard(ctx, profileOfRoute(ctx, c).id, c.req.param('proposal'))));
 }
