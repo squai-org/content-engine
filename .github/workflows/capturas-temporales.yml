@@ -1,0 +1,27 @@
+name: Capturas temporales
+on:
+  push:
+    branches: [claude/una-sola-tarjeta-capturas]
+permissions:
+  contents: read
+jobs:
+  capturas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npx playwright-core install --with-deps --only-shell chromium
+      - run: |
+          for f in archivo-terminado motion-por-chat encargos plan-de-campana post-con-identidad plantillas-reutilizables rutinas trabajo recuperar-publicacion instalar-skill ciclo-de-skill especialistas conexion-linkedin memoria-en-el-hilo marca-por-chat; do echo "$f"; done | xargs -P 4 -I{} sh -c 'CE_CAPTURAS="$RUNNER_TEMP/capturas/{}" node --test tests/{}-navegador.test.ts > /tmp/{}.txt 2>&1; true'
+          SHOT="$RUNNER_TEMP/capturas/resultados.png" node --test tests/coordinador-resultados-navegador.test.ts > /tmp/resultados.txt 2>&1 || true
+          grep -hE "^✖|Paso:|Esperado|Observado" /tmp/*.txt | cut -c1-300 || true
+          cd "$RUNNER_TEMP/capturas" && find . -name '*.png' | sort | sed 's/^/LISTA /'
+        continue-on-error: true
+      - run: |
+          pip install -q pillow
+          python3 .github/hojas.py "$RUNNER_TEMP/capturas"
