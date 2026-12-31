@@ -1,0 +1,191 @@
+/* Cada fila llena el ancho y ninguna pieza se recorta: el ancho de cada una crece según su proporción. */
+.sq-galeria,
+.sq-esqueleto.sq-esqueleto-galeria {
+  --sq-alto: 300px;
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--espacio-12);
+}
+
+/* Se queda con el espacio que sobra en la última fila. */
+.sq-galeria::after,
+.sq-esqueleto-galeria::after {
+  flex: 10000 1 0;
+  height: 0;
+  content: '';
+}
+
+.sq-teja,
+.sq-esqueleto-galeria > i {
+  flex: var(--sq-proporcion) 1 calc(var(--sq-proporcion) * var(--sq-alto));
+  height: auto;
+  aspect-ratio: var(--sq-proporcion);
+  overflow: hidden;
+  border-radius: var(--radio-16);
+}
+
+.sq-teja,
+.sq-teja:hover {
+  position: relative;
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: var(--relleno-2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-1);
+  text-align: left;
+  white-space: normal;
+}
+
+.sq-teja > :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sq-teja-texto > .titulo-3 {
+  display: -webkit-box;
+  margin: 48px var(--espacio-16) 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+}
+
+.sq-teja-sello {
+  position: absolute;
+  top: var(--espacio-8);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radio-capsula);
+  background: var(--fondo-base);
+}
+
+.sq-teja-tipo {
+  right: var(--espacio-8);
+  color: var(--texto-1);
+}
+
+.sq-teja-estado.sq-tono-neutra {
+  color: var(--texto-1);
+}
+
+/* El morado de lo programado, como en su etiqueta. */
+.sq-teja-estado.sq-tono-programada {
+  color: color-mix(in srgb, var(--purple) 72%, var(--texto-1));
+}
+
+.sq-teja-estado {
+  left: var(--espacio-8);
+}
+
+/* Sobre la imagen de cada pieza, siempre oscuro y con texto claro, en los dos temas. */
+.sq-teja-datos {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  gap: var(--espacio-2);
+  padding: 48px var(--espacio-12) var(--espacio-12);
+  background: linear-gradient(transparent, #101018d9 45%);
+  color: #fff;
+  opacity: 0;
+  transition: opacity var(--duracion-2) var(--curva-estandar);
+}
+
+.sq-teja-datos > .etiqueta {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.sq-teja:is(:hover, :focus-visible) > .sq-teja-datos {
+  opacity: 1;
+}
+
+/* La que tiene el foco crece: va por encima de sus vecinas. */
+.sq-teja:focus-visible {
+  z-index: 1;
+}
+
+.sq-filtrar {
+  flex: none;
+}
+
+.sq-filtrar-activo > .sq-icono-boton,
+.sq-filtrar-activo > .sq-icono-boton:hover:not(:disabled) {
+  background: var(--acento-tonal);
+  color: var(--acento-texto);
+}
+
+.sq-filtros {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: var(--espacio-16);
+  overflow: auto;
+  border: 0;
+  border-radius: var(--radio-16);
+  background: var(--vidrio);
+  -webkit-backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+  backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+  color: var(--texto-1);
+}
+
+.sq-filtros:popover-open {
+  display: grid;
+  gap: var(--espacio-16);
+}
+
+.sq-filtros > [role='group'] {
+  display: grid;
+  gap: var(--espacio-8);
+}
+
+.sq-filtros > .sq-boton {
+  justify-self: start;
+}
+
+.sq-filtros-opciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+}
+
+.sq-filtros-opcion,
+.sq-filtros-opcion:hover {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espacio-4);
+  height: 32px;
+  padding: 0 var(--espacio-12);
+  border: 0;
+  border-radius: var(--radio-8);
+  background: var(--relleno-2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-1);
+  font: 400 14px/20px var(--font-texto);
+}
+
+.sq-filtros-opcion[aria-pressed='true'],
+.sq-filtros-opcion[aria-pressed='true']:hover {
+  background: var(--acento-tonal);
+  color: var(--acento-texto);
+  font-weight: 600;
+}
+
+@media (hover: none) {
+  .sq-teja-datos {
+    display: none;
+  }
+}

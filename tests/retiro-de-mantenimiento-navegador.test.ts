@@ -31,7 +31,7 @@ test('la Biblioteca enseña todo lo que se administraba en Mantenimiento, y los 
     await search.fill(text);
     await row(id).click();
   };
-  const back = () => main.getByRole('button', { name: 'Volver', exact: true }).click();
+  const back = () => main.getByRole('button', { name: 'Cerrar el detalle' }).click();
   const ask = main.getByRole('button', { name: 'Pedir un cambio en el chat' });
 
   await page.goto(`${url}/?vista=biblioteca&perfil=squai`);
@@ -47,8 +47,10 @@ test('la Biblioteca enseña todo lo que se administraba en Mantenimiento, y los 
   await search.fill('aula');
   await capture(page, 'retiro-biblioteca-busqueda');
   await main.locator('[data-entry^="recursos:resource/"]').click();
-  await step('el recurso dice de dónde salió y sus versiones', [true, 2], async () => [await main.getByText('Subido por la persona', { exact: true }).isVisible(), await main.getByRole('listitem').count()]);
-  await main.getByRole('button', { name: /^Versión 1/ }).click();
+  await step('el recurso dice de dónde salió', true, () => main.getByText('Subido por la persona', { exact: true }).isVisible());
+  await main.getByRole('button', { name: 'Ver: Versión 2' }).click();
+  await step('y sus versiones', 2, () => page.getByRole('option').count());
+  await page.getByRole('option', { name: /^Versión 1/ }).click();
   await step('y qué se sabía de la anterior', true, () => main.getByText('Un aula vacía').isVisible());
   await capture(page, 'retiro-recurso');
   await back();
@@ -116,7 +118,7 @@ test('en el teléfono y en oscuro caben la Biblioteca y Servidor', options, asyn
   page.setDefaultTimeout(15_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const main = page.getByRole('main');
-  await page.goto(`${url}/?vista=biblioteca&perfil=squai`);
+  await page.goto(`${url}/?vista=biblioteca&perfil=squai&seccion=recursos`);
   await main.locator('[data-entry]').first().waitFor();
   await step('la lista', true, fits(page));
   await main.locator('[data-entry="recursos:bases/icp.md"]').click();

@@ -121,6 +121,6 @@ test('Una guía de marca se entrega en el chat, se confirma y su original se con
   await say('¿Qué guía rige?', [], async () => 'La nueva.');
   assert.match(seen, /marca:bases\/guia-de-marca\.md/, 'el siguiente turno sabe que hay guía');
   await openGuide();
-  await originals.getByRole('button', { name: 'Pedir un cambio en el chat' }).click();
-  await step('el cambio se pide en el chat', 'Quiero cambiar la guía de marca de Squai: ', () => page.getByRole('textbox', { name: 'Mensaje' }).inputValue());
+  await main.getByRole('button', { name: 'Pedir un cambio en el chat' }).click();
+  await step('el cambio se pide en el chat', 'Quiero cambiar «Guía original» de Squai: ', () => page.getByRole('textbox', { name: 'Mensaje' }).inputValue());
 });

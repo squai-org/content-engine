@@ -3,6 +3,7 @@ import { rmSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import type { LibraryEntry } from '../src/server/domain.ts';
+import { entries } from '../src/server/routes/library.ts';
 import { login, setup } from './support.ts';
 
 /** Dos perfiles con datos distintos: Squai con estrategia y Lago recién creado. */
@@ -96,13 +97,25 @@ test('Memoria trae los aprendizajes vigentes que llegan al perfil y Rutinas las 
 
   const memory = async (scope: string) =>
     (await list(scope)).filter((entry) => entry.section === 'memoria').map((entry) => `${entry.owner}: ${entry.title}`).sort();
-  assert.deepEqual(await memory('lago'), ['perfil: Lago usa frases cortas.']);
+  assert.deepEqual(await memory('lago'), ['perfil: Aún sin revisar.', 'perfil: Lago usa frases cortas.']);
   assert.deepEqual(await memory('general'), []);
   assert.deepEqual(await memory('squai'), ['perfil: Sin promesas.']);
 
   const routines = (await list('lago')).filter((entry) => entry.section === 'rutinas');
   assert.equal(routines.length, ctx.store.listHooks().length);
   assert.ok(routines.every((entry) => entry.owner === 'general' && entry.open?.type === 'routine'));
+});
+
+test('lo que espera a la persona sale primero en su Memoria, con la pieza de donde sale, y el coordinador no lo lee', async (t) => {
+  const { ctx, list } = await library(t);
+  const piece = ctx.store.createItem({ title: 'Clase de inventario', format: 'carrusel', profile_id: 'squai' });
+  ctx.store.addLearning({ text: 'Ya vale.', profile_id: 'squai', status: 'aprobado', scope: { kind: 'global', value: '' }, item_id: null });
+  ctx.store.addLearning({ text: 'Cierra con una pregunta.', profile_id: 'squai', status: 'pendiente', scope: { kind: 'formato', value: 'carrusel' }, item_id: piece.id, reason: 'Lo pidió la corrección.' });
+
+  const [first] = (await list('squai')).filter(({ section }) => section === 'memoria');
+  assert.equal(first.title, 'Cierra con una pregunta.');
+  assert.deepEqual(first.open, { type: 'pendiente', scope: 'solo las piezas de Squai de formato carrusel', reason: 'Lo pidió la corrección.', item: piece.id });
+  assert.ok(!entries(ctx, ctx.store.getProfile('squai')!).some(({ title }) => title === 'Cierra con una pregunta.'));
 });
 
 test('un ámbito que no existe no lista nada', async (t) => {

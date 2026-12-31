@@ -25,6 +25,12 @@
   max-width: min(45%, 240px);
 }
 
+/* Cede antes de empujar a los demás. */
+.sq-cabecera > .sq-busqueda {
+  flex: 0 1 280px;
+  min-width: 160px;
+}
+
 .sq-cabecera > .sq-boton {
   flex: none;
 }
