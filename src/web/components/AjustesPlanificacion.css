@@ -1,0 +1,81 @@
+/* Las horas de publicación de un perfil, una junto a otra. */
+.sq-horarios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+  margin: 0;
+  padding: var(--espacio-4) 0 var(--espacio-12);
+  list-style: none;
+}
+
+.sq-horarios > li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espacio-4);
+  height: 32px;
+  padding: 0 var(--espacio-4) 0 var(--espacio-12);
+  border-radius: var(--radio-capsula);
+  background: var(--relleno-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sq-horario-quitar,
+.sq-horario-quitar:hover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-2);
+}
+
+.sq-horario-quitar:hover {
+  background: var(--relleno-2);
+}
+
+.sq-horarios-ninguno {
+  padding-bottom: var(--espacio-12);
+  color: var(--texto-2);
+}
+
+.sq-horarios-nuevo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espacio-8);
+  padding-bottom: var(--espacio-12);
+}
+
+.sq-horarios-nuevo > .sq-selector {
+  background: var(--relleno-2);
+}
+
+.sq-horarios-nuevo > p {
+  flex-basis: 100%;
+  color: var(--texto-2);
+}
+
+.sq-horarios-nuevo > p:empty {
+  display: none;
+}
+
+/* Con el dedo, cada hora y su × ocupan más. */
+@media (pointer: coarse) {
+  .sq-horarios > li {
+    height: 44px;
+  }
+
+  .sq-horario-quitar,
+  .sq-horario-quitar:hover {
+    width: 44px;
+    height: 44px;
+  }
+}

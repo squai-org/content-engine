@@ -121,7 +121,7 @@ test('cada red espera con su esqueleto y una que falla no detiene a la otra', op
   ]);
   await step('lo que la red aún no midió no llena la ventana de vacíos', [true, 0], async () => [await network('LinkedIn').getByText('Aún sin cifras').isVisible(), (await figures('LinkedIn')).length]);
   await network('Instagram').getByRole('button', { name: 'Reconectar' }).click();
-  await page.getByRole('heading', { name: 'Squai', level: 1 }).waitFor();
+  await page.getByRole('dialog', { name: 'Ajustes' }).getByRole('heading', { name: 'Squai' }).waitFor();
   await step('y lleva a sus cuentas', 0, () => modal.count());
 });
 
@@ -146,5 +146,6 @@ test('sin cuentas dice cómo empezar', options, async (t) => {
   await modal.getByRole('heading', { name: 'No hay cuentas conectadas' }).waitFor();
   await step('no hay nada que actualizar', true, () => modal.getByRole('button', { name: 'Actualizar' }).isDisabled());
   await modal.getByRole('button', { name: 'Conectar una cuenta' }).click();
-  await step('lleva a los perfiles', [0, true], async () => [await modal.count(), new URL(page.url()).searchParams.get('vista') === 'perfiles']);
+  await page.getByRole('dialog', { name: 'Ajustes' }).getByRole('heading', { name: 'Perfiles' }).waitFor();
+  await step('lleva a los perfiles', 0, () => modal.count());
 });

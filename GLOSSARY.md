@@ -29,7 +29,7 @@ La carpeta autónoma de HyperFrames que escribe el productor para un motion, un 
 _Avoid_: plan de gráficos, marco, plantilla de video, boceto
 
 **Seguimiento de una respuesta**:
-Con qué respondió un agente: modelo, esfuerzo, versión de Claude Code, si siguió en su sesión o por qué la rehízo, reintentos, costo y cuánto leyó en cada llamada. Está en su ejecución y, resumido por agente, en Servidor, «Agentes». No guarda textos. Se conserva 30 días. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
+Con qué respondió un agente: modelo, esfuerzo, versión de Claude Code, si siguió en su sesión o por qué la rehízo, reintentos, costo y cuánto leyó en cada llamada. Está en su ejecución. No guarda textos. Se conserva 30 días. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
 _Avoid_: traza, métricas
 
 **Composición de láminas**:
@@ -121,7 +121,7 @@ _Avoid_: automatización (esa encola a un agente concreto), frecuencia (sin deci
 
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render. El orden de la memoria va por el suyo.
-La pestaña Ejecuciones de Servidor muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo. La persona sigue lo suyo en **Producción**.
+Las que esperan o corren y las de la semana, que no pertenecen a ninguna pieza, se ven en **Producción**; las terminadas de una pieza, en ella.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
 **Tarea**:
@@ -171,7 +171,7 @@ La foto sobre la que se compone un post con foto o una story de foto. En el post
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:
-Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta desde la pestaña Canales del perfil; Instagram y LinkedIn también se conectan y se reconectan desde un hilo. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. Un superadministrador conecta la página de un perfil de empresa con la Community Management API. Si administra varias páginas, en la pestaña Canales indica una por ID y en el hilo elige entre ellas. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Analítica junta los canales de todos los perfiles, cada red aparte. Los aprendizajes muestran las métricas guardadas de la pieza por canal.
+Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta en Ajustes, en su perfil; Instagram y LinkedIn también se conectan y se reconectan desde un hilo. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. Un superadministrador conecta la página de un perfil de empresa con la Community Management API. Si administra varias páginas, en Ajustes indica una por ID y en el hilo elige entre ellas. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Analítica junta los canales de todos los perfiles, cada red aparte. Los aprendizajes muestran las métricas guardadas de la pieza por canal.
 _Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
 **Conexión en el hilo**:
@@ -279,7 +279,7 @@ El envío de una pieza a un canal, con su propio copy, primer comentario y estad
 _Avoid_: post, envío (para la pieza completa)
 
 **Registro**:
-Un evento del servidor (arranque, error de una ruta, reintento o fallo de la cola, error de Instagram, de render o de transcripción, disparo de una automatización) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor (donde "Ver registros", en la pieza y en cada ejecución, la abre ya filtrada) y se borra a los 30 días.
+Un evento del servidor (arranque, error de una ruta, reintento o fallo de la cola, error de Instagram, de render o de transcripción, disparo de una automatización) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se copia en Ajustes, en Servidor, por nivel y por fecha, y se borra a los 30 días.
 _Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)
 
 **Gancho**:
@@ -370,7 +370,7 @@ Una lista de líneas `clave: valor` al inicio de un documento del perfil. En `si
 _Avoid_: constantes, configuración (para estos valores), parámetros
 
 **Actualización del workspace**:
-Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Servidor → Actualizaciones avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.
+Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Ajustes, en Servidor, avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.
 _Avoid_: backup, revisión, snapshot
 
 **Biblioteca de sonidos**:

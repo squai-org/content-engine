@@ -219,7 +219,7 @@ async function profileReport(ctx: ReportContext, profile: Profile): Promise<stri
       if (!(error instanceof ChannelDisconnected)) failed.push(`${profile.name} en ${NETWORK_LABEL[channel.network]}: ${reason}`);
     }
   }
-  if (!accounts.length) accounts.push(`> ${profile.name} no tiene cuentas conectadas: no hay métricas de la semana. Conéctalas en la pestaña Canales del perfil.`);
+  if (!accounts.length) accounts.push(`> ${profile.name} no tiene cuentas conectadas: no hay métricas de la semana. Conéctalas en Ajustes, en su perfil.`);
   const body = [`# Informe semanal de ${profile.name}`, `Semana del ${from} al ${to}.`, ...accounts, planningText(ctx, profile.id, days)].join('\n\n');
   ctx.workspace.profile(profile.id).write('informes', `${to}.md`, `${body}\n`, 'informe');
   facts.measured(ctx, profile.id, await readResults(ctx, profile.id));

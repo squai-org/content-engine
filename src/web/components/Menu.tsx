@@ -88,7 +88,7 @@ export function Menu({ rail, onRail, ...props }: MenuProps & { rail: boolean; /*
   );
 }
 
-/** El menú encima de lo demás, donde no cabe al lado: perfiles, chats, Ajustes y Analítica. Elegir algo lo cierra. */
+/** El menú encima de lo demás, donde no cabe al lado: perfiles, chats y el pie. Elegir algo lo cierra. */
 export function Cajon({ onClose, onView, onThread, onSettings, onAnalytics, ...props }: MenuProps & { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {

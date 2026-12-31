@@ -1,5 +1,5 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
-import './Campo.css';
+import { type KeyboardEvent, useContext, useEffect, useId, useRef, useState } from 'react';
+import { Ajuste, Guardado } from './Ajuste.tsx';
 import './CampoNumero.css';
 import { Icono } from './Icono.tsx';
 
@@ -15,12 +15,12 @@ type Props = {
   onSave: (value: number) => Promise<unknown>;
 };
 
-/** Número del kit: un entero que se escribe o se sube y se baja de a uno. Se guarda solo, al salir del campo o al tocar − y +. */
+/** Número del kit, en su fila de ajuste: un entero que se escribe o se sube y se baja de a uno. Se guarda solo, al salir del campo o al tocar − y +. */
 export function CampoNumero({ label, help, value, max, onSave }: Props) {
   const id = useId();
   /** Lo que se escribe; null mientras el campo muestra lo guardado. */
   const [text, setText] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const saved = useContext(Guardado);
   const [failure, setFailure] = useState('');
   const shown = text ?? String(value);
   const number = shown.trim() === '' ? NaN : Number(shown);
@@ -34,12 +34,11 @@ export function CampoNumero({ label, help, value, max, onSave }: Props) {
 
   const save = async (next: number) => {
     setFailure('');
-    setSaved(false);
     try {
       await onSave(next);
       setFailure('');
       setText((current) => (current === String(next) ? null : current));
-      setSaved(true);
+      saved();
     } catch (problem) {
       setFailure((problem as Error).message);
     }
@@ -60,14 +59,11 @@ export function CampoNumero({ label, help, value, max, onSave }: Props) {
   useEffect(() => () => now.current(), []);
 
   return (
-    <div className={`sq-campo${error ? ' sq-campo-error' : ''}`}>
-      <label htmlFor={id} className="etiqueta">
-        {label}
-      </label>
-      <div className="sq-numerico">
+    <Ajuste name={label} detail={help} error={error} detailId={`${id}-pie`}>
+      <div className={`sq-numerico${error ? ' sq-numerico-error' : ''}`}>
         <input
-          id={id}
           type="number"
+          aria-label={label}
           inputMode="numeric"
           className="sq-numerico-valor"
           min={MIN}
@@ -78,7 +74,6 @@ export function CampoNumero({ label, help, value, max, onSave }: Props) {
           aria-describedby={`${id}-pie`}
           onChange={({ target }) => {
             setText(target.value);
-            setSaved(false);
             setFailure('');
           }}
           onBlur={settle}
@@ -93,10 +88,6 @@ export function CampoNumero({ label, help, value, max, onSave }: Props) {
           <Icono name="mas" />
         </button>
       </div>
-      <div id={`${id}-pie`} className="sq-campo-pie nota">
-        <span role={error ? 'alert' : undefined}>{error || help}</span>
-        <span role="status">{saved ? 'Guardado' : ''}</span>
-      </div>
-    </div>
+    </Ajuste>
   );
 }

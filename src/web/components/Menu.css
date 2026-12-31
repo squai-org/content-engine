@@ -122,17 +122,6 @@
   padding-left: 20px;
 }
 
-/* Ajustes y Analítica, solo con su ícono. */
-.sq-menu-pie {
-  display: flex;
-  flex: none;
-  gap: var(--espacio-4);
-}
-
-.sq-menu-rail > .sq-menu-pie {
-  flex-direction: column;
-}
-
 .sq-menu-rail {
   align-items: center;
   padding: var(--espacio-12) var(--espacio-8);
@@ -155,6 +144,18 @@
   min-width: 18px;
   height: 18px;
   padding: 0 var(--espacio-4);
+}
+
+/* Al pie, íconos solos. */
+.sq-menu-pie {
+  display: flex;
+  flex: none;
+  gap: var(--espacio-4);
+  padding-top: var(--espacio-4);
+}
+
+.sq-menu-rail > .sq-menu-pie {
+  flex-direction: column;
 }
 
 .sq-cajon {

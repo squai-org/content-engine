@@ -116,7 +116,7 @@ export function setAccount(ctx: Deps, profile: string, network: Network, account
   return ctx.store.saveChannel(profile, network, account);
 }
 
-/** Autoriza y usa la cuenta en un solo paso, desde la pestaña Canales. */
+/** Autoriza y usa la cuenta en un solo paso, desde Ajustes. */
 export async function connect(ctx: Deps, profile: string, network: Network, code: string, organization?: string): Promise<Channel> {
   const [account, another] = await authorize(ctx, profile, network, code, organization);
   // Aquí no hay dónde elegir entre páginas: se indica cuál al conectar, o se elige en la tarjeta de un hilo.
@@ -137,7 +137,7 @@ export async function reconnect(ctx: Deps, profile: string, network: Network, co
   const current = ctx.store.getChannel(profile, network);
   const accounts = await authorize(ctx, profile, network, code);
   const same = accounts.find(({ accountId }) => accountId === current?.accountId);
-  if (!same) throw new InputError(`Se autorizó otra cuenta y no ${current?.username || 'la del canal'}. Vuelve a intentarlo con esa, o cámbiala en Perfiles.`);
+  if (!same) throw new InputError(`Se autorizó otra cuenta y no ${current?.username || 'la del canal'}. Vuelve a intentarlo con esa, o cámbiala en Ajustes, en su perfil.`);
   return setAccount(ctx, profile, network, same);
 }
 
