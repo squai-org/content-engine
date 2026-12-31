@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import * as automations from '../src/server/automations.ts';
 import { createStore } from '../src/server/db.ts';
-import { type InsightsView, type MediaInsight, type Planning, SQUAI } from '../src/server/domain.ts';
+import type { InsightsView, MediaInsight, Planning } from '../src/server/domain.ts';
+import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { login, proposal, setup } from './support.ts';
 
 const NOW = '2026-11-30T13:00:00Z';
@@ -135,8 +136,6 @@ test('squai conserva su planificación y un perfil nuevo nace con la inicial, si
   const acme = (await call('/profiles/acme/planning')).body as Planning;
   assert.deepEqual(acme.slots, []);
   assert.equal(acme.max_pieces, 21);
-  assert.deepEqual((await call('/profiles/acme/taxonomy')).body.pillars, []);
-  assert.ok(ctx.workspace.taxonomy(SQUAI).pillars.includes('Anti-humo'));
 });
 
 test('la migración solo agrega: un perfil de antes sin planificación guardada conserva la de squai', () => {
@@ -154,4 +153,33 @@ test('la migración solo agrega: un perfil de antes sin planificación guardada 
   assert.equal(acme.pieces, 4);
   assert.equal(acme.slots.length, 4);
   assert.equal(acme.max_pieces, 21);
+});
+
+test('cada perfil guarda su planificación sin tocar la de otro, y uno que no existe responde 404', async () => {
+  const { ctx, call } = await planner();
+  ctx.store.createProfile({ id: 'acme', name: 'Acme', type: 'empresa' });
+  const squai = (await call('/profiles/squai/planning')).body;
+  const planning = { ...INITIAL_PLANNING, pieces: 2, slots: [{ weekday: 3, time: '09:30' }] };
+  assert.deepEqual((await call('/profiles/acme/planning', 'PUT', planning)).body, planning);
+  assert.deepEqual((await call('/profiles/squai/planning')).body, squai);
+  await call('/profiles/squai/planning', 'PUT', { pieces: 6, slots: [] });
+  assert.equal((await call('/profiles/squai/planning')).body.pieces, 6);
+  assert.deepEqual((await call('/profiles/acme/planning')).body, planning);
+  assert.equal((await call('/profiles/nadie/planning', 'PUT', { pieces: 3 })).status, 404);
+});
+
+test('la planificación guardada antes de los perfiles queda como la de squai', async () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'ce-')), 'content.db');
+  const before = createStore(path);
+  const saved = { pieces: 7, slots: [{ weekday: 6, time: '08:00' }] };
+  // Una base de antes de los perfiles solo tenía la planificación de todos.
+  before.deleteSetting('planning:squai');
+  before.setSetting('planning', saved);
+  before.close();
+
+  const store = createStore(path);
+  // Con los números que no guardaba, los iniciales.
+  assert.deepEqual(store.getPlanning('squai'), { ...INITIAL_PLANNING, ...saved });
+  // Ya migrada, la planificación de antes no queda copiada en la base.
+  assert.equal(store.getSetting('planning', null), null);
 });

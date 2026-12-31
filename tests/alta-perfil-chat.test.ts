@@ -64,9 +64,7 @@ test('el alta desde el chat corrige, descarta y crea una sola vez un perfil vac√
   assert.equal(body.name, 'Taller Norte');
   assert.equal(body.type, 'empresa');
   assert.equal(body.active, false);
-  assert.deepEqual((await call(`${profile}/taxonomy`)).body, {
-    pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [],
-  });
+  assert.deepEqual((await call(`${profile}/services`)).body, []);
   assert.equal((await call('/files/bases/personajes.md?profile=taller-norte')).status, 404);
   for (const file of (await call('/files/bases?profile=taller-norte')).body as string[]) {
     const { content } = (await call(`/files/bases/${file}?profile=taller-norte`)).body as { content: string };

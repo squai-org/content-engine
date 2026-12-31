@@ -20,7 +20,7 @@ async function pending() {
   files.write('bases', 'estrategia.md', STRATEGY, 'archivos');
   files.write('servicios', 'planos-tecnicos.md', SHEET, 'archivos');
   ctx.workspace.profile('ana').write('servicios', 'secreta.md', '# Secreta\n', 'archivos');
-  ctx.workspace.setTaxonomy({ pillars: ['Obra limpia'], services: ['Planos', 'Foto A', 'Foto-A'], funnel: [], ctas: [], hooks: [], situations: [] }, 'archivos', SQUAI);
+  ctx.workspace.writeTaxonomy('squai', { pillars: ['Obra limpia'], services: ['Planos', 'Foto A', 'Foto-A'] });
   editorial.migrateAll(ctx);
   const entryOf = (value: string) => editorial.balance(ctx, 'squai').entries.find((entry) => entry.value === value);
   const states = () => ['Obra limpia', 'Planos', 'Foto A', 'Foto-A'].map((value) => entryOf(value)?.state);

@@ -8,6 +8,7 @@ import {
   type Learning,
   type LearningScope,
 } from '../api.ts';
+import { Selector } from '../components/Selector.tsx';
 import { Icon } from '../ui.tsx';
 
 type Props = { onOpen: (itemId: string) => void; profile: string };
@@ -134,17 +135,7 @@ export function Learnings({ onOpen, profile }: Props) {
                   </button>
                 )}
                 <div className="spacer" />
-                <select
-                  value={draft(learning).scope}
-                  aria-label="Alcance"
-                  onChange={(event) => setDraft(learning, { scope: event.target.value })}
-                >
-                  {options.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+                <Selector label="Alcance" value={draft(learning).scope} options={options} onChange={(scope) => setDraft(learning, { scope })} />
                 <button type="button" onClick={() => act(() => api(`/aprendizajes/${learning.id}/descartar`, 'POST'))}>
                   Descartar
                 </button>
@@ -209,18 +200,12 @@ export function Learnings({ onOpen, profile }: Props) {
                 <button type="button" onClick={() => act(() => api(`/aprendizajes/${learning.id}/archivar`, 'POST'))}>
                   Archivar
                 </button>
-                <select
+                <Selector
+                  label="Promover a"
                   value={promotion[learning.id] ?? ''}
-                  aria-label="Promover a"
-                  onChange={(event) => setPromotion((current) => ({ ...current, [learning.id]: event.target.value }))}
-                >
-                  <option value="">Promover a…</option>
-                  {targets.map((target) => (
-                    <option key={target} value={target}>
-                      {target}
-                    </option>
-                  ))}
-                </select>
+                  options={[{ value: '', label: 'Elegir destino' }, ...targets.map((target) => ({ value: target, label: target }))]}
+                  onChange={(target) => setPromotion((current) => ({ ...current, [learning.id]: target }))}
+                />
                 <button
                   type="button"
                   disabled={!promotion[learning.id]}
