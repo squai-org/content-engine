@@ -737,6 +737,8 @@ export function createApp(ctx: Context): Hono {
     }
     if (scope.kind === 'manifiesto' && c.req.param('name') === ATTENDANTS) throw new InputError('El documento que dice quién atiende cada encargo no se borra: edítalo.');
     const name = c.req.param('name');
+    // Quitar una skill instalada la desactiva: lo que está en marcha conserva la que tenía.
+    if (scope.kind === 'skills' && scope.files.installed(name)) lifecycle.keepInputs(ctx, scope.files.scope('skills', name) === 'general' ? null : asked(c.req.query('profile')).id);
     // Un componente retirado se recupera desde el chat: queda en su historial.
     if (scope.kind !== 'componentes') scope.files.remove(scope.kind, name);
     else if (scope.files.read(scope.kind, name) !== null) scope.files.retire(scope.kind, name, 'archivos');
