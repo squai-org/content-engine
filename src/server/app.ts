@@ -62,6 +62,7 @@ import { register as registerConversations } from './routes/conversations.ts';
 import { register as registerMentions } from './routes/mentions.ts';
 import { register as registerCoordination } from './routes/coordination.ts';
 import { register as registerPreproduction } from './routes/preproduction.ts';
+import { register as registerChanges } from './routes/changes.ts';
 import { register as registerCopies } from './routes/copies.ts';
 import { register as registerDictation } from './routes/dictation.ts';
 import { register as registerOutput } from './routes/output.ts';
@@ -72,7 +73,7 @@ import { register as registerResources } from './routes/resources.ts';
 import { register as registerEditorial } from './routes/editorial.ts';
 import { register as registerLibrary } from './routes/library.ts';
 import { register as registerReports } from './routes/reports.ts';
-import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
+import { existingProfile, expectedRevision, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
 import { previewDesign, register as registerTemplates } from './routes/templates.ts';
 import { isDesign } from './plantillas.ts';
 import { ATTENDANTS } from './attendants.ts';
@@ -478,7 +479,7 @@ export function createApp(ctx: Context): Hono {
     for (const field of ['copy', 'first_comment'] as const) {
       if (typeof body[field] === 'string') text[field] = body[field] as string;
     }
-    return c.json(withChannels(lifecycle.editPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c), text)));
+    return c.json(withChannels(lifecycle.editPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c), text, expectedRevision(body))));
   });
 
   app.patch('/api/items/:id', async (c) => {
@@ -625,6 +626,7 @@ export function createApp(ctx: Context): Hono {
   registerUploads(app, ctx);
   registerCoordination(app, ctx);
   registerCopies(app, ctx);
+  registerChanges(app, ctx);
   registerPreproduction(app, ctx);
   registerWork(app, ctx);
   registerOutput(app, ctx);

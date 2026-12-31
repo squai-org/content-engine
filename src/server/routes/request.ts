@@ -40,6 +40,13 @@ export function networkOf(c: Request) {
   return network;
 }
 
+/** La revisión del texto que veía quien lo cambia. Sin ella no se sabe si pisa algo que no vio. */
+export function expectedRevision(body: unknown): number {
+  const { expected } = (body ?? {}) as { expected?: unknown };
+  if (!Number.isInteger(expected)) throw new InputError('Falta la revisión del texto que se estaba viendo.');
+  return expected as number;
+}
+
 export function sendFile(c: Request, root: string, relative: string, stream = false): Response | null {
   const base = resolve(root);
   const path = resolve(base, normalize(relative).replace(/^([/\\])+/, ''));

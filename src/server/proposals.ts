@@ -249,7 +249,7 @@ const restore: ActionKind<CopyRef & { item: string; working: number | null }> = 
   },
   version: versionOfPiece,
   run(ctx, { item, profile_id, network, number, working }) {
-    lifecycle.restoreCopy(ctx, item, profile_id, network, number, working);
+    lifecycle.restoreCopy(ctx, item, profile_id, network, number, { working });
     return `La versión ${number} está en uso.`;
   },
 };

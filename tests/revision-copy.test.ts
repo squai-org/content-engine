@@ -14,7 +14,7 @@ import * as profiles from '../src/server/profiles.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { linkedinAccount, login, setup, useTool } from './support.ts';
+import { linkedinAccount, login, setup, useTool, seeing } from './support.ts';
 
 type Turn = { name: string; args: Record<string, unknown> };
 type Written = { title?: string; copy: string; first_comment: string; motivo: string; figures?: { text: string; source: string }[] };
@@ -62,7 +62,7 @@ async function scene() {
   const twoChannels = async () => {
     const { id } = ((await ask()).cards[0] as Assigned).piece!;
     await api('PUT', `items/${id}/publications/ana/linkedin`);
-    await api('PATCH', `items/${id}/publications/ana/linkedin`, { copy: 'Texto de Ana' });
+    await api('PATCH', `items/${id}/publications/ana/linkedin`, seeing(ctx, id, 'ana/linkedin', { copy: 'Texto de Ana' }));
     return id;
   };
   const correct = (id: string, pedido: string, version = 0, canal = 'squai/linkedin', refs: { id: string; copy?: CopyRef }[] = []) =>
@@ -148,8 +148,8 @@ test('una corrección cambia un solo canal, conserva la base y se puede volver a
   assert.deepEqual(texts(corrected), [[1, BASE, null], [2, 'Otra apertura.\n\nUn tablero lo mostró.', 1]]);
   assert.deepEqual([of(corrected, 'squai').copy_version, of(corrected, 'ana')], [2, ana]);
 
-  await api('POST', `items/${id}/publications/squai/linkedin/versions/1/restore`, { expected: 1 }, 409);
-  await api('POST', `items/${id}/publications/squai/linkedin/versions/1/restore`, { expected: 2 });
+  await api('POST', `items/${id}/publications/squai/linkedin/versions/1/restore`, { expected: of(corrected, 'squai').revision - 1 }, 409);
+  await api('POST', `items/${id}/publications/squai/linkedin/versions/1/restore`, { expected: of(corrected, 'squai').revision });
   const back = await piece(id);
   assert.deepEqual([of(back, 'squai').copy, of(back, 'squai').copy_version, texts(back).length], [BASE, 1, 2]);
   assert.deepEqual(of(back, 'ana'), ana);
@@ -214,7 +214,7 @@ test('cambiar un texto aprobado retira solo la aprobación de su canal, y no sal
   assert.deepEqual([of(partial, 'ana').status, of(partial, 'squai').status], ['publicada', 'programada']);
   assert.deepEqual(linkedin.published.map(({ caption }) => caption), ['Texto de Ana']);
   // Lo publicado conserva el texto con que salió.
-  await api('PATCH', `items/${id}/publications/ana/linkedin`, { copy: 'Otro' }, 409);
+  await api('PATCH', `items/${id}/publications/ana/linkedin`, seeing(ctx, id, 'ana/linkedin', { copy: 'Otro' }), 409);
 
   await api('POST', `items/${id}/schedule`, { at: 'ahora', seen: (await api('GET', `items/${id}/output`)).seen });
   await publishDue(ctx);
@@ -227,7 +227,7 @@ test('corregir el texto de la cuenta de otro perfil usa solo los documentos de e
   ctx.workspace.profile('squai').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE SQUAI', 'archivos');
   ctx.workspace.profile('ana').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE ANA', 'archivos');
   const id = await twoChannels();
-  await api('PATCH', `items/${id}/publications/squai/linkedin`, { copy: BASE + ' Fueron 17 días.' });
+  await api('PATCH', `items/${id}/publications/squai/linkedin`, seeing(ctx, id, 'squai/linkedin', { copy: BASE + ' Fueron 17 días.' }));
   await api('PATCH', `items/${id}`, { hook: 'APERTURA PRIVADA DEL DUEÑO' });
   let input: ExecutorInput | undefined;
   const opened: unknown[] = [];
@@ -254,7 +254,7 @@ test('sin otro canal aprobado, cambiar el texto devuelve la pieza a revisión y 
   const { id } = ((await ask()).cards[0] as Assigned).piece!;
   await api('PATCH', `items/${id}`, { scheduled_at: new Date(ctx.now().getTime() + 3_600_000).toISOString() });
   await api('PATCH', `items/${id}`, { status: 'aprobada' });
-  for (const copy of ['Escribo', 'Escribo yo']) await api('PATCH', `items/${id}/publications/squai/linkedin`, { copy });
+  for (const copy of ['Escribo', 'Escribo yo']) await api('PATCH', `items/${id}/publications/squai/linkedin`, seeing(ctx, id, 'squai/linkedin', { copy }));
   const edited = await piece(id);
   assert.equal(edited.status, 'revision');
   // Lo que sigue escribiendo la persona es la misma versión; la aprobada queda como estaba.

@@ -1235,6 +1235,8 @@ export type Publication = {
   assets: string[] | null;
   /** Cuál de las versiones guardadas del texto es `copy`; null si el canal todavía no tiene texto. */
   copy_version: number | null;
+  /** Cambia con cada cambio del texto en uso o de su aprobación, también si sigue en la misma versión. Quien escribe dice cuál veía. */
+  revision: number;
   /** Con qué formato sale por aquí un archivo terminado, si no es el de la pieza. */
   format: Format | null;
   /** Lo que sale por aquí cambió, o se sumó, después de aprobarse la pieza: no sale hasta que se apruebe otra vez. */
@@ -2311,10 +2313,11 @@ export type Assignment = {
   /** Los materiales del catálogo. En montaje, ids de adjuntos del hilo o la propuesta confirmada. */
   refs: string[];
   /**
-   * El texto que corrige, si corrige uno: la pieza, la versión de la que parte y cuál estaba en uso al pedirlo. Con
+   * El texto que corrige, si corrige uno: la pieza, la versión de la que parte y cuál estaba en uso al pedirlo, con su
+   * revisión; lo que se encargó antes de guardarla no la trae. Con
    * `fields`, los textos que escribe por primera vez para ese canal; entonces no parte de ninguna versión.
    */
-  target: (CopyRef & { item_id: string; working: number | null; fields?: TextField[] }) | null;
+  target: (CopyRef & { item_id: string; working: number | null; revision?: number; fields?: TextField[] }) | null;
   status: 'pendiente' | 'aclaracion' | 'hecho' | 'fallido' | 'cancelado';
   job_id: string;
   /** Lo que el especialista necesita saber para seguir. */

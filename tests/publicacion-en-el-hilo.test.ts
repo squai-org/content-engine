@@ -95,10 +95,10 @@ test('si falla o se detiene se reintenta, y si falta un dato lo pregunta', async
 });
 
 test('si la pieza cambia por otro lado, la tarjeta deja de ofrecer lo que ya no saldría', async () => {
-  const { attach, say, state, api, messages, decide, open, work } = await scene();
+  const { ctx, attach, say, state, api, messages, decide, open, work } = await scene();
   const file = await attach('final.jpg', JPG);
   const { pieza } = await say({ adjunto: file, cuando: TOMORROW, destinos: [to('linkedin', 'Uno')] }, [file]);
-  await api('PATCH', `items/${pieza}/publications/squai/linkedin`, { copy: 'Otro' });
+  await api('PATCH', `items/${pieza}/publications/squai/linkedin`, seeing(ctx, pieza, 'squai/linkedin', { copy: 'Otro' }));
   assert.deepEqual((await state()).slice(0, 2), ['abrir', 'Desactualizada']);
   assert.equal(openProposal(await messages(), pieza), null);
 
