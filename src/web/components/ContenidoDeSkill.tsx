@@ -3,6 +3,7 @@ import type { SkillContents } from '../../server/domain.ts';
 import { api } from '../api.ts';
 import { Acordeon } from './Acordeon.tsx';
 import { Boton } from './Boton.tsx';
+import { Esqueleto } from './Esqueleto.tsx';
 import { PanelCentral } from './PanelCentral.tsx';
 import { Comparacion } from './Versiones.tsx';
 import './ContenidoDeSkill.css';
@@ -42,10 +43,12 @@ export function ContenidoDeSkill({ profile, proposal, name, onClose }: Props) {
             </Acordeon>
           ))}
         </div>
-      ) : (
-        <p className={`cuerpo ${failure ? 'sq-contenido-error' : 'sq-contenido-espera'}`} role={failure ? 'alert' : 'status'}>
-          {failure || 'Abriendo los archivos de la skill…'}
+      ) : failure ? (
+        <p className="cuerpo sq-contenido-error" role="alert">
+          {failure}
         </p>
+      ) : (
+        <Esqueleto label="Abriendo los archivos de la skill" shape="lista" />
       )}
     </PanelCentral>
   );

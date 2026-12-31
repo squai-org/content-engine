@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type WorkspaceUpdateInfo } from '../api.ts';
 import { Boton } from '../components/Boton.tsx';
+import { Carga } from '../components/Carga.tsx';
 import { Confirmar } from '../components/Confirmar.tsx';
 
 /** Lo que cada actualización de la app cambió en los documentos, y cómo deshacerla entera. */
@@ -9,11 +10,18 @@ export function Actualizaciones() {
   const [error, setError] = useState('');
   const [reverting, setReverting] = useState<WorkspaceUpdateInfo | null>(null);
   const load = useCallback(() => api<WorkspaceUpdateInfo[]>('/workspace-updates').then(setUpdates), []);
-  useEffect(() => {
+  const read = useCallback(() => {
+    setError('');
     load().catch((failure: Error) => setError(failure.message));
   }, [load]);
+  useEffect(read, [read]);
 
-  if (!updates) return <p className="empty">{error || 'Cargando…'}</p>;
+  if (!updates)
+    return (
+      <div className="scroll">
+        <Carga label="Cargando las actualizaciones" error={error} onRetry={read} shape="lista" />
+      </div>
+    );
   if (!updates.length) return <p className="empty">Todavía no hay actualizaciones de los documentos.</p>;
   return (
     <div className="scroll">

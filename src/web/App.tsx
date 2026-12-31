@@ -3,7 +3,9 @@ import { type AppStatus, api, appBase, type FileLink, type ItemView, principalOf
 import { Ajustes } from './components/Ajustes.tsx';
 import { Ayuda } from './components/Ayuda.tsx';
 import { Cabecera, type CabeceraProps } from './components/Cabecera.tsx';
+import { Carga } from './components/Carga.tsx';
 import { Disposicion, Fondo } from './components/Disposicion.tsx';
+import { Esqueleto } from './components/Esqueleto.tsx';
 import { Cajon, Menu, type MenuProps, Pestanas } from './components/Menu.tsx';
 import { type Cita, Tareas, waitingIn } from './components/Tareas.tsx';
 import { useDisposicion, useTamano } from './disposicion.ts';
@@ -70,7 +72,12 @@ export function App() {
         }
       : undefined,
   );
-  const [items, setItems] = useState<ItemView[]>([]);
+  /** null hasta que llegan: un vacío no se dice antes. */
+  const [loaded, setItems] = useState<ItemView[] | null>(null);
+  const items = loaded ?? [];
+  const [itemsError, setItemsError] = useState('');
+  /** Por qué la app no pudo arrancar. */
+  const [bootError, setBootError] = useState('');
   const [logs, setLogs] = useState<LogsScope | undefined>(undefined);
   const [file, setFile] = useState<FileLink | undefined>(undefined);
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
@@ -108,20 +115,24 @@ export function App() {
     try {
       const [pieces, counts] = await Promise.all([api<ItemView[]>('/items'), api<Record<string, number>>('/waiting')]);
       setItems(pieces);
+      setItemsError('');
       setWaiting(counts);
       setLocked(false);
     } catch (failure) {
       if (failure instanceof Unauthorized) setLocked(true);
+      else setItemsError((failure as Error).message);
     }
   }, []);
 
   const boot = useCallback(async () => {
+    setBootError('');
     try {
       setStatus(await api<AppStatus>('/status'));
       setLocked(false);
       await refresh();
     } catch (failure) {
       if (failure instanceof Unauthorized) setLocked(true);
+      else setBootError((failure as Error).message);
     }
   }, [refresh]);
 
@@ -165,7 +176,25 @@ export function App() {
   }, [signedIn, loadProfiles]);
 
   if (locked) return <Login onDone={boot} />;
-  if (!status) return null;
+  // El marco de la app, ya en su sitio, con esqueleto mientras responde el servidor.
+  if (!status)
+    return (
+      <Disposicion
+        size={size}
+        layout={layout}
+        menu={
+          <div className={`sq-menu${layout.rail ? ' sq-menu-rail' : ''}`}>
+            <Esqueleto label="Cargando el menú" shape="lista" rows={5} />
+          </div>
+        }
+        tasks={false}
+        tabs={null}
+      >
+        <div className="scroll">
+          <Carga label="Cargando la app" error={bootError} onRetry={boot} rows={4} />
+        </div>
+      </Disposicion>
+    );
 
   const step = (): Step => window.history.state ?? {};
   const go = (to: Place) => {
@@ -270,6 +299,7 @@ export function App() {
     place,
     profile,
     profiles,
+    profilesError,
     waiting: waitingBy,
     pulse: `${pulse}/${items.length}/${items[0]?.updated_at ?? ''}`,
     onView: choose,
@@ -284,6 +314,8 @@ export function App() {
     status,
     profile,
     items,
+    itemsLoaded: loaded !== null,
+    itemsError,
     place,
     go,
     header,

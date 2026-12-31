@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Carga } from '../components/Carga.tsx';
 import { type AgentSummary, api, duration, type ServerSnapshot, type Usage, usd } from '../api.ts';
 import { Icon, Ring, Segmented, Sparkline } from '../ui.tsx';
 import { Actualizaciones } from './Actualizaciones.tsx';
@@ -38,7 +39,12 @@ function Machine() {
     return () => clearInterval(timer);
   }, [load]);
 
-  if (!data) return <p className="empty">{error || 'Cargando…'}</p>;
+  if (!data)
+    return (
+      <div className="scroll">
+        <Carga label="Cargando el estado de la máquina" error={error} onRetry={load} shape="lista" rows={5} />
+      </div>
+    );
 
   const { limits, disk } = data;
   const egressLimit = limits.egressTb * 1024 * GB;
@@ -150,12 +156,19 @@ function Agents() {
   const [data, setData] = useState<{ days: number; agents: AgentSummary[] } | null>(null);
   const [week, setWeek] = useState<Usage | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError('');
     api<{ week: Usage }>('/costs').then((costs) => setWeek(costs.week), () => {});
     api<{ days: number; agents: AgentSummary[] }>('/server/agents').then(setData, (failure: Error) => setError(failure.message));
   }, []);
+  useEffect(load, [load]);
 
-  if (!data) return <p className="empty">{error || 'Cargando…'}</p>;
+  if (!data)
+    return (
+      <div className="scroll">
+        <Carga label="Cargando los agentes" error={error} onRetry={load} shape="lista" rows={5} />
+      </div>
+    );
   if (!data.agents.length) return <p className="empty">Todavía no hay respuestas de agentes en los últimos {data.days} días.</p>;
   return (
     <div className="scroll">

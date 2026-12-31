@@ -16,7 +16,9 @@ import { originLabel, when } from '../historial.ts';
 import { Frame, Icon, Markdown, splitFrontmatter } from '../ui.tsx';
 import { Boton } from './Boton.tsx';
 import { Busqueda } from './Busqueda.tsx';
+import { Carga } from './Carga.tsx';
 import { Enlace } from './Enlace.tsx';
+import { Esqueleto } from './Esqueleto.tsx';
 import { VistaComponente } from './VistaComponente.tsx';
 import './Consulta.css';
 
@@ -65,7 +67,10 @@ export function Consulta({ scope, name, view, onView, onAsk, file }: Props) {
   const returned = useRef<string | null>(null);
   const general = scope === 'general';
 
-  const load = () => api<LibraryEntry[]>(`/library?scope=${scope}`).then(setEntries, (failure: Error) => setError(`No se pudo cargar la Biblioteca: ${failure.message}`));
+  const load = () => {
+    setError('');
+    return api<LibraryEntry[]>(`/library?scope=${scope}`).then(setEntries, (failure: Error) => setError(`No se pudo cargar la Biblioteca: ${failure.message}`));
+  };
   useEffect(() => {
     load();
   }, [scope]);
@@ -120,7 +125,7 @@ export function Consulta({ scope, name, view, onView, onAsk, file }: Props) {
       {view === 'recursos' && !current && (
         <div><Boton onClick={() => onAsk(`Quiero añadir un recurso en ${name}: `)}>Añadir un recurso</Boton></div>
       )}
-      {error && <p className="sq-consulta-error" role="alert">{error}</p>}
+      {entries && error && <p className="sq-consulta-error" role="alert">{error}</p>}
       {current ? (
         <Ficha
           key={current.id}
@@ -138,7 +143,7 @@ export function Consulta({ scope, name, view, onView, onAsk, file }: Props) {
           }}
         />
       ) : !entries ? (
-        !error && <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>
+        <Carga label="Cargando la Biblioteca" error={error} onRetry={load} shape="lista" rows={5} />
       ) : shown.length === 0 && words.length ? (
         <div className="sq-consulta-vacio">
           <h2 className="titulo-3">Sin resultados</h2>
@@ -325,17 +330,18 @@ function Marca({ skill, profile, owner, entries, onOpen, onAsk }: {
   const [values, setValues] = useState<BrandValues | null>(null);
   const [error, setError] = useState('');
   const visual = skill === 'identidad-visual';
-  useEffect(() => {
+  const load = () => {
+    setError('');
     if (visual) api<BrandValues>(`/profiles/${profile}/brand`).then(setValues, (failure: Error) => setError(failure.message));
-  }, [visual, profile]);
+  };
+  useEffect(load, [visual, profile]);
   const sources = entries.filter(({ open }) => open?.type === 'file' && open.name in BRAND_SOURCES && BRAND_SOURCES[open.name as BrandSource].skill === skill);
   const has = (source: BrandSource) => sources.some(({ open }) => open?.type === 'file' && open.name === source);
   const subject = visual ? 'la identidad visual' : 'la voz y el tono';
 
   return (
     <>
-      {error && <p className="sq-consulta-error" role="alert">{error}</p>}
-      {visual && !values && !error && <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>}
+      {visual && !values && <Carga label="Cargando la identidad visual" error={error} onRetry={load} shape="lista" />}
       {values && (
         <>
           <Parte title="Logo" empty={!values.logos.length}>
@@ -399,14 +405,15 @@ function Marca({ skill, profile, owner, entries, onOpen, onAsk }: {
 function Originales({ profile, owner, onAsk }: { profile: string; owner: string; onAsk: (text: string) => void }) {
   const [files, setFiles] = useState<BrandValues['guide'] | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => {
+  const load = () => {
+    setError('');
     api<BrandValues>(`/profiles/${profile}/brand`).then(({ guide }) => setFiles(guide), (failure: Error) => setError(failure.message));
-  }, [profile]);
+  };
+  useEffect(load, [profile]);
   return (
     <section className="sq-consulta-historial" aria-label="Archivos originales">
       <h3 className="etiqueta">Archivos originales</h3>
-      {error && <p className="sq-consulta-error" role="alert">{error}</p>}
-      {!files && !error && <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>}
+      {!files && <Carga label="Cargando los archivos originales" error={error} onRetry={load} shape="lista" rows={1} />}
       <ul className="sq-consulta-valores">
         {files?.map(({ name, url, mime }) => (
           <li key={url}>
@@ -433,14 +440,15 @@ function Parte({ title, empty, children }: { title: string; empty: boolean; chil
 function Contenido({ name, profile }: { name: BrandSource; profile: string }) {
   const [content, setContent] = useState<string | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => {
+  const load = () => {
+    setError('');
     api<{ content: string }>(inProfile(`/files/${BRAND_SOURCES[name].kind}/${name}`, profile)).then(
       (file) => setContent(file.content),
       (failure: Error) => setError(failure.message),
     );
-  }, [name, profile]);
-  if (error) return <p className="sq-consulta-error" role="alert">{error}</p>;
-  if (content === null) return <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>;
+  };
+  useEffect(load, [name, profile]);
+  if (content === null) return <Carga label="Cargando el documento" error={error} onRetry={load} shape="texto" />;
   return (
     <div className="sq-consulta-hoja markdown">
       <Markdown source={splitFrontmatter(content).body} />
@@ -490,14 +498,16 @@ function Documento({ kind, name, profile, about, onAsk }: { kind: string; name: 
   // Un componente es código: se consulta por cómo se ve, su descripción y su historial.
   const code = name.endsWith('.html');
 
-  useEffect(() => {
+  const load = () => {
+    setError('');
     const failed = (failure: Error) => setError(failure.message);
     api<{ content: string; official?: Official }>(inProfile(path, profile)).then((file) => {
       setCurrent(file.content);
       setOfficial(file.official ?? null);
     }, failed);
     api<FileVersion[]>(inProfile(`${path}/versions`, profile)).then(setVersions, failed);
-  }, [path, profile]);
+  };
+  useEffect(load, [path, profile]);
 
   const show = (version: FileVersion) => {
     if (version.id === versions[0]?.id) return setPast(null);
@@ -510,7 +520,7 @@ function Documento({ kind, name, profile, about, onAsk }: { kind: string; name: 
 
   return (
     <>
-      {error && <p className="sq-consulta-error" role="alert">{error}</p>}
+      {content !== null && error && <p className="sq-consulta-error" role="alert">{error}</p>}
       {official && (
         <p className="sq-consulta-nota cuerpo">
           Skill oficial de HyperFrames {official.version} (revisión {official.revision.slice(0, 7)}, {official.license}), de{' '}
@@ -518,7 +528,7 @@ function Documento({ kind, name, profile, about, onAsk }: { kind: string; name: 
         </p>
       )}
       {content === null ? (
-        !error && <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>
+        <Carga label="Cargando el documento" error={error} onRetry={load} shape="texto" rows={6} />
       ) : code ? (
         <>
           <VistaComponente name={name.replace(/\.html$/, '')} profile={profile ?? 'general'} content={content} />
@@ -593,7 +603,7 @@ function Template({ name, profile, children }: { name: string; profile?: string;
       {error ? (
         <p className="sq-consulta-error" role="alert">Sin vista previa: {error}</p>
       ) : !preview ? (
-        <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>
+        <Esqueleto label="Cargando la vista previa" shape="pieza" />
       ) : preview.engine === 'hyperframes' ? (
         <p className="sq-consulta-nota cuerpo">Template de video anterior: ya no se usa.</p>
       ) : (
@@ -620,13 +630,14 @@ function Recurso({ path, own, onAsk }: { path: string; own: boolean; onAsk: () =
   const [reading, setReading] = useState(false);
   const [detail, setDetail] = useState<ResourceDetail | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => {
+  const load = () => {
     setError('');
     api<ResourceDetail>(`${path}${version === null ? '' : `?version=${version}`}`).then(setDetail, (failure: Error) => setError(failure.message));
-  }, [path, version]);
+  };
+  useEffect(load, [path, version]);
 
+  if (!detail) return <Carga label="Cargando el recurso" error={error} onRetry={load} shape="pieza" />;
   const failed = error && <p className="sq-consulta-error" role="alert">{error}</p>;
-  if (!detail) return failed || <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>;
   const url = `${appBase}api${detail.preview}`;
   return (
     <>

@@ -6,6 +6,7 @@ import { savedTheme, saveTheme, type Theme } from '../preferences.ts';
 import './Ajustes.css';
 import { Boton } from './Boton.tsx';
 import { BotonIcono } from './BotonIcono.tsx';
+import { Esqueleto } from './Esqueleto.tsx';
 import { Icono } from './Icono.tsx';
 
 const THEMES: [Theme, string][] = [
@@ -76,6 +77,7 @@ export function Ajustes({ size, status, profiles, review, onView, onClose }: Pro
       view: 'perfiles',
       body: (
         <>
+          {!profiles && <Esqueleto label="Cargando los perfiles" shape="lista" rows={2} />}
           {profiles?.map(({ id, name, active }) => <Dato key={id} name={name}>{active ? 'Con cuentas' : 'Sin cuentas'}</Dato>)}
           <Dato name="Cuentas conectadas">{status.accounts}</Dato>
         </>

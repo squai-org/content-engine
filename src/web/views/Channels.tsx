@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { accountName, api, type ChannelInfo, DAY_MS, NETWORK_LABEL, type Profile } from '../api.ts';
+import { useCarga } from '../carga.ts';
 import { Boton } from '../components/Boton.tsx';
+import { Carga } from '../components/Carga.tsx';
 import { Confirmar } from '../components/Confirmar.tsx';
 import { Dialogo } from '../components/Dialogo.tsx';
 import { Icon } from '../ui.tsx';
@@ -66,20 +68,14 @@ function PaginaDeLinkedIn({ onConnect, onClose }: { onConnect: (page: string) =>
 
 /** Pestaña Canales del perfil: conectar cada red, ver su estado y desconectarla. */
 export function Channels({ profile, notice, onChanged }: Props) {
-  const [channels, setChannels] = useState<ChannelInfo[] | null>(null);
   const [error, setError] = useState(notice);
   /** La página de LinkedIn que falta decir, o el canal que se va a desconectar. */
   const [asking, setAsking] = useState(false);
   const [leaving, setLeaving] = useState<ChannelInfo | null>(null);
   const base = `/profiles/${profile.id}/channels`;
 
-  const load = useCallback(async () => {
-    setChannels(await api<ChannelInfo[]>(base));
-  }, [base]);
-
-  useEffect(() => {
-    load().catch((failure) => setError((failure as Error).message));
-  }, [load]);
+  const load = useCallback(() => api<ChannelInfo[]>(base), [base]);
+  const { value: channels, error: loadError, reload, retry } = useCarga(load);
 
   async function start(network: ChannelInfo['network'], page = '') {
     const { url } = await api<{ url: string }>(`${base}/${network}/start?organization=${encodeURIComponent(page)}`, 'POST');
@@ -94,7 +90,7 @@ export function Channels({ profile, notice, onChanged }: Props) {
 
   async function disconnect(channel: ChannelInfo) {
     await api(`${base}/${channel.network}`, 'DELETE');
-    await load();
+    await reload();
     onChanged();
   }
 
@@ -103,7 +99,7 @@ export function Channels({ profile, notice, onChanged }: Props) {
 
   return (
     <div className="scroll">
-      {error && <p className="banner error">{error}</p>}
+      {(error || (channels && loadError)) && <p className="banner error">{error || loadError}</p>}
       {asking && <PaginaDeLinkedIn onConnect={(page) => start('linkedin', page)} onClose={() => setAsking(false)} />}
       {leaving && (
         <Confirmar
@@ -116,6 +112,7 @@ export function Channels({ profile, notice, onChanged }: Props) {
       )}
       <div className="list-section">
         <h2>Canales</h2>
+        {!channels && <Carga label="Cargando los canales" error={loadError} onRetry={retry} shape="lista" rows={2} />}
         <div className="list">
           {channels?.map((channel) => (
             <div key={channel.network} className="list-row static">

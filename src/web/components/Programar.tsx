@@ -3,6 +3,7 @@ import { api, ApiError, DEFAULT_TIME, localClock, type Output, readSchedule, toZ
 import { Boton } from './Boton.tsx';
 import { CampoFecha } from './CampoFecha.tsx';
 import { Dialogo } from './Dialogo.tsx';
+import { Esqueleto } from './Esqueleto.tsx';
 import { Mensaje } from './Mensaje.tsx';
 import { Eleccion, Selector } from './Selector.tsx';
 import { SelectorHora } from './SelectorHora.tsx';
@@ -140,11 +141,7 @@ export function Programar({ item, scheduled, now: sooner, onClose, onScheduled }
             {output.blocked && <Mensaje tone="error">{output.blocked}</Mensaje>}
           </>
         ) : (
-          !error && (
-            <p className="cuerpo" role="status">
-              Cargando la pieza…
-            </p>
-          )
+          !error && <Esqueleto label="Cargando la pieza" shape="pieza" />
         )}
         {error && <Mensaje tone="error">{error}</Mensaje>}
         <div className="sq-dialogo-acciones">

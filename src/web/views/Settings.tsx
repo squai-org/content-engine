@@ -1,4 +1,6 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useState } from 'react';
+import { useCarga } from '../carga.ts';
+import { Carga } from '../components/Carga.tsx';
 import { api, type AppView } from '../api.ts';
 import { Icon } from '../ui.tsx';
 
@@ -7,16 +9,9 @@ import { Icon } from '../ui.tsx';
  * un secret nunca vuelve: la pantalla solo dice si está configurado y deja reemplazarlo o borrarlo.
  */
 export function Settings() {
-  const [apps, setApps] = useState<AppView[] | null>(null);
   const [error, setError] = useState('');
-
-  const load = useCallback(async () => {
-    setApps(await api<AppView[]>('/setup/apps'));
-  }, []);
-
-  useEffect(() => {
-    load().catch((failure) => setError((failure as Error).message));
-  }, [load]);
+  const load = useCallback(() => api<AppView[]>('/setup/apps'), []);
+  const { value: apps, error: loadError, retry, set } = useCarga(load);
 
   return (
     <section className="view">
@@ -26,8 +21,9 @@ export function Settings() {
         {error && <span className="error-text">{error}</span>}
       </header>
       <div className="scroll">
+        {!apps && <Carga label="Cargando las credenciales" error={loadError} onRetry={retry} shape="campos" />}
         {apps?.map((app) => (
-          <AppCredentials key={app.id} app={app} onSaved={setApps} onError={setError} />
+          <AppCredentials key={app.id} app={app} onSaved={(update) => set((now) => update(now) ?? now)} onError={setError} />
         ))}
       </div>
     </section>

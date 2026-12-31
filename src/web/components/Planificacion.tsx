@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type Planning, type PLANNING_NUMBERS, type ProfileIdentity, WEEKDAYS } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { BotonIcono } from './BotonIcono.tsx';
+import { Carga } from './Carga.tsx';
 import { CampoNumero } from './CampoNumero.tsx';
 import { Icono } from './Icono.tsx';
 import { Mensaje } from './Mensaje.tsx';
@@ -95,7 +96,7 @@ export function Planificacion({ profile, timezone, onSaved }: Props) {
   };
 
   if (error) return <Mensaje tone="error" action={{ label: 'Reintentar', onAct: load }}>{error}</Mensaje>;
-  if (!planning) return null;
+  if (!planning) return <Carga label="Cargando la planificación" shape="campos" />;
 
   return (
     <div className="sq-planificacion">
