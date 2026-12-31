@@ -102,8 +102,9 @@ test('las cifras van debajo de la pieza y la cuenta cambia también el texto y e
       if ([1440, 900, 390].includes(width)) await capture(page, `pieza-resultados-${width}-${menu.replaceAll(' ', '-')}`);
     }
     await page.setViewportSize({ width: 1440, height: 860 });
-    const toggle = page.getByRole('button', { name: /^(Recoger|Mostrar) el menú$/ });
-    if (await toggle.count()) await toggle.first().click();
+    // Al salir del ancho de teléfono el menú tarda un momento en volver: sin esperarlo, a veces no se cambiaba.
+    await page.locator('.sq-app-amplia').waitFor();
+    await page.getByRole('navigation').getByRole('button', { name: /^(Recoger|Mostrar) el menú$/ }).click();
   }
 });
 
