@@ -8,7 +8,7 @@ import { attachmentLabel, deliver, pointerOf, weightOf } from './attachments.ts'
 import { DATA_ONLY, OPEN_CHARS } from './catalog.ts';
 import { checkReference, citeOf, titleOfReference } from './citas.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Assignment, type Attachment, InputError, type Message, type ThreadPiece, type ThreadRecord } from './domain.ts';
+import { type ActionProposal, type Assignment, type Attachment, InputError, type Medium, type Message, type ThreadPiece, type ThreadRecord } from './domain.ts';
 import type { Media } from './agents.ts';
 import { ideas, repeats } from './memory-notes.ts';
 import { ownPiece } from './pieces.ts';
@@ -295,12 +295,12 @@ function plan(ctx: Context, profile: string, id: string, past: Message[]) {
 }
 
 /** El hilo guardado para una sesión que empieza. Los de un turno fallido no traen sus adjuntos: alguno pudo ser la causa. */
-export function recover(ctx: Context, profile: string, id: string, past: Message[]): Recovered {
+export function recover(ctx: Context, profile: string, id: string, past: Message[], admits?: Medium[]): Recovered {
   const { messages, told, record, text, kept } = plan(ctx, profile, id, past);
   const missing = past.length - messages.length + kept.first;
   const where = kept.first ? ` Se leen con \`leer_mensajes\`: del ${messages[0].id} al ${messages[kept.first - 1].id}.` : '';
   const history = [...(missing ? [`Faltan ${missing} mensajes anteriores.${where}`] : []), ...kept.lines].join('\n');
-  return { record: record && text, history, attachments: deliver(ctx, kept.attachments), size: told + text.length + kept.size };
+  return { record: record && text, history, attachments: deliver(ctx, kept.attachments, admits), size: told + text.length + kept.size };
 }
 
 /** El registro que ve la persona; null si el hilo cabe entero. */

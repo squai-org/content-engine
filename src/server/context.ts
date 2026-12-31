@@ -1,7 +1,7 @@
 import type { Executor } from './agents.ts';
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
-import type { Network } from './domain.ts';
+import type { Adapter, Network } from './domain.ts';
 import type { FileDownloader, PageReader } from './links.ts';
 import type { Logger } from './logger.ts';
 import type { Monitor } from './monitor.ts';
@@ -21,6 +21,8 @@ export type Context = {
   store: Store;
   workspace: Workspace;
   executor: Executor;
+  /** Con qué está instalado `executor` y qué modelos se pueden elegir con él. */
+  adapter: () => Promise<Adapter>;
   renderer: Renderer;
   /** Renderiza la carpeta autónoma que compuso el productor (composicion.ts): sin red, con el audio que dispuso. */
   renderFolder: FolderRenderer;

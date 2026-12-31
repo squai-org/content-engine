@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { createAttachments, type NewAttachment } from './attachments-store.ts';
-import { type Activity, type Conversation, type ConversationSummary, type Job, type Message, principalOf, type Profile, type Reference, type ThreadSession } from './domain.ts';
+import { type Activity, type Conversation, type ConversationSummary, type Job, type Message, principalOf, type Profile, type Reference, type ThreadSession, type TurnChoice, type TurnModel } from './domain.ts';
 
 /** Los hilos y sus mensajes: la historia del producto. La sesión del proveedor es una optimización que puede faltar. */
 export const CONVERSATIONS_SCHEMA = `
@@ -36,7 +36,7 @@ CREATE INDEX IF NOT EXISTS conversation_messages_job ON conversation_messages (j
 `;
 
 /** Un mensaje por responder, de la persona o de una rutina. `key` lo identifica: repetir el envío no lo duplica. */
-export type Question = { key: string; text: string; refs: Reference[]; attachments: NewAttachment[]; author?: 'persona' | 'rutina' };
+export type Question = { key: string; text: string; refs: Reference[]; attachments: NewAttachment[]; author?: 'persona' | 'rutina'; choice?: TurnChoice | null };
 
 type Row = Record<string, unknown>;
 
@@ -59,6 +59,8 @@ export function createConversations(db: DatabaseSync, now: () => string) {
       refs: JSON.parse(String(row.refs)) as Reference[],
       attachments: attachments.of(Number(row.id)),
       activity: row.activity ? (JSON.parse(String(row.activity)) as Activity) : null,
+      choice: row.choice ? (JSON.parse(String(row.choice)) as TurnChoice) : null,
+      ran: row.ran ? (JSON.parse(String(row.ran)) as TurnModel) : null,
     };
   }
 
@@ -74,12 +76,12 @@ export function createConversations(db: DatabaseSync, now: () => string) {
     }
   }
 
-  function insertQuestion(conversationId: string, { key, text, refs, attachments: sent, author = 'persona' }: Question, job: Job): void {
+  function insertQuestion(conversationId: string, { key, text, refs, attachments: sent, author = 'persona', choice }: Question, job: Job): void {
     const at = now();
     const { lastInsertRowid } = db.prepare(
-      `INSERT INTO conversation_messages (conversation_id, author, text, refs, status, key, job_id, created_at)
-       VALUES (?, ?, ?, ?, 'pendiente', ?, ?, ?)`,
-    ).run(conversationId, author, text, JSON.stringify(refs), key, job.id, at);
+      `INSERT INTO conversation_messages (conversation_id, author, text, refs, status, key, job_id, choice, created_at)
+       VALUES (?, ?, ?, ?, 'pendiente', ?, ?, ?, ?)`,
+    ).run(conversationId, author, text, JSON.stringify(refs), key, job.id, choice ? JSON.stringify(choice) : null, at);
     attachments.attach(Number(lastInsertRowid), sent);
     db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(at, conversationId);
   }
@@ -136,9 +138,10 @@ export function createConversations(db: DatabaseSync, now: () => string) {
       transaction(() => insertQuestion(id, question, enqueue()));
     },
 
+    /** Repite el mensaje como se envió: también con el modelo que se eligió para él. */
     retry(messageId: number, enqueue: () => Job): void {
       transaction(() => {
-        db.prepare("UPDATE conversation_messages SET status = 'pendiente', error = NULL, activity = NULL, job_id = ? WHERE id = ?").run(enqueue().id, messageId);
+        db.prepare("UPDATE conversation_messages SET status = 'pendiente', error = NULL, activity = NULL, ran = NULL, job_id = ? WHERE id = ?").run(enqueue().id, messageId);
       });
     },
 
@@ -185,6 +188,16 @@ export function createConversations(db: DatabaseSync, now: () => string) {
     /** Cómo se respondió un mensaje, o hasta dónde se llegó. */
     saveActivity(messageId: number, activity: Activity): void {
       db.prepare('UPDATE conversation_messages SET activity = ? WHERE id = ?').run(JSON.stringify(activity), messageId);
+    },
+
+    /** Con qué modelo se respondió un mensaje, o se intentó. */
+    saveModel(messageId: number, ran: TurnModel): void {
+      db.prepare('UPDATE conversation_messages SET ran = ? WHERE id = ?').run(JSON.stringify(ran), messageId);
+    },
+
+    /** Olvida la sesión del hilo: el siguiente turno parte de lo guardado. */
+    dropSession(id: string): void {
+      db.prepare('UPDATE conversations SET session_id = NULL, session_context = NULL, session_spent_usd = 0, session_state = NULL WHERE id = ?').run(id);
     },
 
     fail(messageId: number, error: string): void {

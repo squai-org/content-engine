@@ -11,14 +11,14 @@ import { attachmentLabel, readableFile } from './attachments.ts';
 import { DATA_ONLY, OPEN_CHARS, type Opened, readTools } from './catalog.ts';
 import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
-import { type Assignment, FORMATS, InputError, isNetwork, type Message, NETWORKS, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
+import { type Assignment, FORMATS, InputError, isNetwork, type Medium, type Message, NETWORKS, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
 import { LEARNING_TOOLS } from './learning-tools.ts';
 import { checkLinks, type Page, sentLink } from './links.ts';
 import { downloadSkill, readSentSkill } from './skill-install.ts';
 import { installedAt, requireInstalled } from './installed-skills.ts';
 import { SKILL_ACTIONS } from './skill-changes.ts';
 import { VERSIONS } from './final-video.ts';
-import type { Tool, ToolDeclaration } from './mcp.ts';
+import type { McpResult, Tool, ToolDeclaration } from './mcp.ts';
 import { PLACES, prepareFile, TEXT_MODES } from './final-file-preparation.ts';
 import { watch, watchAttachment } from './final-file-look.ts';
 import { threadVideo, videoAssignments } from './video-analysis.ts';
@@ -46,6 +46,8 @@ export type Turn = {
   pages: Map<string, Page>;
   /** Encargos que este mismo mensaje ya abrió en un intento anterior y que este intento todavía no volvió a pedir. */
   earlier: Assignment[];
+  /** Lo que recibe el modelo elegido además de texto. Sin él, rige el del agente y no se limita. */
+  admits?: Medium[];
 };
 export type TurnTool = ToolDeclaration & { run(turn: Turn, args: Record<string, unknown>): unknown };
 
@@ -925,5 +927,14 @@ export function coordinatorTools(turn: Turn): Tool[] {
         return tool.run(turn, args);
       },
     })),
-  ];
+  ].map((tool) => ({ ...tool, run: async (args: Record<string, unknown>) => readable(turn, await tool.run(args)) }));
+}
+
+/** Una imagen no llega a un modelo que no las recibe. */
+function readable({ admits }: Turn, result: unknown): unknown {
+  const content = (result as Partial<McpResult> | null)?.content;
+  if (admits && !admits.includes('imagen') && Array.isArray(content) && content.some(({ type }) => type === 'image')) {
+    throw new InputError('El modelo de este turno no recibe imágenes.');
+  }
+  return result;
 }

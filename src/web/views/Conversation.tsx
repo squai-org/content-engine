@@ -138,7 +138,8 @@ const SESSION: Record<AgentRun['session'], string> = { 'sin-sesion': '', nueva: 
 
 /** Con qué respondió un agente y, al abrirlo, lo que leyó en cada llamada a Claude. */
 function RunDetail({ run }: { run: AgentRun }) {
-  const facts = [run.model, run.effort && `esfuerzo ${run.effort}`, run.version && `Claude Code ${run.version}`, SESSION[run.session], duration(run.duration_ms), `${tokens(contextTokens(run.calls))} de contexto`];
+  const model = run.model ? [run.model, run.requested && run.requested !== run.model && `se pidió ${run.requested}`].filter(Boolean).join(', ') : `${run.requested || 'modelo'} sin confirmar`;
+  const facts = [model, run.effort && `esfuerzo ${run.effort}`, run.version && `Claude Code ${run.version}`, SESSION[run.session], duration(run.duration_ms), `${tokens(contextTokens(run.calls))} de contexto`];
   return (
     <details className={`msg tool${run.ok ? '' : ' failed'}`}>
       <summary>

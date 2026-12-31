@@ -1,0 +1,26 @@
+/* Una línea propia sobre los botones de la caja: en teléfono no caben juntos. El texto queda alineado con el del mensaje. */
+.sq-modelo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--espacio-4);
+  min-width: 0;
+  margin-left: calc(-1 * var(--espacio-16));
+}
+
+.sq-modelo .sq-selector {
+  color: var(--texto-2);
+}
+
+.sq-modelo-alcance {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: var(--espacio-16);
+  color: var(--texto-2);
+}
+
+.sq-modelo-usado {
+  margin: 0;
+  color: var(--texto-2);
+  overflow-wrap: anywhere;
+}

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import * as activity from './activity.ts';
 import { ask, type Execution, type Media, type Run } from './agents.ts';
 import * as assignments from './assignments.ts';
-import { attachmentView, deliver, requested } from './attachments.ts';
+import { attachmentView, deliver, mediaIn, requested } from './attachments.ts';
 import * as brand from './brand.ts';
 import { partialText } from './claude-writing.ts';
 import * as connections from './connections.ts';
@@ -20,6 +20,7 @@ import { assetText } from './workspace-updates/assets.ts';
 import type { Question } from './conversations.ts';
 import {
   type Activity,
+  type Adapter,
   type Card,
   type Conversation,
   channelId,
@@ -39,6 +40,8 @@ import {
   materialNeed,
   type Message,
   missingMaterial,
+  ModelError,
+  type ModelOptions,
   type Pending,
   PlainAnswerError,
   principalOf,
@@ -46,12 +49,14 @@ import {
   type Reference,
   type Routine,
   type ThreadSession,
+  type TurnModel,
   isUnresolved,
 } from './domain.ts';
 import * as editorial from './editorial.ts';
 import * as finalFiles from './final-files.ts';
 import { installedPrint } from './installed-skills.ts';
 import * as lifecycle from './lifecycle.ts';
+import { checkChoice, isSubstitute, modelsFor, type Needs } from './models.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
 import * as routines from './routines.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
@@ -75,6 +80,17 @@ const MAX_PIECES = 100;
 const SESSION_TOKENS = 60_000;
 /** Cuánto se da por conservada una sesión en caché si el proveedor no lo dice. */
 const DEFAULT_CACHE_MINUTES = 5;
+
+/** Lo que el modelo tiene que admitir para coordinar, además de los adjuntos del mensaje. */
+const NEEDS: Needs = { tools: true, structured: true, session: true };
+/** Sin saber qué hay instalado no se puede elegir. */
+const UNKNOWN_ADAPTER: Adapter = { name: '', version: '', models: [] };
+
+/** Qué se puede elegir para el siguiente mensaje, y con qué responde el coordinador si no se elige. */
+export function modelOptions(ctx: Context, adapter: Adapter): ModelOptions {
+  const { model = '', effort = '' } = ctx.workspace.agentSettings(COORDINATOR);
+  return { default: { model, effort }, models: modelsFor(adapter, NEEDS) };
+}
 
 const REPLY_SCHEMA = {
   type: 'object',
@@ -140,8 +156,8 @@ function joinReferences(chosen: Reference[], written: Reference[]): Reference[] 
   return all;
 }
 
-function question(ctx: Context, profile: string, body: unknown): Question {
-  const { text, key, refs = [], attachments = [] } = (body ?? {}) as Record<string, unknown>;
+function question(ctx: Context, profile: string, body: unknown, adapter: Adapter): Question {
+  const { text, key, refs = [], attachments = [], choice } = (body ?? {}) as Record<string, unknown>;
   if (typeof text !== 'string' || !text.trim()) throw new InputError('Escribe un mensaje.');
   if (text.length > MAX_TEXT) throw new InputError(`El mensaje supera los ${MAX_TEXT} caracteres.`);
   if (typeof key !== 'string' || !/^[a-z0-9-]{8,64}$/i.test(key)) throw new InputError('Falta la clave del mensaje.');
@@ -150,6 +166,9 @@ function question(ctx: Context, profile: string, body: unknown): Question {
   }
   // Un envío repetido devuelve el mensaje que ya se guardó, aunque algo de lo que cita ya no esté.
   if (ctx.store.conversations.withKey(key)) return { key, text: text.trim(), refs: [], attachments: [] };
+  const sent = requested(ctx, profile, attachments);
+  // Antes de guardar nada: a un modelo que no puede leer un adjunto no se le envía.
+  const chosen = checkChoice(adapter, choice, { ...NEEDS, media: mediaIn(sent) });
   const links = Array.isArray(attachments) ? attachments.map((attachment) => String(attachment?.url ?? '')) : [];
   return {
     key,
@@ -165,7 +184,8 @@ function question(ctx: Context, profile: string, body: unknown): Question {
       if (second !== undefined && !(isInstant(second) && videoSeen(ctx, id, reference.version))) throw new InputError('Ese instante no es de un video de la pieza.');
       return { ...reference, ...(copy && { copy }), ...(slide !== undefined && { slide: Number(slide) }), ...(isInstant(second) && { second }) };
     }), writtenReferences(ctx, profile, [text, ...links].join('\n'))),
-    attachments: requested(ctx, profile, attachments),
+    attachments: sent,
+    choice: chosen?.choice ?? null,
   };
 }
 
@@ -229,17 +249,17 @@ const titleOf = (text: string) => {
 };
 
 /** Abre un hilo con el mensaje. Un envío repetido (misma clave) devuelve el hilo que ya abrió. */
-export function start(ctx: Context, profile: string, body: unknown): ConversationView {
-  const asked = question(ctx, profile, body);
+export function start(ctx: Context, profile: string, body: unknown, adapter = UNKNOWN_ADAPTER): ConversationView {
+  const asked = question(ctx, profile, body, adapter);
   const sent = ctx.store.conversations.withKey(asked.key);
   if (sent && sent.profile_id !== profile) throw new InputError('Ese mensaje ya se envió.', 409);
   return view(ctx, profile, sent?.id ?? ctx.store.conversations.open(profile, titleOf(asked.text), asked, enqueue(ctx)));
 }
 
-export function send(ctx: Context, profile: string, id: string, body: unknown, window?: Window): ConversationView {
+export function send(ctx: Context, profile: string, id: string, body: unknown, window?: Window, adapter = UNKNOWN_ADAPTER): ConversationView {
   const fresh = id === principalOf(profile) && !ctx.store.conversations.get(profile, id);
   if (!fresh) conversation(ctx, profile, id);
-  const asked = question(ctx, profile, body);
+  const asked = question(ctx, profile, body, adapter);
   const sent = ctx.store.conversations.withKey(asked.key);
   if (sent && sent.id !== id) throw new InputError('Ese mensaje ya se envió.', 409);
   if (fresh) ctx.store.conversations.open(profile, PRINCIPAL, asked, enqueue(ctx), id);
@@ -250,7 +270,7 @@ export function send(ctx: Context, profile: string, id: string, body: unknown, w
   return view(ctx, profile, id, window);
 }
 
-/** Vuelve a pedir la respuesta del último mensaje, si falló. */
+/** Vuelve a pedir la respuesta del último mensaje, si falló, con el modelo que se eligió para él. */
 export function retry(ctx: Context, profile: string, id: string, messageId: number, window?: Window): ConversationView {
   conversation(ctx, profile, id);
   const last = ctx.store.conversations.messages(id).at(-1);
@@ -412,6 +432,7 @@ const RULES = {
   memoria: 'Algo salió de la memoria del perfil.',
   documentos: 'Cambiaron la estrategia, las fichas o la marca del perfil, o una de sus skills instaladas.',
   tarea: 'El hilo cambió de tarea, y con ella sus herramientas.',
+  modelo: 'Cambió el modelo, el esfuerzo, la versión de Claude Code o lo que puede usar el coordinador.',
 } as const;
 type Rule = keyof typeof RULES;
 const contextOf = (parts: Record<Rule, string>) => Object.values(parts).map((part) => print(part)).join('.');
@@ -434,10 +455,26 @@ function staleReason(session: ThreadSession, context: string, parts: Record<Rule
   return now.toISOString() > session.warm_until ? 'Cambiaron piezas y la sesión llevaba un rato sin usarse.' : null;
 }
 
+/** Con qué se responde un turno: lo que se eligió para él, si todavía se puede, o lo que dice el archivo del coordinador. */
+function modelOf(ctx: Context, adapter: Adapter, { choice: saved, attachments }: Message) {
+  const { model = '', effort = '' } = ctx.workspace.agentSettings(COORDINATOR);
+  if (!saved) return { requested: model, effort };
+  try {
+    const { choice, offered } = checkChoice(adapter, { model: saved.model, effort: saved.effort }, { ...NEEDS, media: mediaIn(attachments) })!;
+    return { requested: choice.model, effort: choice.effort, choice: { model: choice.model, effort: choice.effort }, offered };
+  } catch (error) {
+    // La instalación cambió desde que se envió: no se pide a otro en su lugar.
+    throw new ModelError(`${saved.name}: ${(error as Error).message}`);
+  }
+}
+
 /** Pide la respuesta: sigue en la sesión del hilo si su contexto está vigente; si no, o si ya no existe, parte de lo guardado. */
-async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker, { session, id }: Conversation): Promise<{ reply: Reply; session: Omit<ThreadSession, 'id'> }> {
+async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker, { session, id }: Conversation, onModel: (ran: TurnModel) => void): Promise<{ reply: Reply; session: Omit<ThreadSession, 'id'> | null }> {
   const { run, profile, message } = work;
   const { ctx } = run;
+  const adapter = await ctx.adapter();
+  const { requested: model, effort, choice, offered } = modelOf(ctx, adapter, message);
+  work.admits = offered?.can.media;
   const name = ctx.store.getProfile(profile)?.name ?? profile;
   const documents = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Marca del perfil', brand.sourcesText(ctx, profile))];
   const pieces = piecesOf(ctx, profile);
@@ -451,6 +488,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     memoria: String(ctx.store.memory.epoch(profile)),
     documentos: [...documents, editorialTexts(ctx, profile), installedPrint(ctx, profile)].filter(Boolean).join('\n'),
     tarea: routine ? 'rutina' : task,
+    modelo: JSON.stringify([adapter.name, adapter.version, model, effort, coordinatorTools(work).map((tool) => tool.name)]),
   };
   const context = contextOf(rules);
   const base = [...documents, ...section('Piezas del perfil', piecesText(pieces)), ...(task ? [task] : [])];
@@ -475,14 +513,19 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     let spent_usd = resume?.spent_usd ?? 0;
     let tokens = resume?.tokens ?? 0;
     let cacheMinutes = DEFAULT_CACHE_MINUTES;
+    let substituted = false;
+    onModel({ requested: model, effort, effective: null, substituted });
     const reply = await ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, {
       noTools: true,
       media,
       servers: [server],
       session: { resume: resume?.id ?? null, spentUsd: spent_usd },
+      ...(offered ? { choice, admits: offered.resolves } : {}),
       ...back,
       onWriting: tracker.write,
-      onTrace: ({ calls, cache_minutes }) => {
+      onTrace: ({ calls, cache_minutes, model: effective }) => {
+        substituted = !!effective && isSubstitute(adapter, model, effective);
+        onModel({ requested: model, effort, effective: effective || null, substituted });
         tokens = contextTokens(calls) || tokens;
         cacheMinutes = cache_minutes;
       },
@@ -497,12 +540,14 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     });
     // Lo que apareció mientras respondía también lo pudo leer.
     const seen = [...new Set([...sources, ...sourcesOf(ctx, profile, id)])];
+    // La sesión que dejó otro modelo no se retoma.
+    if (substituted) return { reply, session: null };
     return { reply, session: { context, spent_usd, pieces: pieces.prints, sources: seen, tokens, warm_until: new Date(ctx.now().getTime() + cacheMinutes * 60_000).toISOString() } };
   };
   let rebuilt = session ? staleReason(session, context, rules, pieces, sources, ctx.now()) : past.some(({ status }) => status === 'respondido') ? 'El hilo no tenía una sesión guardada.' : null;
   if (session && !rebuilt) {
     try {
-      const { lines, media } = deliver(ctx, message.attachments);
+      const { lines, media } = deliver(ctx, message.attachments, work.admits);
       return await request(turn(lines, changedText(pieces, session.pieces)), media, session);
     } catch (error) {
       if (run.signal?.aborted || error instanceof FinalError || error instanceof ProviderAuthError || error instanceof LimitReachedError) throw error;
@@ -510,8 +555,8 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     }
   }
   // El pedido actual va entero: lo anterior se reparte lo que queda aparte.
-  const { lines, media } = deliver(ctx, message.attachments);
-  const { record, history, attachments, size } = recover(ctx, profile, id, past);
+  const { lines, media } = deliver(ctx, message.attachments, work.admits);
+  const { record, history, attachments, size } = recover(ctx, profile, id, past, work.admits);
   const parts = [
     ...base,
     ...section('Registro del hilo', record ?? ''),
@@ -523,10 +568,13 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
 }
 
 /** Lo que la persona lee de un fallo: qué hacer, sin el detalle interno, que queda en la ejecución. */
-function explain(error: unknown, late: boolean, attached: boolean): string {
+function explain(error: unknown, late: boolean, { attachments, choice }: Message): string {
+  if (error instanceof ModelError) return error.message;
   if (late) return 'La respuesta tardó demasiado. Reinténtalo.';
   if (error instanceof ProviderAuthError) return 'Claude no tiene la sesión iniciada en el servidor. Iníciala allí y reinténtalo.';
   if (error instanceof LimitReachedError) return 'La respuesta superó el límite de la ejecución. Prueba con una pregunta más concreta.';
+  const attached = attachments.length > 0;
+  if (choice) return `No se pudo obtener la respuesta con ${choice.name}. Reinténtalo o escribe otro mensaje con otro modelo${attached ? ' o sin los adjuntos: puede que uno no se pueda leer' : ''}.`;
   return `No se pudo obtener la respuesta. Reinténtalo${attached ? ' o envía el mensaje sin los adjuntos: puede que uno no se pueda leer' : ''}.`;
 }
 
@@ -539,21 +587,27 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   const limit = AbortSignal.timeout((ctx.workspace.agentSettings(COORDINATOR).maxMinutes ?? TURN_MINUTES) * 60_000);
   const run: Run = { ctx, job, profile: thread.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
   const work: Turn = { run, profile: thread.profile_id, message, youtube: message.author === 'persona' && youtubeTurn(ctx, message), opened: new Map(), pages: new Map(), earlier: [] };
+  let ran: TurnModel | null = null;
+  const saveModel = () => { if (ran) conversations.saveModel(message.id, ran); };
   const tracker = activity.track(ctx, thread.profile_id, message.id, (json) => partialText(json, 'respuesta'));
   const { server, close } = await serveTools(assignments.TOOLS_SERVER, tracker.watch(coordinatorTools(work)), assignments.toolError(ctx));
   try {
-    const { reply, session: state } = await consult(work, server, tracker, thread);
+    const { reply, session: state } = await consult(work, server, tracker, thread, (now) => { ran = now; });
     signal?.throwIfAborted();
     const text = typeof reply?.respuesta === 'string' ? reply.respuesta.trim() : '';
     if (!text) throw new Error('El coordinador respondió sin texto.');
     const cited = Array.isArray(reply.piezas) ? [...new Set(reply.piezas)].flatMap((id) => ownPiece(ctx, thread.profile_id, String(id)) ?? []) : [];
     const session = ctx.store.getJob(job.id)?.session_id;
     conversations.saveActivity(message.id, tracker.end(true));
-    conversations.answer(message, text, cited.map(reference), session ? { id: session, ...state } : null);
+    saveModel();
+    conversations.answer(message, text, cited.map(reference), session && state ? { id: session, ...state } : null);
   } catch (error) {
     conversations.saveActivity(message.id, tracker.end(false));
+    saveModel();
+    // Lo que otro modelo dejó escrito en la sesión no vuelve a leerse.
+    if ((ran as TurnModel | null)?.substituted) conversations.dropSession(thread.id);
     if (signal?.aborted) throw error;
-    conversations.fail(message.id, explain(error, limit.aborted, message.attachments.length > 0));
+    conversations.fail(message.id, explain(error, limit.aborted, message));
     // La persona decide si reintenta: la espera de la cola entre intentos no sirve en una conversación.
     throw new FinalError(error instanceof Error ? error.message : String(error));
   } finally {

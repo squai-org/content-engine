@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { AttachmentUse, AttachmentView, CopyRef, Mention } from './api.ts';
+import type { AttachmentUse, AttachmentView, CopyRef, Mention, ModelChoice } from './api.ts';
 
 /**
  * Una pieza o un recurso citado en un borrador, con el título que se muestra mientras se escribe. `name`: cómo lo nombra
@@ -14,7 +14,7 @@ export type DraftAttachment = Pick<AttachmentView, 'id' | 'kind' | 'name' | 'siz
   retry?: boolean;
 };
 /** Lo que la persona escribe y aún no envía. `key` identifica el envío: reintentarlo sin cambios no lo duplica. */
-export type Draft = { text: string; refs: DraftReference[]; attachments: DraftAttachment[]; key: string };
+export type Draft = { text: string; refs: DraftReference[]; attachments: DraftAttachment[]; key: string; /** El modelo de este mensaje; sin él, el del coordinador. */ choice?: ModelChoice };
 type Changes = Partial<Omit<Draft, 'key'>>;
 
 const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}0000000`.slice(0, 32);
@@ -30,7 +30,7 @@ function read(slot: string): Draft {
 
 function write(slot: string, draft: Draft): void {
   try {
-    if (draft.text || draft.refs.length || draft.attachments.length) sessionStorage.setItem(slot, JSON.stringify(draft));
+    if (draft.text || draft.refs.length || draft.attachments.length || draft.choice) sessionStorage.setItem(slot, JSON.stringify(draft));
     else sessionStorage.removeItem(slot);
   } catch {}
 }

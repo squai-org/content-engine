@@ -9,6 +9,7 @@ import { Dictado } from './Dictado.tsx';
 import { Icono } from './Icono.tsx';
 import { DraftMentions, MentionMenu, useMentions } from './Menciones.tsx';
 import { Mensaje } from './Mensaje.tsx';
+import { ModeloDelMensaje, ModeloUsado } from './Modelo.tsx';
 import { Publicacion } from './Publicacion.tsx';
 import { type OpenPiece, type OpenSkill, Tarjeta } from './Tarjetas.tsx';
 import './Chat.css';
@@ -170,7 +171,7 @@ export function Composer({ profile, thread, query = '', draft: { draft, change, 
       const base = `/profiles/${profile}/conversations`;
       const refs = mentions.toSend();
       const cited = about && !refs.some(({ id }) => id === about.id) ? [{ kind: 'pieza', id: about.id }, ...refs] : refs;
-      const body = { text: draft.text, key: draft.key, refs: cited, attachments: files.toSend() };
+      const body = { text: draft.text, key: draft.key, refs: cited, attachments: files.toSend(), ...(draft.choice ? { choice: draft.choice } : {}) };
       const sent = await api<ConversationView>(thread ? `${base}/${thread}/messages${query}` : base, 'POST', body);
       clear();
       // Si la persona ya se fue a otro perfil o vista, el envío no la trae de vuelta.
@@ -226,6 +227,7 @@ export function Composer({ profile, thread, query = '', draft: { draft, change, 
         {...mentions.field}
       />
       <MentionMenu mentions={mentions} />
+      <ModeloDelMensaje choice={draft.choice} onChange={(choice) => change({ choice })} disabled={sending} />
       <div className="sq-chat-acciones">
         <AttachButton files={files} disabled={sending} />
         <Dictado
@@ -323,6 +325,7 @@ export function Messages({ thread: { profile_id: profile, messages }, live, work
             </div>
             {activity && <Actividad activity={activity} status={message.status} notes={notes.get(message.id)} />}
             {waiting && activity && <Escribiendo text={activity.text} />}
+            <ModeloUsado choice={message.choice} ran={message.ran} waiting={waiting} />
           </div>,
           ...cardsOf({ cards: cards.get(message.id) ?? [], profile, work, onWork, onOpen, onSkill, onChanged }),
           message.status === 'fallido' && (

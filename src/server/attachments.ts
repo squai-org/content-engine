@@ -8,7 +8,7 @@ import { basename, extname, join } from 'node:path';
 import { ReadableStream } from 'node:stream/web';
 import type { Media } from './agents.ts';
 import type { Context } from './context.ts';
-import { type Attachment, ATTACHMENT_MAX_MB, ATTACHMENT_USES, type AttachmentUse, type AttachmentView, DAY_MS, InputError, LINK_NOTICE, MAX_ATTACHMENTS, PHOTO_MAX_BYTES } from './domain.ts';
+import { type Attachment, ATTACHMENT_MAX_MB, ATTACHMENT_USES, type AttachmentUse, type AttachmentView, DAY_MS, InputError, LINK_NOTICE, MAX_ATTACHMENTS, type Medium, PHOTO_MAX_BYTES } from './domain.ts';
 import type { NewAttachment } from './attachments-store.ts';
 import { AUDIO_MAX_BYTES, AUDIO_TYPES, BACKDROP_TYPES, receive } from './media.ts';
 
@@ -72,7 +72,7 @@ const TYPES: Record<string, Type> = {
 const folderOf = (ctx: Context, profile: string) => join(ctx.config.dataDir, 'adjuntos', profile);
 const extensionOf = ({ name }: Pick<Attachment, 'name'>) => extname(name).toLowerCase();
 const fileOf = (attachment: Pick<Attachment, 'id' | 'name'>) => `${attachment.id}${extensionOf(attachment)}`;
-const typeOf = (attachment: Attachment) => (attachment.kind === 'archivo' ? TYPES[extensionOf(attachment)] : undefined);
+const typeOf = (attachment: Pick<Attachment, 'kind' | 'name'>) => (attachment.kind === 'archivo' ? TYPES[extensionOf(attachment)] : undefined);
 
 export function videoName(rawName: string): string {
   const name = cleanName(rawName);
@@ -303,6 +303,11 @@ export function readableFile(ctx: Context, profile: string, id: string): { attac
 /** Los datos de un adjunto que van con su mensaje en el hilo, sin el contenido. */
 export const attachmentLabel = ({ id, name, use }: Attachment) => ({ id, nombre: name, uso: use });
 
+const mediumOf = (mime: string): Medium => (mime === 'application/pdf' ? 'pdf' : 'imagen');
+/** Lo que el modelo tiene que recibir, además de texto, para leer esos adjuntos. */
+export const mediaIn = (attachments: Pick<Attachment, 'kind' | 'name' | 'mime'>[]): Medium[] =>
+  [...new Set(attachments.flatMap((attachment) => (typeOf(attachment)?.reads === 'media' ? [mediumOf(attachment.mime)] : [])))];
+
 /** Lo que ocupa una imagen para el agente, en caracteres de texto. */
 const IMAGE_CHARS = 6000;
 
@@ -325,9 +330,9 @@ export function pointerOf(attachment: Attachment): string {
 
 /**
  * Lo que el agente recibe de unos adjuntos: una línea por cada uno y, aparte, el contenido que interpreta. El orden es el
- * de prioridad: lo que no cabe en el turno queda con su aviso. El texto va como JSON, sin forma de salirse de su campo.
+ * de prioridad: lo que no cabe en el turno, o no está en `admits`, queda con su aviso. El texto va como JSON, sin forma de salirse de su campo.
  */
-export function deliver(ctx: Context, attachments: Attachment[]): { lines: string[]; media: Media[] } {
+export function deliver(ctx: Context, attachments: Attachment[], admits?: Medium[]): { lines: string[]; media: Media[] } {
   const media: Media[] = [];
   let bytes = 0;
   let characters = 0;
@@ -345,6 +350,7 @@ export function deliver(ctx: Context, attachments: Attachment[]): { lines: strin
       characters += kept.length;
       return { ...line, texto: kept, ...(kept.length < content.length ? { aviso: 'El texto no cabe entero: falta el final.' } : {}) };
     }
+    if (admits && !admits.includes(mediumOf(attachment.mime))) return { ...line, aviso: 'El modelo de este turno no recibe este tipo de archivo.' };
     const data = readFileSync(path);
     const problem = damage(attachment.mime, data);
     if (problem) return { ...line, aviso: problem };

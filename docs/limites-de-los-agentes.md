@@ -20,6 +20,9 @@ Van en el frontmatter de cada archivo de `.claude/agents` y se cambian ahí o pi
 | `tools`: qué herramientas usa | `src/server/workspace.ts` · `SAFE_TOOLS` | Seguridad: ninguna ejecuta comandos |
 | `Agent(nombre)`: a quién puede pedir ayuda | `src/server/workspace.ts` · `SUBAGENT` | Costo: cada ayudante gasta del mismo presupuesto |
 | `model` y `effort` | `src/server/workspace.ts` · `EFFORTS` | Costo |
+| Un mensaje del chat solo elige modelo y esfuerzo de la lista comprobada con la versión instalada; con otra versión no hay lista | `src/server/claude-models.ts` · `CLAUDE_MODELS` | Seguridad: nada del chat llega como argumento a Claude Code |
+| Si Claude informa un modelo que no es el elegido, la respuesta se detiene | `src/server/claude.ts` · `otherModel` | Permiso: con qué modelo se responde lo decide la persona |
+| Un modelo que no recibe imágenes o PDF no los recibe | `src/server/models.ts` · `checkChoice` | Técnico |
 | `maxTurns` | `src/server/workspace.ts` · `maxTurns` | Costo |
 | `maxMinutes`: 20 si no lo dice; 5 en el chat y 10 en un encargo del chat | `src/server/claude.ts` · `DEFAULT_MINUTES` | Costo: ocupa su lugar en la cola |
 | `maxBudgetUsd`; sin él, `AGENT_MAX_BUDGET_USD` | `src/server/claude.ts` · `maxBudgetUsd` | Costo |
