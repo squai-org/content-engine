@@ -18,6 +18,7 @@ const shot = (page: Page, name: string) => captures && page.screenshot({ path: j
 
 const VOICE = '# Voz y tono\n\nTono formal.\n\nEscribe en español.\n';
 const TOKENS = ":root {\n  --fondo: #0b0b0f;\n  --acento: #7c8cff;\n  --fuente: 'Inter', sans-serif;\n}\n";
+const PALETTE = { grass: '#0B9D4A', river: '#3F6BB4', red: '#EB4E1B', sunshine: '#EEC626', panther: '#1F2227' };
 const edit = (archivo: string, anterior: string, instruccion: string) => ({ archivo, seccion: '', anterior, instruccion, restaurar: 0 });
 
 test('La identidad, la voz y el tono se consultan en Marca y cambian al confirmar en el chat', options, async (t) => {
@@ -32,6 +33,7 @@ test('La identidad, la voz y el tono se consultan en Marca y cambian al confirma
       const files = ctx.workspace.profile(id);
       files.write('bases', 'voz-y-tono.md', VOICE, 'archivos');
       files.write('templates', 'tokens.css', TOKENS, 'archivos');
+      files.write('bases', 'DESIGN.md', '---\ncolors: {}\n---\n\n# Marca de video\n', 'archivos');
     }
   });
   page.setDefaultTimeout(15_000);
@@ -83,10 +85,18 @@ test('La identidad, la voz y el tono se consultan en Marca y cambian al confirma
   }];
   const title = /^Cambiar Guía de voz y tono de Squai/;
   await say('Cambia la marca a un tono directo', tone);
-  await step('la tarjeta explica antes, después, alcance, conflicto y efecto', [true, true, true, true, true, true], async () => {
+  await step('la tarjeta dice qué cambia, el conflicto y el efecto', [true, true, true, true], async () => {
     const text = await card(title).innerText();
-    return ['Por confirmar', 'Antes: Tono formal.', 'Después: Tono directo.', 'Alcance: todas las piezas', 'Choca con la guía', 'Solo afecta a Squai'].map((part) => text.includes(part));
+    return ['Por confirmar', 'Tono directo.', 'Choca con la guía', 'Las piezas en curso no cambian.'].map((part) => text.includes(part));
   });
+  await card(title).getByRole('button', { name: 'Ver cambios' }).click();
+  await step('el texto exacto y el alcance se abren aparte', [true, true, true], async () => {
+    const text = await page.getByRole('dialog').innerText();
+    return [/Sale:\s*Tono formal\./, /Entra:\s*Tono directo\./, /Alcance: todas las piezas/].map((part) => part.test(text));
+  });
+  await shot(page, '04-cambios');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click();
+  await step('al cerrarlo se vuelve a la tarjeta', 'Ver cambios', () => page.evaluate(() => document.activeElement?.textContent ?? ''));
   await shot(page, '04-propuesta');
   await card(title).getByRole('button', { name: 'Descartar' }).click();
   await step('la propuesta queda descartada', true, async () => (await card(title).innerText()).includes('Descartada'));
@@ -120,7 +130,7 @@ test('La identidad, la voz y el tono se consultan en Marca y cambian al confirma
   const accent = (value: string): typeof call => ['proponer_cambio', {
     alcance: 'todas las piezas', conflicto: '', cambios: [edit('templates/tokens.css', '--acento: #7c8cff;', `--acento: ${value};`)],
   }];
-  const palette = /^Cambiar Colores y tipografía de Squai/;
+  const palette = /^Cambiar los colores de Squai/;
   await say('Acento naranja', accent('#ff5500'));
   await card(palette).waitFor();
   ctx.workspace.profile('squai').write('templates', 'tokens.css', TOKENS.replace('#0b0b0f', '#111111'), 'marca');
@@ -129,6 +139,35 @@ test('La identidad, la voz y el tono se consultan en Marca y cambian al confirma
   await shot(page, '06-desactualizada');
   await openSkill('identidad-visual');
   await step('la paleta conserva el acento', true, () => visible('#7c8cff · Imágenes'));
+
+  // La paleta se reconoce por sus colores: el código de los documentos no aparece.
+  await say('Usa estos cinco colores', ['proponer_cambio', {
+    alcance: 'todas las piezas nuevas, imágenes y video', conflicto: '',
+    cambios: [
+      edit('templates/tokens.css', ':root {', `:root {\n${Object.entries(PALETTE).map(([name, value]) => `  --color-${name}: ${value};`).join('\n')}`),
+      edit('bases/DESIGN.md', 'colors: {}', `colors:\n${Object.entries(PALETTE).map(([name, value]) => `  ${name}: "${value}"`).join('\n')}`),
+    ],
+  }]);
+  await step('la tarjeta muestra la paleta y la resume', [5, true, true, false], async () => {
+    const text = await card(palette).innerText();
+    return [await card(palette).locator('.sq-cambio-color').count(), text.includes('5 colores nuevos en imágenes y video'), text.includes('grass, river, red, sunshine y panther'), text.includes('#')];
+  });
+  await shot(page, '08-paleta-claro');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot(page, '09-paleta-oscuro');
+  await page.emulateMedia({ colorScheme: 'light' });
+  for (const width of [390, 700, 900, 1100]) {
+    await page.setViewportSize({ width, height: 844 });
+    await step(`la paleta cabe a ${width} px`, true, fits);
+    await shot(page, `10-paleta-${width}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await card(palette).getByRole('button', { name: 'Cambiar', exact: true }).click();
+  await step('confirmada se puede deshacer', true, async () => (await card(palette).innerText()).includes('Confirmada'));
+  await shot(page, '11-paleta-confirmada');
+  await card(palette).getByRole('button', { name: 'Deshacer' }).click();
+  await step('deshecha lo dice', true, async () => (await card(palette).innerText()).includes('Deshecha'));
+  await shot(page, '12-paleta-deshecha');
 
   // En el teléfono, la tarjeta cabe y sus botones se pueden tocar.
   await page.setViewportSize({ width: 390, height: 844 });

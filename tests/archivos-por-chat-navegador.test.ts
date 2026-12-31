@@ -52,8 +52,8 @@ test('Un archivo General se cambia y se restaura desde el chat, y un adjunto que
   // Un cambio largo: dice a quién afecta y deja la decisión a la vista.
   const change = /^Cambiar Reglas de la red instagram para todos los perfiles/;
   await say('Reescribe las reglas de Instagram', 'proponer_cambio', edit('redes/instagram.md', { anterior: RULES.join('\n'), instruccion: 'Una sola regla: frases cortas.' }));
-  await step('la tarjeta dice que afecta a todos y muestra antes y después', [true, true, true, true], () =>
-    has(change, ['Por confirmar', 'Afecta a todos los perfiles, no solo a Squai', 'Antes: Regla 1 de la red.', 'Después: Una sola regla: frases cortas.']));
+  await step('la tarjeta dice que afecta a todos y qué dirá ahora', [true, true, true], () =>
+    has(change, ['Por confirmar', 'Afecta a todos los perfiles', 'Una sola regla: frases cortas.']));
   await shot(page, '01-general-claro');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot(page, '02-general-oscuro');
@@ -65,14 +65,14 @@ test('Un archivo General se cambia y se restaura desde el chat, y un adjunto que
   await page.emulateMedia({ colorScheme: 'light' });
   await card(change).getByRole('button', { name: 'Cambiar para todos' }).focus();
   await page.keyboard.press('Enter');
-  await step('queda confirmado', [true, true], () => has(change, ['Confirmada', 'Ya rige para todos los perfiles']));
+  await step('queda confirmado', [true], () => has(change, ['Confirmada']));
   await step('el archivo cambió', '# Instagram\n\nUna sola regla: frases cortas.\n', async () => rules());
 
   // Volver a la versión anterior.
   const old = ctx.workspace.files(null).versions('redes', 'instagram.md')[1].id;
   const restore = /^Restaurar Reglas de la red instagram/;
   await say('Vuelve a las reglas de antes', 'proponer_cambio', edit('redes/instagram.md', { restaurar: old }));
-  await step('la tarjeta dice a qué versión vuelve', [true, true], () => has(restore, [`Vuelve a la versión ${old}`, 'Antes: Una sola regla: frases cortas.']));
+  await step('la tarjeta dice a qué versión vuelve', [true, true], () => has(restore, [`Vuelve a la versión ${old}`, 'Regla 1 de la red.']));
   await card(restore).getByRole('button', { name: 'Restaurar' }).click();
   await step('queda restaurado', [true], () => has(restore, ['Confirmada']));
   await step('el archivo volvió', true, async () => rules().includes('Regla 60 de la red.'));

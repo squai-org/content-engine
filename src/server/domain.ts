@@ -2432,6 +2432,14 @@ export type SkillContents = { name: string; description: string; files: { path: 
 
 /** Algo que la persona elige en la tarjeta antes de confirmar; `value` es lo que llega elegido. */
 export type Choices = { label: string; value: string; options: { value: string; label: string }[] };
+/** Un color de la marca que cambia: el que había, null si es nuevo, y el que queda, null si se quita. */
+export type ColorChange = { name: string; before: string | null; value: string | null };
+/** Lo que se ve en la tarjeta de un archivo que cambia. `kind`: de qué tipo es; `font`: la familia nueva; `line`: lo que dice, o qué le pasa, en una frase. */
+export type ChangeRow = { title: string; kind: string; colors: ColorChange[]; font: string | null; headline: string; line: string };
+/** El texto exacto que cambia en un archivo, como pares de antes y después, y lo que se sabe de él. */
+export type ChangedText = { title: string; facts: string[]; fragments: [before: string, after: string][] };
+/** Un cambio de archivos como lo cuenta su tarjeta (`change-card.ts`). `notes`: a quién alcanza, en corto; `about` y `texts`: lo que se abre con «Ver cambios». */
+export type FilesChange = { rows: ChangeRow[]; notes: string[]; about: string[]; texts: ChangedText[] };
 /** Un componente como quedaría, para verlo aislado con los tokens y recursos de `profile` antes de confirmar. */
 export type ComponentPreview = { name: string; profile: string; content: string };
 export type ActionProposal = {
@@ -2446,8 +2454,8 @@ export type ActionProposal = {
   target: string | null;
   /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
   expected_version: string | null;
-  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró; `sample`, las imágenes de un diseño, por su dirección en la app. `components`, el código de cada componente que cambia. `short` es el detalle con sus fragmentos recortados: la tarjeta lo muestra y abre el entero. */
-  summary: { title: string; detail: string; short?: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices; routine?: RoutineCard; components?: ComponentPreview[]; skill?: { name: string } };
+  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró; `sample`, las imágenes de un diseño, por su dirección en la app. `components`, el código de cada componente que cambia. `change`, lo que cambia en unos archivos. `short` es el detalle con sus fragmentos recortados: la tarjeta lo muestra y abre el entero. */
+  summary: { title: string; detail: string; short?: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices; routine?: RoutineCard; components?: ComponentPreview[]; skill?: { name: string }; change?: FilesChange };
   status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
   /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
   error: string | null;
@@ -2649,6 +2657,8 @@ export type Card =
       type: 'propuesta';
       /** Si ya se hizo y todavía se puede deshacer desde la tarjeta. */
       undoable: boolean;
+      /** Si ya se deshizo. */
+      undone: boolean;
       piece: CardPiece | null;
       /** El texto de su salida o de la pieza que hizo, para revisarla en el visor. */
       copy: CopyRef | null;

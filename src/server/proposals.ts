@@ -12,7 +12,7 @@ import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
 import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, instant, isInstant, isVideo, isVisual, type Item, NETWORK_LABEL, type SkillContents, type SkillPackage, spokenSlides } from './domain.ts';
 import { resolvePending } from './editorial.ts';
-import { changeFiles } from './file-changes.ts';
+import { changeFiles, settledChange } from './file-changes.ts';
 import { changeLearning, saveLearning } from './learning-cards.ts';
 import { missing } from './final-files.ts';
 import { adaptVideo } from './final-video.ts';
@@ -461,7 +461,8 @@ const outdated = (ctx: Context, proposal: ActionProposal, item: Item | null): bo
   proposal.kind === 'publicar' && proposal.status === 'propuesta' && !!item && (missing(ctx, item).length > 0 || stale(ctx, proposal));
 
 export function card(ctx: Context, proposal: ActionProposal): Card {
-  const { id, kind, summary, outcome, profile_id, item_id } = proposal;
+  const { id, kind, outcome, profile_id, item_id } = proposal;
+  const summary = kind === 'archivo' && !proposal.summary.change && proposal.status !== 'propuesta' ? { ...proposal.summary, change: settledChange(ctx, profile_id, proposal.payload) } : proposal.summary;
   const text = summary.output?.destinations.find(({ copy_version }) => copy_version !== null);
   const item = ownPiece(ctx, profile_id, item_id);
   const [status, error] = outdated(ctx, proposal, item) ? ['vencida' as const, STALE] : [proposal.status, proposal.error];
@@ -472,5 +473,5 @@ export function card(ctx: Context, proposal: ActionProposal): Card {
   // Una vez decidida vale la fecha de la pieza, que se pudo mover después.
   const offered = !item || status === 'propuesta' || status === 'confirmando';
   const publication = kind === 'publicar' && item_id ? publicationOf(ctx, profile_id, item_id, offered ? (proposal.payload as { at: string }).at : null) : null;
-  return { type: 'propuesta', id, kind, summary, status, error, outcome, undoable: undoable(proposal), piece: pieceOf(ctx, profile_id, item_id), copy, work, progress: item && work?.busy ? ofPiece(ctx, item) : null, worked: status === 'confirmada' && !!ACTION_KINDS[kind]?.tracksPiece, publication };
+  return { type: 'propuesta', id, kind, summary, status, error, outcome, undoable: undoable(proposal), undone: proposal.undone_at !== null, piece: pieceOf(ctx, profile_id, item_id), copy, work, progress: item && work?.busy ? ofPiece(ctx, item) : null, worked: status === 'confirmada' && !!ACTION_KINDS[kind]?.tracksPiece, publication };
 }
