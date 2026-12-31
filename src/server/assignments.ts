@@ -35,7 +35,7 @@ const MAX_REFS = 10;
 export const TOOLS_SERVER = 'contenido';
 
 export type AssignmentKind = {
-  /** Quien lo atiende siempre. Sin él lo dice `contexto/encargos.md`: solo se fija donde un mismo agente responde por todo, como el video. */
+  /** Quien lo atiende siempre. Sin él lo dice `contexto/encargos.md`: solo se fija en los encargos de video: el montaje y el análisis de un adjunto. */
   agent?: string;
   /** Cuánto puede durar, si no alcanza con los minutos de su agente. */
   minutes?: number;

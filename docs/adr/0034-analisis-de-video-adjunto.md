@@ -10,7 +10,7 @@ El coordinador podía mirar y escuchar un adjunto, pero solo dentro de su respue
 
 ## Decisión
 
-- **Dos encargos.** `resumen-de-video` lo hace el explorador y `ficha-de-produccion` el productor. Cada uno usa una skill del workspace que la persona puede editar, y el manifiesto dice cuál.
+- **Dos encargos.** `resumen-de-video` lo hace el explorador y `ficha-de-produccion` el productor. Cada uno usa una skill del workspace que la persona puede editar, y el manifiesto dice cuál. Quién hace cada uno queda fijo, como en el montaje: no sale en `contexto/encargos.md` ([ADR 0033](0033-especialistas-propios.md)).
 - **El servidor mide antes de preguntar.** Duración, medidas, posibles cortes (FFmpeg, cambio brusco de imagen), nivel de audio y transcripción. Corre en la cola, con hasta 60 minutos, y se guarda por adjunto.
 - **Sin sonido no se transcribe:** transcribir el silencio inventa frases.
 - **El especialista no tiene web ni herramientas que actúen.** Mira fotogramas y lee su perfil. Solo abre videos enviados en ese hilo.
