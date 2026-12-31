@@ -19,7 +19,7 @@ test('la Biblioteca enseña todo lo que se administraba en Mantenimiento, y los 
   const { page, url } = await openApp(t, ['Ana'], {}, async (_page, ctx) => {
     const { resources } = ctx.workspace.profile('squai');
     const [{ id }] = resources.save([{ ...svg('red'), description: 'Un aula vacía' }]);
-    resources.save([svg('green')], id);
+    resources.save([{ ...svg('green'), description: 'Un aula con gente' }], id);
     ctx.workspace.files('squai', true).write('componentes', 'sello.html', '<!-- Sello de cierre. -->\n<template><div data-composition-id="sello" data-width="1080" data-height="1920">Hola</div></template>\n', 'chat');
     await importSound(ctx, { name: 'lluvia.mp3', title: 'Lluvia', license: 'CC0', author: 'Ana' }, new Response(MP3).body as never);
   });
@@ -40,7 +40,7 @@ test('la Biblioteca enseña todo lo que se administraba en Mantenimiento, y los 
   await search.fill('nada de esto existe');
   await step('una búsqueda sin resultados lo dice', true, () => main.getByRole('heading', { name: 'Sin resultados' }).isVisible());
 
-  await search.fill('aula vacía');
+  await search.fill('con gente');
   await step('un recurso se encuentra por lo que se ve en él', 1, () => main.locator('[data-entry^="recursos:resource/"]').count());
 
   // Un recurso: qué es, de dónde salió y sus versiones.

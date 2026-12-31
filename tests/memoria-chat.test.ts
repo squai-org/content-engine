@@ -89,10 +89,10 @@ test('la persona dicta una nota nueva, y lo que había quitado vuelve si ella lo
   assert.match(results.at(-1) as string, /enlace/);
 });
 
-test('solo se borran notas: lo demás se cambia o se restaura', async () => {
+test('la marca no se borra: se cambia o se restaura', async () => {
   const { say, results } = await scene();
   await say('Borra la voz', ['proponer_cambio', change({ archivo: 'marca:bases/voz-y-tono.md', borrar: true })]);
-  assert.match(results[0], /Solo se borran las notas/);
+  assert.match(results[0], /Lo demás se cambia o se restaura/);
 });
 
 test('deshacer el último orden devuelve las notas a como estaban, salvo lo que la persona cambió o quitó después', async () => {
