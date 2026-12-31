@@ -1,10 +1,9 @@
 import base64, glob, io, sys
 from PIL import Image
 d = sys.argv[1]
-wide = ['archivo-terminado/231-01-tarjeta-claro', 'motion-por-chat/223-01-plan-claro', 'encargos/02-idea-claro', 'encargos/05-propuesta', 'plan-de-campana/01-investigacion', 'plan-de-campana/02-plan-claro',
-        'post-con-identidad/219-02-ajuste-oscuro', 'plantillas-reutilizables/221-post-01-tarjeta-claro', 'rutinas/01-tarjeta-claro', 'trabajo/trabajo-01-lista-claro', 'recuperar-publicacion/228-01-hilo-parcial-claro',
-        'instalar-skill/instalar-skill-01-tarjeta', 'especialistas/01-alta-escritorio-light', 'especialistas/02-resumen-escritorio-dark', 'memoria-en-el-hilo/01-propuesta-claro', 'marca-por-chat/08-paleta-claro', 'marca-por-chat/04-cambios', 'encargos/06-desactualizada']
-tall = ['archivo-terminado/231-04-programada-telefono-oscuro', 'motion-por-chat/223-04-voz-telefono-claro', 'plan-de-campana/04-telefono', 'rutinas/03-tarjeta-telefono-oscuro', 'recuperar-publicacion/228-03-hilo-por-comprobar-telefono-oscuro', 'marca-por-chat/07-telefono', 'plantillas-reutilizables/221-post-03-tarjeta-movil', 'especialistas/02-resumen-movil-light', 'encargos/07-telefono', 'resultados']
+wide = ['plan-de-campana/plan-01-investigacion', 'plan-de-campana/plan-02-plan-claro', 'rutinas/215-01-tarjeta-claro', 'conexion-linkedin/208-02-reemplazar-oscuro',
+        'post-con-identidad/219-02-ajuste-oscuro', 'plantillas-reutilizables/221-carrusel-01-tarjeta-claro', 'marca-por-chat/05-ajuste', 'motion-por-chat/223-01-plan-claro', 'motion-por-chat/223-02-produciendo-claro', 'marca-por-chat/04-cambios', 'ciclo-de-skill/ciclo-de-skill-01-tarjeta', 'recuperar-publicacion/228-01-hilo-parcial-claro']
+tall = ['plan-de-campana/plan-04-telefono', 'rutinas/215-03-tarjeta-telefono-oscuro', 'conexion-linkedin/208-03-reemplazar-movil', 'plantillas-reutilizables/221-post-03-tarjeta-movil', 'resultados', 'motion-por-chat/223-04-voz-telefono-claro', 'post-con-identidad/219-05-hilo-telefono']
 def sheet(k, names, w, cols):
     ims = []
     for n in names:
