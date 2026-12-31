@@ -8,7 +8,7 @@
 }
 
 .sq-consulta-abierta {
-  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-columns: 348px minmax(0, 1fr);
 }
 
 .sq-consulta-lado {
@@ -30,7 +30,7 @@
 }
 
 .sq-consulta-abierta > .sq-consulta-lado {
-  padding-inline: var(--espacio-16) var(--espacio-8);
+  padding-inline: var(--espacio-24) var(--espacio-8);
 }
 
 .sq-consulta-grupo {
