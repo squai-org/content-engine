@@ -13,18 +13,14 @@
  },
  {
   "see": {
-   "role": "heading",
-   "name": "Informes semanales",
-   "level": 2
-  }
- },
- {
-  "see": {
-   "text": "fetch failed"
+   "text": "Instagram no entregó las cifras"
   }
  },
  {
   "aria": "analitica/01-sin-instagram.aria.txt"
+ },
+ {
+  "press": "Escape"
  },
  {
   "click": {

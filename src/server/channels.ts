@@ -24,7 +24,7 @@ import {
   NETWORKS,
   type ProfileIdentity,
 } from './domain.ts';
-import { ChannelDisconnected } from './networks.ts';
+import { ChannelDisconnected, NoAnswer } from './networks.ts';
 
 /** El destino que nombró el agente: `perfil/red`, o solo la red si es del perfil del hilo. */
 export function readChannel(profile: string, value: unknown): ChannelKey {
@@ -155,9 +155,15 @@ export async function insights(ctx: Deps, channel: Channel, refresh = false): Pr
   const cached = ctx.store.getSetting<Insights | null>(insightsKey(channel), null);
   if (cached && !refresh && ctx.now().getTime() - cached.fetchedAt < INSIGHTS_TTL_MS) return cached;
   const fresh = await ctx.networks[channel.network].insights(channel, cached);
-  ctx.store.setSetting(insightsKey(channel), fresh);
+  // Una lectura en la que la red no dio nada no se guarda: la siguiente vuelve a preguntar.
+  if (fresh.unanswered !== 'todo' || fresh.media.length) ctx.store.setSetting(insightsKey(channel), fresh);
   return fresh;
 }
+
+/** Las cuentas de Analítica. La que la red dejó de aceptar sigue ahí con su última lectura; la que la persona desconectó, no. */
+export const watched = (ctx: Deps): ChannelKey[] => ctx.store.listChannels()
+  .filter((channel) => channel.token !== '' || ctx.store.getSetting<Insights | null>(insightsKey(channel), null))
+  .map(({ profile_id, network }) => ({ profile_id, network }));
 
 /**
  * Lo que muestra Analítica de un canal. Si la red no contesta o la cuenta se desconectó, entrega la lectura anterior y dice
@@ -170,6 +176,10 @@ export async function results(ctx: Deps & Pick<Context, 'log'>, channel: Channel
   try {
     if (!isConnected(channel, ctx.now())) throw new ChannelDisconnected('La cuenta está desconectada.');
     read = await insights(ctx, channel, refresh);
+    if (read.unanswered === 'todo') {
+      if (!read.media.length) throw new NoAnswer(read.warning);
+      stale = 'red';
+    }
   } catch (error) {
     const disconnected = error instanceof ChannelDisconnected;
     if (!previous) throw disconnected ? new InputError((error as Error).message, 409) : error;
@@ -178,11 +188,18 @@ export async function results(ctx: Deps & Pick<Context, 'log'>, channel: Channel
     stale = disconnected ? 'cuenta' : 'red';
   }
   const since = ctx.now().getTime() - ANALYTICS_DAYS * DAY_MS;
-  const items = new Map(ctx.store.channelPosts(channel).map(({ permalink, item_id }) => [permalink, item_id]));
+  const sent = ctx.store.channelPosts(channel);
+  const items = new Map(sent.map(({ permalink, item_id }) => [permalink, item_id]));
+  // LinkedIn solo informa de lo que salió desde la app, y lo recién salido todavía no lo mide: está, sin cifras.
+  const told = new Set([...read.media.map(({ permalink }) => permalink), ...(read.inaccessible ?? [])]);
+  const unmeasured = channel.network !== 'linkedin' ? [] : sent.filter(({ permalink }) => !told.has(permalink)).map((post): MediaInsight => ({
+    id: post.permalink, caption: post.copy, type: post.format, permalink: post.permalink, thumbnail: '', timestamp: post.published_at,
+    likes: 0, comments: 0, reach: null, saved: null, shares: null, views: null, unreported: ['likes', 'comments'],
+  }));
   return {
     readAt: read.fetchedAt,
     followers: channel.network === 'instagram' ? read.followers : null,
-    posts: read.media.filter(({ timestamp }) => Date.parse(timestamp) >= since).map((media) => {
+    posts: [...read.media, ...unmeasured].filter(({ timestamp }) => Date.parse(timestamp) >= since).map((media) => {
       const id = items.get(media.permalink);
       const item = id === undefined ? null : ctx.store.getItem(id);
       return {
@@ -192,6 +209,7 @@ export async function results(ctx: Deps & Pick<Context, 'log'>, channel: Channel
     }),
     stale,
     warning: read.warning,
+    unanswered: read.unanswered === 'parte',
   };
 }
 

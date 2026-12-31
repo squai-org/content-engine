@@ -159,6 +159,17 @@ test('la analítica tolera la falta de permisos', async () => {
   assert.match(insights.warning, /instagram_manage_insights/);
 });
 
+test('si Instagram deja de contestar por una publicación, quedan sus cifras de antes y no se pide reconectar', async () => {
+  const fetching = insightsFetch();
+  let down = false;
+  const { instagram, channel } = graph((async (input: string | URL | Request) =>
+    down && String(input).includes('/insights') ? new Response(null, { status: 503 }) : fetching(input)) as typeof fetch);
+  const before = await instagram.insights(channel());
+  down = true;
+  const after = await instagram.insights(channel(), before);
+  assert.deepEqual([after.media[0].reach, after.media[0].saved, after.unanswered, after.warning], [320, 7, 'parte', 'Instagram no entregó todas las cifras.']);
+});
+
 test('lee todo lo publicado en 30 días y, si es poco, las 12 últimas', async () => {
   const day = (date: string) => ({ id: date, timestamp: `${date}T12:00:00+0000` });
   // Del 30 de noviembre hacia atrás: 20 seguidas y, antes, 5 de septiembre.

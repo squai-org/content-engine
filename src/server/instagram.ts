@@ -166,25 +166,31 @@ export function graphInstagram(deps: Deps): NetworkClient {
     throw failure;
   }
 
-  async function insights(channel: Channel): Promise<Insights> {
+  async function insights(channel: Channel, previous?: Insights | null): Promise<Insights> {
     const userId = channel.accountId;
     const profile = await api(channel, userId, { fields: 'username,followers_count,media_count' });
     const list = await api(channel, `${userId}/media`, { fields: MEDIA_FIELDS, limit: String(PERIOD_LIMIT) });
     const since = now().getTime() - ANALYTICS_DAYS * DAY_MS;
     // Las del período y, si son pocas, las últimas aunque sean anteriores.
     const entries = ((list.data as Payload[] | undefined) ?? []).filter((entry, index) => index < MEDIA_LIMIT || Date.parse(String(entry.timestamp)) >= since);
-    let warning = '';
+    const before = new Map(previous?.media.map((media) => [media.id, media]));
+    let forbidden = false;
+    let unanswered = false;
     const read = async (entry: Payload): Promise<MediaInsight> => {
-      const extra = await metrics(channel, String(entry.id)).catch((error: Error) => {
+      const extra: Partial<Pick<MediaInsight, 'reach' | 'saved' | 'shares' | 'views'>> = await metrics(channel, String(entry.id)).catch((error: Error) => {
         if (error instanceof ChannelDisconnected) throw error;
         const piece = store.listPermalinks().find((link) => link.permalink === entry.permalink);
         log.error('instagram.metricas', `No se leyeron las métricas de ${entry.id}: ${error.message}`, {
           ...(piece ? { item_id: piece.item_id } : {}),
           details: { media: String(entry.id) },
         });
-        warning =
-          'Meta no entregó alcance ni guardados. Agrega el permiso instagram_manage_insights a la configuración de inicio de sesión y reconecta.';
-        return {} as Record<string, number>;
+        // Sin respuesta quedan las cifras de la lectura anterior. Cualquier otro rechazo es de permisos.
+        if (error instanceof NoAnswer) {
+          unanswered = true;
+          return before.get(String(entry.id)) ?? {};
+        }
+        forbidden = true;
+        return {};
       });
       const unreported: NonNullable<MediaInsight['unreported']> = [];
       if (entry.like_count == null) unreported.push('likes');
@@ -213,7 +219,10 @@ export function graphInstagram(deps: Deps): NetworkClient {
       followers: Number(profile.followers_count ?? 0),
       mediaCount: Number(profile.media_count ?? 0),
       media,
-      warning,
+      ...(unanswered ? { unanswered: 'parte' as const } : {}),
+      warning: forbidden
+        ? 'Meta no entregó alcance ni guardados. Agrega el permiso instagram_manage_insights a la configuración de inicio de sesión y reconecta.'
+        : unanswered ? 'Instagram no entregó todas las cifras.' : '',
     };
   }
 

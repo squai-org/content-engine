@@ -13,7 +13,7 @@ const NOW = new Date('2026-12-31T15:00:00Z');
 const NONE: MetricCounts = { likes: null, comments: null, reach: null, saved: null, shares: null, views: null };
 const post = (id: string, title: string, metrics: Partial<MetricCounts>, item: string | null = null): AccountPost =>
   ({ id, item, format: null, title, cover: null, thumbnail: '', permalink: `https://red.test/${id}`, metrics: { ...NONE, ...metrics } });
-const account = (posts: AccountPost[], more: Partial<AccountResults> = {}): AccountResults => ({ readAt: NOW.getTime(), followers: null, posts, stale: null, warning: '', ...more });
+const account = (posts: AccountPost[], more: Partial<AccountResults> = {}): AccountResults => ({ readAt: NOW.getTime(), followers: null, posts, stale: null, warning: '', unanswered: false, ...more });
 
 /** Tres cuentas: Squai en las dos redes y Ana en Instagram. `answers` se cambia desde la prueba. */
 async function analytics(t: Parameters<typeof openApp>[0], context: Parameters<typeof openApp>[2] = {}) {
@@ -49,6 +49,9 @@ async function analytics(t: Parameters<typeof openApp>[0], context: Parameters<t
   return { ...opened, answers, asked, modal, network, figures, titles };
 }
 const fits = (page: Page) => page.evaluate(() => [...document.querySelectorAll('dialog[open], .sq-analitica-detalle')].every((node) => node.scrollWidth <= node.clientWidth));
+/** Las casillas de la tabla cuyo texto se sale de su columna. */
+const clashes = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.sq-analitica-cifras > div, .sq-analitica-cuenta > span')]
+  .filter((cell) => cell.clientWidth > 0 && cell.scrollWidth > cell.clientWidth + 1).map(({ textContent }) => textContent));
 
 test('junta las cuentas por red, filtra por perfil y vuelve después de mirar una pieza', options, async (t) => {
   const { page, modal, network, figures, titles } = await analytics(t);
@@ -57,10 +60,16 @@ test('junta las cuentas por red, filtra por perfil y vuelve después de mirar un
 
   await step('Instagram suma sus dos cuentas y dice qué cifra no cubre todo', ['Total', '2.500 Visualizaciones', '1.025 Me gusta', '5 Comentarios', '10 Guardados En 2 de 3', '3 Compartidos En 2 de 3'], () => figures('Instagram'));
   await step('LinkedIn va aparte, con sus nombres y sin lo que no da', ['Squai', '2.208 Impresiones', '41 Reacciones', '12 Comentarios', '7 Compartidos'], () => figures('LinkedIn'));
-  await step('lo publicado, de mayor a menor alcance', ['Cuatro preguntas', 'Lo de Ana', 'Desde el teléfono'], () => titles('Instagram'));
+  await step('de todos los perfiles, solo la tabla', [], () => titles('Instagram'));
   await step('una cuenta sin la cifra no muestra un cero', true, async () => /Sin dato guardados/.test((await network('Instagram').getByRole('button', { name: /^Ana/ }).textContent()) ?? ''));
-  await step('cabe', true, () => fits(page));
   await capture(page, 'analitica-todos');
+  // Cada ancho en que cambia la composición, y los de en medio.
+  for (const width of [1280, 1040, 940, 920, 860, 780, 736, 720, 640, 560]) {
+    await page.setViewportSize({ width, height: 800 });
+    await step(`a ${width} cabe y ninguna cifra pisa a otra`, [true, []], async () => [await fits(page), await clashes(page)]);
+    if (width === 780) await capture(page, 'analitica-mediana');
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   await modal.getByRole('navigation', { name: 'Perfiles' }).getByRole('button', { name: 'Ana', exact: true }).click();
   await step('de un perfil, solo lo suyo', [['Lo de Ana'], 0], async () => [await titles('Instagram'), await network('LinkedIn').count()]);
@@ -71,9 +80,14 @@ test('junta las cuentas por red, filtra por perfil y vuelve después de mirar un
   await network('Instagram').getByRole('button', { name: /^Squai/ }).click();
   await step('una cuenta también filtra', 'Squai', () => modal.getByRole('navigation', { name: 'Perfiles' }).locator('[aria-current]').textContent());
   assert.equal(await network('Instagram').getByRole('link', { name: /Desde el teléfono/ }).getAttribute('href'), 'https://red.test/a', 'lo que no salió de la app se ve en su red');
+  await step('lo publicado, de mayor a menor alcance', ['Cuatro preguntas', 'Desde el teléfono'], () => titles('Instagram'));
   await network('Instagram').getByRole('button', { name: /Cuatro preguntas/ }).click();
   await page.getByRole('button', { name: 'Cerrar la pieza' }).waitFor();
   await step('la pieza se ve sin la ventana encima', 0, () => modal.count());
+  await page.goBack();
+  await step('volver atrás devuelve la ventana', true, () => modal.isVisible());
+  await page.goForward();
+  await step('y adelante, la pieza', [1, 0], async () => [await page.getByRole('button', { name: 'Cerrar la pieza' }).count(), await modal.count()]);
   await page.getByRole('button', { name: 'Cerrar la pieza' }).click();
   await step('al cerrarla se vuelve a Analítica con su filtro', 'Squai', () => modal.getByRole('navigation', { name: 'Perfiles' }).locator('[aria-current]').textContent());
 
@@ -90,7 +104,7 @@ test('cada red espera con su esqueleto y una que falla no detiene a la otra', op
   await step('LinkedIn espera mientras Instagram ya está', [true, 0], async () => [await modal.getByRole('status', { name: 'Cargando LinkedIn' }).isVisible(), await modal.getByRole('status', { name: 'Cargando Instagram' }).count()]);
   await capture(page, 'analitica-cargando');
   arrive(account([post('d', 'El plan 2027', { views: 10 })], { stale: 'red', readAt: Date.parse('2026-12-30T23:40:00Z') }));
-  await step('las cifras de antes llevan su fecha', 'LinkedIn no respondió. Cifras del mié 30 dic 18:40.', () => network('LinkedIn').locator('.sq-mensaje-texto').innerText());
+  await step('las cifras de antes llevan su fecha', 'LinkedIn no entregó las cifras. Cifras del mié 30 dic, 18:40.', () => network('LinkedIn').locator('.sq-mensaje-texto').innerText());
   await capture(page, 'analitica-red-caida');
 
   asked.length = 0;
@@ -102,7 +116,7 @@ test('cada red espera con su esqueleto y una que falla no detiene a la otra', op
   answers['ana/instagram'] = { status: 500 };
   answers['squai/instagram'] = { status: 409 };
   await page.goto(`${url}/?vista=analitica`);
-  await step('sin ninguna lectura no se inventan cifras', [0, ['Instagram no respondió. Ana: sin una lectura anterior.', 'La cuenta de Squai está desconectada.']], async () => [
+  await step('sin ninguna lectura no se inventan cifras', [0, ['Instagram no entregó las cifras. Ana: sin una lectura anterior.', 'La cuenta de Squai está desconectada.']], async () => [
     (await figures('Instagram')).length, await network('Instagram').locator('.sq-mensaje-texto').allTextContents(),
   ]);
   await step('lo que la red aún no midió no llena la ventana de vacíos', [true, 0], async () => [await network('LinkedIn').getByText('Aún sin cifras').isVisible(), (await figures('LinkedIn')).length]);

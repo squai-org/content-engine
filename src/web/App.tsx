@@ -151,8 +151,10 @@ export function App() {
       setFile(undefined);
       // A dónde apuntaba lo último que se abrió ya no vale para lo que trae el historial.
       setAim(null);
-      setAnalytics((now) => now && { profile: now.profile });
-      setPlace(parsePlace(window.location.search));
+      const next = parsePlace(window.location.search);
+      // Si lo que trae el historial es una pieza, Analítica sigue detrás.
+      setAnalytics((now) => now && { profile: now.profile, behind: next.piece !== undefined });
+      setPlace(next);
     };
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);

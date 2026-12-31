@@ -742,3 +742,37 @@ test('linkedin: una publicación eliminada no bloquea otra y cambiar de página 
   assert.equal((await ctx.networks.linkedin.insights(page(99))).media.length, 0);
   assert.equal(calls.length, 2);
 });
+
+test('linkedin: si no contesta queda lo último leído, y lo recién publicado está sin cifras', async () => {
+  let reply = () => Response.json({ elements: [{ totalShareStatistics: { uniqueImpressionsCount: 90 } }] });
+  const { ctx, clock } = linkedin(() => reply());
+  const { call } = await client(ctx);
+  ctx.store.saveChannel('squai', 'linkedin', { ...linkedinAccount(ctx.now()), accountId: 'urn:li:organization:42' });
+  const publish = (id: number) => {
+    const item = ctx.store.createItem({ title: `Post ${id}`, format: 'texto' }, [{ profile_id: 'squai', network: 'linkedin' }]);
+    ctx.store.updatePublication(item.id, 'squai', 'linkedin', { status: 'publicada', permalink: `https://www.linkedin.com/feed/update/urn:li:share:${id}/` });
+  };
+  const read = () => call('/insights?network=linkedin&profile=squai&refresh=1');
+  const down = () => new Response(null, { status: 503 });
+  publish(1);
+
+  const answers = reply;
+  reply = down;
+  assert.equal((await read()).status, 500, 'sin nada que mostrar no dice que no se publicó');
+  reply = answers;
+  const first = await (await read()).json();
+  assert.deepEqual([first.stale, first.posts.map(({ title, metrics }: AccountPost) => [title, metrics.reach])], [null, [['Post 1', 90]]]);
+
+  clock.advance(60 * 60 * 1000);
+  publish(2);
+  reply = down;
+  const silent = await (await read()).json();
+  assert.deepEqual([silent.stale, silent.readAt], ['red', first.readAt]);
+  assert.deepEqual(new Map(silent.posts.map(({ title, metrics }: AccountPost) => [title, metrics.reach])), new Map([['Post 1', 90], ['Post 2', null]]));
+
+  // Contesta, pero todavía no mide ninguna: no es un fallo ni un cero.
+  reply = () => Response.json({ elements: [] });
+  const fresh = await (await read()).json();
+  assert.equal(fresh.stale, null);
+  assert.deepEqual(fresh.posts.find(({ title }: AccountPost) => title === 'Post 2').metrics, { likes: null, comments: null, reach: null, saved: null, shares: null, views: null });
+});

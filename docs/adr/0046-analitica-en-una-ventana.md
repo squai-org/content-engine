@@ -2,7 +2,7 @@
 
 Estado: aceptado (2026-12-31)
 
-Reemplaza de los ADR [0031](0031-composicion-en-tres-paneles.md) que Analítica se abra desde Ajustes, y del [0038](0038-retiro-de-las-listas-editoriales.md) que agrupe por notas editoriales. Lo demás sigue igual.
+Reemplaza de los ADR [0031](0031-composicion-en-tres-paneles.md) que Analítica se abra desde Ajustes, y del [0038](0038-retiro-de-las-listas-editoriales.md) que agrupe por notas editoriales. Las menciones a sus comparaciones y cálculos en el [0012](0012-notas-editoriales-opcionales.md) y el [0021](0021-criterios-creativos-en-documentos.md) valen ahora para los resultados del chat. Lo demás sigue igual.
 
 ## Contexto
 
@@ -11,10 +11,10 @@ Analítica miraba una cuenta a la vez, mezclaba informes, rankings y comparacion
 ## Decisión
 
 - **Una ventana sobre la app**, desde un ícono al pie del menú, junto a la tuerca. Un enlace guardado a `?vista=analitica` la abre. Una pieza que se abre desde ella vuelve a ella al cerrarse.
-- **Todas las cuentas juntas, cada red aparte**, con el nombre que la red da a cada cifra. A la izquierda se filtra por perfil.
+- **Todas las cuentas juntas, cada red aparte**, con el nombre que la red da a cada cifra. Con todos los perfiles van solo los totales, en una tabla por red. Al entrar a uno se ven sus cifras y sus publicaciones.
 - **Solo se suma lo que se puede sumar.** El alcance va en cada publicación y las ordena. Los seguidores van en su cuenta. Lo que la red no entregó dice «Sin dato», y un total que no cubre todas las publicaciones lo dice.
-- **Los últimos 30 días**, con lo acumulado hasta hoy. De Instagram se leen todas las publicaciones del período y, si son menos de 12, las 12 últimas.
-- **Una red que falla no detiene a las demás.** Se ve la lectura anterior con su fecha y se puede reintentar. Una cuenta vencida sigue ahí hasta reconectarla; la que la persona desconectó, no.
+- **Los últimos 30 días**, con lo acumulado hasta hoy. De Instagram se leen las publicaciones del período, hasta 100, y, si son menos de 12, las 12 últimas.
+- **Una red que falla no detiene a las demás.** Se ve la lectura anterior con su fecha y se puede reintentar. Una cuenta vencida o que la red dejó de aceptar sigue ahí hasta reconectarla; la que la persona desconectó, no.
 
 ## Alternativas
 

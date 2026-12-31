@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
+import * as channels from '../src/server/channels.ts';
 import type { AccountResults, MediaInsight } from '../src/server/domain.ts';
 import { ChannelDisconnected } from '../src/server/networks.ts';
 import { insights, login, proposal, setup } from './support.ts';
@@ -51,6 +52,7 @@ test('una publicación trae su pieza y solo las cifras que la red dio', async ()
     ],
     stale: null,
     warning: '',
+    unanswered: false,
   });
 });
 
@@ -73,11 +75,18 @@ test('si la red no contesta queda la lectura anterior, con su fecha y el motivo'
   assert.equal((await read(true)).stale, 'cuenta');
   ctx.store.saveChannel('squai', 'instagram', { accountId: '1', username: 'heysquai', avatar: '', token: 'tok', expiresAt: Date.parse(NOW) });
   assert.equal((await read()).stale, 'cuenta');
-  assert.deepEqual((await get('/insights/channels')).body, [{ profile_id: 'squai', network: 'instagram' }], 'una cuenta vencida sigue en Analítica');
+  const account = [{ profile_id: 'squai', network: 'instagram' }];
+  assert.deepEqual((await get('/insights/channels')).body, account, 'una cuenta vencida sigue en Analítica');
+  // La red rechazó el acceso al publicar: la app lo borra, pero la persona no desconectó nada.
+  ctx.store.disconnectChannel('squai', 'instagram');
+  assert.deepEqual((await get('/insights/channels')).body, account);
+  assert.equal((await read()).stale, 'cuenta');
+  channels.disconnect(ctx, 'squai', 'instagram');
+  assert.deepEqual((await get('/insights/channels')).body, [], 'la que se desconectó a propósito ya no se mira');
 });
 
 test('sin una lectura anterior el fallo se distingue de una cuenta por reconectar', async () => {
-  const { ctx, instagram, get } = await analytics();
+  const { instagram, get } = await analytics();
   instagram.insights = async () => {
     throw new Error('Graph caído');
   };
@@ -86,6 +95,4 @@ test('sin una lectura anterior el fallo se distingue de una cuenta por reconecta
     throw new ChannelDisconnected('Instagram: token revocado');
   };
   assert.equal((await get('/insights?profile=squai')).status, 409);
-  ctx.store.disconnectChannel('squai', 'instagram');
-  assert.deepEqual((await get('/insights/channels')).body, [], 'la que se desconectó a propósito ya no se mira');
 });

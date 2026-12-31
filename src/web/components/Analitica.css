@@ -49,13 +49,7 @@
 }
 
 .sq-analitica-gira svg {
-  animation: sq-analitica-gira 0.9s linear infinite;
-}
-
-@keyframes sq-analitica-gira {
-  to {
-    rotate: 1turn;
-  }
+  animation: sq-giro 0.9s linear infinite;
 }
 
 .sq-analitica-cuerpo {
@@ -152,13 +146,28 @@
   color: var(--texto-2);
 }
 
-/* Las cifras y las cuentas comparten columnas. */
+/* Las cifras y las cuentas comparten columnas, y ninguna es más angosta que su nombre. */
+.sq-analitica-tabla {
+  display: grid;
+  grid-template-columns: minmax(130px, 1.5fr) repeat(var(--sq-cifras), 1fr);
+  gap: var(--espacio-16) var(--espacio-8);
+}
+
+/* De un solo perfil, su nombre ya está en la lista. */
+.sq-analitica-sola {
+  grid-template-columns: repeat(var(--sq-cifras), 1fr);
+}
+
+.sq-analitica-tabla > *,
+.sq-analitica-cuentas > * {
+  grid-column: 1 / -1;
+}
+
 .sq-analitica-cifras,
 .sq-analitica-cuenta,
 .sq-analitica-cuenta:hover {
   display: grid;
-  grid-template-columns: minmax(150px, 1.5fr) repeat(var(--sq-cifras), minmax(0, 1fr));
-  gap: 0 var(--espacio-8);
+  grid-template-columns: subgrid;
   padding: 0 var(--espacio-16);
   font-variant-numeric: tabular-nums;
 }
@@ -166,8 +175,20 @@
 .sq-analitica-cifras > div {
   display: flex;
   flex-direction: column;
-  min-width: 0;
   color: var(--texto-2);
+}
+
+.sq-analitica-cifras > .sq-analitica-quien {
+  min-width: 0;
+}
+
+.sq-analitica-cifras .cuerpo,
+.sq-analitica-cuenta > span:not(.sq-analitica-quien) {
+  white-space: nowrap;
+}
+
+.sq-analitica-sola > .sq-analitica-cifras {
+  padding: 0;
 }
 
 .sq-analitica-cifras .titulo-2,
@@ -182,7 +203,8 @@
 
 .sq-analitica-cuentas {
   display: grid;
-  gap: var(--espacio-2);
+  grid-template-columns: subgrid;
+  row-gap: var(--espacio-2);
 }
 
 .sq-analitica-cuenta,
@@ -384,7 +406,7 @@ a.sq-analitica-publicacion:focus-visible {
   width: 60%;
 }
 
-@container sq-analitica (max-width: 760px) {
+@container sq-analitica (max-width: 880px) {
   .sq-analitica-cuerpo {
     grid-template-rows: auto minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
@@ -412,14 +434,19 @@ a.sq-analitica-publicacion:focus-visible {
   }
 
   .sq-analitica-publicaciones {
-    --sq-portadas: 3.6;
+    --sq-portadas: 4.6;
   }
 }
 
 /* En una columna las cifras van de a tres y de cada cuenta queda la primera; tocarla la filtra y se ven todas. */
-@container sq-analitica (max-width: 600px) {
+@container sq-analitica (max-width: 680px) {
   .sq-analitica-cabecera {
     padding: var(--espacio-12) var(--espacio-8) var(--espacio-4) var(--espacio-16);
+  }
+
+  .sq-analitica-tabla,
+  .sq-analitica-cuentas {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sq-analitica-cifras {
@@ -438,6 +465,7 @@ a.sq-analitica-publicacion:focus-visible {
   .sq-analitica-cuenta,
   .sq-analitica-cuenta:hover {
     grid-template-columns: minmax(0, 1fr) auto 16px;
+    gap: 0 var(--espacio-8);
     padding: 0 var(--espacio-12);
   }
 

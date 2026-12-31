@@ -985,6 +985,8 @@ export type Insights = {
   media: MediaInsight[];
   /** Permalinks que la red marcó como inaccesibles al consultar la publicación. */
   inaccessible?: string[];
+  /** La red dejó de contestar: faltó una parte, o todo, y entonces lo que hay es de la lectura anterior. */
+  unanswered?: 'parte' | 'todo';
   warning: string;
 };
 
@@ -1017,6 +1019,8 @@ export type AccountResults = {
   stale: 'red' | 'cuenta' | null;
   /** Lo que la red avisó que faltó en la lectura. */
   warning: string;
+  /** Lo que faltó puede llegar si se vuelve a pedir. */
+  unanswered: boolean;
 };
 
 /** Las listas editoriales que cada perfil tuvo hasta #236. Solo las conoce la migración que las retira (editorial.ts). */

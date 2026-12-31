@@ -287,7 +287,7 @@ La forma en que abre una pieza, con las palabras de quien la pensó: por ejemplo
 _Avoid_: hook (en prosa), arquetipo
 
 **Nota editorial**:
-Un dato opcional de una pieza que orienta a quien la produce: pilar, servicio, etapa, llamada a la acción, gancho o situación. Es texto libre: no sale de una lista, no se exige y una pieza sin notas se planea, se produce y se publica igual. Las de una pieza publicada son el histórico con que Analítica agrupa. Ver [ADR 0012](docs/adr/0012-notas-editoriales-opcionales.md).
+Un dato opcional de una pieza que orienta a quien la produce: pilar, servicio, etapa, llamada a la acción, gancho o situación. Es texto libre: no sale de una lista, no se exige y una pieza sin notas se planea, se produce y se publica igual. Las de una pieza publicada son el histórico con que se agrupan los resultados que se piden en el chat. Ver [ADR 0012](docs/adr/0012-notas-editoriales-opcionales.md).
 _Avoid_: taxonomía, clasificación, etiqueta
 
 **Guion**:
@@ -319,7 +319,7 @@ Lo que rindieron las piezas publicadas en los últimos días, cruzadas por perma
 _Avoid_: métricas (para el cálculo completo), performance, KPIs
 
 **Analítica**:
-La ventana con las cifras que dan las redes de lo publicado en los últimos 30 días, de todos los perfiles o de uno. Cada red va aparte y con el nombre que ella da a cada cifra. El alcance no se suma: va en cada publicación. Lo que la red no entregó dice «Sin dato». Se abre al pie del menú, junto a Ajustes.
+La ventana con las cifras que dan las redes de lo publicado en los últimos 30 días, de todos los perfiles o de uno. De todos, solo los totales en una tabla; de uno, también sus publicaciones. Cada red va aparte y con el nombre que ella da a cada cifra. El alcance no se suma: va en cada publicación. Lo que la red no entregó dice «Sin dato». Se abre al pie del menú, junto a Ajustes.
 _Avoid_: tablero, dashboard, métricas (para la ventana), rendimiento reciente (es el cálculo de los informes)
 
 **Ficha del perfil**:
@@ -390,7 +390,7 @@ El archivo del workspace (`contexto/manifiesto.md`, editable desde Archivos) que
 _Avoid_: lista de bases, contexto (a secas), config de agentes
 
 **Informe semanal**:
-Lo publicado y medido de un perfil en los últimos 7 días, uno por perfil, que una automatización semanal (lunes 08:00 de fábrica, editable y apagable como las demás, sin agente) arma sola con el cálculo del rendimiento reciente y guarda en la carpeta `informes` del perfil, un archivo por día de generación. Tiene una sección por cada cuenta conectada y su planificación: lo que salió y lo que sigue. Trae el resumen (piezas con métricas y publicadas sin métricas, alcance, guardados, compartidos, conversiones) y las mejores y peores; el aviso de muestra chica usa el umbral escalado a la semana (menos de 3 piezas); Analítica muestra el último del perfil elegido y deja abrir los anteriores. Sin cuentas conectadas se genera igual, con el aviso.
+Lo publicado y medido de un perfil en los últimos 7 días, uno por perfil, que una automatización semanal (lunes 08:00 de fábrica, editable y apagable como las demás, sin agente) arma sola con el cálculo del rendimiento reciente y guarda en la carpeta `informes` del perfil, un archivo por día de generación. Tiene una sección por cada cuenta conectada y su planificación: lo que salió y lo que sigue. Trae el resumen (piezas con métricas y publicadas sin métricas, alcance, guardados, compartidos, conversiones) y las mejores y peores; el aviso de muestra chica usa el umbral escalado a la semana (menos de 3 piezas). Se lee en la Biblioteca del perfil. Sin cuentas conectadas se genera igual, con el aviso.
 _Avoid_: reporte, resumen semanal
 
 **Memoria del perfil**:

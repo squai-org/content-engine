@@ -1,5 +1,5 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
-import { type AccountPost, type AccountResults, ANALYTICS_DAYS, api, ApiError, appBase, isVideo, type Metric, type Network, NETWORK_LABEL, type Profile } from '../api.ts';
+import { type AccountPost, type AccountResults, ANALYTICS_DAYS, api, ApiError, appBase, type ChannelKey, isVideo, type Metric, type Network, NETWORK_LABEL, type Profile } from '../api.ts';
 import { useCarga } from '../carga.ts';
 import './Analitica.css';
 import { Boton } from './Boton.tsx';
@@ -24,11 +24,10 @@ const REDES = Object.keys(CIFRAS) as Network[];
 /** Las portadas que dibuja el esqueleto: las que caben en la fila más ancha. */
 const FITS = 6;
 
-type Cuenta = { profile_id: string; network: Network };
 /** Lo que respondió el servidor de una cuenta; sin `data`, por qué no hay nada que mostrar. */
 type Lectura = { data?: AccountResults; failure?: 'red' | 'cuenta' };
 
-const keyOf = ({ profile_id, network }: Cuenta) => `${profile_id}/${network}`;
+const keyOf = ({ profile_id, network }: ChannelKey) => `${profile_id}/${network}`;
 const plain = new Intl.NumberFormat('es-CO', { useGrouping: 'always' } as Intl.NumberFormatOptions);
 const count = (total: number) => `${plain.format(total)} ${total === 1 ? 'publicación' : 'publicaciones'}`;
 const NOTHING = 'Nada publicado';
@@ -82,30 +81,36 @@ function Publicacion({ post, network, onOpen }: { post: AccountPost; network: Ne
   );
 }
 
-/** La forma de una red mientras responden sus cuentas. */
-function Esperando({ network, accounts }: { network: Network; accounts: number }) {
+/** La forma de una red mientras responden sus cuentas: la tabla de todos los perfiles, o las cifras y las portadas de uno. */
+function Esperando({ network, accounts, all }: { network: Network; accounts: number; all: boolean }) {
   const figures = CIFRAS[network];
   return (
     <div className="sq-esqueleto sq-analitica-esqueleto" role="status" aria-busy="true" aria-label={`Cargando ${NETWORK_LABEL[network]}`}>
-      <div className="sq-analitica-cifras">
-        <div className="sq-analitica-quien"><i /></div>
-        {figures.map(([metric]) => <div key={metric}><i /><i /></div>)}
+      <div className={all ? 'sq-analitica-tabla' : 'sq-analitica-tabla sq-analitica-sola'}>
+        <div className="sq-analitica-cifras">
+          {all && <div className="sq-analitica-quien"><i /></div>}
+          {figures.map(([metric]) => <div key={metric}><i /><i /></div>)}
+        </div>
+        {accounts > 1 && (
+          <div className="sq-analitica-cuentas">
+            {Array.from({ length: accounts }, (_, row) => <div key={row} className="sq-analitica-cuenta"><i />{figures.map(([metric]) => <i key={metric} />)}</div>)}
+          </div>
+        )}
       </div>
-      {accounts > 1 && (
-        <div className="sq-analitica-cuentas">
-          {Array.from({ length: accounts }, (_, row) => <div key={row} className="sq-analitica-cuenta"><i />{figures.map(([metric]) => <i key={metric} />)}</div>)}
+      {!all && (
+        <div className="sq-analitica-publicaciones">
+          {Array.from({ length: FITS }, (_, each) => <div key={each}><i /><i /><i /></div>)}
         </div>
       )}
-      <div className="sq-analitica-publicaciones">
-        {Array.from({ length: FITS }, (_, each) => <div key={each}><i /><i /><i /></div>)}
-      </div>
     </div>
   );
 }
 
 type RedProps = {
   network: Network;
-  accounts: Cuenta[];
+  /** Con todos los perfiles van solo los totales, en tabla; las publicaciones son de cada uno. */
+  all: boolean;
+  accounts: ChannelKey[];
   readings: Record<string, Lectura>;
   nameOf: (profile: string) => string;
   timezone: string;
@@ -113,11 +118,11 @@ type RedProps = {
   onProfile: (profile: string) => void;
   onPiece: (item: string, profile: string) => void;
   onAccounts: (profile: string) => void;
-  onRetry: (accounts: Cuenta[]) => void;
+  onRetry: (accounts: ChannelKey[]) => void;
 };
 
-/** Una red: lo que suman las cuentas, cada una si son varias, y lo que publicaron, de mayor a menor alcance. */
-function Red({ network, accounts, readings, nameOf, timezone, busy, onProfile, onPiece, onAccounts, onRetry }: RedProps) {
+/** Una red: de todos los perfiles, lo que suma cada cuenta; de uno, sus cifras y lo que publicó, de mayor a menor alcance. */
+function Red({ network, all, accounts, readings, nameOf, timezone, busy, onProfile, onPiece, onAccounts, onRetry }: RedProps) {
   const label = NETWORK_LABEL[network];
   const rows = accounts.map((account) => ({ account, id: account.profile_id, name: nameOf(account.profile_id), reading: readings[keyOf(account)] as Lectura | undefined }));
   const alone = rows.length === 1;
@@ -140,12 +145,12 @@ function Red({ network, accounts, readings, nameOf, timezone, busy, onProfile, o
         {!waiting && <span className="nota">{[alone && followers(known[0]?.data), every.length > 0 && count(every.length)].filter(Boolean).join(' · ')}</span>}
       </div>
       {waiting ? (
-        <Esperando network={network} accounts={rows.length} />
+        <Esperando network={network} accounts={rows.length} all={all} />
       ) : (
         <>
           {silent.length > 0 && (
             <Mensaje tone="advertencia" action={{ label: 'Reintentar', onAct: () => onRetry(silent.map(({ account }) => account)), disabled: busy }}>
-              {label} no respondió.{' '}
+              {label} no entregó las cifras.{' '}
               {silent.map(({ name, reading }) => {
                 const text = reading?.data ? `cifras del ${when(reading.data)}.` : 'sin una lectura anterior.';
                 return alone ? text.replace(/^./, (first) => first.toUpperCase()) : `${name}: ${text}`;
@@ -157,8 +162,8 @@ function Red({ network, accounts, readings, nameOf, timezone, busy, onProfile, o
               La cuenta de {name} está desconectada.{reading?.data && ` Sus cifras son del ${when(reading.data)}.`}
             </Mensaje>
           ))}
-          {partial.map(({ id, name, data }) => (
-            <Mensaje key={id} tone="advertencia" action={network === 'instagram' ? { label: 'Reconectar', onAct: () => onAccounts(id) } : undefined}>
+          {partial.map(({ account, id, name, data }) => (
+            <Mensaje key={id} tone="advertencia" action={data.unanswered ? { label: 'Reintentar', onAct: () => onRetry([account]), disabled: busy } : network === 'instagram' ? { label: 'Reconectar', onAct: () => onAccounts(id) } : undefined}>
               {name}: {data.warning}
             </Mensaje>
           ))}
@@ -166,49 +171,55 @@ function Red({ network, accounts, readings, nameOf, timezone, busy, onProfile, o
           {every.length > 0 && !measured(every) && <p className="sq-analitica-nada cuerpo">{UNMEASURED}</p>}
           {measured(every) && (
             <>
-              <div className="sq-analitica-cifras">
-                <div className="sq-analitica-quien">
-                  <span className="etiqueta">{alone ? rows[0].name : 'Total'}</span>
-                  {known.length < rows.length && <span className="nota">Solo {known.map(({ name }) => name).join(', ')}</span>}
-                </div>
-                {CIFRAS[network].map(([metric, name]) => {
-                  const { total, from } = add(every, metric);
-                  return (
-                    <div key={metric}>
-                      {total === null ? <span className="sq-analitica-sin cuerpo">Sin dato</span> : <span className="titulo-2">{plain.format(total)}</span>}
-                      <span className="cuerpo">{name}</span>
-                      {total !== null && from < every.length && <span className="nota">En {from} de {every.length}</span>}
+              <div className={all ? 'sq-analitica-tabla' : 'sq-analitica-tabla sq-analitica-sola'}>
+                <div className="sq-analitica-cifras">
+                  {all && (
+                    <div className="sq-analitica-quien">
+                      <span className="etiqueta">{alone ? rows[0].name : 'Total'}</span>
+                      {known.length < rows.length && <span className="nota">Solo {known.map(({ name }) => name).join(', ')}</span>}
                     </div>
-                  );
-                })}
-              </div>
-              {!alone && (
-                <div className="sq-analitica-cuentas">
-                  {rows.map(({ id, name, reading }) => {
-                    const own = reading?.data?.posts ?? [];
+                  )}
+                  {CIFRAS[network].map(([metric, name]) => {
+                    const { total, from } = add(every, metric);
                     return (
-                      <button key={id} type="button" className="sq-analitica-cuenta cuerpo" onClick={() => onProfile(id)}>
-                        <span className="sq-analitica-quien">
-                          <b className="etiqueta">{name}</b> <span className="nota">{followers(reading?.data)}</span>
-                        </span>
-                        {!measured(own) ? (
-                          <span className="sq-analitica-ancha">{reading?.data?.posts.length === 0 ? NOTHING : UNMEASURED}</span>
-                        ) : (
-                          CIFRAS[network].map(([metric, figure]) => {
-                            const { total } = add(own, metric);
-                            return <span key={metric}>{total === null ? 'Sin dato' : plain.format(total)} <span className="sq-analitica-cifra nota">{figure.toLowerCase()}</span></span>;
-                          })
-                        )}
-                        <Icono name="derecha" />
-                      </button>
+                      <div key={metric}>
+                        {total === null ? <span className="sq-analitica-sin cuerpo">Sin dato</span> : <span className="titulo-2">{plain.format(total)}</span>}
+                        <span className="cuerpo">{name}</span>
+                        {total !== null && from < every.length && <span className="nota">En {from} de {every.length}</span>}
+                      </div>
                     );
                   })}
                 </div>
-              )}
-              {/* Una sola fila que se desplaza de lado: no hay nada que desplegar. */}
-              <div className="sq-analitica-publicaciones" role="group" aria-label="Publicaciones, de mayor a menor alcance">
-                {posts.map(({ post, owner }) => <Publicacion key={`${owner}/${post.id}`} post={post} network={network} onOpen={(item) => onPiece(item, owner)} />)}
+                {!alone && (
+                  <div className="sq-analitica-cuentas">
+                    {rows.map(({ id, name, reading }) => {
+                      const own = reading?.data?.posts ?? [];
+                      return (
+                        <button key={id} type="button" className="sq-analitica-cuenta cuerpo" onClick={() => onProfile(id)}>
+                          <span className="sq-analitica-quien">
+                            <b className="etiqueta">{name}</b> <span className="nota">{followers(reading?.data)}</span>
+                          </span>
+                          {!measured(own) ? (
+                            <span className="sq-analitica-ancha">{!reading?.data ? 'Sin lectura' : own.length ? UNMEASURED : NOTHING}</span>
+                          ) : (
+                            CIFRAS[network].map(([metric, figure]) => {
+                              const { total } = add(own, metric);
+                              return <span key={metric}>{total === null ? 'Sin dato' : plain.format(total)} <span className="sq-analitica-cifra nota">{figure.toLowerCase()}</span></span>;
+                            })
+                          )}
+                          <Icono name="derecha" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
+              {/* Una sola fila que se desplaza de lado: no hay nada que desplegar. */}
+              {!all && (
+                <div className="sq-analitica-publicaciones" role="group" aria-label="Publicaciones, de mayor a menor alcance">
+                  {posts.map(({ post, owner }) => <Publicacion key={`${owner}/${post.id}`} post={post} network={network} onOpen={(item) => onPiece(item, owner)} />)}
+                </div>
+              )}
             </>
           )}
         </>
@@ -238,11 +249,11 @@ export function Analitica({ profiles, profile, timezone, onProfile, onPiece, onA
     return () => node?.close();
   }, []);
 
-  const { value: accounts, error, retry } = useCarga(useCallback(() => api<Cuenta[]>('/insights/channels'), []));
+  const { value: accounts, error, retry } = useCarga(useCallback(() => api<ChannelKey[]>('/insights/channels'), []));
   const [readings, setReadings] = useState<Record<string, Lectura>>({});
   const [busy, setBusy] = useState(false);
   /** Cada cuenta se muestra apenas responde: una red lenta o caída no detiene a la otra. */
-  const read = useCallback(async (which: Cuenta[], refresh: boolean) => {
+  const read = useCallback(async (which: ChannelKey[], refresh: boolean) => {
     setBusy(true);
     await Promise.all(which.map(async (account) => {
       const query = new URLSearchParams({ profile: account.profile_id, network: account.network, ...(refresh && { refresh: '1' }) });
@@ -311,6 +322,7 @@ export function Analitica({ profiles, profile, timezone, onProfile, onPiece, onA
                 <Red
                   key={network}
                   network={network}
+                  all={profile === null}
                   accounts={shown.filter((account) => account.network === network)}
                   readings={readings}
                   nameOf={nameOf}
