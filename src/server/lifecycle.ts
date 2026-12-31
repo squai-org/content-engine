@@ -1311,22 +1311,35 @@ function useCopy(ctx: Context, item: Item, publication: Publication, number: num
   return approved ? approvalLost(ctx, item, publication, about(ctx, item, publication, 'El texto cambió y perdió su aprobación.')) : item;
 }
 
+export const COPY_CHANGED = 'El texto cambió mientras lo mirabas. Revisa el actual.';
+
+/** Lo que estaba en uso para quien escribe. Lo guardado antes de tener revisiones solo sabe el número de versión. */
+type Seen = { revision?: number; working?: number | null };
+const unchanged = (publication: Publication, { revision, working }: Seen) =>
+  revision === undefined ? publication.copy_version === working : publication.revision === revision;
+
 /**
  * Guarda el copy y el primer comentario que escribió la persona en un canal. Lo que sigue escribiendo va a la misma
- * versión; un texto aprobado, o del agente, queda como estaba y el cambio abre otra.
+ * versión; un texto aprobado, o del agente, queda como estaba y el cambio abre otra. `expected` es la revisión que veía:
+ * si ya es otra, no escribe nada. Sin ella se escribe sobre lo que haya. Con `keep`, lo que estaba en uso no se reescribe:
+ * queda como estaba, para poder volver.
  */
-export function editPublication(ctx: Context, id: string, profile: string, network: Network, text: Partial<CopyText>): Item {
-  const { item, publication } = copyEditable(ctx, id, profile, network);
-  const { copy, first_comment, copy_version } = { ...publication, ...text };
-  if (copy === publication.copy && first_comment === publication.first_comment) return item;
-  const current = copy_version === null ? null : ctx.store.copies.find(publication, copy_version);
-  const approved = isApproved(item, publication);
-  if (current?.author === 'persona' && !approved && !ctx.store.copies.continued(publication, current.number)) {
-    ctx.store.copies.rewrite(publication, current.number, { copy, first_comment });
-    return item;
-  }
-  const number = ctx.store.copies.add(publication, { copy, first_comment, base: copy_version, author: 'persona', request: '', assignment_id: null });
-  return useCopy(ctx, item, publication, number);
+export function editPublication(ctx: Context, id: string, profile: string, network: Network, text: Partial<CopyText>, expected?: number, keep = false): Item {
+  return ctx.store.atomic(() => {
+    const { item, publication } = copyEditable(ctx, id, profile, network);
+    const { copy, first_comment, copy_version } = { ...publication, ...text };
+    // Repetir una escritura que ya entró no es un conflicto.
+    if (copy === publication.copy && first_comment === publication.first_comment) return item;
+    if (expected !== undefined && publication.revision !== expected) throw new LifecycleError(COPY_CHANGED, 409);
+    const current = copy_version === null ? null : ctx.store.copies.find(publication, copy_version);
+    const approved = isApproved(item, publication);
+    if (!keep && current?.author === 'persona' && !approved && !ctx.store.copies.continued(publication, current.number)) {
+      ctx.store.copies.rewrite(publication, current.number, { copy, first_comment });
+      return item;
+    }
+    const number = ctx.store.copies.add(publication, { copy, first_comment, base: copy_version, author: 'persona', request: '', assignment_id: null });
+    return useCopy(ctx, item, publication, number);
+  });
 }
 
 /** Guarda un texto completo como versión nueva de un canal. Sin `use`, queda aparte y no cambia lo que estaba en uso. */
@@ -1338,9 +1351,11 @@ export function writeCopy(
   origin: Pick<CopyVersion, 'author' | 'request' | 'assignment_id'> & { figures?: Figure[] },
   use = true,
 ): Item {
-  const { item, publication } = copyEditable(ctx, id, profile_id, network);
-  const number = ctx.store.copies.add(publication, { ...text, ...origin, base: publication.copy_version });
-  return use ? useCopy(ctx, item, publication, number) : item;
+  return ctx.store.atomic(() => {
+    const { item, publication } = copyEditable(ctx, id, profile_id, network);
+    const number = ctx.store.copies.add(publication, { ...text, ...origin, base: publication.copy_version });
+    return use ? useCopy(ctx, item, publication, number) : item;
+  });
 }
 
 /** La versión de la que parte una corrección, comprobada. Sin `number`, la que está en uso. */
@@ -1361,20 +1376,22 @@ export function correctCopy(
   text: CopyText,
   origin: Pick<CopyVersion, 'request' | 'assignment_id'> & { figures?: Figure[] },
 ): Item {
-  const { item, publication, base } = copyToCorrect(ctx, target.item_id, target.profile_id, target.network, target.number);
-  const number = ctx.store.copies.add(publication, { ...text, ...origin, base: base.number, author: 'agente' });
-  return publication.copy_version === target.working ? useCopy(ctx, item, publication, number) : item;
+  return ctx.store.atomic(() => {
+    const { item, publication, base } = copyToCorrect(ctx, target.item_id, target.profile_id, target.network, target.number);
+    const number = ctx.store.copies.add(publication, { ...text, ...origin, base: base.number, author: 'agente' });
+    return unchanged(publication, target) ? useCopy(ctx, item, publication, number) : item;
+  });
 }
 
-export const COPY_CHANGED = 'El texto cambió mientras lo mirabas. Revisa el actual.';
-
-/** Vuelve a una versión guardada del texto de un canal. `expected` es la que estaba en uso para quien lo pidió. */
-export function restoreCopy(ctx: Context, id: string, profile: string, network: Network, number: number, expected: number | null): Item {
-  const { item, publication } = copyToCorrect(ctx, id, profile, network, number);
-  if (publication.copy_version === number) return item;
-  if (publication.copy_version !== expected) throw new LifecycleError(COPY_CHANGED, 409);
-  ctx.store.addEvent(id, 'copy', about(ctx, item, publication, `Vuelve a la versión ${number} del texto`));
-  return useCopy(ctx, item, publication, number);
+/** Vuelve a una versión guardada del texto de un canal, si lo que veía quien lo pidió sigue en uso. */
+export function restoreCopy(ctx: Context, id: string, profile: string, network: Network, number: number, seen: Seen): Item {
+  return ctx.store.atomic(() => {
+    const { item, publication } = copyToCorrect(ctx, id, profile, network, number);
+    if (publication.copy_version === number) return item;
+    if (!unchanged(publication, seen)) throw new LifecycleError(COPY_CHANGED, 409);
+    ctx.store.addEvent(id, 'copy', about(ctx, item, publication, `Vuelve a la versión ${number} del texto`));
+    return useCopy(ctx, item, publication, number);
+  });
 }
 
 /** Guarda un texto ya escrito como pieza: nace en revisión, con la primera versión de cada canal. */
