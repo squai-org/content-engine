@@ -154,7 +154,7 @@ test('el mes: lo que no cabe en un día se abre, el filtro de red, la cuenta por
   await step('y lo dice el filtro', true, visible(button(page, 'Filtrar: LinkedIn')));
 
   await button(page, 'Crear el jueves 1 de abril').click();
-  await step('la idea nueva lleva ese día', true, async () => /1 abr, 12:00/.test(await page.getByRole('dialog', { name: 'Nueva idea' }).innerText()));
+  await step('la idea nueva lleva ese día', '01/04/2027', () => page.getByRole('dialog', { name: 'Nueva idea' }).getByRole('textbox', { name: 'Se publica el' }).inputValue());
   await page.goBack();
 
   await step('la cuenta por reconectar se avisa una vez', true, async () => /1 publicación espera a que reconectes LinkedIn de Squai/.test((await page.getByRole('status').allInnerTexts()).join()));
@@ -170,8 +170,9 @@ test('en el teléfono el mes elige un día y sus piezas salen debajo', options, 
   await step('el día queda en la URL', true, async () => (await search(page)()).includes('dia=2027-03-31'));
   await step('la página no se desborda a lo ancho', true, fits(page));
   await capture(page, 'agenda-mes-movil');
-  await button(page, 'Mes siguiente').tap();
-  await step('un mes sin piezas lo dice', true, visible(page.getByRole('heading', { name: 'No hay piezas en abril' })));
+  // Abril todavía enseña el 31 de marzo en su primera semana.
+  for (let month = 0; month < 2; month += 1) await button(page, 'Mes siguiente').tap();
+  await step('un mes sin piezas lo dice', true, visible(page.getByRole('heading', { name: 'No hay piezas en mayo' })));
   await capture(page, 'agenda-vacia-movil');
 });
 
@@ -206,6 +207,10 @@ test('nada se sale de su sitio en los anchos intermedios, con el menú abierto o
             };
             for (const line of document.querySelectorAll('.sq-agenda-linea')) for (const node of line.children) if (past(node, line)) seen.push(name(node));
             for (const box of document.querySelectorAll('.sq-dia, .sq-columna')) for (const node of box.querySelectorAll('.sq-pieza, .sq-pieza time, .sq-hueco, .sq-cuadro')) if (past(node, box)) seen.push(name(node));
+            for (const image of document.querySelectorAll('.sq-dia-piezas .sq-cuadro')) {
+              const { width, height } = image.getBoundingClientRect();
+              if (height < 40 || Math.abs(width / height - 0.8) > 0.02) seen.push(`miniatura de ${Math.round(width)}×${Math.round(height)}`);
+            }
             for (const group of document.querySelectorAll('.sq-dia-piezas')) {
               const [first, second] = [...group.children].map((node) => node.getBoundingClientRect());
               if (second && first.right > second.left + 1) seen.push(`se montan: ${name(group)}`);

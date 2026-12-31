@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { capture, openApp, options, step } from './web-support.ts';
 
-/** La app en Estudio, donde el perfil activo se ve y se cambia arriba. */
+/** La app en la Biblioteca, donde el perfil activo se ve y se cambia arriba. En Estudio, cambiarlo abre otra conversación. */
 async function open(...how: Parameters<typeof openApp>) {
   const app = await openApp(...how);
-  await app.page.goto(app.url);
+  await app.page.goto(`${app.url}/?vista=biblioteca`);
   await app.page.getByRole('button', { name: /^Perfil:/ }).waitFor();
   return app;
 }
