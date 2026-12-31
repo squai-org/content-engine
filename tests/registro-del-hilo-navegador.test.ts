@@ -12,12 +12,15 @@ test('desde el registro se llega al mensaje y a la pieza con el teclado, tambié
     const id = 'principal-squai';
     const turn = async (text: string, pieces: string[] = []) => {
       let job = '';
-      conversations.open('squai', 'Estudio', { key: crypto.randomUUID(), text, refs: [], attachments: [] }, () => {
+      const asked = { key: crypto.randomUUID(), text, refs: [], attachments: [] };
+      const enqueue = () => {
         const queued = ctx.store.enqueue('chat', 'coordinador', null);
         assert.ok(queued);
         job = queued.id;
         return queued;
-      }, id);
+      };
+      if (conversations.get('squai', id)) conversations.add(id, asked, enqueue);
+      else conversations.open('squai', 'Estudio', asked, enqueue, id);
       const { message } = conversations.turn(job)!;
       for (const pieza of pieces) await propose(ctx, { profile_id: 'squai', conversation_id: id, message_id: message.id }, 'producir', { pieza });
       conversations.answer(message, 'r'.repeat(3000), [], null);

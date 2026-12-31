@@ -47,7 +47,7 @@ export async function lookAt(ctx: Context, item: Item, key: ChannelKey): Promise
 const LINE_SECONDS = 10;
 
 /** Lo que se dice, por líneas con el instante en que empieza cada una. */
-function spokenLines(words: { text: string; start: number }[]): string {
+export function spokenLines(words: { text: string; start: number }[]): string {
   const lines: { start: number; text: string[] }[] = [];
   for (const { text, start } of words) {
     const line = lines.at(-1);

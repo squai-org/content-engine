@@ -1,7 +1,7 @@
 /**
  * Lo que un hilo devuelve al coordinador cuando su sesión se pierde: los intercambios recientes que caben, cómo va lo que
  * encargó y, si no cabe entero, el registro de lo decidido. Nada de esto se guarda: sale cada vez de los mensajes, los
- * encargos y las propuestas, así que lo que se corrige o se retira deja de estar. Ver ADR 0032.
+ * encargos y las propuestas, así que lo que se corrige o se retira deja de estar. Ver ADR 0034.
  */
 import * as assignments from './assignments.ts';
 import { attachmentLabel, deliver, pointerOf, weightOf } from './attachments.ts';
@@ -33,7 +33,7 @@ const excerpt = (text: string) => {
 export function withdrawn(ctx: Context, profile: string, history: Message[]): (message: Message) => boolean {
   const gone = (message?: Message) => message?.refs.some(({ kind, id }) => kind === 'pieza' && !ownPiece(ctx, profile, id)) ?? false;
   return (message) =>
-    gone(message) || gone(message.author === 'persona' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to));
+    gone(message) || gone(message.author !== 'coordinador' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to));
 }
 
 /** Si un texto repite algo que la persona quitó de la memoria. */
@@ -49,11 +49,11 @@ function allowed(ctx: Context, profile: string, history: Message[]): Message[] {
   return history.filter((message) => !gone(message) && !(message.author !== 'persona' && repeated(message.text)));
 }
 
-/** Cada pregunta con su respuesta: se conservan o se omiten juntas. */
+/** Cada pregunta, de la persona o de una rutina, con su respuesta: se conservan o se omiten juntas. */
 function exchangesOf(messages: Message[]): Message[][] {
   const all: Message[][] = [];
   for (const message of messages) {
-    if (message.author === 'persona' || !all.length) all.push([message]);
+    if (message.author !== 'coordinador' || !all.length) all.push([message]);
     else all[all.length - 1].push(message);
   }
   return all;
@@ -97,13 +97,13 @@ function workOf(ctx: Context, profile: string, id: string): Work[] {
   const stands = standing(ctx, profile);
   return [
     ...coordination.assignments(id).map((assignment): Work => {
-      const { id, message_id, kind, brief, status, question, item_id, note, used, error, created_at } = assignment;
+      const { id, message_id, kind, specialist, brief, status, question, item_id, note, used, error, created_at } = assignment;
       const piece = assignments.pieceOf(ctx, profile, item_id);
       // Lo que salió de una pieza que el perfil ya no tiene, o de algo que se quitó de la memoria, no vuelve al proveedor.
       const known = (item_id && !piece) || repeated(note ?? '') ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason, saved, url }) => ({ titulo: title, relacion: reason, version: saved, enlace: url })), ...plannedText(ctx, assignment) };
       return {
         id, message: message_id, created_at, pending: status === 'pendiente' || status === 'aclaracion',
-        line: { encargo: id, tipo: kind, estado: status, pregunta: question, error, pieza: piece?.id ?? null, ...known },
+        line: { encargo: id, tipo: kind, especialista: specialist ?? undefined, estado: status, pregunta: question, error, pieza: piece?.id ?? null, ...known },
       };
     }),
     ...thread.flatMap((proposal): Work[] => {
@@ -132,8 +132,8 @@ function render(ctx: Context, id: string, work: Work[]): string {
   let size = 0;
   for (const { message, line } of work.slice(-MAX_WORK).reverse()) {
     const whole = JSON.stringify(line);
-    const { encargo, propuesta, tipo, estado, pregunta, pieza } = line;
-    const text = size + whole.length <= WORK_CHARS ? whole : JSON.stringify({ encargo, propuesta, tipo, estado, pregunta, pieza, mensaje: message, aviso: 'Su detalle se lee con `leer_mensajes`.' });
+    const { encargo, propuesta, tipo, especialista, estado, pregunta, pieza } = line;
+    const text = size + whole.length <= WORK_CHARS ? whole : JSON.stringify({ encargo, propuesta, tipo, especialista, estado, pregunta, pieza, mensaje: message, aviso: 'Su detalle se lee con `leer_mensajes`.' });
     size += text.length;
     lines.unshift(text);
   }

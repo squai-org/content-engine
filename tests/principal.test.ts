@@ -50,6 +50,13 @@ test('todo lo que se escribe en Principal queda en la misma conversación, y no 
   assert.deepEqual(list.map(({ title }: { title: string }) => title), ['Un tema aparte']);
 });
 
+test('la que se abrió cuando se llamaba de otra forma se ve con el nombre de ahora', async () => {
+  const { ctx, api } = await scene();
+  const asked = { key: 'mensaje-de-antes', text: 'Hola', refs: [], attachments: [] };
+  ctx.store.conversations.open('squai', 'Principal', asked, () => ctx.store.enqueue('chat', 'coordinador', null)!, 'principal-squai');
+  assert.equal((await api('GET', MAIN)).body.title, 'Estudio');
+});
+
 test('cada perfil tiene la suya y no se llega a la de otro', async () => {
   const { api, say } = await scene();
   await say(`${MAIN}/messages`, 'Secreto de Squai');

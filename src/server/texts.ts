@@ -77,13 +77,12 @@ export const usedOf = (opened: Map<string, Opened>) => [...opened.values()].map(
 
 /** Una pieza de texto nueva para el LinkedIn del perfil. */
 export const texto: AssignmentKind = {
-  agent: 'productor',
   async run(run, assignment, materials, opened) {
     const { ctx } = run;
     const { id, profile_id, conversation_id, message_id, brief, refs } = assignment;
     const profile = ctx.store.getProfile(profile_id);
     if (!profile) throw new InputError('El perfil ya no existe.', 404);
-    const written = await write(run, { profile_id, network: 'linkedin' }, null, refs, materials, TEXT_SCHEMA, contextBrief(ctx, this.agent, null, profile_id, 'texto', 'abrir'), [
+    const written = await write(run, { profile_id, network: 'linkedin' }, null, refs, materials, TEXT_SCHEMA, contextBrief(ctx, run.job.agent, null, profile_id, 'texto', 'abrir'), [
       `Escribe un texto de LinkedIn para ${profile.name}, según este encargo del coordinador.`,
       section('Encargo', brief),
       recentPieces(ctx, profile_id, { open: 'abrir' }).text,
@@ -107,7 +106,6 @@ export const texto: AssignmentKind = {
 
 /** Otra versión del texto de un canal, a partir de una guardada. Los demás canales y lo visual no cambian. */
 export const correccion: AssignmentKind = {
-  agent: 'revisor',
   async run(run, assignment, materials, opened) {
     const { ctx } = run;
     const { id, brief, target } = assignment;
@@ -115,7 +113,7 @@ export const correccion: AssignmentKind = {
     const { profile_id, network } = target;
     const { item, base } = lifecycle.copyToCorrect(ctx, target.item_id, target.profile_id, target.network, target.number);
     // El texto de LinkedIn tiene sus propias skills, sea cual sea el formato de la pieza.
-    const context = contextBrief(ctx, this.agent, item, profile_id, network === 'linkedin' ? 'texto' : undefined, 'abrir');
+    const context = contextBrief(ctx, run.job.agent, item, profile_id, network === 'linkedin' ? 'texto' : undefined, 'abrir');
     const seen = item.final_file ? await lookAt(ctx, item, target) : null;
     // En la cuenta de otro perfil, recibe la pieza terminada en lugar de los materiales del dueño.
     const guest = profile_id !== item.profile_id;

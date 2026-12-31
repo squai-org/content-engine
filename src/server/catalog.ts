@@ -29,6 +29,8 @@ const excluded = ({ section }: LibraryEntry) => section === 'rutinas';
 const SECTIONS = [...LIBRARY_SECTIONS.filter((section) => section !== 'rutinas'), 'piezas'] as const;
 /** Los archivos que la Biblioteca no muestra: los que rigen a los agentes y los que están en blanco. */
 const SYSTEM = 'sistema';
+/** Lo retirado se nombra aparte: un General con su mismo nombre sigue rigiendo y tiene otro historial. */
+const RETIRED = 'retirado';
 /** Cuántas versiones guardadas de un archivo se ofrecen al abrirlo. */
 const HISTORY = 10;
 
@@ -79,7 +81,11 @@ function libraryEntry(ctx: Context, profile: string, { id, section, title, detai
 function systemEntries(ctx: Context, profile: string, shown: Entry[]): Entry[] {
   const files = ctx.workspace.files(profile);
   const known = new Set(shown.flatMap(({ file }) => (file ? [fileKey(file)] : [])));
-  return KINDS.flatMap((kind) =>
+  const retired = files.retired('componentes').map((name) => ({
+    id: `${RETIRED}:componentes/${name}`, section: SYSTEM, title: fileTitle('componentes', name), detail: 'retirado', owner: 'perfil',
+    content: '', file: { kind: 'componentes' as const, name, own: true },
+  }));
+  return [...retired, ...KINDS.flatMap((kind) =>
     files.list(kind)
       // Los dibujos del catálogo de video acompañan a la lista de skills, pero no son archivos de texto.
       .filter((name) => !known.has(fileKey({ kind, name })) && !name.endsWith('.svg'))
@@ -87,7 +93,7 @@ function systemEntries(ctx: Context, profile: string, shown: Entry[]): Entry[] {
         id: `${SYSTEM}:${kind}/${name}`, section: SYSTEM, title: fileTitle(kind, name), detail: '', owner: files.scope(kind, name),
         content: files.read(kind, name) ?? '', file: { kind, name },
       })),
-  );
+  )];
 }
 
 const shelfOf = (ctx: Context, profile: string): Shelf => ({
@@ -213,8 +219,8 @@ function openResource(ctx: Context, profile: string, id: string): McpResult {
 }
 
 /** Las versiones guardadas de un archivo que se pueden restaurar, de la más nueva a la más vieja. */
-function historyOf(ctx: Context, profile: string, { kind, name }: File) {
-  const versions = ctx.workspace.files(profile).versions(kind, name).filter(({ deleted, encoding }) => !deleted && !encoding);
+function historyOf(ctx: Context, profile: string, { kind, name, own }: File) {
+  const versions = ctx.workspace.filesFor(profile, { kind, name, own }).versions(kind, name).filter(({ deleted, encoding }) => !deleted && !encoding);
   return versions.slice(0, HISTORY).map(({ id, at, origin }) => {
     const { date, time } = localClock(new Date(at), ctx.config.timezone);
     return { numero: id, fecha: `${date} ${time}`, origen: origin };
@@ -222,8 +228,9 @@ function historyOf(ctx: Context, profile: string, { kind, name }: File) {
 }
 
 /** El número de la versión vigente de un archivo; nada si cambió fuera de la app. */
-function savedNumber(ctx: Context, profile: string, { kind, name }: File, content: string): number | undefined {
-  const files = ctx.workspace.files(profile);
+function savedNumber(ctx: Context, profile: string, file: File, content: string): number | undefined {
+  const { kind, name } = file;
+  const files = ctx.workspace.filesFor(profile, file);
   const [last] = files.versions(kind, name);
   return last && files.version(kind, name, last.id)?.content === content ? last.id : undefined;
 }
@@ -271,7 +278,7 @@ function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: R
   const from = Number.isInteger(desde) && Number(desde) > 0 ? Number(desde) : 0;
   // Una versión guardada se lee para decidir si volver a ella: no cuenta como material usado.
   const piece = entry.section === 'piezas' ? ctx.store.getItem(entry.id.slice('piezas:'.length)) : null;
-  const saved = editor && entry.file && Number(numero) ? savedText(ctx.workspace.files(profile), entry.file, Number(numero)) : null;
+  const saved = editor && entry.file && Number(numero) ? savedText(ctx.workspace.filesFor(profile, entry.file), entry.file, Number(numero)) : null;
   const version = versionOf(saved === null ? entry : { ...entry, content: saved });
   const number = entry.file && savedNumber(ctx, profile, entry.file, entry.content);
   if (saved === null) opened.set(entry.id, { id: entry.id, title: entry.title, version, ...(number && { saved: number }) });

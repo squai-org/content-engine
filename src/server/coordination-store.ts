@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS shown_pieces (
 
 type Row = Record<string, unknown>;
 type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
-export type NewAssignment = Origin & Pick<Assignment, 'kind' | 'brief' | 'refs' | 'target'>;
+export type NewAssignment = Origin & Pick<Assignment, 'kind' | 'brief' | 'refs' | 'target'> & Partial<Pick<Assignment, 'specialist'>>;
 export type NewProposal = Origin & Pick<ActionProposal, 'kind' | 'payload' | 'target' | 'expected_version' | 'summary' | 'item_id'>;
 /** Con qué terminó un encargo: una pieza nueva, un plan o una investigación sin piezas, o una pregunta para la persona. */
 export type Outcome = { question: string } | (({ create: () => Item } | { plan: Plan } | { montage: true; proposal?: NewProposal }) & Pick<Assignment, 'note' | 'used'>);
@@ -137,9 +137,9 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
       return transaction(() => {
         const id = randomUUID();
         db.prepare(
-          `INSERT INTO assignments (id, profile_id, conversation_id, message_id, kind, brief, refs, target, status, job_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)`,
-        ).run(id, input.profile_id, input.conversation_id, input.message_id, input.kind, input.brief, JSON.stringify(input.refs), input.target && JSON.stringify(input.target), enqueue().id, now());
+          `INSERT INTO assignments (id, profile_id, conversation_id, message_id, kind, brief, refs, target, specialist, status, job_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)`,
+        ).run(id, input.profile_id, input.conversation_id, input.message_id, input.kind, input.brief, JSON.stringify(input.refs), input.target && JSON.stringify(input.target), input.specialist ?? null, enqueue().id, now());
         return assignments('id = ?', id)[0];
       });
     },

@@ -24,9 +24,13 @@ import {
   type Conversation,
   channelId,
   contextTokens,
+  type ConversationSummary,
   type ConversationView,
   FinalError,
   InputError,
+  instant,
+  isInstant,
+  isVideo,
   type Item,
   type ItemView,
   type Job,
@@ -40,13 +44,16 @@ import {
   principalOf,
   ProviderAuthError,
   type Reference,
+  type Routine,
   type ThreadSession,
 } from './domain.ts';
 import * as editorial from './editorial.ts';
 import * as finalFiles from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
+import * as routines from './routines.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
+import { specialistsOf } from './specialists.ts';
 import * as preproduction from './preproduction-card.ts';
 import * as proposals from './proposals.ts';
 import { copiesForAgent, readCopyRef } from './texts.ts';
@@ -99,11 +106,22 @@ export function pending(ctx: Context, profile: string): Pending[] {
   });
 }
 
-/** Cuántas piezas esperan a la persona en cada perfil. Una idea no espera: se sugiere. */
+/** El MP4 que tenía la pieza en esa versión. */
+const videoSeen = (ctx: Context, id: string, version: number): string | undefined =>
+  ctx.store.listItemVersions(id).find(({ iteration }) => iteration === version)?.assets.find(isVideo);
+
+/** Los hilos donde la propuesta de una rutina espera a la persona. */
+export const waitingThreads = (ctx: Context, profile: string): ConversationSummary[] => summaries(ctx, profile).filter(({ proposal }) => proposal);
+
+/** Cuántas piezas y propuestas de una rutina esperan a la persona en cada perfil. Una idea no espera: se sugiere. */
 export function waiting(ctx: Context): Record<string, number> {
   const count: Record<string, number> = {};
   for (const piece of ctx.store.listItems()) {
     if (piece.status !== 'idea' && pendingReason(ctx, lifecycle.view(ctx, piece))) count[piece.profile_id] = (count[piece.profile_id] ?? 0) + 1;
+  }
+  for (const { id } of ctx.store.listProfiles()) {
+    const threads = waitingThreads(ctx, id).length;
+    if (threads) count[id] = (count[id] ?? 0) + threads;
   }
   return count;
 }
@@ -134,7 +152,7 @@ function question(ctx: Context, profile: string, body: unknown): Question {
   return {
     key,
     text: text.trim(),
-    refs: joinReferences(refs.map(({ copy: cited, slide, ...ref }: { kind: unknown; id: string; version?: unknown; name?: unknown; link?: unknown; copy?: unknown; slide?: unknown }) => {
+    refs: joinReferences(refs.map(({ copy: cited, slide, second, ...ref }: { kind: unknown; id: string; version?: unknown; name?: unknown; link?: unknown; copy?: unknown; slide?: unknown; second?: unknown }) => {
       const reference = checkReference(ctx, profile, ref);
       if (reference.kind === 'recurso') return reference;
       const { id } = reference;
@@ -142,7 +160,8 @@ function question(ctx: Context, profile: string, body: unknown): Question {
       const copy = readCopyRef(cited);
       if (copy && !ctx.store.copies.find({ item_id: id, ...copy }, copy.number)) throw new InputError('Esa versión del texto ya no está.', 404);
       if (slide !== undefined && !item.spec?.slides[Number(slide) - 1]) throw new InputError('La pieza no tiene esa lámina.');
-      return { ...reference, ...(copy && { copy }), ...(slide !== undefined && { slide: Number(slide) }) };
+      if (second !== undefined && !(isInstant(second) && videoSeen(ctx, id, reference.version))) throw new InputError('Ese instante no es de un video de la pieza.');
+      return { ...reference, ...(copy && { copy }), ...(slide !== undefined && { slide: Number(slide) }), ...(isInstant(second) && { second }) };
     }), writtenReferences(ctx, profile, [text, ...links].join('\n'))),
     attachments: requested(ctx, profile, attachments),
   };
@@ -176,14 +195,15 @@ function startOf(messages: Message[], { last, message }: Window): number {
   const sought = messages.findIndex(({ id }) => id === message);
   let start = Math.max(0, messages.length - last);
   if (sought >= 0) start = Math.min(start, sought);
-  while (start > 0 && messages[start].author !== 'persona') start -= 1;
+  while (start > 0 && messages[start].author === 'coordinador') start -= 1;
   return start;
 }
 
 export function view(ctx: Context, profile: string, id: string, window: Window = {}): ConversationView {
   // Principal está desde el primer día: se puede abrir antes de escribir en ella.
   if (id === principalOf(profile) && !ctx.store.conversations.get(profile, id)) return { id, profile_id: profile, title: PRINCIPAL, earlier: 0, record: null, messages: [] };
-  const { title } = conversation(ctx, profile, id);
+  // Se guardó con el nombre que tenía al abrirla: manda el de ahora.
+  const title = id === principalOf(profile) ? PRINCIPAL : conversation(ctx, profile, id).title;
   const all = ctx.store.conversations.messages(id);
   const earlier = startOf(all, window);
   const saved = all.slice(earlier);
@@ -252,6 +272,39 @@ export async function stop(ctx: Context, profile: string, id: string, messageId:
   return view(ctx, profile, id, window);
 }
 
+/**
+ * Una rutina le pide al coordinador su intervención, siempre en el mismo hilo: así ve lo que ya propuso y la persona tiene
+ * una sola conversación por rutina. `at`, la hora prevista, la identifica: repetirla devuelve el hilo sin pedir otra. null
+ * si el hilo todavía espera una respuesta.
+ */
+export function intervene(ctx: Context, { id, profile_id, name, goal, conversation_id }: Routine, at: string): string | null {
+  const { conversations } = ctx.store;
+  const key = `rutina-${id}-${at}`;
+  const sent = conversations.withKey(key);
+  if (sent) return sent.id;
+  const asked: Question = { key, text: goal, refs: [], attachments: [], author: 'rutina' };
+  if (!conversation_id) return conversations.open(profile_id, titleOf(name), asked, enqueue(ctx));
+  if (conversations.messages(conversation_id).at(-1)?.status === 'pendiente') return null;
+  conversations.add(conversation_id, asked, enqueue(ctx));
+  return conversation_id;
+}
+
+/** Los hilos del perfil, y en cuáles hay una propuesta de una rutina que la persona todavía no atiende. */
+export function summaries(ctx: Context, profile: string): ConversationSummary[] {
+  return ctx.store.conversations.list(profile).map(({ asked_by, ...thread }) => ({
+    ...thread, proposal: asked_by === 'rutina' && thread.status === 'respondido' && awaitsPerson(ctx, thread.id),
+  }));
+}
+
+/** Si lo que preparó la última intervención de una rutina sigue sin decidir. Una respuesta sin tarjeta no pide nada. */
+function awaitsPerson(ctx: Context, id: string): boolean {
+  const { conversations, coordination } = ctx.store;
+  const asked = conversations.messages(id).findLast(({ author }) => author === 'rutina');
+  return coordination.proposals(id).some(({ message_id, status }) => message_id === asked?.id && status === 'propuesta')
+    || coordination.assignments(id).some(({ message_id, status, plan }) =>
+      message_id === asked?.id && status !== 'pendiente' && status !== 'cancelado' && !plan?.ideas.some(({ item_id }) => item_id));
+}
+
 const localTime = (ctx: Context, date: Date) => {
   const clock = localClock(date, ctx.config.timezone);
   return `${clock.date} ${clock.time}`;
@@ -309,7 +362,7 @@ function referencesText(ctx: Context, profile: string, { text, refs }: Message):
   const missing = (mencion?: string) => JSON.stringify({ mencion, disponible: false });
   return refs
     .map((ref) => {
-      const { id, version, copy, slide, name: mencion } = ref;
+      const { id, version, copy, slide, second, name: mencion } = ref;
       if (ref.kind === 'recurso') {
         const resource = resourceForAgent(ctx, profile, ref);
         return resource ? JSON.stringify({ mencion, cita: citeOf(ref), ...resource }) : missing(mencion);
@@ -321,11 +374,17 @@ function referencesText(ctx: Context, profile: string, { text, refs }: Message):
       const texto_citado = cited ? { canal: `${cited.profile_id}/${cited.network}`, version: cited.number, copy: cited.copy } : undefined;
       const copies = copiesForAgent(ctx, id);
       const enlaces = ctx.store.listPublications(id).flatMap(({ status: sent, permalink }) => (sent === 'publicada' && permalink ? [permalink] : []));
-      return JSON.stringify({ mencion, cita: citeOf(ref), id, version, enlaces: enlaces.length ? enlaces : undefined, lamina_citada: slide, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies });
+      return JSON.stringify({ mencion, cita: citeOf(ref), id, version, enlaces: enlaces.length ? enlaces : undefined, lamina_citada: slide, instante_citado: second === undefined ? undefined : { segundo: second, marca: instant(second), video: videoSeen(ctx, id, version) }, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies });
     })
     .concat(unknownCites(ctx, profile, text).map(missing))
     .join('\n');
 }
+
+/** Cuándo trabaja el coordinador por su cuenta en este perfil. */
+const routinesText = (ctx: Context, profile: string) =>
+  routines.list(ctx, profile).map(({ id, name, goal, days, time, enabled, next_at }) => JSON.stringify({
+    rutina: id, nombre: name, objetivo: goal, dias: days.map((day) => routines.DAY_NAMES[day]), hora: time, estado: enabled ? 'activa' : 'en pausa', proxima: next_at && localTime(ctx, new Date(next_at)),
+  })).join('\n');
 
 const section = (title: string, text: string) => (text ? [`## ${title}\n\n${text}`] : []);
 
@@ -381,12 +440,13 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
   const sources = sourcesOf(ctx, profile);
   // Cambiar de tarea cambia también el contexto de la sesión y las herramientas disponibles.
   const task = work.youtube ? assetText('268-coordinador-youtube.md') : '';
+  const routine = message.author === 'rutina';
   const rules = {
     instrucciones: ctx.workspace.files(null).read('agents', `${COORDINATOR}.md`) ?? '',
     // La sesión recibió la memoria de cuando empezó: si algo salió de ella, no se retoma.
     memoria: String(ctx.store.memory.epoch(profile)),
     documentos: [...documents, editorialTexts(ctx, profile)].join('\n'),
-    tarea: task,
+    tarea: routine ? 'rutina' : task,
   };
   const context = contextOf(rules);
   const base = [...documents, ...section('Piezas del perfil', piecesText(pieces)), ...(task ? [task] : [])];
@@ -396,11 +456,13 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     ...section('Ahora', localTime(ctx, ctx.now())),
     ...section('Piezas que cambiaron desde tu última respuesta', news),
     ...section('Encargos y propuestas del hilo', workText(ctx, profile, id)),
+    ...section('Especialistas de este perfil', specialistsOf(ctx, profile).map(({ name, purpose }) => `- ${name}: ${purpose}`).join('\n')),
+    ...section('Rutinas del perfil', routinesText(ctx, profile)),
     ...section('Videos en el hilo', preproduction.forConversation(ctx, message)),
     ...section('Conexión en el hilo', connection ? JSON.stringify(connection) : ''),
     ...section('Piezas y recursos citados en el mensaje', referencesText(ctx, profile, message)),
     ...section('Adjuntos del mensaje', lines.join('\n')),
-    ...section('Mensaje de la persona', message.text),
+    ...section(routine ? 'Rutina que toca ahora: nadie te escribió' : 'Mensaje de la persona', message.text),
   ];
   const request = async (parts: string[], media: Media[], resume: ThreadSession | null, back: { rebuilt?: string; recovered?: number } = {}) => {
     // Cada intento empieza sabiendo qué encargaron los anteriores, también uno de este mismo turno que no pudo retomar la sesión.
@@ -470,7 +532,7 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   const { conversation: thread, message } = turn;
   const limit = AbortSignal.timeout((ctx.workspace.agentSettings(COORDINATOR).maxMinutes ?? TURN_MINUTES) * 60_000);
   const run: Run = { ctx, job, profile: thread.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
-  const work: Turn = { run, profile: thread.profile_id, message, youtube: youtubeTurn(ctx, message), opened: new Map(), pages: new Map(), earlier: [] };
+  const work: Turn = { run, profile: thread.profile_id, message, youtube: message.author === 'persona' && youtubeTurn(ctx, message), opened: new Map(), pages: new Map(), earlier: [] };
   const tracker = activity.track(ctx, thread.profile_id, message.id, (json) => partialText(json, 'respuesta'));
   const { server, close } = await serveTools(assignments.TOOLS_SERVER, tracker.watch(coordinatorTools(work)), assignments.toolError(ctx));
   try {

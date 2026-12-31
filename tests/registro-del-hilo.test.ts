@@ -259,3 +259,14 @@ test('la actualización 291 suma al coordinador cómo leer el registro, una vez,
   assert.ok(after.startsWith(before.trimEnd()));
   assert.equal(count(after, '## Cuando el hilo es largo'), 1);
 });
+
+test('una rutina que se cambia después deja en el registro solo la decisión que rige', async () => {
+  const { ctx, decide, fill, view } = await scene();
+  const weekly = { rutina: '', nombre: 'Ideas', objetivo: 'Tráeme tres ideas.', dias: ['lunes'], hora: '08:00' };
+  await decide('Cada lunes', 'proponer_rutina', weekly);
+  const [{ id }] = ctx.store.routines.list('squai');
+  const moved = await decide('Mejor los martes', 'proponer_rutina', { ...weekly, rutina: id, dias: ['martes'] });
+  await fill();
+  assert.deepEqual((await view()).record?.decisions.map((each) => each.id), [moved]);
+  ctx.store.close();
+});

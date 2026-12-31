@@ -26,7 +26,7 @@ export function Registro({ record: { goal, decisions, pending, cited }, onMessag
         {piece && (
           <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(piece.id)}>
             <span>{piece.title}</span>
-            <span className="sq-chat-version">Versión {piece.version}</span>
+            {piece.version > 0 && <span className="sq-chat-version">Versión {piece.version}</span>}
             {piece.current !== undefined && piece.current !== piece.version && <span className="sq-chat-version">Vigente {piece.current}</span>}
           </button>
         )}
