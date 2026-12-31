@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { appBase, isVideo, type Work } from '../api.ts';
 import { WORK_STATUS, workLine, workTitle } from '../trabajo.ts';
 import { spent } from '../writing.ts';
@@ -27,13 +28,14 @@ export function Avance({ work }: { work: Work }) {
   );
 }
 
-/** Cómo se ve una pieza, en pequeño. Un video enseña un cuadro quieto, el mismo de la parrilla. */
+/** Cómo se ve una pieza, en pequeño. Un video enseña un cuadro quieto, el mismo de la parrilla. La que no carga deja el fondo. */
 export function Miniatura({ image }: { image: string | null }) {
+  const [broken, setBroken] = useState<string | null>(null);
   if (!image) return null;
   const source = `${appBase}media/${image}`;
   return (
     <span className="sq-miniatura" aria-hidden="true">
-      {isVideo(image) ? <video src={`${source}#t=2.5`} muted playsInline preload="metadata" /> : <img src={source} alt="" loading="lazy" />}
+      {image === broken ? null : isVideo(image) ? <video src={`${source}#t=2.5`} muted playsInline preload="metadata" onError={() => setBroken(image)} /> : <img src={source} alt="" loading="lazy" onError={() => setBroken(image)} />}
     </span>
   );
 }

@@ -147,9 +147,10 @@ test('un video adjunto en el mensaje se confirma en el hilo y hace la story sin 
   const adjunto = ctx.store.attachments.unsentBefore('9999')[0].id;
   await ask('Haz una story con esto', 'proponer_grabacion', { pieza: '', adjunto, formato: 'story', titulo: TITLE, encargo: '' });
   const proposal = feed.getByRole('region', { name: `Hacer la story de video «${TITLE}»` });
-  await step('la propuesta dice qué video usa y dónde sale', [true, 0], async () => [
-    /toma\.mp4[\s\S]*en Instagram/.test(await proposal.innerText()), ctx.store.listItems().length,
-  ]);
+  await step('la propuesta dice qué video usa', [true, 0], async () => [/toma\.mp4/.test(await proposal.innerText()), ctx.store.listItems().length]);
+  const whole = await openMore(proposal);
+  await step('aparte dice dónde sale', true, async () => /en Instagram/.test(await whole.innerText()));
+  await closeMore(whole);
   await shot(page, '224-adjunto-01-propuesta');
   await proposal.getByRole('button', { name: 'Hacer la story' }).click();
   await card.waitFor();

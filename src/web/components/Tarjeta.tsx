@@ -147,7 +147,8 @@ export function Tarjeta({ title, badge, thumb, lead, text, full, more, notes = [
         <h3 className="titulo-3">{title}</h3>
         {mark}
       </div>
-      {(thumb || lead || shown || notes.length > 0) && (
+      {/* Una miniatura sin nada que leer al lado solo ocuparía espacio. */}
+      {(lead || shown || notes.length > 0) && (
         <div className="sq-tarjeta-vista">
           {thumb && <span className="sq-tarjeta-miniatura">{thumb}</span>}
           <div className="sq-tarjeta-lectura">

@@ -52,12 +52,9 @@
 
 .sq-tarjeta-miniatura > .sq-miniatura {
   width: 100%;
-  border-radius: inherit;
-}
-
-.sq-tarjeta-miniatura > .sq-miniatura > :is(img, video) {
   height: 56px;
   aspect-ratio: auto;
+  border-radius: inherit;
 }
 
 .sq-tarjeta-mosaico {
@@ -103,6 +100,7 @@
 }
 
 .sq-tarjeta-renglones {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: var(--espacio-12);
   margin: 0;
