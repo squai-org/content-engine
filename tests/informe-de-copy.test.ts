@@ -8,14 +8,14 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import type { CopyReport, Figure, ItemView, Output, ReviewCheck } from '../src/server/domain.ts';
+import type { CopyReport, CopyText, Figure, ItemView, Output, ReviewCheck } from '../src/server/domain.ts';
 import { captureInsumos } from '../src/server/insumos.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { login, proposal, setup } from './support.ts';
+import { login, proposal, setup, seeing } from './support.ts';
 
 const CRITIC = '.claude/agents/critico.md';
 const SHEET = '# Ficha\n\n- El 40 % de los equipos espera.\n- Son 12 semanas (vigente hasta 2026-07-20).\n\n# Lo que nunca se afirma\n\n- Ahorra el 90 %.\n';
@@ -74,7 +74,7 @@ async function scene({ copy = 'Esperar cuesta.', comment = '', figures, guest, j
   };
   const output = (id: string): Promise<Output> => api('GET', `items/${id}/output`);
   const report = async (id: string, profile = 'squai') => (await output(id)).destinations.find((entry) => entry.profile_id === profile)!.review as CopyReport;
-  const write = (id: string, text: object) => api('PATCH', `items/${id}/publications/squai/instagram`, text);
+  const write = (id: string, text: Partial<CopyText>) => api('PATCH', `items/${id}/publications/squai/instagram`, seeing(ctx, id, 'squai/instagram', text));
   return { ...env, state, critics, writers, api, create, output, report, write };
 }
 

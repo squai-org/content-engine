@@ -40,6 +40,16 @@ export function networkOf(c: Request) {
   return network;
 }
 
+/**
+ * La revisión del texto que veía quien lo cambia. Sin ella no se sabe si pisa algo que no vio: la app siempre la manda, así
+ * que solo le falta a una ventana abierta desde antes de que existiera.
+ */
+export function seenRevision(body: unknown): number {
+  const { revision } = (body ?? {}) as { revision?: unknown };
+  if (!Number.isInteger(revision)) throw new InputError('La app se actualizó y esta ventana es de antes. Copia lo que no se haya guardado y recarga la página.');
+  return revision as number;
+}
+
 export function sendFile(c: Request, root: string, relative: string, stream = false): Response | null {
   const base = resolve(root);
   const path = resolve(base, normalize(relative).replace(/^([/\\])+/, ''));

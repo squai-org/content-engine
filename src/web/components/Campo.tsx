@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type Dispatch, type KeyboardEvent, type SetStateAction, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Guardado } from '../guardado.ts';
 import './Campo.css';
 
@@ -9,6 +9,8 @@ type Props = {
   onSave: (text: string) => Promise<unknown>;
   /** Dónde se anota mientras tenga algo sin guardar: lo que se haga después con la pieza lo espera. */
   guardado: Guardado;
+  /** Dónde queda lo que se escribe, si quien lo usa lo conserva; null mientras el campo muestra lo guardado. */
+  borrador?: readonly [string | null, Dispatch<SetStateAction<string | null>>];
   /** `linea`: una sola. `corto`: el mismo campo, que crece si lo escrito no cabe. `largo`: el Cajón de texto del kit. */
   kind?: 'linea' | 'corto' | 'largo';
   /** Lo más que admite la red: se cuenta a la vista. */
@@ -30,15 +32,18 @@ const STEP = 24;
  * Campo del kit que se guarda solo al salir de él. Mientras se escribe, lo que llegue del servidor no lo cambia; y si se
  * cierra lo que lo contiene, lo escrito se guarda igual.
  */
-export function Campo({ label, value, onSave, guardado, kind = 'linea', max, placeholder, help, numeric, disabled, quiet }: Props) {
+export function Campo({ label, value, onSave, guardado, borrador, kind = 'linea', max, placeholder, help, numeric, disabled, quiet }: Props) {
   const id = useId();
   const area = useRef<HTMLTextAreaElement>(null);
   /** Lo que se escribe; null mientras el campo muestra lo guardado. */
-  const [text, setText] = useState<string | null>(null);
+  const own = useState<string | null>(null);
+  const [text, setText] = borrador ?? own;
   const [state, setState] = useState<'' | 'guardando' | 'guardado'>('');
   const [error, setError] = useState('');
-  const now = useRef({ text, value, onSave });
-  now.current = { text, value, onSave };
+  /** Lo que falló era de lo escrito: si ya no hay nada escrito, tampoco hay fallo. */
+  const problem = text === null ? '' : error;
+  const now = useRef({ text, value, onSave, setText });
+  now.current = { text, value, onSave, setText };
   const saving = useRef<Promise<unknown> | null>(null);
   const shown = text ?? value;
 
@@ -46,7 +51,7 @@ export function Campo({ label, value, onSave, guardado, kind = 'linea', max, pla
   const flush = useRef(async (): Promise<void> => {
     // Lo que se escribió mientras se guardaba lo anterior va después.
     if (saving.current) await saving.current.catch(() => {});
-    const { text: written, value: saved, onSave: save } = now.current;
+    const { text: written, value: saved, onSave: save, setText } = now.current;
     if (written === null) return;
     if (written === saved) return setText(null);
     setState('guardando');
@@ -91,7 +96,7 @@ export function Campo({ label, value, onSave, guardado, kind = 'linea', max, pla
     value: shown,
     placeholder,
     readOnly: disabled,
-    'aria-invalid': !!error || undefined,
+    'aria-invalid': !!problem || undefined,
     'aria-describedby': `${id}-pie`,
     onChange: ({ target }: { target: HTMLInputElement | HTMLTextAreaElement }) => {
       setText(target.value);
@@ -110,7 +115,7 @@ export function Campo({ label, value, onSave, guardado, kind = 'linea', max, pla
   };
   const over = max !== undefined && shown.length > max;
   return (
-    <div className={`sq-campo${error ? ' sq-campo-error' : ''}`}>
+    <div className={`sq-campo${problem ? ' sq-campo-error' : ''}`}>
       <label htmlFor={id} className={quiet ? 'sq-chat-oculto' : 'etiqueta'}>
         {label}
       </label>
@@ -148,7 +153,7 @@ export function Campo({ label, value, onSave, guardado, kind = 'linea', max, pla
         </div>
       )}
       <div id={`${id}-pie`} className="sq-campo-pie nota">
-        <span role={error ? 'alert' : undefined}>{error || help}</span>
+        <span role={problem ? 'alert' : undefined}>{problem || help}</span>
         <span role="status">{state === 'guardando' ? 'Guardando' : state === 'guardado' ? 'Guardado' : ''}</span>
         {max !== undefined && (
           <span className={over ? 'sq-campo-pasado' : undefined}>

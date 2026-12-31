@@ -10,7 +10,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { shareOnLinkedIn } from '../src/server/linkedin.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { ChannelDisconnected } from '../src/server/networks.ts';
-import { copies, linkedinAccount, login, produceNew, proposal, reelProposal, setup, slide } from './support.ts';
+import { copies, linkedinAccount, login, produceNew, proposal, reelProposal, setup, slide, seeing } from './support.ts';
 
 const DAY = 86400000;
 
@@ -220,7 +220,7 @@ test('linkedin: una pieza texto se produce sin template y se publica en el linke
   const produced = ctx.store.getItem(id);
   assert.equal(produced?.spec?.template, '');
   assert.deepEqual(produced?.assets, []);
-  await call(`/items/${id}/publications/ana/linkedin`, 'PATCH', { first_comment: 'Más en squai.com' });
+  await call(`/items/${id}/publications/ana/linkedin`, 'PATCH', seeing(ctx, id, 'ana/linkedin', { first_comment: 'Más en squai.com' }));
   // Cambió después de aprobarse: sale cuando se aprueba otra vez.
   await call(`/items/${id}`, 'PATCH', { status: 'aprobada' });
 

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { ResearchBudget, ResearchSource } from './domain.ts';
+import { transaction } from './transaction.ts';
 
 /**
  * El avance de una investigación con una lista fija de fuentes: qué se leyó de cada una y cuánto se ha gastado. Cuelga de
@@ -59,19 +60,6 @@ type Research = Limits & { revision: number };
 const cents = (value: number) => Math.round(value * 10_000) / 10_000;
 
 export function createResearch(db: DatabaseSync, now: () => string) {
-  function transaction<T>(run: () => T): T {
-    if (db.isTransaction) return run();
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = run();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-  }
-
   const find = (assignment: string) => (db.prepare('SELECT * FROM source_research WHERE assignment_id = ?').get(assignment) as unknown as Research | undefined) ?? null;
 
   function sources(assignment: string): SourceRow[] {
@@ -110,7 +98,7 @@ export function createResearch(db: DatabaseSync, now: () => string) {
    * después de cerrado, lo reemplaza. true si el intento seguía vigente: solo entonces su resultado vale.
    */
   function settle(attempt: Attempt, status: 'confirmado' | 'fallido', cost: number | null): boolean {
-    return transaction(() => {
+    return transaction(db, () => {
       const row = db.prepare('SELECT * FROM research_attempts WHERE id = ?').get(attempt.id) as Row;
       const open = row.status === 'abierto';
       const seconds = Math.min(attempt.reserved_seconds, Math.max(0, (Date.parse(now()) - Date.parse(String(row.started_at))) / 1000));
@@ -124,7 +112,7 @@ export function createResearch(db: DatabaseSync, now: () => string) {
   return {
     /** Fija la lista de un encargo nuevo y todo lo que puede gastar, contando lo que se retome. */
     open(assignment: string, list: NewSource[], { limit_usd, limit_seconds, limit_attempts }: Limits): void {
-      transaction(() => {
+      transaction(db, () => {
         db.prepare('INSERT INTO source_research (assignment_id, revision, limit_usd, limit_seconds, limit_attempts) VALUES (?, 1, ?, ?, ?)').run(assignment, limit_usd, limit_seconds, limit_attempts);
         const insert = db.prepare('INSERT INTO research_sources (assignment_id, revision, position, url, origin) VALUES (?, 1, ?, ?, ?)');
         list.forEach(({ url, origin }, index) => insert.run(assignment, index + 1, url, origin));
@@ -173,7 +161,7 @@ export function createResearch(db: DatabaseSync, now: () => string) {
      * `position`: la fuente que se lee; null al sintetizar, que es lo único que cuesta. `call_usd`: el tope de esa llamada.
      */
     start(assignment: string, job: string, position: number | null, { call_usd, call_seconds }: { call_usd: number; call_seconds: number }): Attempt | Refusal {
-      return transaction(() => {
+      return transaction(db, () => {
         if (!db.prepare("SELECT 1 FROM assignments WHERE id = ? AND job_id = ? AND status = 'pendiente'").get(assignment, job)) return 'ajeno';
         const cut = db.prepare("SELECT id, job_id, reserved_usd, reserved_seconds FROM research_attempts WHERE assignment_id = ? AND status = 'abierto'").all(assignment) as unknown as (Attempt & { job_id: string })[];
         for (const attempt of cut) settle(attempt, 'fallido', attempt.reserved_usd ? null : 0);
@@ -196,7 +184,7 @@ export function createResearch(db: DatabaseSync, now: () => string) {
 
     /** Guarda lo leído y cierra el intento, juntos. Lo que trae un intento que ya no es el vigente se descarta. */
     confirm(attempt: Attempt, reading: Reading): boolean {
-      return transaction(() => {
+      return transaction(db, () => {
         if (!settle(attempt, 'confirmado', 0)) return false;
         const saved = 'reason' in reading ? { status: 'inaccesible', title: '', text: '', cut: false, ...reading } : { status: 'leida', reason: '', ...reading };
         const { changes } = db.prepare(
