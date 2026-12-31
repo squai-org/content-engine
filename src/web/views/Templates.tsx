@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BRAND_IN_CHAT, isBrandFile } from '../../server/domain.ts';
-import { api, FORMAT_LABEL, inProfile, SQUAI, type Format, type TemplatePreview } from '../api.ts';
+import { api, FORMAT_LABEL, inProfile, type Format, type TemplatePreview } from '../api.ts';
 import { Selector } from '../components/Selector.tsx';
 import { Frame, Icon, Segmented } from '../ui.tsx';
 import { useFiles } from './Files.tsx';
@@ -8,7 +8,7 @@ import { History } from './History.tsx';
 
 type Props = {
   /** De quién son los templates; sin él, de squai. */
-  profile?: string;
+  profile: string;
   /** El selector de perfil, en la barra. */
   profilePicker?: React.ReactNode;
 };
@@ -112,7 +112,7 @@ export function Templates({ profile, profilePicker }: Props) {
 
   useEffect(() => {
     let live = true;
-    api<string[]>(`/profiles/${profile ?? SQUAI.id}/services`).then((found) => {
+    api<string[]>(`/profiles/${profile}/services`).then((found) => {
       if (!live) return;
       setServices(found);
       setService(found[0] ?? '');

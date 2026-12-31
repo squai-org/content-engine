@@ -141,7 +141,7 @@ function Moods({ moods, onSave }: { moods: string[]; onSave: (moods: string[]) =
   return (
     <div className="list-section">
       <h2>Ánimos</h2>
-      <TokenInput values={values} onChange={setValues} placeholder="Agregar ánimo" tone="purple" />
+      <TokenInput values={values} onChange={setValues} placeholder="Agregar ánimo" />
       {changed && (
         <div className="toolbar">
           <button type="button" className="primary" onClick={() => onSave(values)}>

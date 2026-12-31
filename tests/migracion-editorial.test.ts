@@ -1,12 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/server/app.ts';
 import type { Context } from '../src/server/context.ts';
 import { type EditorialBalance, type LibraryEntry, type ProfileIdentity, SQUAI, type Taxonomy } from '../src/server/domain.ts';
+import { createStore } from '../src/server/db.ts';
 import * as editorial from '../src/server/editorial.ts';
+import { createLogger } from '../src/server/logger.ts';
+import { createContext } from '../src/server/wiring.ts';
+import { createWorkspace } from '../src/server/workspace.ts';
+import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { SQUAI_TAXONOMY } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
+import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { lists, listsPath, restart, saveLists } from './listas-editoriales.ts';
 import { login, produceNew, proposal, setup } from './support.ts';
 
@@ -365,7 +372,7 @@ test('la migración no crea rutinas, no mueve publicaciones y no toca lo aprobad
 test('por API se consulta, repite, descarta y revierte, y la Biblioteca muestra la misma estrategia', async () => {
   const { ctx } = setup(async () => proposal);
   brand(ctx, ACME, { ...OWN, services: ['Planos'] });
-  brand(ctx, OTRA, {});
+  brand(ctx, OTRA);
   editorial.migrateAll(ctx);
   const app = createApp(ctx);
   const headers = { cookie: await login(app), 'content-type': 'application/json' };
@@ -413,4 +420,45 @@ test('el chat recibe lo pendiente y dónde están la estrategia y las fichas del
   assert.doesNotMatch(prompts[0], /Obra limpia|Asesoría de Acme/);
   assert.match(prompts[0], /Servicios: Planos/);
   assert.doesNotMatch(prompts[0], /de Otra/);
+});
+
+test('volver sin revertir y guardar en el editor viejo no recorta el original', () => {
+  const { ctx } = setup(async () => proposal);
+  brand(ctx, ACME, OWN);
+  editorial.migrateAll(ctx);
+  // La versión anterior muestra las listas vacías, y al añadir una guarda las seis.
+  saveLists(ctx, ACME.id, { pillars: [], services: [], funnel: [], ctas: [], hooks: ['Un gancho nuevo'], situations: [] });
+  restart(ctx);
+  editorial.discard(ctx, ACME.id, { field: 'hooks', value: 'Un gancho nuevo' });
+  const { original } = editorial.balance(ctx, ACME.id);
+  assert.deepEqual(original?.pillars, OWN.pillars);
+  assert.ok(original?.hooks?.includes('Un gancho nuevo'));
+  editorial.revert(ctx, ACME);
+  assert.deepEqual(lists(ctx, ACME.id), original);
+});
+
+test('unas listas sin nada que recuperar también quedan en el registro antes de retirarse', () => {
+  const { ctx } = setup(async () => proposal);
+  const ana = { id: 'ana', name: 'Ana', type: 'persona' } as const;
+  brand(ctx, ana, { services: ['Planos'] });
+  editorial.migrateAll(ctx);
+  assert.equal(lists(ctx, ana.id), null);
+  assert.deepEqual(editorial.balance(ctx, ana.id).original, { ...EMPTY, services: ['Planos'] });
+  editorial.revert(ctx, ana);
+  assert.deepEqual(lists(ctx, ana.id), { ...EMPTY, services: ['Planos'] });
+});
+
+test('una instalación nueva y sus dos primeros arranques, como en el servidor, no crean las listas', () => {
+  const { ctx } = setup(async () => proposal);
+  const dataDir = mkdtempSync(join(tmpdir(), 'ce-nueva-'));
+  for (const start of [1, 2]) {
+    const store = createStore(join(dataDir, 'content.db'), ctx.now);
+    const workspace = createWorkspace(join(dataDir, 'workspace'), { now: ctx.now, keep: ctx.config.versionsKept });
+    const { queue: _, ...parts } = ctx;
+    const next = createContext({ ...parts, store, workspace, log: createLogger(store, () => {}) });
+    applyWorkspaceUpdates(next, WORKSPACE_UPDATES);
+    editorial.migrateAll(next);
+    assert.equal(lists(next, 'squai'), null, `arranque ${start}`);
+    assert.equal(store.getSetting('taxonomy', null), null);
+  }
 });

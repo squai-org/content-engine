@@ -53,11 +53,11 @@
   color: var(--texto-1);
 }
 
-.sq-numerico-paso:hover:not(:disabled) {
+.sq-numerico-paso:hover:not([aria-disabled='true']) {
   background: var(--relleno-2);
 }
 
-.sq-numerico-paso:disabled {
+.sq-numerico-paso[aria-disabled='true'] {
   opacity: var(--deshabilitado);
 }
 

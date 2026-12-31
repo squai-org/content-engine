@@ -157,16 +157,27 @@ function write(files: Files, { before, after, block }: Change): boolean {
 
 const savedOf = ({ store }: Pick<Parts, 'store'>, profile: string) => store.getSetting<Saved | null>(settingKey(profile), null);
 
+/** Todo lo que dicen dos copias de las listas de un perfil: una que vuelve recortada no borra lo que ya estaba guardado. */
+function joined(one: Partial<Taxonomy> | null, other: Partial<Taxonomy>): Partial<Taxonomy> {
+  const lists = { ...one, ...other };
+  for (const key of Object.keys(lists) as (keyof Taxonomy)[]) {
+    const [before, after] = [one?.[key], other[key]];
+    if (Array.isArray(before) && Array.isArray(after)) lists[key] = [...new Set([...before, ...after])];
+  }
+  return lists;
+}
+
 /**
  * Retira las listas de un perfil ya migrado, si no queda nada por confirmar: con un pendiente siguen en su sitio. El
  * registro guarda antes todo lo que tenían, así que un corte aquí se termina en el siguiente arranque.
  */
 function retire(parts: Parts, profile: string): void {
-  const { workspace, store } = parts;
+  const { workspace, store, now } = parts;
   const { stored } = listsOf(parts, profile);
   if (!stored || pending(balance(parts, profile)).length) return;
-  const saved = savedOf(parts, profile);
-  if (saved) store.setSetting(settingKey(profile), { ...saved, original: { ...saved.original, ...stored } });
+  // Unas listas sin nada que pasar a la estrategia tampoco dejaron registro.
+  const saved: Saved = savedOf(parts, profile) ?? { state: 'hecho', at: now().toISOString(), original: null, entries: [], kept: false, change: null };
+  store.setSetting(settingKey(profile), { ...saved, original: joined(saved.original, stored) });
   if (workspace.taxonomySource(profile).stored) workspace.writeTaxonomy(profile, null);
   if (profile === SQUAI.id) store.deleteSetting(LEGACY_KEY);
 }
@@ -178,7 +189,7 @@ export function migrate(parts: Parts, profile: ProfileIdentity): EditorialBalanc
   return balance(parts, profile.id);
 }
 
-/** Pasa a la estrategia y a las fichas lo que el registro del perfil todavía no tiene. */
+/** Pasa a la estrategia, y enlaza con sus fichas, lo que el registro del perfil todavía no tiene. */
 function recover(parts: Parts, profile: ProfileIdentity): void {
   const { workspace, store, now } = parts;
   const files = workspace.files(profile.id);

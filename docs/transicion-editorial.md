@@ -39,7 +39,7 @@ Nada crea las listas: ni una instalación nueva, ni una actualización, ni reini
 1. Respaldar la base de datos y el workspace juntos: el registro y los archivos se corresponden.
 2. Arrancar la versión candidata sobre una copia y revisar en los registros los errores `editorial.migracion`.
 3. Consultar el balance de cada perfil. `sin migrar` con un `taxonomia.json` en su carpeta indica un fallo: el archivo sigue ahí, se corrige y se repite.
-4. Resolver o descartar cada pendiente con su responsable, en el chat del perfil. Al terminar, el archivo ya no está.
+4. Resolver o descartar cada pendiente con su responsable, en el chat del perfil. El archivo se retira con el último; si ese se cerró creando su ficha o nombrándolo en la estrategia, en el siguiente arranque.
 5. Arrancar otra vez y comprobar que ni la estrategia ni su historial cambiaron.
 6. Conservar `.versiones/` y la clave `editorial:<perfil>`: son el original recuperable.
 
@@ -50,7 +50,7 @@ La evidencia automática está en `tests/retiro-de-listas.test.ts` (API, dos mar
 No cambia el esquema de la base de datos.
 
 1. Respaldar la base de datos y el workspace juntos.
-2. Con esta versión todavía corriendo, revertir **cada perfil** con la ruta `revert`: devuelve `taxonomia.json` a su carpeta. La versión anterior también tiene esa ruta, pero no devuelve el archivo.
+2. Con esta versión todavía corriendo, revertir **cada perfil que tenga registro** (`state` distinto de `sin migrar`) con la ruta `revert`: devuelve `taxonomia.json` a su carpeta. La versión anterior también tiene esa ruta, pero no devuelve el archivo.
 3. Instalar la versión anterior. Lo que la persona escribió después en la estrategia, las piezas nuevas y lo publicado siguen igual.
 4. Al volver a esta versión, pedir `migrate` en cada perfil: los revertidos no se migran solos.
 

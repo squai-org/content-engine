@@ -5,6 +5,7 @@ import type { Context } from '../src/server/context.ts';
 import type { Taxonomy } from '../src/server/domain.ts';
 import { migrateAll } from '../src/server/editorial.ts';
 import { createContext } from '../src/server/wiring.ts';
+import { createWorkspace } from '../src/server/workspace.ts';
 
 type Root = Pick<Context, 'workspace'>;
 
@@ -24,7 +25,7 @@ export function saveLists(ctx: Root, profile: string, taxonomy: Partial<Taxonomy
 /** Arranca otra vez sobre los mismos datos, como un reinicio del servidor. */
 export function restart(ctx: Context): Context {
   const { queue: _, ...parts } = ctx;
-  const next = createContext(parts);
+  const next = createContext({ ...parts, workspace: createWorkspace(ctx.workspace.root, { now: ctx.now, keep: ctx.config.versionsKept }) });
   migrateAll(next);
   return next;
 }

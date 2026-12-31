@@ -47,6 +47,8 @@ export function Planificacion({ profile, timezone, onSaved }: Props) {
   const [slot, setSlot] = useState<Slot>({ weekday: 1, time: '12:00' });
   const [error, setError] = useState('');
   const [problem, setProblem] = useState('');
+  const [repeated, setRepeated] = useState(false);
+  const adding = useRef<HTMLButtonElement>(null);
   /** Lo último que respondió el servidor, y el guardado en curso: cada cambio sale después del anterior y sobre lo que dejó. */
   const latest = useRef<Planning | null>(null);
   const saving = useRef<Promise<unknown>>(Promise.resolve());
@@ -75,9 +77,25 @@ export function Planificacion({ profile, timezone, onSaved }: Props) {
     save(({ slots }) => ({ slots: change(slots) })).catch((failure: Error) => setProblem(failure.message));
   };
 
+  const choose = (next: Slot) => {
+    setSlot(next);
+    setRepeated(false);
+  };
+  const add = () => {
+    const taken = (slots: Slot[] = []) => slots.some((other) => sameSlot(slot, other));
+    setRepeated(taken(latest.current?.slots));
+    // Dos toques seguidos no lo agregan dos veces.
+    if (!taken(latest.current?.slots)) saveSlots((slots) => (taken(slots) ? slots : [...slots, slot]));
+  };
+  const remove = (entry: Slot) => {
+    setRepeated(false);
+    // El botón desaparece con su fila: el foco sigue en la sección.
+    adding.current?.focus();
+    saveSlots((slots) => slots.filter((other) => !sameSlot(entry, other)));
+  };
+
   if (error) return <Mensaje tone="error" action={{ label: 'Reintentar', onAct: load }}>{error}</Mensaje>;
   if (!planning) return null;
-  const taken = planning.slots.some((other) => sameSlot(slot, other));
 
   return (
     <div className="sq-planificacion">
@@ -102,7 +120,7 @@ export function Planificacion({ profile, timezone, onSaved }: Props) {
                 <span>
                   {WEEKDAYS[entry.weekday]}, {entry.time}
                 </span>
-                <BotonIcono icon="borrar" label={`Quitar ${WEEKDAYS[entry.weekday]}, ${entry.time}`} onClick={() => saveSlots((slots) => slots.filter((other) => !sameSlot(entry, other)))} />
+                <BotonIcono icon="borrar" label={`Quitar ${WEEKDAYS[entry.weekday]}, ${entry.time}`} onClick={() => remove(entry)} />
               </li>
             ))}
           </ul>
@@ -111,15 +129,15 @@ export function Planificacion({ profile, timezone, onSaved }: Props) {
         )}
         <div className="sq-planificacion-nuevo">
           <Eleccion label="Día">
-            <Selector label="Día" value={String(slot.weekday)} options={WEEK.map((day) => ({ value: String(day), label: WEEKDAYS[day] }))} onChange={(day) => setSlot({ ...slot, weekday: Number(day) })} />
+            <Selector label="Día" value={String(slot.weekday)} options={WEEK.map((day) => ({ value: String(day), label: WEEKDAYS[day] }))} onChange={(day) => choose({ ...slot, weekday: Number(day) })} />
           </Eleccion>
-          <SelectorHora required label="Hora" zone={timezone} value={slot.time} onChange={(time) => time && setSlot({ ...slot, time })} />
-          <Boton disabled={taken} onClick={() => saveSlots((slots) => [...slots, slot])}>
+          <SelectorHora required label="Hora" zone={timezone} value={slot.time} onChange={(time) => time && choose({ ...slot, time })} />
+          <Boton ref={adding} onClick={add}>
             <Icono name="mas" />
             Agregar horario
           </Boton>
         </div>
-        <p className="nota sq-planificacion-apoyo" role="status">{taken ? 'Ese horario ya está en la lista.' : ''}</p>
+        <p className="nota sq-planificacion-apoyo" role="status">{repeated ? 'Ese horario ya está en la lista.' : ''}</p>
       </section>
     </div>
   );

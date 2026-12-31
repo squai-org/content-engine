@@ -1047,6 +1047,14 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         return list('servicios').map((name) => ({ name, text: read('servicios', name) ?? '' })).filter(({ text }) => text.trim());
       },
 
+      /** Cómo se llama el servicio de cada ficha: su título, o el nombre del archivo si dicen otra cosa. */
+      serviceNames(): string[] {
+        return this.serviceSheets().map(({ name, text }) => {
+          const title = /^#\s+(.+)$/m.exec(text)?.[1].trim() ?? '';
+          return serviceSheetName(title) === name ? title : name.replace(/\.md$/, '');
+        });
+      },
+
       /** La ficha del servicio, o null si el servicio no tiene. */
       serviceSheet(service: string): string | null {
         const name = serviceSheetName(service);

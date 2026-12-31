@@ -63,14 +63,10 @@ const sameService = (one: string, other: string) => one === other || (serviceShe
 
 const sameScope = (one: LearningScope, other: LearningScope) => one.kind === other.kind && (one.kind === 'servicio' ? sameService(one.value, other.value) : one.value === other.value);
 
-/** Los servicios de un perfil: los que tienen ficha, con el nombre que le da su título, y los que nombran sus piezas y sus aprendizajes aprobados. */
+/** Los servicios de un perfil: los que tienen ficha y los que nombran sus piezas y sus aprendizajes aprobados. */
 export function servicesOf({ store, workspace }: Pick<Context, 'store' | 'workspace'>, profile: ProfileIdentity): string[] {
-  const sheets = workspace.profile(profile.id).serviceSheets().map(({ name, text }) => {
-    const title = /^#\s+(.+)$/m.exec(text)?.[1].trim() ?? '';
-    return serviceSheetName(title) === name ? title : name.replace(/\.md$/, '');
-  });
   const named = [
-    ...sheets,
+    ...workspace.profile(profile.id).serviceNames(),
     ...store.listItems().flatMap(({ profile_id, service }) => (profile_id === profile.id && service ? [service] : [])),
     ...store.listLearnings('aprobado').flatMap(({ profile_id, scope }) => (profile_id === profile.id && scope.kind === 'servicio' ? [scope.value] : [])),
   ];

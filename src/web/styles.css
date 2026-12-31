@@ -949,10 +949,6 @@ button.destructive:focus-visible {
   flex-wrap: wrap;
 }
 
-.list-row.tall {
-  align-items: flex-start;
-}
-
 .list-row + .list-row {
   border-top: 1px solid var(--separator);
 }

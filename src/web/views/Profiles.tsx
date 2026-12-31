@@ -165,7 +165,7 @@ function Wizard({ profiles, onClose, onCreated }: { profiles: Profile[]; onClose
               onChange={setCopyFrom}
             />
           </Eleccion>
-          <p className="muted">Copia sus templates, su sistema de diseño y sus skills. Editar la copia no cambia el perfil original.</p>
+          <p className="muted">Copia sus plantillas, su sistema de diseño y sus skills. Editar la copia no cambia el perfil original.</p>
           {error && <span className="error-text">{error}</span>}
         </div>
         <footer className="sheet-foot">

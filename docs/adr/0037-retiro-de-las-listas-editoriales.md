@@ -16,7 +16,7 @@ Cada perfil tenía seis listas en `taxonomia.json`: pilares, servicios, etapas, 
 - **Los agentes no pueden leer el archivo ni su historial**, tampoco los de su propio perfil, y ninguna ruta de archivos ni herramienta del chat lo alcanza.
 - **Los servicios de un perfil salen de sus fichas**, de sus piezas y de sus aprendizajes aprobados.
 - **Las seis columnas de una pieza se quedan** como notas en texto libre. Son el histórico con que Analítica agrupa, y el planner las sigue pudiendo escribir.
-- **Lo que nadie registró no es un cero.** Analítica agrupa por una nota solo si alguna pieza la lleva, muestra aparte las que no y no imprime conversiones donde no se anotaron.
+- **Lo que nadie registró no es un cero.** Analítica agrupa por una nota solo si alguna pieza la lleva, muestra aparte las que no y no imprime conversiones donde no se anotaron. Revisión ya no muestra el pilar, que no se puede corregir desde ninguna pantalla.
 - **El editor que queda es el de la planificación**: piezas por semana, horarios y los números del planner y del análisis.
 
 Las validaciones creativas que dependían de las listas (un gancho fuera de la lista se descartaba, una idea sin las seis claves no pasaba) no tienen reemplazo en el código: las sustituyen la estrategia, las fichas y las skills del perfil.

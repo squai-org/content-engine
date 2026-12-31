@@ -6,7 +6,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
+import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Insights, InsightsView, Performance, PerformanceGroup } from '../src/server/domain.ts';
+import { migrateAll } from '../src/server/editorial.ts';
+import * as lifecycle from '../src/server/lifecycle.ts';
+import * as profiles from '../src/server/profiles.ts';
+import { lists, saveLists } from './listas-editoriales.ts';
+import { copies, insights as noInsights, proposal, slide, useTool, writeSlides } from './support.ts';
 import { capture, openApp, options, step } from './web-support.ts';
 
 const ACCOUNT = { accountId: 'squai', username: 'squai', avatar: '', token: 'tok', expiresAt: null };
@@ -33,11 +39,14 @@ test('un perfil muestra su planificación y no sus listas, y cada cambio se guar
   await step('sumar guarda', pieces + 1, async () => planning().pieces);
   await page.getByRole('button', { name: 'Restar 1: Piezas por semana' }).click();
   await step('restar guarda', pieces, async () => planning().pieces);
+  // Dos toques seguidos se guardan uno tras otro.
+  await page.getByRole('button', { name: 'Sumar 1: Piezas por semana' }).dblclick();
+  await step('dos seguidos suman dos', pieces + 2, async () => planning().pieces);
   const titles = main.getByRole('spinbutton', { name: 'Títulos recientes' });
   await titles.fill('12');
   await titles.press('Enter');
   await step('Enter guarda', 12, async () => planning().recent_titles);
-  await step('y lo dice', true, () => main.getByText('Guardado').last().isVisible());
+  await step('y lo dice en su campo', true, () => main.locator('.sq-campo').filter({ has: titles }).getByText('Guardado').isVisible());
 
   // Un valor inválido se explica en su campo y no se guarda.
   await titles.fill('0');
@@ -60,10 +69,13 @@ test('un perfil muestra su planificación y no sus listas, y cada cambio se guar
   await page.keyboard.press('Enter');
   await step('agrega el horario', slots.length + 1, async () => planning().slots.length);
   await step('y lo muestra', true, () => main.getByText('Domingo, 12:00', { exact: true }).isVisible());
-  await step('el mismo no se repite', [true, 'Ese horario ya está en la lista.'], async () => [await add.isDisabled(), await main.getByRole('status').last().textContent()]);
+  await page.keyboard.press('Enter');
+  await step('el mismo no se repite, y el foco sigue en el botón', ['Ese horario ya está en la lista.', slots.length + 1, true], async () => [
+    await main.getByRole('status').last().textContent(), planning().slots.length, await add.evaluate((button) => button === document.activeElement),
+  ]);
   await capture(page, 'planificacion-horario');
   await page.getByRole('button', { name: 'Quitar Domingo, 12:00' }).press('Enter');
-  await step('lo quita', slots, async () => planning().slots);
+  await step('lo quita, y el foco no se pierde', [slots, true], async () => [planning().slots, await add.evaluate((button) => button === document.activeElement)]);
 
   await page.reload();
   await page.getByRole('tab', { name: 'Planificación' }).click();
@@ -158,4 +170,108 @@ test('Analítica conserva cómo se clasificó el histórico y no inventa lo que 
   await step('una nota que nadie usó no se compara', [0, 0, 0], () => Promise.all(['Gancho', 'Situación', 'CTA'].map((title) => card(title).count())));
   await step('el canal se elige con el control de la app', [1, 0], async () => [await main.getByRole('button', { name: 'Canal: squai · instagram · squai' }).count(), await main.locator('select').count()]);
   await capture(page, 'analitica-historico');
+});
+
+test('dos marcas recorren alta, encargo, campaña, corrección, aprendizaje y resultados sin listas ni cruces', options, async (t) => {
+  const agents: Record<string, (input: ExecutorInput) => unknown> = {};
+  const { page, url, ctx } = await openApp(t, [], {}, async (_page, ctx, clock) => {
+    clock.set('2026-12-28T15:00:00Z');
+    for (const { id } of ctx.store.listHooks()) ctx.store.updateHook(id, { enabled: false });
+    for (const [id, name] of [['acme', 'Acme'], ['beta', 'Beta']]) {
+      profiles.create(ctx, { name, type: 'empresa' });
+      ctx.store.saveChannel(id, 'instagram', { accountId: id, username: id, avatar: '', token: 'tok', expiresAt: null });
+      ctx.workspace.profile(id).write('servicios', 'taller.md', '# Taller\n', 'archivos');
+      saveLists(ctx, id, { pillars: [`Pilar de ${name}`], services: ['Taller'], hooks: [`Gancho de ${name}`] });
+      const old = ctx.store.createItem({ title: `Publicada de ${name}`, format: 'post', profile_id: id, pillar: `Pilar de ${name}` }, [{ profile_id: id, network: 'instagram' }]);
+      ctx.store.updatePublication(old.id, id, 'instagram', { permalink: `https://ig.test/p/${id}`, status: 'publicada' });
+    }
+    migrateAll(ctx);
+    ctx.executor = async (input) => agents[input.agent](input);
+  }, { APP_TIMEZONE: 'America/Bogota' });
+  page.setDefaultTimeout(15_000);
+  const produced = (input: ExecutorInput) => {
+    if (input.writable) writeSlides(input.writable, [slide]);
+    return { ...proposal, slides: [slide], copies: copies('Contar a mano sale caro.', `${input.profile}/instagram`), rules: [], figures: [], revision: 'Lista.', no_se_pudo: '' };
+  };
+  agents.productor = produced;
+  const titles = (profile: string) => ctx.store.listItems().filter(({ profile_id }) => profile_id === profile).map(({ title }) => title).sort();
+  const region = (name: string) => page.getByRole('region', { name }).last();
+  const say = async (text: string, tool: string, args: Record<string, unknown>) => {
+    agents.coordinador = async (input) => {
+      const result = await useTool(input, tool, args);
+      assert.equal(result.error, undefined, JSON.stringify(result));
+      return { respuesta: 'Listo.', piezas: [] };
+    };
+    await page.getByRole('textbox', { name: 'Mensaje' }).fill(text);
+    await page.getByRole('button', { name: 'Enviar' }).click();
+    await page.getByRole('log', { name: 'Mensajes' }).getByText(text, { exact: true }).waitFor();
+    await ctx.queue.work('chat');
+    await ctx.queue.work('encargo');
+  };
+
+  // Alta, copiando la configuración de una marca.
+  await page.goto(`${url}/?vista=perfiles`);
+  await page.getByRole('button', { name: 'Nuevo perfil', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Nombre', exact: true }).fill('Gama');
+  await page.getByRole('tab', { name: 'Empresa', exact: true }).click();
+  await page.getByRole('button', { name: /^Copiar configuración de:/ }).click();
+  await page.getByRole('option', { name: 'Acme', exact: true }).click();
+  await page.getByRole('button', { name: 'Crear perfil', exact: true }).click();
+  await step('el perfil nuevo abre sin pestaña de listas', [true, 0], async () => [await page.getByRole('heading', { name: 'Gama', level: 1 }).isVisible(), await page.getByRole('tab', { name: /taxonom/i }).count()]);
+
+  for (const [id, name, other] of [['acme', 'Acme', 'Beta'], ['beta', 'Beta', 'Acme']]) {
+    await page.goto(`${url}/?vista=chat&perfil=${id}`);
+    // Encargo.
+    agents.planner = () => ({ aclaracion: '', idea: { title: `Idea de ${name}`, message: 'De qué trata.', format: 'post' }, motivo: 'Es lo que pediste.', referencias: [], fuentes: [] });
+    await say('Dame una idea', 'encargar_idea', { encargo: 'Una idea', referencias: [] });
+    await step(`${name}: la idea llega al hilo`, true, () => region(`Idea de ${name}`).isVisible());
+
+    // Campaña: la persona marca una idea del plan y la crea.
+    agents.planner = () => ({ aclaracion: '', resumen: 'Una campaña.', hipotesis: [], referencias: [], fuentes: [], desde: '2027-01-04', hasta: '2027-01-10', ideas: [{ title: `Campaña de ${name}`, message: 'De qué trata.', format: 'post', motivo: 'Porque sí.' }] });
+    await say('Arma la campaña', 'encargar_plan', { encargo: 'La campaña', referencias: [] });
+    const plan = region('Plan de contenido');
+    await plan.getByRole('checkbox', { name: `1. Campaña de ${name}` }).click();
+    await plan.getByRole('button', { name: /^Crear/ }).click();
+    await step(`${name}: solo tiene lo suyo`, [`Campaña de ${name}`, `Idea de ${name}`, `Publicada de ${name}`], async () => titles(id));
+
+    // Corrección, confirmada en su tarjeta.
+    const piece = ctx.store.listItems().find(({ title }) => title === `Idea de ${name}`)!;
+    ctx.store.updateItem(piece.id, { service: 'Taller' });
+    lifecycle.requestRun(ctx, 'produce', piece.id);
+    await ctx.queue.work();
+    lifecycle.approve(ctx, piece.id);
+    await ctx.queue.work();
+    assert.equal(ctx.store.getItem(piece.id)?.status, 'revision', ctx.store.getItem(piece.id)?.error ?? '');
+    agents.revisor = (input) => ({ ...produced(input), learning: `Nombra el barrio de ${name}.`, learning_scope: 'servicio' });
+    await say('Hazla más corta', 'proponer_ajuste', { pieza: piece.id, indicacion: 'Más corta', laminas: [], instantes: [], version: 0, guion: '' });
+    await region(`Ajustar «Idea de ${name}»`).getByRole('button', { name: 'Ajustar la pieza' }).click();
+    await step(`${name}: el ajuste se encola`, 'ajustes', async () => ctx.store.getItem(piece.id)!.status);
+    await ctx.queue.work();
+    await step(`${name}: la corrección es otra versión`, ['revision', 2], async () => [ctx.store.getItem(piece.id)!.status, ctx.store.getItem(piece.id)!.iteration]);
+
+    // Resultados, con la cuenta de esta marca.
+    ctx.networks.instagram.insights = async () => ({ ...noInsights, fetchedAt: ctx.now().getTime(), media: [{ permalink: `https://ig.test/p/${id}`, id, caption: '', thumbnail: '', timestamp: ctx.now().toISOString(), type: 'IMAGE', likes: 7, comments: 0, reach: 100, saved: 10, shares: 0, views: null }] });
+    await say('¿Cómo vamos?', 'consultar_resultados', { sugerencia: 'Repetir el tema' });
+    await step(`${name}: sus resultados`, [true, false], async () => {
+      const text = await region('Resultados').innerText();
+      return [text.includes(`Publicada de ${name}`), text.includes(`de ${other}`)];
+    });
+    await page.goto(`${url}/?vista=analitica&perfil=${id}`);
+    const pillar = page.locator('.result-card').filter({ has: page.getByText('Pilar', { exact: true }) });
+    await step(`${name}: Analítica conserva su pilar`, [true, false], async () => {
+      const text = await pillar.innerText();
+      return [text.includes(`Pilar de ${name}`), /conversiones|Beta.*Acme|Acme.*Beta/s.test(text)];
+    });
+
+    // Aprendizaje: se aprueba para el servicio, y solo está en esta marca.
+    await page.goto(`${url}/?vista=perfiles&perfil=${id}`);
+    await page.getByRole('tab', { name: 'Aprendizajes' }).click();
+    await step(`${name}: el aprendizaje espera`, `Nombra el barrio de ${name}.`, () => page.getByRole('textbox', { name: 'Aprendizaje' }).inputValue());
+    await step(`${name}: con su servicio`, true, () => page.getByRole('button', { name: 'Alcance: Servicio Taller' }).isVisible());
+    await page.getByRole('button', { name: 'Aprobar', exact: true }).click();
+    await step(`${name}: queda activo`, ['aprobado'], async () => ctx.store.listLearnings().filter(({ profile_id }) => profile_id === id).map(({ status }) => status));
+    await capture(page, `dos-marcas-${id}`);
+  }
+  migrateAll(ctx);
+  assert.deepEqual(['squai', 'acme', 'beta', 'gama'].map((id) => lists(ctx, id)), [null, null, null, null]);
 });
