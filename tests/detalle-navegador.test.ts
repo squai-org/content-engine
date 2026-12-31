@@ -81,7 +81,8 @@ test('cada formato en cada estado dice cómo está y ofrece solo lo que se puede
     const piece = detail(page, title);
     await piece.getByText(says, { exact: true }).first().waitFor();
     await step(`${title}: lo que se puede hacer`, actions, does(page, title));
-    await step(`${title}: su fecha y sus canales`, [true, format === 'texto' || format === 'story' ? 1 : 2], async () => [
+    // Lo que ya salió en todas partes no tiene canales que elegir.
+    await step(`${title}: su fecha y sus canales`, [true, says === 'Publicada' ? 0 : format === 'texto' || format === 'story' ? 1 : 2], async () => [
       await piece.getByText(says === 'Publicada' ? 'Se publicó el' : 'Se publica el', { exact: true }).isVisible(),
       await piece.getByRole('region', { name: 'Canales' }).getByRole('switch').count(),
     ]);

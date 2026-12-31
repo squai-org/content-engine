@@ -10,7 +10,7 @@ El Calendario tenía dos cabeceras, siete controles y etiquetas de texto: para s
 
 ## Decisión
 
-- **Se ve la pieza.** Cada día muestra la imagen de lo que sale, su estado en un ícono y su hora. Al pasar por ella salen su título, el estado en palabras y, si se ven varios perfiles, de quién es.
+- **Se ve la pieza.** Cada día muestra la imagen de lo que sale. Su estado, en un ícono, y su hora van dentro de ella, abajo, sobre un degradado oscuro que los deja leer con cualquier imagen. Al pasar por ella salen su título, el estado en palabras y, si se ven varios perfiles, de quién es.
 - **En un día caben dos.** Las demás se abren con «N más», en texto, y salen como en Producción.
 - **Una sola cabecera**, la de la vista: el mes, el filtro, Producción y Crear. El filtro junta perfiles y redes; elegir un perfil lo deja activo, para que Producción muestre el mismo. El de un enlace, también.
 - **La semana muestra las piezas en grande** y, con un perfil elegido, sus huecos libres a su hora. La lista de pendientes se quitó: es la de Producción.

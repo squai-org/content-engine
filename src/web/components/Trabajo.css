@@ -41,6 +41,7 @@
   display: block;
   flex: none;
   width: 40px;
+  aspect-ratio: 4 / 5;
   overflow: hidden;
   border-radius: var(--radio-8);
   background: var(--relleno-2);
@@ -49,7 +50,7 @@
 .sq-miniatura > :is(img, video) {
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 5;
+  height: 100%;
   object-fit: cover;
 }
 

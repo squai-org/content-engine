@@ -68,6 +68,8 @@ type DecisionProps = Omit<Parameters<typeof Tarjeta>[0], 'actions' | 'onPress' |
   copy?: CopyRef | null;
   /** Qué dice el botón que abre la pieza. */
   openLabel?: string;
+  /** Si lo que se propone ya se ve completo más abajo. */
+  pictured?: boolean;
   /** Otra acción de menor peso, después de las demás. */
   other?: ReactNode;
   onOpen: OpenPiece;
@@ -75,13 +77,13 @@ type DecisionProps = Omit<Parameters<typeof Tarjeta>[0], 'actions' | 'onPress' |
 };
 
 /** Una propuesta o un encargo en la tarjeta: pone sus acciones, la imagen de su pieza y cómo quedó cada destino. */
-function Decision({ acts, icon, piece, copy, openLabel = 'Ver detalle', other, onOpen, onDone, error, children, ...shown }: DecisionProps) {
+function Decision({ acts, icon, piece, copy, openLabel = 'Ver detalle', pictured, other, onOpen, onDone, error, children, ...shown }: DecisionProps) {
   const { act, busy, failure } = useAct(onDone);
   const sending = useEnvio(acts.length ? null : piece, onOpen, onDone);
   return (
     <Tarjeta
       {...shown}
-      thumb={piece?.image ? <Miniatura image={piece.image} /> : icon}
+      thumb={pictured ? null : piece?.image ? <Miniatura image={piece.image} /> : icon}
       error={error ?? failure}
       actions={(acts.length > 0 || piece || other) && (
         <>
@@ -216,6 +218,7 @@ function Propuesta({ card, profile, onOpen, onSkill, onDone }: Inner<Proposal> &
       title={summary.title}
       badge={work?.busy ? PROPOSAL_STATUS.confirmando : undone ? UNDONE : PROPOSAL_STATUS[status]}
       icon={<Mosaico icon={PROPOSAL_ICON[kind] ?? 'pagina'} />}
+      pictured={open && !!summary.sample?.length}
       {...reading()}
       error={error ?? work?.error ?? null}
       acts={acts}
