@@ -133,7 +133,7 @@ jobs:
           name: capturas-${{ matrix.shard }}
           path: ${{ runner.temp }}/capturas
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3
 
   # Mantener el check requerido aunque falle o se cancele una partición.
   # El servidor valida el SHA y el resultado de este workflow antes de actualizar v2.
