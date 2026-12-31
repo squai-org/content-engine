@@ -262,14 +262,18 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
       if (usage.cache_creation?.ephemeral_1h_input_tokens) trace.cache_minutes = LONG_CACHE_MINUTES;
       trace.calls.push({
         at_ms: clock() - started, input: usage.input_tokens ?? 0, cache_read: usage.cache_read_input_tokens ?? 0, cache_write: usage.cache_creation_input_tokens ?? 0,
-        ...(line.parent_tool_use_id ? { helper: true as const } : {}),
+        ...(line.parent_tool_use_id ? { helper: line.parent_tool_use_id } : {}),
       });
     }
     if (line.type === 'assistant' && !line.parent_tool_use_id) unauthenticated = line.error === 'authentication_failed';
     const events = agentEvents(line);
     if (Array.isArray(line.message?.content)) {
       for (const { type, id, name, input } of line.message.content) {
-        if (type === 'tool_use' && id && name === 'Agent') helpers.set(id, String((input as { subagent_type?: unknown })?.subagent_type ?? 'subagente'));
+        if (type === 'tool_use' && id && name === 'Agent' && !helpers.has(id)) {
+          const agent = String((input as { subagent_type?: unknown })?.subagent_type ?? 'subagente');
+          helpers.set(id, agent);
+          (trace.helpers ??= []).push({ id, agent });
+        }
       }
     }
     if (line.parent_tool_use_id) {

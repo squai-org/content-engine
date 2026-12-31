@@ -15,6 +15,8 @@ function harness(run: QueueDeps['run']) {
     createQueue({
       store,
       now,
+      opened: () => {},
+      closed: () => {},
       run: (job, signal) => {
         runs += 1;
         return run(job, signal);

@@ -20,7 +20,7 @@ test('del stream salen las llamadas al modelo sin repetir, las de quien ayuda ap
   assert.deepEqual(retry, { kind: 'step', name: 'Reintento de Claude', body: 'La API no respondió (overloaded 529). Intento 1 de 10, en 2 s.' });
   assert.deepEqual(stream.trace(), {
     model: 'claude-sonnet-5-5', version: '2.1.358', retries: 1, cache_minutes: 60,
-    calls: [{ at_ms: 100, input: 10, cache_read: 900, cache_write: 90 }, { at_ms: 200, input: 5, cache_read: 0, cache_write: 0, helper: true }],
+    calls: [{ at_ms: 100, input: 10, cache_read: 900, cache_write: 90 }, { at_ms: 200, input: 5, cache_read: 0, cache_write: 0, helper: 't1' }],
   } satisfies AgentTrace);
 });
 

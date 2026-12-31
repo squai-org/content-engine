@@ -1,5 +1,5 @@
 import type { Store } from './db.ts';
-import { type Action, ACTIONS, FinalError, type Job } from './domain.ts';
+import { type Action, ACTIONS, type AttemptClose, FinalError, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
 
 export const MAX_ATTEMPTS = 3;
 const RETRY_MINUTES = 10;
@@ -15,6 +15,9 @@ export const laneActions = (lane: Lane): Action[] => ACTIONS.filter((action) => 
 export type QueueDeps = {
   store: Store;
   now: () => Date;
+  /** Empieza y cierra un intento, para su seguimiento: no pueden fallar. `closed` corre antes de avisar cómo terminó. */
+  opened(job: Job): void;
+  closed(job: Job, close: AttemptClose): void;
   /** Corre una ejecución. Debe soltar (rechazar o resolver) cuando `signal` se aborta. */
   run(job: Job, signal: AbortSignal): Promise<void>;
   finished(job: Job): void;
@@ -35,6 +38,8 @@ export type Queue = {
   busy(): boolean;
 };
 
+const closeOf = (error: unknown): AttemptClose => (error instanceof LimitReachedError ? 'tope' : error instanceof ProviderAuthError ? 'acceso' : 'error');
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -51,9 +56,11 @@ export function createQueue(deps: QueueDeps): Queue {
       await deps.run(job, controller.signal);
       controller.signal.throwIfAborted();
       store.finishJob(job.id);
+      deps.closed(job, 'hecho');
       deps.finished(job);
     } catch (error) {
       const text = message(error);
+      deps.closed(job, controller.signal.aborted ? 'cancelado' : closeOf(error));
       if (controller.signal.aborted) {
         store.cancelJob(job.id);
         store.addJobEvent(job.id, 'step', 'Cancelada', '');
@@ -77,6 +84,7 @@ export function createQueue(deps: QueueDeps): Queue {
       if (working[lane] >= LANES[lane]) return false;
       const job = store.claimJob(now().toISOString(), lane);
       if (!job) return false;
+      deps.opened(job);
       working[lane] += 1;
       const controller = new AbortController();
       const settled = run(job, controller);
