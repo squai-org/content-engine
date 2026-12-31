@@ -63,7 +63,7 @@ export type VisualResource = {
 export type ResourceOrigin = { type: 'subida' } | { type: 'plantilla' } | { type: 'comun'; path: string } | { type: 'restauracion'; version: number };
 /** De quién es un recurso de la Biblioteca: de todos los perfiles (General) o de uno. */
 export type LibraryScope = 'general' | 'perfil';
-/** Las vistas de la Biblioteca además de Todo, en el orden en que se ofrecen. */
+/** Las vistas de la Biblioteca además de las piezas, en el orden en que se ofrecen. */
 export const LIBRARY_SECTIONS = ['marca', 'recursos', 'skills', 'memoria', 'rutinas'] as const;
 export type LibrarySection = (typeof LIBRARY_SECTIONS)[number];
 /** Una entrada de la Biblioteca. `open` dice cómo consultarla; null: todavía no existe. */
@@ -84,6 +84,8 @@ export type LibraryEntry = {
     /** `facts`: lo que se sabe del sonido, como su licencia y su origen. */
     | { type: 'audio'; url: string; facts: [name: string, value: string][] }
     | { type: 'text'; text: string }
+    /** Un aprendizaje que espera la decisión de la persona: a qué piezas llega, por qué se propuso y la pieza de donde sale. */
+    | { type: 'pendiente'; scope: string; reason: string; item: string | null }
     /** Un disparador del servidor, igual para todos los perfiles. */
     | { type: 'routine'; hook: Hook }
     | { type: 'rutina'; routine: RoutineView }
