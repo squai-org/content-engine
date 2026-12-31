@@ -12,6 +12,10 @@ export function destinationName(destination: OutputDestination, all: OutputDesti
   return `${NETWORK_LABEL[destination.network]}${shared ? ` · ${destination.profile_name}` : ''}`;
 }
 
+/** El informe del texto de cada destino, con su nombre si hay varios. */
+export const namedReports = (destinations: OutputDestination[]) =>
+  destinations.map((destination) => ({ report: destination.review, ...(destinations.length > 1 && { name: destinationName(destination, destinations) }) }));
+
 /** Lo que se verá en una red: la cuenta, el archivo y los textos, en el orden en que esa red los muestra. */
 function Publicacion({ output, destination }: { output: Output; destination: OutputDestination }) {
   const account = destination.username || destination.profile_name;

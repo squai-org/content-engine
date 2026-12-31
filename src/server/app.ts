@@ -9,7 +9,7 @@ import * as channels from './channels.ts';
 import * as connections from './connections.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
-import { reportsOf } from './copy-review.ts';
+import { eventsOf, reportsOf } from './copy-review.ts';
 import { revertWorkspaceUpdate } from './workspace-updates.ts';
 import type { ItemPatch } from './db.ts';
 import {
@@ -407,7 +407,7 @@ export function createApp(ctx: Context): Hono {
     if (!item) return c.json({ error: 'No existe.' }, 404);
     return c.json({
       ...withChannels(item),
-      events: store.listEvents(item.id),
+      events: eventsOf(ctx, item.id),
       jobs: store.listItemJobs(item.id),
       cost: store.itemUsage(item.id),
       looks: lifecycle.looks(ctx, item),
