@@ -173,8 +173,10 @@ export function createApp(ctx: Context): Hono {
 
   app.use('/api/*', async (c, next) => {
     if (!(await hasSession(c))) return c.json({ error: 'No autorizado.' }, 401);
-    if (config.deploymentPaused && !['GET', 'HEAD'].includes(c.req.method)) {
-      return c.json({ error: 'Escrituras en pausa durante el despliegue.' }, 503);
+    if (config.deploymentPaused) {
+      // Algunos GET, como OAuth y Analítica, guardan datos o consultan las redes.
+      const read = ['GET', 'HEAD'].includes(c.req.method) && ['/api/profiles', '/api/status'].includes(c.req.path);
+      if (!read) return c.json({ error: 'Operación en pausa durante el despliegue.' }, 503);
     }
     await next();
   });

@@ -16,6 +16,10 @@ test('el corte permite consultar la app sin iniciar trabajos, publicaciones ni e
   const headers = { cookie: await login(app) };
   assert.equal((await app.request('/api/profiles', { headers })).status, 200);
   assert.equal((await app.request('/api/profiles', { method: 'POST', headers })).status, 503);
+  for (const path of ['/api/connections/instagram/callback?error=denied', '/api/insights?refresh=1']) {
+    assert.equal((await app.request(path, { headers })).status, 503);
+    assert.equal((await app.request(path, { method: 'HEAD', headers })).status, 503);
+  }
 });
 
 test('el prefijo público aísla la sesión, OAuth, medios y salud detrás del proxy', async () => {

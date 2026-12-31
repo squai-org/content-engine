@@ -110,8 +110,17 @@ if [[ $branch == main ]]; then
 fi
 # Dejar pasar publicaciones cercanas o en curso. El siguiente ciclo reintenta.
 idle() {
-  curl -fsS --max-time 5 "$1" | jq -e '.ok and (.busy==false)' >/dev/null || return 1
-  local count enabled=''
+  local count enabled='' paused=false
+  if [[ $promoting == true && $2 == "$state" ]]; then paused=true; fi
+  curl -fsS --max-time 5 "$1" | jq -e --argjson paused "$paused" '
+    .ok and .busy==false and ($paused==false or .deploymentPaused==true)
+  ' >/dev/null || return 1
+  # Con el programador parado solo puede quedar un envío interrumpido. Conciliar antes de reanudar.
+  if [[ $paused == true ]]; then
+    count=$(sqlite3 -readonly "$2/content.db" "select exists (select 1 from items where status='publicando')") || return 1
+    [[ $count == 0 ]]
+    return
+  fi
   # V1 no tiene la columna withdrawn. Una reconexión solo bloquea si ya puede enviar.
   if [[ $2 == "$state" ]]; then enabled='and p.withdrawn=0'; fi
   count=$(sqlite3 -readonly "$2/content.db" "select exists (

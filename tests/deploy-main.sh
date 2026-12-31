@@ -135,7 +135,9 @@ request() { SSH_ORIGINAL_COMMAND="$1" bash "$config/ssh-deploy.sh"; }
 reject() {
   if request "$1"; then echo "Orden inesperadamente aceptada: $1" >&2; exit 1; fi
 }
+SSH_ORIGINAL_COMMAND="$old" bash "$config/ssh-deploy.sh" --check
 reject "main:$sha"
+reject "manual:$sha"
 touch "$etc/content-engine-main.enabled"
 reject "$sha"
 reject "main:$side"
@@ -144,12 +146,13 @@ reject "manual:$old"
 reject "manual:$sha"
 PAUSED=false reject "main:$sha"
 V1_BUSY=true reject "main:$sha"
-# Una publicación en curso siempre bloquea. La vencida solo bloquea al recuperar la conexión.
+# Una publicación en curso siempre bloquea. La vencida solo bloquea al programador activo con conexión.
 sqlite3 "$state/content.db" "UPDATE items SET status='publicando'"
 reject "main:$sha"
 sqlite3 "$state/content.db" "UPDATE items SET status='aprobada'; UPDATE channels SET token='conectada'"
+sqlite3 "$v1/content.db" "UPDATE channels SET token='conectada'"
 reject "main:$sha"
-sqlite3 "$state/content.db" "UPDATE channels SET token=''"
+sqlite3 "$v1/content.db" "UPDATE channels SET token=''"
 test "$(readlink "$base/current")" = "releases/$sha"
 test ! -e "$HOME/reloaded"
 BAD_PROXY=true BAD_RESTORE=true reject "main:$sha"
@@ -171,6 +174,7 @@ test "$(readlink "$base/current")" = "releases/$sha"
 rm "$tmp/var/backups/content-engine-v2/failed-main-$sha"
 request "main:$sha"
 test -e "$HOME/v1-stopped"
+sqlite3 "$state/content.db" "UPDATE channels SET token=''"
 export PAUSED=false
 test "$(readlink "$base/current")" = "releases/main-$sha"
 cmp "$config/Caddyfile.main" "$etc/caddy/Caddyfile"
