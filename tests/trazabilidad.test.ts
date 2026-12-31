@@ -144,6 +144,34 @@ test('un encargo sin pieza dice dónde se pidió, no inventa una entrega y solo 
   assert.equal((await get('work/encargo-inventado/trace')).status, 404);
 });
 
+test('un encargo cortado por un reinicio, fallido y reintentado conserva todo lo que corrió, aunque cada reintento sea otra ejecución', async () => {
+  const { ctx, trace, get, post, work, state } = await assigned(() => {});
+  const helped: AgentTrace = {
+    ...told, helpers: [{ id: 'a', agent: 'critico' }, { id: 'b', agent: 'foto' }],
+    calls: [{ at_ms: 1, input: 100, cache_read: 0, cache_write: 0 }, ...[['a', 10], ['b', 20], ['a', 30]].map(([helper, input], at) => ({ at_ms: at + 2, input: Number(input), cache_read: 0, cache_write: 0, helper: String(helper) }))],
+  };
+  let begun = () => {};
+  const started = new Promise<void>((done) => { begun = done; });
+  state.agent = () => new Promise(() => begun());
+  void ctx.queue.work('encargo');
+  await started;
+  const back = createContext(ctx);
+  state.agent = (input) => { spend(input, 0.3, helped); throw new Error('se cortó'); };
+  await back.queue.work('encargo');
+  await post(`work/${work}/retry`);
+  state.agent = (input) => { spend(input, 0.15); return { aclaracion: '¿Para qué red?', idea, motivo: '', referencias: [] }; };
+  await back.queue.work('encargo');
+
+  const { executions, total, result, related } = await trace(work);
+  assert.deepEqual(executions.map(({ status, attempts }) => [status, attempts.map(({ attempt, close, missing }) => [attempt, close, missing])]), [
+    ['fallido', [[1, 'reinicio', 1], [2, 'error', 0]]], ['hecho', [[1, 'hecho', 0]]],
+  ]);
+  assert.equal(new Set(executions.map(({ job_id }) => job_id)).size, 2);
+  assert.deepEqual(executions[0].attempts[1].answers[0].helpers.map(({ title, calls, read }) => [title, calls, read]), [['Crítico', 2, 40], ['Búsqueda de foto', 1, 20]]);
+  assert.deepEqual([cents(total.cost_usd), total.complete, result, related], [0.45, false, null, null]);
+  assert.equal((await get(`work/${work}/trace`, 'ana')).status, 404);
+});
+
 test('un encargo que creó una pieza la enlaza, y la pieza solo se ve desde su perfil', async () => {
   const { ctx, trace, get, work } = await assigned((input) => { spend(input, 0.1); return { aclaracion: '', idea, motivo: 'Sirve.', referencias: [] }; });
   await ctx.queue.work('encargo');

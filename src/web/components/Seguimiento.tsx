@@ -41,7 +41,7 @@ const Respuesta = ({ answer: { title, assist, model, effort, session, reason, ok
     <p className="nota">{joined([costOf(cost_usd), amount(used.input, 'tokens leídos'), amount(used.cached, 'de caché'), amount(used.output, 'escritos')])}</p>
     {reason && <p className="nota">{reason}</p>}
     {helpers.map((helper) => (
-      <p key={helper.id} className="nota">{`${helper.title}: ${helper.calls === 1 ? '1 llamada' : `${helper.calls} llamadas`}, ${tokens(helper.read)} tokens leídos. Ya está en el gasto de arriba.`}</p>
+      <p key={helper.id} className="nota">{`${helper.title}: ${helper.calls === 1 ? '1 llamada' : `${helper.calls} llamadas`}, ${tokens(helper.read)} tokens leídos.${cost_usd === null ? '' : ' Ya está en el gasto de arriba.'}`}</p>
     ))}
   </li>
 );
@@ -61,9 +61,10 @@ function Intento({ attempt: { attempt, record, waited_ms, worked_ms, close, miss
   );
 }
 
-const Ejecucion = ({ execution: { kind, status, cost_usd, attempts } }: { execution: Execution }) => (
-  <section className="sq-seguimiento-ejecucion" aria-label={ACTION_LABEL[kind]}>
-    <p className="etiqueta">{joined([ACTION_LABEL[kind], status && WORK_STATUS[status][0], costOf(cost_usd)])}</p>
+/** `name`: qué ejecución es, con su puesto si hubo varias: un encargo que se reintenta corre en otra. */
+const Ejecucion = ({ name, execution: { status, cost_usd, attempts } }: { name: string; execution: Execution }) => (
+  <section className="sq-seguimiento-ejecucion" aria-label={name}>
+    <p className="etiqueta">{joined([name, status && WORK_STATUS[status][0], costOf(cost_usd)])}</p>
     {!status && <p className="nota">La ejecución ya se borró. Queda su seguimiento.</p>}
     {attempts.map((attempt, index) => <Intento key={attempt.attempt ?? 'sin'} attempt={attempt} running={status === 'en-curso' && index === attempts.length - 1} />)}
   </section>
@@ -79,7 +80,9 @@ function Traza({ profile, id, active, pulse, onPiece, onThread }: Props) {
     <div className="sq-seguimiento">
       {executions.length > 0 && <p className="cuerpo">{`${total.cost_usd === null ? 'No se sabe cuánto gastó.' : `Gasto estimado: ${usd(total.cost_usd)}.`}${total.complete || total.cost_usd === null ? '' : ' Falta información: pudo ser más.'}`}</p>}
       {!executions.length && <p className="cuerpo">{expired ? 'Su seguimiento ya caducó: se guarda 30 días.' : 'Aún no se ha trabajado en esto.'}</p>}
-      {executions.map((execution) => <Ejecucion key={execution.job_id} execution={execution} />)}
+      {executions.map((execution, index) => (
+        <Ejecucion key={execution.job_id} name={`${ACTION_LABEL[execution.kind]}${executions.length > 1 ? ` (${index + 1} de ${executions.length})` : ''}`} execution={execution} />
+      ))}
       {result && <p className="cuerpo">{`Entregó «${result.title}»${result.copy ? `, versión ${result.copy.number} del texto en ${NETWORK_LABEL[result.copy.network]}` : ''}.`}</p>}
       {related && (
         <section className="sq-seguimiento-pieza" aria-label="La pieza hoy">
