@@ -60,7 +60,6 @@ type Answer = Cited & { aclaracion?: string; idea?: Record<string, unknown> | nu
 /** Los formatos que admite una pieza y lo que cada uno necesita de verdad. */
 const LIMITS = [
   `Formatos: ${formatsBrief([...FORMATS])}. La nota de cada uno es lo que exige producirlo o la red donde sale.`,
-  'Si el encargo pide un texto o nombra un formato, respétalo: no lo cambies por otro.',
 ];
 
 /** Lo que recibe el planner para pensar ideas de un perfil: el encargo, qué puede consultar y qué manda y qué solo orienta. */

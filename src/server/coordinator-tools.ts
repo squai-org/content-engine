@@ -233,12 +233,12 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   ),
   briefed(
     'idea', 'encargar_idea',
-    'Encarga una idea de contenido para este perfil. El resultado aparece solo en el hilo cuando termine: no lo esperes ni lo inventes. Úsala una vez por idea pedida.',
+    'Encarga una idea de contenido para este perfil. El resultado aparece solo en el hilo cuando termine.',
     'Qué quiere la persona, con sus condiciones y lo ya decidido en el hilo. El planner no ve la conversación.',
   ),
   briefed(
     'texto', 'encargar_texto',
-    'Encarga una pieza de texto nueva para el LinkedIn de este perfil. Queda por revisar y aparece sola en el hilo cuando termine: no la esperes ni la inventes. No sirve para cambiar una que ya existe.',
+    'Encarga una pieza de texto nueva para el LinkedIn de este perfil. Queda por revisar y aparece sola en el hilo cuando termine. No sirve para cambiar una que ya existe.',
     'Qué quiere la persona, con sus condiciones y lo ya decidido en el hilo. Quien escribe no ve la conversación.',
   ),
   briefed(

@@ -231,7 +231,7 @@ async function compose(run: Run, task: Assignment, { server, references }: Mater
     'Compón el montaje aprobado como carpeta HyperFrames sin red. Escribe index.html en ' + dir,
     'Usa grabacion/video.mp4 completo desde cero, muted. El servidor conservará su audio. No escribas pistas de audio.',
     'Consulta montaje.json, grabacion/transcripcion.json, niveles.txt y recursos.json. Los recursos de Biblioteca están en biblioteca/<key>.',
-    'Revisa con lint, check y snapshot. En audio devuelve los niveles elegidos para loudnorm o null para conservar el audio.',
+    'En audio devuelve los niveles elegidos para loudnorm o null para conservar el audio.',
     JSON.stringify({ width: plan.ancho, height: plan.alto, fps: plan.fps, duration: transcript.duration }),
   ].join('\n');
   const answer = await ask<{ revision: string; audio: Mix | null }>(run, request, {

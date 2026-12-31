@@ -4,8 +4,8 @@ El entorno de [#237](https://github.com/squai-org/content-engine/issues/237) ya 
 
 ## Entregar un cambio
 
-1. En los PR a `v2` y al integrar, CI reparte las pruebas entre cuatro runners. También comprueba tipos, compila la raíz y prueba el bundle de V2 en Chromium. El control obligatorio `check` reúne los resultados.
-2. Un minuto después de cada intento, la VM consulta la punta de `v2`. Requiere CI verde para un push del mismo SHA en el repositorio original. Si llegan varios cambios se toma la última punta validada. Una rama distinta, un PR, un resultado fallido o una tarea activa mantienen la versión instalada.
+1. En los PR a `v2` y al integrar, CI reparte las pruebas entre cuatro runners. Cada runner compila la web una vez mientras instala dependencias. Las pruebas de navegador usan copias independientes. CI también comprueba tipos y prueba el bundle de V2 en Chromium por separado. El control obligatorio `check` reúne los resultados.
+2. Un minuto después de cada intento, la VM consulta la punta de `v2`. Requiere CI verde para un push del mismo SHA en el repositorio original. A partir de los dos minutos de ejecución de CI, puede consultar hasta cinco veces más por ciclo, con 12 segundos de espera. Solo acelera si quedan más de 20 solicitudes y puede reservar una por minuto hasta que GitHub renueve la cuota. Si cambia la punta, abandona el intento. Una rama distinta, un PR, un resultado fallido o una tarea activa mantienen la versión instalada.
 3. El usuario de compilación prepara la versión en una carpeta nueva. Si coincide el manifiesto de Playwright, copia los navegadores instalados antes de comprobar la instalación. El despliegue espera las publicaciones cercanas, respalda los datos y cambia solo el servicio de V2.
 4. **Despliegue V2** confirma el entorno GitHub `v2` cuando CI pasa y la [salud pública](https://contenido.squai.io/v2/api/health) devuelve `ok: true`, `base: "/v2"` y el `commit` del push. Corre por separado para que la VM pueda ver CI terminado. Solo lee GitHub y la salud pública, sin llaves de producción. Recargar las pestañas abiertas para cargar el bundle nuevo.
 
@@ -13,9 +13,10 @@ El entorno GitHub `v2` solo admite esa rama. Si se reintenta CI tras un fallo, v
 
 ## Actualizar la instalación de la VM
 
-Los cambios del producto se despliegan automáticamente. Los scripts y las unidades de la VM se instalan por separado tras revisarlos. Para aplicar el nuevo intervalo y reutilizar Chromium, ejecutar desde una copia revisada, sin un despliegue en curso.
+Los cambios del producto se despliegan automáticamente. Los scripts y las unidades de la VM se instalan por separado tras revisarlos. Si ya están instalados el temporizador de un minuto y la reutilización de Chromium, basta con actualizar `deploy.sh`. Ejecutar desde una copia revisada, sin un despliegue en curso.
 
 ```sh
+sudo install -o root -g root -m 755 deploy/v2/deploy.sh /usr/local/libexec/content-engine-v2/deploy.sh
 sudo install -o root -g root -m 755 deploy/v2/build.sh /usr/local/libexec/content-engine-v2/build.sh
 sudo install -o root -g root -m 644 deploy/v2/content-engine-v2-deploy.timer /etc/systemd/system/
 sudo systemctl daemon-reload
