@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { api, type Card, currentFigures, type FileLink, type ItemEvent, type ItemView, ruleFile, STATUS_LABEL, type Status, usd } from '../api.ts';
+import { UNPINNED_EVENT, UNPINNED_WARNING } from '../../server/domain.ts';
 import type { Guardado } from '../guardado.ts';
 import { ItemRuns } from '../views/ItemRuns.tsx';
 import { Acordeon } from './Acordeon.tsx';
@@ -34,6 +35,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** Lo que pasó, dicho sin los nombres internos de las etapas. */
 function said({ kind, detail }: ItemEvent): string {
   if (kind === 'cifras') return `Cifras sin respaldo: ${detail}`;
+  if (kind === UNPINNED_EVENT) return UNPINNED_WARNING;
   if (kind !== 'estado') return capital(detail || kind);
   return detail.split(' → ').map((stage) => STATUS_LABEL[stage as Status] ?? stage).join(' → ');
 }

@@ -572,11 +572,13 @@ export function currentFigures(events: ItemEvent[]): string | null {
 /** La pieza usa auxiliares de skills que no son los de cuando se aprobó, porque entonces no se conservaban. */
 export const UNPINNED_EVENT = 'auxiliares';
 export const RENEWED_EVENT = 'renovacion';
+export const UNPINNED_WARNING = 'Si la cambias, se usarán las referencias de hoy.';
 
 /** El aviso de auxiliares sin fijar que todavía rige, o null. Aprobar otra vez o renovar las instrucciones lo cierra. `events` va del más nuevo al más viejo. */
 export function unpinnedWarning(events: ItemEvent[]): string | null {
   const last = events.find(({ kind }) => kind === UNPINNED_EVENT || kind === RENEWED_EVENT || kind === 'aprobacion');
-  return last?.kind === UNPINNED_EVENT ? last.detail : null;
+  // Los avisos guardados antes traen un texto largo: se dice siempre la línea de ahora.
+  return last?.kind === UNPINNED_EVENT ? UNPINNED_WARNING : null;
 }
 
 /** Los eventos de la preproducción: llegar a ella, aprobarla y pasar de etapa. */
