@@ -67,8 +67,10 @@ export const filesFor = (item: Pick<Item, 'assets' | 'final_file'>, key: Channel
   return own ? [own.asset] : item.assets;
 };
 
-/** Por qué la red no recibe ese video, y qué se puede hacer con él. Lo elige la persona. */
-function videoProblem(network: Network, story: boolean, { bytes, seconds, video }: Pick<FinalFile, 'bytes' | 'seconds' | 'video'>, extension: string): string | null {
+type Measured = Pick<FinalFile, 'bytes' | 'size' | 'seconds' | 'video'>;
+
+/** Por qué la red no recibe ese video. */
+function videoReasons(network: Network, story: boolean, { bytes, seconds, video }: Measured, extension: string) {
   const name = NETWORK_LABEL[network];
   const { min, max, mb } = videoLimits(network, story);
   const [short, long] = [seconds !== null && seconds < min, seconds !== null && seconds > max];
@@ -86,19 +88,21 @@ function videoProblem(network: Network, story: boolean, { bytes, seconds, video 
     seen && (seen.fps < fps.min || seen.fps > fps.max + 0.5) && `${name} recibe de ${fps.min} a ${fps.max} cuadros por segundo y este tiene ${String(seen.fps).replace('.', ',')}.`,
     seen && seen.bitrate > mbps * 1_000_000 && `${name} recibe hasta ${mbps} Mbps y este video tiene ${Math.ceil(seen.bitrate / 1_000_000)} Mbps.`,
     odd && `${name} no recibe un video tan alargado: este mide ${seen.width} × ${seen.height}.`,
-  ].filter(Boolean);
+  ].filter((reason) => reason !== false && reason !== undefined && reason !== null && reason !== '') as string[];
+  return { reasons, short, long, odd };
+}
+
+/** Por qué la red no recibe ese video, y qué se puede hacer con él. Lo elige la persona. */
+function videoProblem(network: Network, story: boolean, file: Measured, extension: string): string | null {
+  const { reasons, short, long, odd } = videoReasons(network, story, file, extension);
   if (!reasons.length) return null;
   const way = short || odd ? '' : long ? ' Se puede cortar: falta elegir qué tramo sale.' : ' Se puede convertir a un MP4 que sí recibe, si la persona lo elige.';
   return reasons.join(' ') + way;
 }
 
-/** Por qué la red no recibe ese archivo con ese formato, o null. */
-export function fileProblem(network: Network, story: boolean, file: Pick<FinalFile, 'bytes' | 'size' | 'seconds' | 'video'>, asset: string): string | null {
-  const extension = extname(asset);
-  if (isVideo(asset)) return videoProblem(network, story, file, extension);
-  const kind = extension.slice(1).toUpperCase();
+/** Por qué la red no recibe esa imagen por sus medidas o su peso, o null. */
+function imageProblem(network: Network, story: boolean, file: Measured): string | null {
   const name = NETWORK_LABEL[network];
-  if (!ACCEPTS[network].includes(extension)) return `${name} no recibe ${kind} y falta su copia en JPG: vuelve a pedirlo en el chat.`;
   if (!file.size) return null;
   const { width, height } = file.size;
   if (network === 'linkedin') return width * height < LINKEDIN_PIXELS ? null : `${name} no recibe imágenes de más de 36 megapíxeles.`;
@@ -106,6 +110,22 @@ export function fileProblem(network: Network, story: boolean, file: Pick<FinalFi
   const ratio = width / height;
   if (!story && (ratio < INSTAGRAM.min || ratio > INSTAGRAM.max)) return `${name} publica imágenes ${INSTAGRAM.text} y esta mide ${width} × ${height}. Puede salir como story.`;
   return null;
+}
+
+const kindOf = (asset: string) => extname(asset).slice(1).toUpperCase();
+
+/** Por qué la red no recibe ese archivo terminado con ese formato y qué falta para que salga, o null. */
+export function fileProblem(network: Network, story: boolean, file: Measured, asset: string): string | null {
+  if (isVideo(asset)) return videoProblem(network, story, file, extname(asset));
+  if (needsJpeg(network, asset)) return `${NETWORK_LABEL[network]} no recibe ${kindOf(asset)} y falta su copia en JPG: vuelve a pedirlo en el chat.`;
+  return imageProblem(network, story, file);
+}
+
+/** Por qué la red no recibe ese archivo, sea de quien sea. Vacío si lo recibe. */
+export function fileReasons(network: Network, story: boolean, file: Measured, asset: string): string[] {
+  if (isVideo(asset)) return videoReasons(network, story, file, extname(asset)).reasons;
+  if (needsJpeg(network, asset)) return [`${NETWORK_LABEL[network]} no recibe ${kindOf(asset)}.`];
+  return [imageProblem(network, story, file)].filter((problem) => problem !== null);
 }
 
 export const isWaiting = (file: FinalFile, publication: Publication, field: TextField): boolean =>

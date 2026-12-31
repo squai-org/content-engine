@@ -40,6 +40,8 @@ export const DRAFTS = 'borradores';
 const SEARCH_NOTES = 'busqueda-de-audio.txt';
 /** Lo que está a medias en la carpeta de trabajo de unas láminas, junto a ella. */
 const PENDING = 'encargo.json';
+/** Qué capturas hizo la app y cuáles vio el productor, junto a la carpeta de trabajo: él no escribe ahí. */
+const LOOKS = 'miradas.jsonl';
 /** La carpeta de trabajo como estaba cuando la pieza ya servía, mientras el productor le da otro turno. */
 const HELD = 'servia';
 /** La transcripción de la voz en off, con el segundo en que empieza y termina cada palabra. */
@@ -256,6 +258,9 @@ export function compositionFolder(config: { dataDir: string }) {
       mkdirSync(piece(id), { recursive: true });
       writeFileSync(join(piece(id), PENDING), JSON.stringify(pending));
     },
+
+    /** El archivo con las miradas del productor (looks.ts). */
+    looks: (id: string) => join(piece(id), LOOKS),
 
     /** Donde un agente escribe los borradores de los textos de la pieza; un perfil no ve los de otro. Existe al volver. */
     drafts(id: string, profile: string, agent: string): string {

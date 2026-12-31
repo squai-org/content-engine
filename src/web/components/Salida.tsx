@@ -46,6 +46,7 @@ export function Salida({ output: { owner, iteration, format: shared, file, asset
               </>
             )}
             {destination.review && <Informe report={destination.review} />}
+            {destination.media && <Informe report={destination.media} media />}
           </li>
         ))}
       </ul>

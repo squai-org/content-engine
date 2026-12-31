@@ -3,10 +3,12 @@
  * sale y qué no sale nunca. Con reloj, cola, proveedor y redes simulados; la agenda se lee como la lee el calendario.
  */
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { type ConversationView, type ItemView, type Output, zonedToUtc } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import { mediaFolder } from '../src/server/media.ts';
 import { coordinadorQuePrograma } from '../src/server/workspace-updates/227-coordinador-que-programa.ts';
 import { linkedinAccount, login, proposal, reach, setup, useTool } from './support.ts';
 
@@ -123,7 +125,10 @@ test('si cambió lo que se vio, no se confirma: se muestra lo de ahora y se deci
   const changes: [string, () => unknown][] = [
     ['el texto de un canal', () => api('PATCH', `items/${id}/publications/squai/linkedin`, { copy: 'Otro texto' })],
     ['el primer comentario', () => api('PATCH', `items/${id}/publications/squai/linkedin`, { first_comment: 'Otra fuente' })],
-    ['la versión de la pieza', () => ctx.store.updateItem(id, { iteration: 2, assets: [`${id}/v2-1.png`] })],
+    ['la versión de la pieza', () => {
+      writeFileSync(mediaFolder(ctx.config).path(`${id}/v2-1.jpg`), 'otra');
+      ctx.store.updateItem(id, { iteration: 2, assets: [`${id}/v2-1.jpg`] });
+    }],
     ['la cuenta conectada', () => ctx.store.saveChannel('squai', 'linkedin', { ...linkedinAccount(ctx.now()), accountId: 'otra' })],
     ['los destinos', () => api('DELETE', `items/${id}/publications/squai/linkedin`)],
   ];

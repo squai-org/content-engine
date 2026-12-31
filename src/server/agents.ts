@@ -106,6 +106,8 @@ import { resourceServer } from './resource-tools.ts';
 import { stageTemplates, unusedTemplates } from './plantillas-produccion.ts';
 import { linkResources, resourceRefs } from './resources.ts';
 import { REVIEW_SERVER, reviewServer } from './revision.ts';
+import { compositionPrint, lookLog, watchReads } from './looks.ts';
+import { keepDelivery, keepLook, printOf } from './output-review.ts';
 import { CAPTURES, composeAndRender, compositionFolder, ENTRY, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
 import { weeklyReport } from './reports.ts';
 import { licensedPhoto } from './config.ts';
@@ -873,7 +875,7 @@ function pieceInstructions({ ctx, job, profile }: Run, agent: string): string | 
  * `skillsKey`: la clave del manifiesto con que se eligieron las skills, si no es la de la pieza. `drafts`: si el agente
  * tiene dónde escribir borradores, o la carpeta donde los guarda quien llama. `limits`: topes en lugar de los de su archivo.
  */
-export type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'delegates' | 'withoutMemory' | 'web' | 'session' | 'media' | 'onSession' | 'onUsage' | 'onTrace' | 'onWriting' | 'signal'> & {
+export type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'delegates' | 'withoutMemory' | 'web' | 'session' | 'media' | 'onSession' | 'onEvent' | 'onUsage' | 'onTrace' | 'onWriting' | 'signal'> & {
   /** El archivo de quien responde, si no es un agente del workspace: de ahí salen sus instrucciones, sus herramientas y sus topes. */
   definition?: string;
   /** Por qué esta respuesta no retoma la sesión que había. */
@@ -887,7 +889,7 @@ export async function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, delegates, withoutMemory, web, session, media, onSession, onUsage, onTrace, onWriting, signal = run.signal, definition, skillsKey, drafts, limits, rebuilt, helper }: AskOptions = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, delegates, withoutMemory, web, session, media, onSession, onEvent, onUsage, onTrace, onWriting, signal = run.signal, definition, skillsKey, drafts, limits, rebuilt, helper }: AskOptions = {},
 ): Promise<T> {
   const folder = drafts === true ? draftsFolder(run) : drafts || null;
   const message = folder ? `${prompt}\n\n${draftsBrief(folder)}` : prompt;
@@ -942,6 +944,7 @@ export async function ask<T>(
     onEvent: (event) => {
       log(run, event.kind, event.name, event.body, { call: event.call, helper: event.helper ?? helper });
       if (web) (run.seen ??= []).push(event);
+      onEvent?.(event);
     },
     onUsage: (usage) => {
       used = usage;
@@ -2019,6 +2022,9 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
   const session = pieceSession(run, item, agent, contextBrief(ctx, agent, item));
   let delivered: NativeAnswer | null = null;
   let heard = '';
+  const looks = lookLog(folder.looks(item.id));
+  /** La composición con que se hizo el MP4. */
+  let composed = '';
   let looked = false;
   // El copy llega con la composición; recordVersion lo guarda después del render, cuando ya está.
   const copies: ChannelCopy[] = [];
@@ -2050,7 +2056,8 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
               tools: FOLDER_TOOLS,
               writable: dir,
               dirs: references.dirs,
-              servers: [reviewServer(ctx.config, dir), ...references.servers],
+              servers: [reviewServer(ctx.config, dir, false, folder.looks(item.id)), ...references.servers],
+              onEvent: watchReads(looks, dir, ctx.workspace.root),
             });
             let answer = await turn(news);
             const changed = reminded ? [] : lost();
@@ -2063,9 +2070,10 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
             return { answer, review: String(answer?.revision ?? '') };
           },
           render: async (from) => {
+            composed = compositionPrint(from);
             await ctx.renderFolder({ dir: from, output, signal: run.signal, onProgress: progressLog(run) });
             heard = await listenRender(run, item, session, from, output);
-            const observed = looked ? '' : await freshLook(run, item, agent, (folder) => ctx.media.glance(output, folder));
+            const observed = looked ? '' : await freshLook(run, item, agent, [output], (folder) => ctx.media.glance(output, folder));
             looked = true;
             return observed;
           },
@@ -2098,6 +2106,8 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
 
 Audio del MP4: ${heard}` : answer.revision;
     folder.deliver(item.id, updated.iteration, { review, copies, video: video ? mediaFolder(ctx.config).path(video) : null });
+    keepDelivery(ctx, updated, { declared: String(answer.revision ?? ''), heard, ...looks.video(composed) });
+    looks.clear();
     if (correcting) proposeLearning(run, item, answer);
   }
   log(run, 'step', 'Composición lista', `Versión ${updated.iteration}`);
@@ -2312,9 +2322,9 @@ const OBSERVATIONS_SCHEMA = {
 
 /**
  * La mirada de quien no sabe cómo se hizo la pieza: ve el resultado, el encargo y la marca, y dice qué miraría de nuevo. Su
- * archivo la enciende. Solo informa al productor: si no responde, la pieza sigue sin ella.
+ * archivo la enciende. Solo informa al productor: si no responde, la pieza sigue sin ella. `delivered`: los archivos que mira.
  */
-async function freshLook(run: PieceRun, item: Item, agent: string, images: (folder: string) => Promise<string[]>): Promise<string> {
+async function freshLook(run: PieceRun, item: Item, agent: string, delivered: string[], images: (folder: string) => Promise<string[]>): Promise<string> {
   const { ctx } = run;
   if (!ctx.workspace.agentSettings(CRITIC).enabled) return '';
   const folder = join(ctx.config.dataDir, 'cache', 'mirada', randomUUID());
@@ -2334,6 +2344,7 @@ async function freshLook(run: PieceRun, item: Item, agent: string, images: (fold
       ...skills.map(({ markdown }) => body(markdown)),
       'En `observaciones`, lo que quien la hizo debería volver a mirar: dónde está y por qué importa a quien la lee. Vacío si nada merece otro turno.',
     ]), OBSERVATIONS_SCHEMA, { agent: CRITIC, noTools: true, withoutMemory: true, media, helper }), (answer) => listed(answer).map((note) => `- ${note}`).join('\n') || 'No encontró nada que volver a mirar.'));
+    if (media.length) keepLook(ctx, item.id, delivered, media.length, notes);
     if (!notes.length) return '';
     return `Alguien que no sabe cómo la hiciste miró la pieza terminada y anotó:\n- ${notes.join('\n- ')}`;
   } catch (error) {
@@ -2433,9 +2444,10 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
     UNDONE_BRIEF,
   ]);
   const session = pieceSession(run, item, agent, contextBrief(ctx, agent, item));
+  const looks = lookLog(folder.looks(item.id));
   const tools = [
     ...plantillas.tools,
-    ...slideTools({ measure, dir, render: ctx.renderSlides, signal: run.signal }),
+    ...slideTools({ measure, dir, render: ctx.renderSlides, signal: run.signal, onShown: (path) => looks.saw(printOf(path) ?? '') }),
     ...(hasBackdrop(item) || composesOnPhoto(item) ? [] : [photoTool(dir, (what) => findPhoto(run, item, agent, what, searching))]),
   ];
   const { server, close } = await serveTools(SLIDES_SERVER, tools, message);
@@ -2511,7 +2523,7 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
               return news;
             }
             assets = drawn.assets;
-            const observed = looked ? '' : await freshLook(run, item, agent, async () => assets.map((asset) => files.path(asset)));
+            const observed = looked ? '' : await freshLook(run, item, agent, assets.map(files.path), async () => assets.map(files.path));
             looked = true;
             return observed;
           },
@@ -2535,6 +2547,9 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
     close();
   }
   folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies: saved.copies, video: null, without: [...unusedDrawings(dir), ...unusedTemplates(dir), ...writtenSlides(dir).filter((number) => number > version.slides.length).map(slideFile)] });
+  const { seen, outdated } = looks.slides(updated.assets.map((asset) => printOf(mediaFolder(ctx.config).path(asset)) ?? ''));
+  keepDelivery(ctx, updated, { declared: String(answer.revision ?? ''), heard: '', seconds: [], sheets: 0, outdated }, seen);
+  looks.clear();
   const review = task.review?.(answer);
   // La primera composición de una propuesta aprobada ya tiene el aviso de su preproducción.
   if (review) noteFigures(run, item, review, version);

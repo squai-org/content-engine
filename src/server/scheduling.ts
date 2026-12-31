@@ -8,6 +8,7 @@ import { reportOf, technicalProblems } from './copy-review.ts';
 import { type CardPublication, cardPiece, carouselProblem, formatIn, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
 import { filesFor, jpegFor, missing, versionFor } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
+import { inspect, mediaProblems, mediaReport } from './output-review.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
 import type { ActionKind } from './proposals.ts';
 
@@ -29,7 +30,9 @@ function refusal(ctx: Context, item: Item, destinations: Output['destinations'])
   if (unknown) return `${place(unknown)} no tiene cuenta. Conéctala en Perfiles o quita ese canal de la pieza.`;
   const long = item.format === 'carrusel' ? carouselProblem(item.assets.length, destinations.map(({ network }) => network)) : '';
   if (long) return long;
-  if (item.final_file) return missing(ctx, item).join(' ') || null;
+  const files = destinations.flatMap((destination) => mediaProblems(ctx, item, destination).map((problem) => `${place(destination)}: ${problem}`)).join(' ') || null;
+  if (item.final_file) return missing(ctx, item).join(' ') || files;
+  if (files) return files;
   // Una story sale sin texto.
   const empty = item.format === 'story' ? [] : destinations.filter(({ copy }) => !copy.trim());
   if (empty.length) return `Falta el copy de ${empty.map(place).join(' y de ')}.`;
@@ -45,15 +48,22 @@ export function output(ctx: Context, item: Item): Output {
     const { profile_id, network, copy, first_comment, copy_version } = publication;
     const account = accounts[index];
     const version = versionFor(item, publication);
-    return { profile_id, network, copy, first_comment, copy_version, format: formatIn(item, publication), profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()), review: reportOf(ctx, item, publication), ...(jpegFor(item, network) && { jpg: true as const }), ...(version && { video: { asset: version.asset, from: version.from, to: version.to } }) };
+    const media = mediaReport(ctx, item, publication);
+    return { profile_id, network, copy, first_comment, copy_version, format: formatIn(item, publication), profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()), review: reportOf(ctx, item, publication), ...(media && { media }), ...(jpegFor(item, network) && { jpg: true as const }), ...(version && { video: { asset: version.asset, from: version.from, to: version.to } }) };
   });
   const { title, format, iteration, scheduled_at, status } = item;
   // Si todos reciben la misma copia o versión, se muestra esa: es exactamente lo que sale.
   const [first, ...rest] = pending.map((publication) => filesFor(item, publication));
   const assets = first && rest.every((files) => files.join() === first.join()) ? first : item.assets;
   const shown = { title, format, iteration, assets, scheduled_at, destinations };
-  // La huella y los documentos del informe no son lo que sale: solo cuenta que cambie algo de lo comprobado.
-  const seen = { ...shown, destinations: destinations.map(({ review, ...destination }) => ({ ...destination, checks: review.checks })) };
+  // La huella y los documentos del informe no son lo que sale: solo cuenta que cambie algo de lo comprobado. De los archivos
+  // cuentan sus bytes y lo que impide confirmarlos: medir después lo que ya se veía no cambia qué se confirma.
+  const seen = {
+    ...shown,
+    destinations: destinations.map(({ review, media, ...destination }) => ({
+      ...destination, checks: review.checks, ...(media && { files: media.fingerprint, blocks: media.checks.filter(({ status }) => status === 'bloqueo') }),
+    })),
+  };
   const state = [status, accounts.map((account) => account?.accountId), pending.map((publication) => [publication.status, publication.withdrawn])];
   return {
     ...shown,
@@ -160,6 +170,7 @@ export const confirmOutput: ActionKind<{ item: string; at: string; seen: string 
     const item = ownPiece(ctx, profile, id);
     return item && output(ctx, item).seen;
   },
+  validate: (ctx, { item }) => inspect(ctx, item),
   run(ctx, { item, at, seen }) {
     schedule(ctx, item, { at, seen });
     return at !== NOW ? `Programada para el ${spokenDate(at, ctx.config.timezone)}.` : SOON;

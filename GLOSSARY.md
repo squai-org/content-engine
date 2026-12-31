@@ -294,6 +294,9 @@ _Avoid_: control de calidad, QA, revisión visual, puntaje
 Lo que se comprobó del texto de un destino que falta por salir, y lo que no. Cada comprobación dice quién la sostiene: lo **midió el servidor** (el límite de la red, si una cifra declarada está escrita en su fuente vigente), lo **declaró el productor** (que no hay cifras) o es un **juicio** (el tono, que lee el agente `critico` si está encendido con la skill `revision-de-copy` del perfil que firma). Su estado es bloqueo, aviso, superada, sin comprobar o no aplica: solo el bloqueo, que es técnico, impide confirmar, y un aspecto sin comprobar nunca se muestra como superado. Vale para la huella del texto, la cuenta, las fuentes y los documentos consultados; si algo cambia, se retira. Ver [ADR 0037](docs/adr/0037-informe-del-copy.md).
 _Avoid_: verificación de datos, puntaje, control de calidad
 
+**Revisión del archivo**:
+Lo que consta de las láminas o el video que recibe un destino, con el mismo modelo que el **informe del copy**: lo que **midió el servidor** (si se abre, sus medidas, su duración y si trae audio), lo que **recibió y declaró el productor** (qué láminas entregadas vio, qué instantes de un borrador, qué dijo del audio del MP4) y el **juicio** de la mirada nueva, si está encendida. Vale para los bytes exactos: el mismo nombre con otros bytes no la hereda, y una captura anterior al último cambio no cuenta. Un archivo ausente o dañado impide confirmar. En el código se llama `MediaReport`. Ver [ADR 0043](docs/adr/0043-evidencia-por-bytes.md).
+
 **Situación**:
 El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es una **nota editorial**.
 _Avoid_: segmento, perfil, público

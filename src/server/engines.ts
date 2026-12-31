@@ -21,6 +21,7 @@ import {
   markFrames,
   measureImage,
   renderEnvironment,
+  UnreadableMedia,
   withBrowser,
 } from './render.ts';
 
@@ -169,7 +170,9 @@ export async function probe(config: Config, path: string, entries: string[], sig
   } catch (error) {
     signal?.throwIfAborted();
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('Falta ffprobe junto a ffmpeg en el servidor.');
-    throw new Error(`No pude verificar el video: ${(error as Error).message.slice(-400)}`);
+    const problem = `No pude verificar el video: ${(error as Error).message.slice(-400)}`;
+    // Con un código de salida ffprobe corrió y rechazó el archivo; sin él, no llegó a mirarlo.
+    throw typeof (error as { code?: unknown }).code === 'number' ? new UnreadableMedia(problem) : new Error(problem);
   }
 }
 
@@ -262,7 +265,7 @@ export function mediaTools(config: Config): MediaTools {
       ])) as { streams: { codec_type: string; codec_name: string; width: number; height: number; avg_frame_rate: string; bit_rate?: string; side_data_list?: { rotation?: number }[] }[]; format: { duration?: string; bit_rate?: string } };
       const video = streams.find((stream) => stream.codec_type === 'video');
       const seconds = Number(format.duration);
-      if (!video || !(seconds > 0)) throw new Error('El archivo no tiene un video que se pueda medir.');
+      if (!video || !(seconds > 0)) throw new UnreadableMedia('El archivo no tiene un video que se pueda medir.');
       // Un teléfono guarda el video acostado y anota cuánto girarlo: la medida es la que se ve.
       const turned = video.side_data_list?.some(({ rotation = 0 }) => Math.abs(rotation) % 180 === 90);
       const [width, height] = turned ? [video.height, video.width] : [video.width, video.height];

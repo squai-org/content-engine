@@ -50,6 +50,7 @@ import { CONNECTIONS_SCHEMA, createConnections } from './connections-store.ts';
 import { createRoutines, ROUTINES_SCHEMA } from './routines-store.ts';
 import { COORDINATION_SCHEMA, createCoordination } from './coordination-store.ts';
 import { COPY_SCHEMA, createCopies, firstCopies } from './copy-store.ts';
+import { createEvidence, EVIDENCE_SCHEMA } from './evidence-store.ts';
 import { createMemory, MEMORY_SCHEMA } from './memory-store.ts';
 import { readSpec } from './preproduccion.ts';
 import { type Lane, laneActions } from './queue.ts';
@@ -620,6 +621,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(ROUTINES_SCHEMA);
   db.exec(CONNECTIONS_SCHEMA);
   db.exec(COPY_SCHEMA);
+  db.exec(EVIDENCE_SCHEMA);
   addColumn(db, 'copy_versions', 'figures', 'TEXT');
   db.exec(MEMORY_SCHEMA);
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
@@ -944,6 +946,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('DELETE FROM publications WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM copy_versions WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM copy_reports WHERE item_id = ?').run(id);
+      db.prepare('DELETE FROM output_evidence WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM piece_sessions WHERE item_id = ?').run(id);
       db.prepare(`UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE item_id = ? AND status = 'queued'`).run(
         now(),
@@ -1662,6 +1665,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     connections: createConnections(db, now),
     /** Las versiones del texto de cada canal de una pieza. */
     copies: createCopies(db, now),
+    /** Lo que consta de los archivos de cada pieza, por la huella de sus bytes. */
+    evidence: createEvidence(db, now),
     /** Los hechos, lo quitado y los órdenes de la memoria de cada perfil. */
     memory: createMemory(db, now),
 

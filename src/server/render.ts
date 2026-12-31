@@ -18,6 +18,9 @@ export type { Face, FrameInstant };
 export type MarkedFrame = FrameInstant & { path: string; faces: Face[] };
 /** El pasa-altos (Hz), el volumen integrado (LUFS) y el pico (dBFS) de la voz: los de la mezcla del perfil. */
 export type VoiceLevels = { highpass: number; lufs: number; peakDb: number };
+/** El archivo no se puede abrir: el problema es suyo y no de la herramienta que lo mide. */
+export class UnreadableMedia extends Error {}
+
 export type MediaTools = {
   /** Si una imagen se puede abrir en el navegador que la va a dibujar. */
   opensImage: (path: string) => Promise<boolean>;
@@ -26,7 +29,7 @@ export type MediaTools = {
   /** Guarda en `target` la misma imagen como JPG, con sus medidas y sobre blanco si era transparente. */
   toJpeg: (source: string, target: string) => Promise<void>;
   /** Cuánto dura un video, en segundos. */
-  /** Las medidas de un video terminado, como llegó. Falla si no se puede abrir. */
+  /** Las medidas de un video terminado, como llegó. Lanza `UnreadableMedia` si no se puede abrir. */
   videoFacts: (path: string) => Promise<VideoFacts & { seconds: number }>;
   /** Deja en `target` un tramo del video, o todo, en H.264 y AAC: con su proporción, hasta 1920 px de ancho y sin pasar de `maxBytes`. */
   adaptVideo: (source: string, target: string, cut: { from: number; seconds: number; maxBytes: number }, signal?: AbortSignal) => Promise<void>;

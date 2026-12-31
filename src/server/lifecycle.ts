@@ -74,6 +74,7 @@ import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
 import { filesFor, missing, updateFile } from './final-files.ts';
 import * as reviews from './copy-review.ts';
+import { measureFiles, mediaProblems } from './output-review.ts';
 import * as facts from './memory-facts.ts';
 import { MEMORY_AGENT } from './memory-notes.ts';
 import { storyPhotoHtml } from './render.ts';
@@ -671,10 +672,13 @@ function requireComplete(ctx: Context, item: Item): void {
   if (item.final_file) {
     const problems = missing(ctx, item);
     if (problems.length) throw new LifecycleError(problems.join(' '), 409);
-    return;
   }
-  if (item.format === 'story') return;
   const pending = ctx.store.listPublications(item.id).filter((publication) => !isSent(publication));
+  for (const publication of pending) {
+    const [problem] = mediaProblems(ctx, item, publication);
+    if (problem) throw new LifecycleError(about(ctx, item, publication, problem), 409);
+  }
+  if (item.final_file || item.format === 'story') return;
   for (const publication of pending.filter(({ copy }) => copy.trim())) {
     const [problem] = reviews.technicalProblems(item, publication);
     if (problem) throw new LifecycleError(about(ctx, item, publication, problem), 409);
@@ -1083,7 +1087,8 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
     .find((entry) => entry.profile_id === profile && entry.network === network);
   if (!publication) throw new LifecycleError('La pieza no sale en ese canal.', 404);
   if (publication.status !== 'error') throw new LifecycleError('Solo se reintenta una publicación con error.', 409);
-  const problems = item.final_file ? missing(ctx, item, publication) : reviews.technicalProblems(item, publication);
+  const text = item.final_file ? missing(ctx, item, publication) : reviews.technicalProblems(item, publication);
+  const problems = text.length ? text : mediaProblems(ctx, item, publication);
   if (problems.length) throw new LifecycleError(problems.join(' '), 409);
   // Con otro video elegido, reintentar sacaría el que ya no quiere: se confirma en su tarjeta.
   if (item.final_file && publication.assets && publication.assets.join() !== filesFor(item, publication).join()) {
@@ -1538,7 +1543,10 @@ export async function recordVersion(
     throw error;
   }
   // Los archivos vinculados a una publicación quedan: lo publicado y lo pendiente de reintento siguen enviando su salida.
-  if (version.render) media.prune(item.id, [...assets, ...keptAssets(ctx, item.id)]);
+  if (version.render) {
+    media.prune(item.id, [...assets, ...keptAssets(ctx, item.id)]);
+    await measureFiles(ctx, item.id, assets);
+  }
   return updated;
 }
 
