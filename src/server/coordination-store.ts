@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ActionProposal, Assignment, Item, Job, Plan } from './domain.ts';
+import { transaction as inTransaction } from './transaction.ts';
 
 /** Lo que el coordinador hace en un hilo además de responder: encargos a especialistas y acciones por confirmar. */
 export const COORDINATION_SCHEMA = `
@@ -75,19 +76,8 @@ const toProposal = (row: Row) =>
   ({ ...row, payload: JSON.parse(String(row.payload)), summary: JSON.parse(String(row.summary)), undo: parsed(row.undo) }) as unknown as ActionProposal;
 
 export function createCoordination(db: DatabaseSync, now: () => string) {
-  function transaction<T>(run: () => T): T {
-    // Lo que se guarda al terminar un encargo ya va en su transacción.
-    if (db.isTransaction) return run();
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = run();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-  }
+  // Lo que se guarda al terminar un encargo ya va en su transacción.
+  const transaction = <T>(run: () => T): T => inTransaction(db, run);
   const assignments = (where: string, ...values: (string | number)[]) =>
     (db.prepare(`SELECT * FROM assignments WHERE ${where} ORDER BY rowid`).all(...values) as Row[]).map(toAssignment);
   const proposals = (where: string, ...values: (string | number)[]) =>

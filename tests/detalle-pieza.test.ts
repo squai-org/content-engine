@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import type { ItemView, Publication } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { login, proposal, reach, setup } from './support.ts';
+import { login, proposal, reach, setup, seeing } from './support.ts';
 
 const account = (username: string) => ({ accountId: username, username, avatar: '', token: `tok-${username}`, expiresAt: null });
 const DAY = 86400000;
@@ -98,9 +98,9 @@ test('detalle: el detalle ofrece los canales que se pueden activar', async () =>
 test('detalle: editar copy y primer comentario por canal se guarda en su publicación', async () => {
   const { ctx, item, call, publications } = await detail();
   await call('PUT', '/publications/ana/instagram');
-  const res = await call('PATCH', '/publications/ana/instagram', { copy: 'Hola desde Ana', first_comment: 'Comenta ANA' });
+  const res = await call('PATCH', '/publications/ana/instagram', seeing(ctx, item.id, 'ana/instagram', { copy: 'Hola desde Ana', first_comment: 'Comenta ANA' }));
   assert.equal(res.status, 200);
-  await call('PATCH', '/publications/squai/instagram', { copy: 'Copy de squai' });
+  await call('PATCH', '/publications/squai/instagram', seeing(ctx, item.id, 'squai/instagram', { copy: 'Copy de squai' }));
   const list = await publications();
   assert.deepEqual(
     list.map((publication) => [publication.copy, publication.first_comment]),
@@ -115,11 +115,11 @@ test('detalle: los canales y su copy no cambian con la pieza bloqueada', async (
   const { ctx, item, call } = await detail();
   ctx.store.setStatus(item.id, 'produciendo', null);
   assert.equal((await call('PUT', '/publications/ana/instagram')).status, 409);
-  assert.equal((await call('PATCH', '/publications/squai/instagram', { copy: 'x' })).status, 409);
+  assert.equal((await call('PATCH', '/publications/squai/instagram', seeing(ctx, item.id, 'squai/instagram', { copy: 'x' }))).status, 409);
 });
 
 test('detalle: editar un canal donde la pieza no sale responde 404', async () => {
-  const { call } = await detail();
-  assert.equal((await call('PATCH', '/publications/ana/instagram', { copy: 'x' })).status, 404);
+  const { ctx, item, call } = await detail();
+  assert.equal((await call('PATCH', '/publications/ana/instagram', seeing(ctx, item.id, 'ana/instagram', { copy: 'x' }))).status, 404);
   assert.equal((await call('DELETE', '/publications/ana/instagram')).status, 404);
 });

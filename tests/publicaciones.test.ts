@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
 import type { Item } from '../src/server/domain.ts';
-import { activate, login, proposal, reach, setup } from './support.ts';
+import { activate, login, proposal, reach, setup, seeing } from './support.ts';
 
 /** Lo que la pieza guardaba antes de tener publicaciones. */
 const LEGACY = ['copy', 'first_comment', 'permalink', 'network'];
@@ -64,7 +64,7 @@ test('publicaciones: el copy y el primer comentario viven en las publicaciones, 
   // La pieza ya no acepta copy ni primer comentario: se escriben en la publicación.
   await call(`/items/${item.id}`, 'PATCH', { copy: 'Copy a mano', first_comment: 'Comenta GUIA' });
   assert.equal(ctx.store.listPublications(item.id)[0].copy, proposal.copies[0].copy);
-  const edited = await call(`/items/${item.id}/publications/squai/instagram`, 'PATCH', { copy: 'Copy a mano', first_comment: 'Comenta GUIA' });
+  const edited = await call(`/items/${item.id}/publications/squai/instagram`, 'PATCH', seeing(ctx, item.id, 'squai/instagram', { copy: 'Copy a mano', first_comment: 'Comenta GUIA' }));
   assert.equal(edited.status, 200);
   const [publication] = ctx.store.listPublications(item.id);
   assert.deepEqual([publication.copy, publication.first_comment], ['Copy a mano', 'Comenta GUIA']);

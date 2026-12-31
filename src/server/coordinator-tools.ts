@@ -399,7 +399,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       const from = cited.length === 1 ? cited[0] : { ...channelOfPiece(ctx, id, canal), number: Number(version) || null };
       const { publication, base } = copyToCorrect(ctx, id, from.profile_id, from.network, from.number);
       return delegate(turn, 'correccion', pedido, [], { target: {
-        item_id: id, profile_id: from.profile_id, network: from.network, number: base.number, working: publication.copy_version,
+        item_id: id, profile_id: from.profile_id, network: from.network, number: base.number, working: publication.copy_version, revision: publication.revision,
       } });
     },
   },

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { createAttachments, type NewAttachment } from './attachments-store.ts';
 import { type Activity, type Conversation, type ConversationSummary, type Job, type Message, principalOf, type Profile, type Reference, type ThreadSession, type TurnChoice, type TurnModel } from './domain.ts';
+import { transaction as inTransaction } from './transaction.ts';
 
 /** Los hilos y sus mensajes: la historia del producto. La sesión del proveedor es una optimización que puede faltar. */
 export const CONVERSATIONS_SCHEMA = `
@@ -64,17 +65,7 @@ export function createConversations(db: DatabaseSync, now: () => string) {
     };
   }
 
-  function transaction<T>(run: () => T): T {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = run();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-  }
+  const transaction = <T>(run: () => T): T => inTransaction(db, run);
 
   function insertQuestion(conversationId: string, { key, text, refs, attachments: sent, author = 'persona', choice }: Question, job: Job): void {
     const at = now();

@@ -1,0 +1,15 @@
+.sq-pendiente {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-8);
+}
+
+.sq-pendiente-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+}
+
+.sq-pendiente > [role='status']:empty {
+  display: none;
+}
