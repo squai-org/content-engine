@@ -2,10 +2,12 @@ import { isUtf8 } from 'node:buffer';
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
@@ -376,7 +378,37 @@ export function serviceSheetName(service: string): string | null {
 
 export type Named = { name: string; text: string };
 /** Una skill que el manifiesto le da a un agente, con el archivo tal cual. `own`: es del perfil y no una general. */
-export type AgentSkill = { name: string; description: string; markdown: string; own: boolean };
+export type AgentSkill = { name: string; description: string; markdown: string; own: boolean; auxiliaries: SkillAttachment[] };
+
+/** Un archivo que acompaña al SKILL.md de una skill, con su ruta relativa a la carpeta. */
+export type SkillAttachment = { path: string; content: Buffer };
+/** Los auxiliares de una skill: los de su carpeta `dir` (relativa al workspace) y los que no se admiten. */
+export type SkillAttachments = { dir: string; files: SkillAttachment[]; rejected: string[] };
+
+/** Lo que admite un auxiliar de skill: texto, imágenes, fuentes y audio o video cortos. Los binarios ejecutables no. */
+const ATTACHMENT = /(\.(md|txt|json|ya?ml|csv|tsv|html|css|[cm]?js|tsx?|py|sh|xml|svg|png|jpe?g|webp|gif|woff2?|ttf|otf|mp3|wav|mp4|pdf)|(^|\/)(LICENSE|NOTICE|README|COPYING))$/i;
+const ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const SKILL_BYTES = 20 * 1024 * 1024;
+
+/** Los auxiliares de la carpeta de una skill y los que se dejan fuera. Los enlaces no se siguen ni se nombran. */
+function attachments(root: string, dir: string): SkillAttachments {
+  const files: SkillAttachment[] = [];
+  const rejected: string[] = [];
+  if (!lstatSync(join(root, dir), { throwIfNoEntry: false })?.isDirectory()) return { dir, files, rejected };
+  let total = 0;
+  for (const file of filesUnder(root, dir).sort()) {
+    const path = file.slice(dir.length + 1);
+    if (path === 'SKILL.md' || path === INSTALLED_SKILL_FILE || path === OFFICIAL_SKILL_FILE) continue;
+    const size = statSync(join(root, file)).size;
+    if (!ATTACHMENT.test(path) || size > ATTACHMENT_BYTES || total + size > SKILL_BYTES) {
+      rejected.push(path);
+      continue;
+    }
+    total += size;
+    files.push({ path, content: readFileSync(join(root, file)) });
+  }
+  return { dir, files, rejected };
+}
 
 /** Lo que lee la producción de una pieza: sin research ni informes, que solo lee el planner. */
 /** Los tipos de archivo que tiene cada perfil; los demás son de la Biblioteca General. */
@@ -812,6 +844,12 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     return {
       profileSkill,
+      /** Si los auxiliares son los de cuando se aprobó la pieza. En el workspace son siempre los de ahora. */
+      pinsSkillFiles: () => true,
+      /** Los auxiliares de una skill, de la misma carpeta que su texto. */
+      skillFiles(name: string): SkillAttachments {
+        return attachments(root, dirname(fileFor('skills', name)));
+      },
       installed,
       installedSkills,
       skillVersions,
@@ -891,8 +929,25 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     const frozen = (): never => {
       throw new InputError('Los insumos aprobados de una pieza no se editan.', 409);
     };
+    /** Los de ahora para unos insumos que no los conservaron: los de la misma skill, del perfil o General. */
+    function unpinned(name: string): SkillAttachments {
+      const own = insumos.profile_skills.includes(name);
+      const live = files(own ? insumos.profile : null);
+      const fixed = insumos.files[`skills/${name}`] !== undefined;
+      return fixed && (!own || live.profileSkill(name)) ? live.skillFiles(name) : { dir: '', files: [], rejected: [] };
+    }
     return {
       profileSkill: (name) => insumos.profile_skills.includes(name),
+      pinsSkillFiles: () => insumos.skill_files !== undefined,
+      skillFiles: (name) => insumos.skill_files === undefined ? unpinned(name) : {
+        dir: '',
+        // El que falta o no coincide con su huella no está: nunca se completa con el de ahora.
+        files: Object.entries(insumos.skill_files[name] ?? {}).flatMap(([path, { sha256 }]) => {
+          const content = blob(sha256);
+          return content ? [{ path, content }] : [];
+        }),
+        rejected: [],
+      },
       official: () => null,
       installed: () => false,
       installedSkills: () => [],
@@ -1050,7 +1105,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       writeResearchIndex,
 
       /** Guarda con `put` lo que lee la producción del perfil y devuelve sus huellas por `tipo/nombre`. */
-      snapshot(put: (content: string) => string): Pick<Insumos, 'files' | 'profile_skills'> {
+      snapshot(put: (content: string | Uint8Array) => string): Pick<Insumos, 'files' | 'profile_skills' | 'skill_files'> & { rejected: string[] } {
         const files: Record<string, string> = {};
         for (const kind of PRODUCTION_KINDS) {
           for (const name of list(kind)) {
@@ -1060,7 +1115,17 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
             if (text !== null) files[`${kind}/${name}`] = put(text);
           }
         }
-        return { files, profile_skills: list('skills').filter(profileSkill) };
+        const skill_files: NonNullable<Insumos['skill_files']> = {};
+        const rejected: string[] = [];
+        for (const name of list('skills').filter((each) => !DRAWING.test(each))) {
+          const found = own.skillFiles(name);
+          rejected.push(...found.rejected.map((path) => `${name}/${path}`));
+          if (!found.files.length) continue;
+          const origin = profileSkill(name) ? 'perfil' : 'general';
+          skill_files[name] = Object.fromEntries(found.files.map(({ path, content }) =>
+            [path, { sha256: put(content), origin, version: readHistory(root, `${found.dir}/${path}`).at(-1)?.id ?? null }]));
+        }
+        return { files, profile_skills: list('skills').filter(profileSkill), skill_files, rejected };
       },
 
       /** Los valores del bloque de valores de un documento del perfil, como `sistema-de-video.md`. */
@@ -1134,8 +1199,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         // se ofrecen con las del manifiesto.
         const definition = NAME.test(agent) ? (read('agents', `${agent}.md`) ?? '') : '';
         const preloaded = frontmatterList(definition, 'skills').filter((name) => NAME.test(name) && profileSkill(name));
-        const own = installed ? list('skills').filter(addedSkill) : [];
-        const names = [...new Set([...(section.todos ?? []), ...[keys].flat().flatMap((key) => section[key] ?? []), ...preloaded, ...own])];
+        const added = installed ? list('skills').filter(addedSkill) : [];
+        const names = [...new Set([...(section.todos ?? []), ...[keys].flat().flatMap((key) => section[key] ?? []), ...preloaded, ...added])];
         const valid = (kind: Kind, name: string) => NAME.test(name) && (kind === 'skills') !== name.endsWith('.md');
         const base = (name: string): Named[] => {
           if (name === LEARNINGS) {
@@ -1147,7 +1212,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         };
         const skill = (name: string): AgentSkill[] => {
           const found = valid('skills', name) ? findSkill(name) : null;
-          return found ? [{ ...found, description: frontmatterText(found.markdown, 'description'), own: profileSkill(found.name) }] : [];
+          return found ? [{ ...found, description: frontmatterText(found.markdown, 'description'), own: profileSkill(found.name), auxiliaries: own.skillFiles(found.name).files }] : [];
         };
         return { bases: names.flatMap(base), skills: names.flatMap(skill) };
       },

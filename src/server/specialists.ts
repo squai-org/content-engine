@@ -103,7 +103,7 @@ export const especialista: AssignmentKind = {
     const { skills: named } = agentDefinition(definition);
     const skills = named.flatMap((name) => {
       const markdown = files.read('skills', name);
-      return markdown === null ? [] : [{ name, markdown, description: frontmatterText(markdown, 'description'), own: files.profileSkill(name) }];
+      return markdown === null ? [] : [{ name, markdown, description: frontmatterText(markdown, 'description'), own: files.profileSkill(name), auxiliaries: files.skillFiles(name).files }];
     });
     const prompt = [
       `Atiende este encargo del coordinador para ${ctx.store.getProfile(profile_id)?.name ?? profile_id}. No ves la conversación: responde con lo que dice el encargo y lo que consultes. Devuelve un resumen con lo que encontraste, sin copiar los materiales. No crea piezas ni cambia nada.`,

@@ -351,6 +351,9 @@ export const FIN_DE_VIDA_MS = 3 * 24 * 60 * 60 * 1000;
  */
 export type InsumoRecurso = { resource: VisualResource; sha256: string; listed: boolean };
 
+/** Un archivo auxiliar de una skill tal como quedó en los insumos: su huella, de quién era y su versión en el historial. */
+export type SkillFile = { sha256: string; origin: 'perfil' | 'general'; version: number | null };
+
 /**
  * Los insumos de producción de una pieza aprobada (ADR 0004): lo que lee la producción del perfil dueño, fijado por
  * huella SHA-256 en la carpeta de insumos de la pieza, que no rota con el historial de edición. Su huella es la de este documento, así
@@ -362,6 +365,11 @@ export type Insumos = {
   files: Record<string, string>;
   /** Las skills de las plantillas del perfil, para distinguirlas de las genéricas de formato. */
   profile_skills: string[];
+  /**
+   * Los auxiliares de cada skill, por nombre de skill y ruta relativa a su carpeta. No existe en los insumos fijados antes
+   * de conservarlos: esos no tienen auxiliares.
+   */
+  skill_files?: Record<string, Record<string, SkillFile>>;
   /** Los recursos de la biblioteca y los que nombran las plantillas, por `<id>-v<n>`. */
   resources: Record<string, InsumoRecurso>;
   /** Las plantillas que cita la pieza, cada una en su versión, por `plantilla:<id>-v<n>`. */
@@ -560,6 +568,16 @@ export function currentFigures(events: ItemEvent[]): string | null {
   return previous?.kind === FIGURES_EVENT ? previous.detail : null;
 }
 
+/** La pieza usa auxiliares de skills que no son los de cuando se aprobó, porque entonces no se conservaban. */
+export const UNPINNED_EVENT = 'auxiliares';
+export const RENEWED_EVENT = 'renovacion';
+
+/** El aviso de auxiliares sin fijar que todavía rige, o null. Aprobar otra vez o renovar las instrucciones lo cierra. `events` va del más nuevo al más viejo. */
+export function unpinnedWarning(events: ItemEvent[]): string | null {
+  const last = events.find(({ kind }) => kind === UNPINNED_EVENT || kind === RENEWED_EVENT || kind === 'aprobacion');
+  return last?.kind === UNPINNED_EVENT ? last.detail : null;
+}
+
 /** Los eventos de la preproducción: llegar a ella, aprobarla y pasar de etapa. */
 const STAGE_EVENTS = ['preproduccion', 'aprobacion', 'estado'];
 
@@ -740,6 +758,8 @@ export type Allowed = {
   approve: boolean;
   /** La preproducción de una story con su foto se aprueba tal cual: se publica la foto sola, sin producirla. */
   as_is: boolean;
+  /** Las instrucciones fijadas de la pieza se pueden cambiar por las de ahora. */
+  renew: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */

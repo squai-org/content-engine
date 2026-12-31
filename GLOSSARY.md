@@ -247,6 +247,14 @@ _Avoid_: sugerencia, permiso
 La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución, y las notas de la **memoria del perfil**, que orientan y no son insumos. Las notas también se borran. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
 _Avoid_: edición, cambio de marca (para uno que no es de la marca)
 
+**Insumos**:
+Lo que la producción de una pieza aprobada lee de su perfil, fijado por huella al aprobarla (ADR 0004): documentos, agentes, manifiesto, el texto y los **auxiliares** de sus skills, plantillas y recursos. Lo que falta o no coincide con su huella se dice y no se completa con lo de ahora. La persona cambia agentes, skills y manifiesto de una pieza con **Renovar instrucciones**, que conserva la marca, las plantillas y lo ya producido, y suma los recursos que citen las nuevas. La app también las renueva sola, y lo avisa, al componer láminas de una pieza aprobada antes de componerlas en carpeta; las aprobadas con el motor de video anterior se fijan de nuevo por completo, y volver a aprobar también. Los insumos fijados antes de conservar auxiliares usan los de ahora, y la pieza lo avisa.
+_Avoid_: copia, caché
+
+**Auxiliar de una skill**:
+Un archivo de la carpeta de una skill distinto de su `SKILL.md`, que el agente abre cuando lo necesita. Se admite por tipo y tamaño; nunca se ejecuta.
+_Avoid_: adjunto, recurso
+
 **Componente de marca**:
 Subcomposición de HyperFrames (`componentes/<nombre>.html`) que un perfil o General guarda para que el productor la reutilice. Se crea, cambia, retira y recupera por chat; cita los recursos de Biblioteca por su versión.
 
