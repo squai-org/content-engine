@@ -617,6 +617,22 @@ export type AgentTrace = {
   cache_minutes: number;
 };
 
+/** Lo que un modelo recibe además de texto. */
+export type Medium = 'imagen' | 'pdf';
+/** Lo que admite un modelo en la versión comprobada del adaptador. */
+export type ModelCapabilities = { tools: boolean; media: Medium[]; structured: boolean; session: boolean };
+/** Un modelo que se puede elegir. `id`: el alias que recibe el adaptador; `resolves`: los que puede informar al usarlo. */
+export type OfferedModel = { id: string; name: string; resolves: string[]; efforts: string[]; can: ModelCapabilities };
+/** Lo que está instalado para hablar con el proveedor. Sin una versión comprobada no ofrece modelos: rige el de cada agente. */
+export type Adapter = { name: string; version: string; models: OfferedModel[] };
+export type ModelChoice = { model: string; effort: string };
+/** Lo que se eligió para un turno, con el nombre que tenía el modelo al elegirlo. */
+export type TurnChoice = ModelChoice & { name: string };
+/** Con qué se pidió una respuesta y con qué modelo salió. `effective`, null si no se pudo confirmar; `requested`, vacío si el agente no dice cuál. */
+export type TurnModel = { requested: string; effort: string; effective: string | null; substituted: boolean };
+/** Lo que se puede elegir para el siguiente mensaje, y con qué responde el agente si no se elige nada. */
+export type ModelOptions = { default: ModelChoice; models: OfferedModel[] };
+
 export const SESSION_STARTS = ['sin-sesion', 'nueva', 'retomada', 'rehecha'] as const;
 /** Una respuesta de un agente dentro de una ejecución: una ejecución puede pedir varias. `reason`: por qué se rehízo la sesión. */
 export type AgentRun = {
@@ -624,6 +640,9 @@ export type AgentRun = {
   job_id: string;
   at: string;
   agent: string;
+  /** El modelo que se pidió; vacío si el agente no dice cuál. */
+  requested: string;
+  /** El que informó Claude; vacío si no lo informó. */
   model: string;
   effort: string;
   version: string;
@@ -666,6 +685,12 @@ export class FinalError extends Error {}
  * hasta el mismo tope. Lo hecho se conserva y la persona decide si continúa.
  */
 export class LimitReachedError extends FinalError {}
+
+/** El modelo elegido ya no sirve para el turno. El mensaje es para la persona. */
+export class ModelError extends FinalError {}
+
+/** El proveedor respondió con un modelo que no es el elegido. */
+export class ModelSubstitutedError extends ModelError {}
 
 /** La sesión que se quiso retomar ya no está o ya no cabe: el trabajo se reconstruye desde lo guardado. */
 export class SessionLostError extends Error {}
@@ -2324,6 +2349,10 @@ export type Message = {
   reply_to: number | null;
   /** De un mensaje de la persona: cómo se respondió. null si es de antes de guardarlo o si nadie lo respondió todavía. */
   activity: Activity | null;
+  /** De un mensaje de la persona: el modelo que eligió para responderlo; null si rige el del agente. */
+  choice: TurnChoice | null;
+  /** De un mensaje de la persona: con qué se respondió. null si es de antes de guardarlo o si no se le ha pedido a nadie. */
+  ran: TurnModel | null;
   created_at: string;
 };
 /** Una sesión del proveedor, la huella del contexto con que se abrió y lo que ha costado hasta ahora. */

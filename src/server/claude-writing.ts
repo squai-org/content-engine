@@ -8,6 +8,8 @@ import type { Writing } from './agents.ts';
 /** Un evento de la API de Claude dentro de una línea `stream_event`. Los tipos que no conoce se pasan por alto. */
 export type StreamEvent = {
   type?: string;
+  /** En `message_start`: el modelo que está respondiendo. */
+  message?: { model?: string };
   content_block?: { type?: string; name?: string };
   delta?: { type?: string; thinking?: string; text?: string; partial_json?: string };
 };

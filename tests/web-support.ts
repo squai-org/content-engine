@@ -95,8 +95,9 @@ export async function openApp(
   context: BrowserContextOptions = {},
   prepare: (page: Page, ctx: Context, clock: ReturnType<typeof setup>['clock']) => Promise<unknown> = async () => {},
   env: Record<string, string> = {},
+  ports: Parameters<typeof setup>[2] = {},
 ) {
-  const { ctx, clock } = setup(async () => assert.fail('No corresponde llamar a Claude'), { PUBLIC_URL: 'http://127.0.0.1', ...env });
+  const { ctx, clock } = setup(async () => assert.fail('No corresponde llamar a Claude'), { PUBLIC_URL: 'http://127.0.0.1', ...env }, ports);
   for (const name of names) profiles.create(ctx, { name, type: 'persona' });
   const app = createApp({ ...ctx, config: { ...ctx.config, webDir } });
   const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });

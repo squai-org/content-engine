@@ -32,6 +32,10 @@ _Avoid_: plan de gráficos, marco, plantilla de video, boceto
 Con qué respondió un agente: modelo, esfuerzo, versión de Claude Code, si siguió en su sesión o por qué la rehízo, reintentos, costo y cuánto leyó en cada llamada. Está en su ejecución. No guarda textos. Se conserva 30 días. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
 _Avoid_: traza, métricas
 
+**Modelo del mensaje**:
+El modelo y el esfuerzo que la persona elige para que el coordinador responda un mensaje. Vale para ese mensaje y sus reintentos; el siguiente vuelve al **predeterminado**, que es el del archivo del coordinador. Solo se elige entre los comprobados con la versión instalada de Claude Code. El **modelo efectivo** es el que informó Claude al responder; se guarda con el mensaje y no se muestra en el hilo. Ver [ADR 0298](docs/adr/0298-modelo-por-mensaje.md).
+_Avoid_: modelo del hilo (no queda fijo), modelo del perfil
+
 **Composición de láminas**:
 La carpeta donde el productor escribe un `lamina-N.html` por cada lámina de un post, un carrusel o una story de foto, con los textos aprobados, la marca, los recursos del perfil y sus plantillas como punto de partida. Las mira con el mismo render que se publica, las corrige y las entrega; cada versión guarda su carpeta junto a las imágenes. La medida la dice la primera lámina. Al corregir, el texto y la composición cambian por separado: si se pide otra composición, los textos no se tocan. Se dibuja sin red ni scripts. Ver [ADR 0009](docs/adr/0009-laminas-compuestas-en-carpeta.md).
 _Avoid_: pase visual, plantilla llena

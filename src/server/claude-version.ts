@@ -1,6 +1,6 @@
 /**
  * La versión de Claude Code con que se comprobó la app (`deploy/claude-code.version`). El instalador pone esa. Con otra la
- * app sigue funcionando sin subagentes y sin poder escribirle a quien trabaja, porque las dos cosas se comprobaron en esa. Las sesiones, las skills y la
+ * app sigue funcionando sin subagentes, sin poder escribirle a quien trabaja y sin elegir modelo en el chat, porque todo eso se comprobó en esa. Las sesiones, las skills y la
  * memoria tienen su propio aviso si fallan: una sesión perdida se rehace y una memoria ajena corta la ejecución.
  */
 import { execFile } from 'node:child_process';
@@ -35,4 +35,4 @@ export function installedVersion(bin: string): Promise<string | null> {
 export const versionNotice = (version: string | null): string | null =>
   version === CHECKED_VERSION
     ? null
-    : `Claude Code instalado: ${version ?? 'no responde'}. La app se comprobó con ${CHECKED_VERSION}: los agentes trabajan sin subagentes y no se les puede escribir mientras tanto hasta instalar esa o comprobar la nueva con «npm run comprobar-claude».`;
+    : `Claude Code instalado: ${version ?? 'no responde'}. La app se comprobó con ${CHECKED_VERSION}: los agentes trabajan sin subagentes, no se les puede escribir mientras tanto y no se puede elegir modelo en el chat hasta instalar esa o comprobar la nueva con «npm run comprobar-claude».`;

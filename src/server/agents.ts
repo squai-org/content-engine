@@ -84,6 +84,7 @@ import {
   spokenSlides,
   withSlides,
   type AgentTrace,
+  type ModelChoice,
   type Usage,
   type MusicTrack,
 } from './domain.ts';
@@ -179,6 +180,8 @@ export type ExecutorInput = AgentSettings & {
    * informa el total de la sesión y aquí solo se cobra lo de este turno.
    */
   session?: { resume: string | null; spentUsd?: number };
+  /** Los modelos con que puede responder. Si informa otro, la ejecución se detiene. Sin él no se comprueba. */
+  admits?: string[];
   signal?: AbortSignal;
   /** Por donde le llega lo que la persona escribe mientras trabaja. */
   mailbox?: Mailbox;
@@ -868,8 +871,9 @@ function runSkills({ ctx, job, profile }: Run, agent: string, key?: string): { i
 /**
  * `skillsKey`: la clave del manifiesto con que se eligieron las skills, si no es la de la pieza. `drafts`: si el agente
  * tiene dónde escribir borradores, o la carpeta donde los guarda quien llama. `limits`: topes en lugar de los de su archivo.
+ * `choice`: el modelo y el esfuerzo de esta respuesta en lugar de los de su archivo, ya validados.
  */
-export type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'delegates' | 'withoutMemory' | 'web' | 'session' | 'media' | 'onSession' | 'onEvent' | 'onUsage' | 'onTrace' | 'onWriting' | 'signal'> & {
+export type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'>; choice?: ModelChoice } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'delegates' | 'withoutMemory' | 'web' | 'session' | 'media' | 'admits' | 'onSession' | 'onEvent' | 'onUsage' | 'onTrace' | 'onWriting' | 'signal'> & {
   /** El archivo de quien responde, si no es un agente del workspace: de ahí salen sus instrucciones, sus herramientas y sus topes. */
   definition?: string;
   /** Por qué esta respuesta no retoma la sesión que había. */
@@ -885,7 +889,7 @@ export async function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, delegates, withoutMemory, web, session, media, onSession, onEvent, onUsage, onTrace, onWriting, signal = run.signal, definition, skillsKey, drafts, limits, rebuilt, recovered = 0, helper }: AskOptions = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, delegates, withoutMemory, web, session, media, onSession, onEvent, onUsage, onTrace, onWriting, signal = run.signal, definition, skillsKey, drafts, limits, choice, admits, rebuilt, recovered = 0, helper }: AskOptions = {},
 ): Promise<T> {
   const folder = drafts === true ? draftsFolder(run) : drafts || null;
   const message = folder ? `${prompt}\n\n${draftsBrief(folder)}` : prompt;
@@ -896,7 +900,7 @@ export async function ask<T>(
   const instructions = definition ?? offered.instructions;
   const skills = noTools ? null : offered.folder;
   if (!noTools) warnUnpinned(run, offered.unpinned);
-  const settings = { ...(definition ? agentSettings(definition).settings : run.ctx.workspace.agentSettings(agent)), ...limits };
+  const settings = { ...(definition ? agentSettings(definition).settings : run.ctx.workspace.agentSettings(agent)), ...limits, ...choice };
   const started = Date.now();
   let trace: AgentTrace | null = null;
   let used: Usage | null = null;
@@ -905,7 +909,7 @@ export async function ask<T>(
     if (!trace && !used) return;
     try {
       run.ctx.store.agentRuns.add(run.job.id, {
-        agent, model: trace?.model || (settings.model ?? ''), effort: settings.effort ?? '', version: trace?.version ?? '',
+        agent, requested: settings.model ?? '', model: trace?.model ?? '', effort: settings.effort ?? '', version: trace?.version ?? '',
         session: !session ? 'sin-sesion' : session.resume ? 'retomada' : rebuilt ? 'rehecha' : 'nueva', reason: rebuilt ?? '', recovered, ok,
         retries: trace?.retries ?? 0, cost_usd: used?.cost_usd ?? 0, duration_ms: used?.duration_ms || Date.now() - started, output_tokens: used?.output_tokens ?? 0, calls: trace?.calls ?? [],
       });
@@ -934,6 +938,7 @@ export async function ask<T>(
     ...(web ? { web } : {}),
     ...(session ? { session } : {}),
     ...(media?.length ? { media } : {}),
+    ...(admits ? { admits } : {}),
     ...(onSession ? { onSession } : {}),
     ...(onWriting ? { onWriting } : {}),
     // En el chat se le escribe con otro mensaje, y a quien ayuda se le escribe por quien lo dirige.
