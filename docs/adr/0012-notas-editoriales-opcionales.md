@@ -2,7 +2,7 @@
 
 Estado: aceptado (2026-12-27)
 
-El ADR [0037](0037-retiro-de-las-listas-editoriales.md) retira las listas, que aquí todavía sugerían en el formulario, y deja las columnas como están.
+El ADR [0038](0038-retiro-de-las-listas-editoriales.md) retira las listas, que aquí todavía sugerían en el formulario, y deja las columnas como están.
 
 ## Contexto
 

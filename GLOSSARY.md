@@ -307,7 +307,7 @@ Los datos oficiales de un servicio del perfil (qué es, para quién, qué incluy
 _Avoid_: ficha técnica, brochure, datos del producto
 
 **Balance editorial**:
-Lo que pasó con cada dato de las listas editoriales que un perfil tenía antes, al recuperarlo como contexto: migrado (está en su estrategia, como ejemplo opcional, o en su ficha de servicio), omitido (ya estaba, es de fábrica o la persona lo descartó) o pendiente (sin ficha, ambiguo o en conflicto). Lo pendiente no rige nada hasta que la persona lo resuelve en el chat. Guarda también las listas originales, que se retiran cuando no queda nada pendiente, y permite revertir. Ver [ADR 0037](docs/adr/0037-retiro-de-las-listas-editoriales.md). El procedimiento está en `docs/transicion-editorial.md`.
+Lo que pasó con cada dato de las listas editoriales que un perfil tenía antes, al recuperarlo como contexto: migrado (está en su estrategia, como ejemplo opcional, o en su ficha de servicio), omitido (ya estaba, es de fábrica o la persona lo descartó) o pendiente (sin ficha, ambiguo o en conflicto). Lo pendiente no rige nada hasta que la persona lo resuelve en el chat. Guarda también las listas originales, que se retiran cuando no queda nada pendiente, y permite revertir. Ver [ADR 0038](docs/adr/0038-retiro-de-las-listas-editoriales.md). El procedimiento está en `docs/transicion-editorial.md`.
 _Avoid_: informe, reporte de migración
 
 **Cifra sin respaldo**:

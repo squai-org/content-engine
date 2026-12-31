@@ -1,6 +1,6 @@
 # Transición de la taxonomía a la estrategia
 
-Antes, cada perfil tenía seis listas editoriales en `taxonomia.json`. Al arrancar, el servidor recupera las que encuentre como contexto de su estrategia (#234, `src/server/editorial.ts`) y las retira (#236, [ADR 0037](adr/0037-retiro-de-las-listas-editoriales.md)). Ningún agente, pantalla ni validación las usa.
+Antes, cada perfil tenía seis listas editoriales en `taxonomia.json`. Al arrancar, el servidor recupera las que encuentre como contexto de su estrategia (#234, `src/server/editorial.ts`) y las retira (#236, [ADR 0038](adr/0038-retiro-de-las-listas-editoriales.md)). Ningún agente, pantalla ni validación las usa.
 
 ## Qué hace con cada dato
 
