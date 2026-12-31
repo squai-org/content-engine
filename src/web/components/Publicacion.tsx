@@ -3,6 +3,7 @@ import { Avatar } from './Avatar.tsx';
 import { Boton } from './Boton.tsx';
 import { Icono } from './Icono.tsx';
 import { Insignia } from './Insignia.tsx';
+import { Marco } from './Marco.tsx';
 import { Progreso } from './Progreso.tsx';
 import { type OpenPiece, useAct } from './Tarjetas.tsx';
 import './Publicacion.css';
@@ -30,7 +31,7 @@ export function Publicacion({ card, profile, onOpen, onDone }: Props) {
 
   if (step === 'abrir') {
     return (
-      <section className="sq-publicacion" aria-label={title}>
+      <Marco className="sq-publicacion" label={title}>
         <button type="button" className="sq-tarjeta sq-tarjeta-clicable" onClick={open}>
           <span className="sq-tarjeta-titulo">
             <Avatar name={title} image={image} />
@@ -43,11 +44,11 @@ export function Publicacion({ card, profile, onOpen, onDone }: Props) {
             <Icono name="flecha" size={20} />
           </span>
         </button>
-      </section>
+      </Marco>
     );
   }
   return (
-    <section className="sq-tarjeta sq-publicacion" aria-label={title}>
+    <Marco className="sq-tarjeta sq-publicacion" label={title}>
       <div className="sq-tarjeta-titulo">
         <Avatar name={title} image={image} />
         <h3 className="titulo-3">{title}</h3>
@@ -108,6 +109,6 @@ export function Publicacion({ card, profile, onOpen, onDone }: Props) {
           </Boton>
         </div>
       )}
-    </section>
+    </Marco>
   );
 }

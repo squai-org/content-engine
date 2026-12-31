@@ -14,7 +14,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { slidesRenderer } from '../src/server/render.ts';
 import { copies, headlessShell, useTool } from './support.ts';
-import { answered, closePiece, fillsPhone, look, near, openApp, openPiece, options, step } from './web-support.ts';
+import { closePiece, fillsPhone, look, near, openApp, openPiece, options, step } from './web-support.ts';
 
 const captures = process.env.CE_CAPTURAS;
 if (captures) mkdirSync(captures, { recursive: true });
@@ -64,7 +64,6 @@ async function scene(t: Parameters<typeof openApp>[0], profile: string, start: C
     await page.getByRole('button', { name: 'Enviar' }).click();
     await feed.getByText(text, { exact: true }).waitFor();
     await ctx.queue.work('chat');
-    await answered(page);
   };
   await page.goto(`${url}/?vista=chat&perfil=${profile}`);
   return {

@@ -108,7 +108,7 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
   );
 
   return (
-    <section className="sq-tarjeta" aria-label={preproductionLabel(card)}>
+    <>
       <div className="sq-tarjeta-titulo">
         <h3 className="titulo-3">{piece.title}</h3>
         <Insignia tone={tone}>{word}</Insignia>
@@ -180,6 +180,6 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
         )}
         {!(deciding && (wantsVoice || wantsVideo)) && open(status === 'lista' ? 'Revisar video' : 'Abrir pieza', status === 'lista')}
       </div>
-    </section>
+    </>
   );
 }

@@ -8,7 +8,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Item } from '../src/server/domain.ts';
 import { RenderFailure } from '../src/server/composicion.ts';
 import { activate, MP3, reelProposal, useTool, videoAnswer } from './support.ts';
-import { answered, openApp, options, step } from './web-support.ts';
+import { openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -40,7 +40,6 @@ async function scene(t: TestContext, voiceover: boolean) {
     await page.getByRole('button', { name: 'Enviar' }).click();
     await feed.getByText(text, { exact: true }).waitFor();
     await ctx.queue.work('chat');
-    await answered(page);
   };
   const work = async () => { while (await ctx.queue.work()); };
   const item = () => ctx.store.getItem(id) as Item;

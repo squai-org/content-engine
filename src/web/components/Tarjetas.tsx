@@ -4,6 +4,7 @@ import { Boton } from './Boton.tsx';
 import { Conexion } from './Conexion.tsx';
 import { Enlace } from './Enlace.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
+import { Marco } from './Marco.tsx';
 import { Muestra } from './Muestra.tsx';
 import { createLabel, Plan } from './Plan.tsx';
 import { Preproduccion, preproductionLabel } from './Preproduccion.tsx';
@@ -79,12 +80,13 @@ type FrameProps = {
   children: ReactNode;
 };
 
+/** Lo de adentro de una propuesta o un encargo: de qué trata, en qué va y qué se puede hacer. */
 function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel = 'Abrir pieza', onOpen, onDone, children }: FrameProps) {
   const { act, busy, failure } = useAct(onDone);
   const problem = error ?? failure;
   const image = piece?.image;
   return (
-    <section className={`sq-tarjeta${image ? ' sq-tarjeta-con-imagen' : ''}`} aria-label={title}>
+    <>
       {image && <Miniatura image={image} />}
       <div className="sq-tarjeta-cuerpo">
         <div className="sq-tarjeta-titulo">
@@ -112,7 +114,7 @@ function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel
           </div>
         )}
       </div>
-    </section>
+    </>
   );
 }
 
@@ -149,15 +151,32 @@ type Props = {
   onDone: () => void;
 };
 
+const assignmentTitle = ({ piece, kind }: Assignment) => piece?.title ?? ASSIGNMENT_NAME[kind] ?? 'Encargo';
+
 /** Una tarjeta del hilo. Solo existen estas y la de una publicación (`Publicacion.tsx`): lo que escribe el agente llega como texto, nunca como interfaz. */
 export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }: Props) {
+  if (card.type === 'conexion') return <Conexion card={card} profile={profile} onDone={onDone} />;
+  if (card.type === 'resultados') return <Resultados card={card} onOpen={onOpen} />;
+  const label = card.type === 'propuesta' ? card.summary.title : card.type === 'preproduccion' ? preproductionLabel(card) : assignmentTitle(card);
+  const underway = card.progress;
+  const image = card.type !== 'preproduccion' && card.piece?.image;
+  return (
+    <Marco label={label} className={underway ? 'sq-curso-marco' : `sq-tarjeta${image ? ' sq-tarjeta-con-imagen' : ''}`}>
+      {underway ? (
+        <TarjetaDeTrabajo work={underway} opened={opened === underway.id} onOpen={onWork} />
+      ) : card.type === 'preproduccion' ? (
+        <Preproduccion card={card} profile={profile} onOpen={onOpen} onDone={onDone} />
+      ) : (
+        <Contenido card={card} profile={profile} onOpen={onOpen} onDone={onDone} />
+      )}
+    </Marco>
+  );
+}
+
+/** Lo que se lee y se decide en una propuesta o un encargo cuando nadie está trabajando en él. */
+function Contenido({ card, profile, onOpen, onDone }: Pick<Props, 'profile' | 'onOpen' | 'onDone'> & { card: Proposal | Assignment }) {
   const [marked, setMarked] = useState<number[]>([]);
   const [choice, setChoice] = useState<string | null>(null);
-  const underway = (card.type === 'propuesta' || card.type === 'preproduccion' || card.type === 'encargo') && card.progress;
-  if (underway) {
-    const label = card.type === 'propuesta' ? card.summary.title : card.type === 'preproduccion' ? preproductionLabel(card) : undefined;
-    return <TarjetaDeTrabajo work={underway} label={label} opened={opened === underway.id} onOpen={onWork} />;
-  }
   if (card.type === 'propuesta') {
     const { id, kind, summary, status, error, outcome, piece, copy, work } = card;
     const done = piece && work && !work.busy;
@@ -187,9 +206,6 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
       </Frame>
     );
   }
-  if (card.type === 'conexion') return <Conexion card={card} profile={profile} onDone={onDone} />;
-  if (card.type === 'preproduccion') return <Preproduccion card={card} profile={profile} onOpen={onOpen} onDone={onDone} />;
-  if (card.type === 'resultados') return <Resultados card={card} onOpen={onOpen} />;
   const { id, kind, brief, status, running, now, question, note, error, piece, copy, used, plan } = card;
   const path = `/profiles/${profile}/assignments/${id}`;
   const video = `${appBase}api${path}/video`;
@@ -206,7 +222,7 @@ export function Tarjeta({ card, profile, work: opened, onWork, onOpen, onDone }:
           : [];
   const [word, tone] = (kind === 'plan' ? PLAN_STATUS : ASSIGNMENT_STATUS)[status];
   return (
-    <Frame title={piece?.title ?? ASSIGNMENT_NAME[kind] ?? 'Encargo'} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} openLabel={copy ? `Ver versión ${copy.number}` : undefined} onOpen={onOpen} onDone={onDone}>
+    <Frame title={assignmentTitle(card)} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} openLabel={copy ? `Ver versión ${copy.number}` : undefined} onOpen={onOpen} onDone={onDone}>
       {status === 'hecho' ? (
         <>
           {plan ? <Plan plan={plan} summary={note} chosen={chosen} onChoose={setMarked} onOpen={onOpen} /> : <p className="cuerpo">{note}</p>}

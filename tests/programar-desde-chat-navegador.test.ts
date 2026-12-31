@@ -7,7 +7,7 @@ import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { publishDue } from '../src/server/lifecycle.ts';
 import { linkedinAccount, proposal, reach, useTool } from './support.ts';
-import { answered, closePiece, openApp, options, step } from './web-support.ts';
+import { closePiece, openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -62,7 +62,6 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
     await page.getByRole('button', { name: 'Enviar' }).click();
     await feed.getByText(message, { exact: true }).waitFor();
     await ctx.queue.work('chat');
-    await answered(page);
   };
 
   await page.goto(`${url}/?vista=chat&perfil=squai`);

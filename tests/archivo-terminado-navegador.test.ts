@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { mediaTools } from '../src/server/engines.ts';
 import { linkedinAccount, useTool } from './support.ts';
-import { answered, openApp, options, step } from './web-support.ts';
+import { openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -60,7 +60,6 @@ test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con tecla
     await page.getByRole('textbox', { name: 'Mensaje' }).press('Enter');
     await feed.getByText(message).waitFor();
     await ctx.queue.work('chat');
-    await answered(page);
   };
   const none = { formato: '', comentario_estado: 'igual', comentario: '', indicacion: '' };
   await page.goto(`${url}/?vista=chat&perfil=squai`);

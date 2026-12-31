@@ -272,10 +272,11 @@ export function Messages({ thread: { profile_id: profile, messages }, live, work
   const notes = writingNotes(messages);
   return (
     <div role="log" aria-label="Mensajes" className="sq-chat-mensajes">
-      {messages.map((message) => {
+      {/* Mensajes y tarjetas son hermanos: al llegar la respuesta, la tarjeta que iba con la pregunta queda después de ella sin volver a crearse. */}
+      {messages.flatMap((message) => {
         const waiting = message.status === 'pendiente';
         const activity = (waiting && message === last && live) || message.activity;
-        return (
+        return [
           <div key={message.id} className="sq-chat-turno">
             <div className={`sq-chat-mensaje sq-chat-de-${message.author}`} data-message={message.id} tabIndex={-1}>
               <span className="sq-chat-oculto">{message.author === 'persona' ? 'Tú:' : 'Coordinador:'}</span>
@@ -307,20 +308,20 @@ export function Messages({ thread: { profile_id: profile, messages }, live, work
             </div>
             {activity && <Actividad activity={activity} status={message.status} notes={notes.get(message.id)} />}
             {waiting && activity && <Escribiendo text={activity.text} />}
-            {cards.get(message.id)?.map((card) =>
-              card.type === 'publicacion' ? (
-                <Publicacion key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
-              ) : (
-                <Tarjeta key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onDone={onChanged} />
-              ),
-            )}
-            {message.status === 'fallido' && (
-              <Fallo action={message === last ? 'Reintentar' : undefined} onAction={() => onRetry(message.id)}>
-                {message.error}
-              </Fallo>
-            )}
-          </div>
-        );
+          </div>,
+          ...(cards.get(message.id) ?? []).map((card) =>
+            card.type === 'publicacion' ? (
+              <Publicacion key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
+            ) : (
+              <Tarjeta key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onDone={onChanged} />
+            ),
+          ),
+          message.status === 'fallido' && (
+            <Fallo key={`fallo-${message.id}`} action={message === last ? 'Reintentar' : undefined} onAction={() => onRetry(message.id)}>
+              {message.error}
+            </Fallo>
+          ),
+        ];
       })}
     </div>
   );

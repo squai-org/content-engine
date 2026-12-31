@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { linkedinAccount, useTool } from './support.ts';
-import { answered, openApp, openPiece, options, step } from './web-support.ts';
+import { openApp, openPiece, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -44,7 +44,6 @@ test('Pedir un texto de LinkedIn, revisarlo en el lugar del chat, corregirlo y v
     await feed.getByText(message, { exact: true }).waitFor();
     await ctx.queue.work('chat');
     await ctx.queue.work('encargo');
-    await answered(page);
   };
   const choose = async (label: string, option: string | RegExp) => {
     await panel.getByRole('button', { name: new RegExp(`^${label}:`) }).click();
