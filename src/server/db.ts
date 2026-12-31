@@ -33,7 +33,6 @@ import {
   type PublishedLink,
   type ProfileIdentity,
   type ProfileSkillPreferences,
-  type RegenerationTarget,
   SQUAI,
   type Spec,
   type Status,
@@ -1080,7 +1079,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .all(itemId) as unknown as ItemEvent[];
     },
 
-    enqueue(action: Action, agent: string, itemId: string | null, target: RegenerationTarget | null = null): Job | null {
+    enqueue(action: Action, agent: string, itemId: string | null, version: number | null = null): Job | null {
       if (itemId) {
         const pending = db
           .prepare(
@@ -1096,7 +1095,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const at = now();
       db.prepare(
         'INSERT INTO jobs (id, action, agent, item_id, target, run_after, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      ).run(id, action, agent, itemId, target, at, at);
+      ).run(id, action, agent, itemId, version, at, at);
       return db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as unknown as Job;
     },
 

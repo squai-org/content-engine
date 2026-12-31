@@ -237,8 +237,6 @@ export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId
  * del video no cambia. Solo los pone el servidor.
  */
 export type Annotation = { target: AnnotationTarget; text: string; at?: number; version?: number; scoped?: true; keepsScript?: true };
-/** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
-export type RegenerationTarget = 'copy' | number;
 
 export type Item = {
   id: string;
@@ -662,10 +660,10 @@ export type Job = Usage & {
   agent: string;
   item_id: string | null;
   /**
-   * En una regeneración (`revise`), la parte que el revisor regenera; en una producción, la versión guardada que se
-   * reproduce; null en cualquier otra ejecución.
+   * En una producción, la versión guardada que se reproduce; null en cualquier otra ejecución. En una corrección (`revise`)
+   * solo lo llevan las guardadas de cuando se regeneraba una parte de la pieza: el copy o una lámina.
    */
-  target: RegenerationTarget | null;
+  target: 'copy' | number | null;
   status: JobStatus;
   attempts: number;
   run_after: string;
@@ -731,8 +729,6 @@ export type Allowed = {
   format: boolean;
   date: boolean;
   footage: boolean;
-  /** Se puede regenerar solo una lámina o el copy. */
-  regenerate: boolean;
   conversions: boolean;
   /** La preproducción está lista para aprobarse. */
   approve: boolean;
@@ -2133,23 +2129,6 @@ export const spokenSlides = (numbers: number[]): string => `${numbers.length ===
 /** Las láminas de `before` con solo las de `numbers` tomadas de `after`; si no trae alguna, queda la que había. */
 export const withSlides = (before: Slide[], after: Slide[], numbers: number[]): Slide[] =>
   before.map((slide, index) => (numbers.includes(index + 1) ? (after[index] ?? slide) : slide));
-
-export function isRegenerationTarget(value: unknown): value is RegenerationTarget {
-  return value === 'copy' || (Number.isInteger(value) && (value as number) >= 1);
-}
-
-/**
- * La propuesta actual con solo `target` tomado de la respuesta del revisor: el resto queda tal
- * cual, aunque el revisor lo haya reescrito. Si no devolvió esa lámina, queda la actual.
- */
-export function withRegenerated<T extends { copies: ChannelCopy[]; slides: Slide[] }>(
-  current: T,
-  output: { copies: ChannelCopy[]; slides: Slide[] },
-  target: RegenerationTarget,
-): T {
-  if (target === 'copy') return { ...current, copies: output.copies };
-  return { ...current, slides: withSlides(current.slides, output.slides, [target]) };
-}
 
 // Las preferencias del catálogo de skills de video, retirado por el ADR 0005: las que guardó cada perfil siguen en la
 // base y la actualización 151 las traslada a su DESIGN.md.

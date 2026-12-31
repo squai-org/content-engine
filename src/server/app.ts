@@ -32,7 +32,6 @@ import {
   isPieceAction,
   inGrid,
   isNetwork,
-  isRegenerationTarget,
   normalizeAnnotations,
   normalizeNewItem,
   isConnected,
@@ -721,12 +720,6 @@ export function createApp(ctx: Context): Hono {
     const iteration = Number(c.req.param('iteration'));
     if (!Number.isInteger(iteration) || iteration < 1) return c.json({ error: 'Versión inválida.' }, 400);
     return c.json(lifecycle.reproduceVersion(ctx, c.req.param('id'), iteration));
-  });
-
-  app.post('/api/items/:id/regenerate', async (c) => {
-    const { target } = (await c.req.json()) as { target?: unknown };
-    if (!isRegenerationTarget(target)) return c.json({ error: 'Se regenera el copy o una lámina.' }, 400);
-    return c.json(lifecycle.regenerate(ctx, c.req.param('id'), target));
   });
 
   app.get('/api/queue', (c) => c.json(store.listQueue()));

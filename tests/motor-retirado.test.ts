@@ -210,9 +210,9 @@ test('una versión del motor anterior se recupera copiando su MP4; si ya no est�
   assert.match(item.error ?? '', /Ya no se conserva el MP4 de la versión 1/);
 });
 
-test('regenerar el copy de un video lo escribe el productor y conserva el MP4', async () => {
+test('corregir solo el copy de un video lo escribe el productor y conserva el MP4', async () => {
   const { id, call, get, drain, asked, video, folderRenders } = await oldVideo('revision');
-  assert.equal((await call('POST', `/api/items/${id}/regenerate`, { target: 'copy' })).status, 200);
+  assert.equal((await call('PATCH', `/api/items/${id}`, { status: 'ajustes', annotations: [{ target: 'copy', text: 'Más corto' }] })).status, 200);
   await drain();
   const item = await get(id);
   assert.equal(item.status, 'revision', item.error ?? '');

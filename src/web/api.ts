@@ -168,9 +168,10 @@ export const ACTION_LABEL: Record<string, string> = {
   memoria: 'Ordenar la memoria',
   video: 'Cortar o convertir un video',
 };
-/** Qué hace una ejecución; una regeneración dice qué parte regenera. */
-export function jobLabel(job: Pick<Job, 'action' | 'target'>): string {
-  return job.target != null ? `Regenerar ${annotationLabel(job.target).toLowerCase()}` : ACTION_LABEL[job.action];
+/** Qué hace una ejecución; al volver a una versión guardada, a cuál. */
+export function jobLabel({ action, target }: Pick<Job, 'action' | 'target'>): string {
+  if (target === null) return ACTION_LABEL[action];
+  return action === 'produce' ? `Volver a la versión ${target}` : `Regenerar ${annotationLabel(target).toLowerCase()}`;
 }
 export const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 

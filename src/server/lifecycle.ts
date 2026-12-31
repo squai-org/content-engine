@@ -53,7 +53,6 @@ import {
   isPieceAction,
   onlyCopy,
   type PieceAction,
-  type RegenerationTarget,
   slideLines,
   type Spec,
   type Status,
@@ -141,7 +140,7 @@ function fireAutomations(ctx: Context, item: Item): void {
     if (current.status === 'idea' && missingMaterial(current)) continue;
     // La de preproducción aprueba, no encola: se decide al terminar de preproducir (recordPreproduction).
     if (current.status === 'preproduccion') continue;
-    // La ejecución que movió la pieza ya está en cola (por ejemplo, una regeneración): no se encola otra.
+    // La ejecución que movió la pieza ya está en cola: no se encola otra.
     const pending = ctx.store.latestJob(current.id);
     if (pending?.action === hook.action && (pending.status === 'queued' || pending.status === 'running')) continue;
     const job = tryQueueRun(ctx, hook.action, current);
@@ -198,16 +197,15 @@ function queueRun(
   ctx: Context,
   action: PieceAction,
   item: Item,
-  target: RegenerationTarget | null = null,
+  version: number | null = null,
 ): Job | null {
   if (item.final_file) throw new LifecycleError(FINAL, 409);
   const agent = agentFor(ctx, action);
-  // Una regeneración no necesita anotación: sin ella, el revisor propone otra versión de esa parte.
-  if (action === 'revise' && target === null && !item.annotations.length) {
+  if (action === 'revise' && !item.annotations.length) {
     throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
   }
   // Corregir solo el copy de un video no compone de nuevo.
-  if (!(action === 'revise' && (target === 'copy' || (target === null && onlyCopy(item.annotations))))) item = requireVideoSkills(ctx, item);
+  if (!(action === 'revise' && onlyCopy(item.annotations))) item = requireVideoSkills(ctx, item);
   // Lo aprobado se produce sobre el material: sin él, la pieza espera en lugar de producirse con otra cosa.
   if (action === 'produce' && !preproducing(item) && missingMaterial(item)) {
     throw new LifecycleError(`La pieza espera su material: sube ${MATERIAL_NAME[materialNeed(item) as MaterialNeed]} para producirla.`, 409);
@@ -215,7 +213,7 @@ function queueRun(
   // La pieza que nació de su material y no se completó no tiene de qué preproducirse: la vuelve a completar el planner.
   const job = action === 'produce' && preproducing(item) && !item.title && !missingMaterial(item)
     ? ctx.store.enqueue('plan', agentFor(ctx, 'plan'), item.id)
-    : ctx.store.enqueue(action, agent, item.id, target);
+    : ctx.store.enqueue(action, agent, item.id, version);
   if (job) enter(ctx, item, runningStatus(action, item));
   return job;
 }
@@ -699,7 +697,7 @@ export function allowed(item: Item, working = false): Allowed {
   if (item.final_file) {
     // El archivo ya está hecho: se revisa y se aprueba, y nadie lo produce ni lo corrige.
     const moves = HUMAN_MOVES[item.status].filter((to) => item.assets.length > 0 && (to === 'revision' || to === 'aprobada'));
-    return { moves, runs: [], content, format: false, date: !DATE_LOCKED.includes(item.status), footage: false, regenerate: false, conversions: item.status === 'publicada', approve: false, as_is: false };
+    return { moves, runs: [], content, format: false, date: !DATE_LOCKED.includes(item.status), footage: false, conversions: item.status === 'publicada', approve: false, as_is: false };
   }
   return {
     // Sin una versión no hay nada que revisar; sin medios (un reel cuyo render falló), nada que aprobar. Un texto es solo copy.
@@ -714,7 +712,6 @@ export function allowed(item: Item, working = false): Allowed {
     format: content && item.iteration === 0,
     date: !DATE_LOCKED.includes(item.status),
     footage: (recordsVideo(item) || takesBackdrop(item) || takesVoice(item)) && !DATE_LOCKED.includes(item.status),
-    regenerate: canRegenerate(item),
     conversions: item.status === 'publicada',
     approve: item.status === 'preproduccion' && item.spec !== null && !working,
     as_is: item.status === 'preproduccion' && item.spec !== null && !working && publishesPhotoAsIs(item),
@@ -772,27 +769,6 @@ function checkTargetSeconds(ctx: Pick<Context, 'workspace' | 'config'>, item: It
   if (!Number.isFinite(target) || target < min || target > max) {
     throw new LifecycleError(`La duración objetivo va de ${decimal(min)} a ${decimal(max)} s.`, 400);
   }
-}
-
-/** Un reel con video grabado se edita como un todo: no tiene láminas ni copy que regenerar por separado. */
-function canRegenerate(item: Item): boolean {
-  return item.status === 'revision' && item.iteration > 0 && !hasRecordedVideo(item);
-}
-
-/**
- * Encola al revisor para regenerar solo `target`, con la anotación que tenga ese destino, si tiene.
- * El resto de la propuesta se conserva tal cual.
- */
-export function regenerate(ctx: Context, id: string, target: RegenerationTarget): Job {
-  const item = ctx.store.getItem(id);
-  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
-  if (!canRegenerate(item)) throw new LifecycleError('Solo se regenera una parte de una pieza en revisión.', 409);
-  if (typeof target === 'number' && target > (item.spec?.slides.length ?? 0)) {
-    throw new LifecycleError(`La pieza no tiene lámina ${target}.`, 400);
-  }
-  const job = queueRun(ctx, 'revise', item, target);
-  if (!job) throw new LifecycleError('Ya hay una ejecución en curso para esta pieza.', 400);
-  return job;
 }
 
 /** El MP4 de una versión guardada, si se conserva: el de su carpeta entregada o el que todavía usa la pieza o una publicación. */
@@ -871,7 +847,6 @@ export const canRerun = (job: Job, item: Item): boolean => item.status === 'erro
 export function rerun(ctx: Context, job: Job): Job {
   if (job.status === 'queued' || job.status === 'running') throw new LifecycleError('La ejecución sigue en curso.', 409);
   if (job.action === 'produce' && typeof job.target === 'number' && job.item_id) return reproduceVersion(ctx, job.item_id, job.target);
-  if (job.target !== null && job.item_id) return regenerate(ctx, job.item_id, job.target);
   return requestRun(ctx, job.action, job.item_id);
 }
 
@@ -893,7 +868,7 @@ export function requestRun(ctx: Context, action: Action, itemId: string | null):
   const failed = action === 'produce' && item.status === 'error' ? ctx.store.latestJob(item.id) : null;
   // Reintentar una corrección la continúa: producir empezaría otra pieza y dejaría sin aplicar lo que se anotó.
   const job = failed?.action === 'revise' && (failed.target !== null || item.annotations.length)
-    ? queueRun(ctx, 'revise', item, failed.target as RegenerationTarget | null)
+    ? queueRun(ctx, 'revise', item)
     : queueRun(ctx, action, item);
   if (!job) throw new LifecycleError('Ya hay una ejecución en curso para esta pieza.', 400);
   return job;
@@ -912,11 +887,8 @@ export function runFinished(ctx: Context, job: Job): void {
   } else if (job.action === 'produce') {
     ctx.store.addEvent(item.id, 'propuesta', `Versión ${item.iteration}`);
   } else if (job.target !== null) {
-    // Una regeneración usa solo la anotación de su destino; las demás quedan para los ajustes.
-    const used = item.annotations.filter((annotation) => annotation.target === job.target);
-    facts.corrected(ctx, item, used);
-    ctx.store.addEvent(item.id, 'regenerada', used.length ? annotationList(used) : annotationLabel(job.target));
-    ctx.store.updateItem(item.id, { annotations: item.annotations.filter((annotation) => !used.includes(annotation)) });
+    // Quedó en cola cuando se regeneraba una parte de la pieza: no hizo nada, y lo anotado espera la corrección.
+    ctx.store.addEvent(item.id, 'aviso', `${annotationLabel(job.target)}: regenerar una sola parte ya no existe. La pieza quedó como estaba; pide el cambio en el chat.`);
   } else {
     facts.corrected(ctx, item, item.annotations);
     ctx.store.addEvent(item.id, 'ajustes', annotationList(item.annotations, annotationUnit(item)));

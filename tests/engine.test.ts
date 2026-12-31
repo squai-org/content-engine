@@ -460,7 +460,7 @@ test('el detalle de la pieza trae sus ejecuciones en orden y solo las suyas', as
   assert.ok(!body.jobs.some((job) => job.id === otherJobs[0].id));
 });
 
-test('regenerar una propuesta y reejecutar una ejecución', async () => {
+test('volver a producir una propuesta y reejecutar una ejecución', async () => {
   const { ctx, rendered } = setup(async () => structuredClone(proposal));
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };

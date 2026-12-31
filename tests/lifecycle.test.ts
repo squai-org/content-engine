@@ -287,7 +287,6 @@ test('la pieza dice qué permite su estado', async () => {
     format: false,
     date: true,
     footage: true,
-    regenerate: false,
     approve: false,
     as_is: false,
   });
@@ -300,7 +299,6 @@ test('la pieza dice qué permite su estado', async () => {
     format: false,
     date: true,
     footage: false,
-    regenerate: true,
     approve: false,
     as_is: false,
   });
@@ -430,7 +428,6 @@ test('ningún camino de la API publica una pieza que no está aprobada', async (
     for (const status of STATUSES.filter((to) => to !== 'aprobada')) await patch(id, { status });
     await post(`items/${id}/run`, { action: 'produce' });
     await post(`items/${id}/run`, { action: 'revise' });
-    for (const target of ['copy', 1]) await post(`items/${id}/regenerate`, { target });
   }
   while (await ctx.queue.work());
 

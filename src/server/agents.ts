@@ -69,7 +69,6 @@ import {
   takesVoice,
   producedAs,
   slideProblem,
-  type RegenerationTarget,
   profileDir,
   type Slide,
   type Spec,
@@ -82,7 +81,6 @@ import {
   withSlides,
   type AgentTrace,
   type Usage,
-  withRegenerated,
   type MusicTrack,
 } from './domain.ts';
 import { FIGURES_SCHEMA, figureSources, figuresIn, guestSources, sheetBacking, unsupportedFigures } from './figures.ts';
@@ -582,25 +580,6 @@ function channelScoped<T extends { copies: ChannelCopy[] }>(item: Item, current:
   const asked = (channel: string) => item.annotations.some(({ target }) => target === 'general' || target === 'copy' || target === channel);
   const copies = output.copies.map((copy) => (asked(copy.channel) ? copy : (current.find((before) => before.channel === copy.channel) ?? copy)));
   return { ...output, copies };
-}
-
-const regeneratePrompt = (ctx: Context, agent: string, item: Item, target: RegenerationTarget): string =>
-  joined([contextBrief(ctx, agent, item), ...regenerateRequest(ctx, item, target), JSON_ONLY]);
-
-function regenerateRequest(ctx: Context, item: Item, target: RegenerationTarget): string[] {
-  const part = target === 'copy' ? 'el copy' : `la lámina ${target}`;
-  const annotations = item.annotations.filter((annotation) => annotation.target === target);
-  return [
-    `Regenera solo ${part} de esta pieza: escribe una versión nueva y mejor.`,
-    `Pieza:\n${itemBrief(item)}`,
-    pieceSheetBrief(ctx, item),
-    channelsBrief(ctx, item),
-    `Propuesta actual:\n${currentProposal(ctx, item)}`,
-    annotations.length
-      ? `Anotación de la persona:\n${annotationList(annotations)}`
-      : `Sin anotación: propón una alternativa distinta a ${part} actual.`,
-    `Devuelve la propuesta completa con todo lo demás igual, palabra por palabra: el servidor solo toma ${part}.`,
-  ];
 }
 
 function transcriptBrief(transcript: Transcript): string {
@@ -1132,27 +1111,23 @@ function problemsOf<T>(review: Review<T>): (output: T) => string[] {
   };
 }
 
-/**
- * `scope` recorta la respuesta a lo que se guarda. En una regeneración solo se revisan las cifras
- * de la parte pedida.
- */
+/** `scope` recorta la respuesta a lo que se guarda. Con `onlyCopy` solo se revisa el copy: las láminas ya están aprobadas o publicadas. */
 function proposalReview<T extends Proposal>(
   ctx: PromptContext,
   item: Item,
   scope: (output: T) => T = withCopies(ctx, item),
-  target: RegenerationTarget | null = null,
+  onlyCopy = false,
 ): Review<T> {
   return {
     rules: (output) => {
       const proposal = scope(output);
-      // Si solo se escribe el copy, las láminas ya están aprobadas o publicadas: no se revisan otra vez.
-      const slides = target === 'copy' ? null : slidesOf(proposal);
+      const slides = onlyCopy ? null : slidesOf(proposal);
       const count = slides ? slideProblem(producedAs(item), slides.length, networksOf(ctx, item)) : '';
       return [...copiesProblems(proposal.copies), ...(count ? [count] : [])];
     },
     figures: (output) => {
       const proposal = scope(output);
-      return proposalFigures(ctx, item, target === null ? proposal : regeneratedPart(proposal, target));
+      return proposalFigures(ctx, item, onlyCopy ? copyPart(proposal) : proposal);
     },
     version: (output) => proposalFigures(ctx, item, scope(output)),
   };
@@ -1232,8 +1207,7 @@ async function withReferences<T>(run: Run, item: Item, work: (references: Refere
 
 /**
  * Pide una propuesta y la revisa con las reglas de siempre. `scope` recorta la respuesta antes
- * de revisarla (en una regeneración, a la propuesta actual con la parte pedida): se revisa y se
- * devuelve lo que se guarda.
+ * de revisarla: se revisa y se devuelve lo que se guarda.
  */
 async function propose<T extends Proposal>(
   run: Run,
@@ -1241,7 +1215,7 @@ async function propose<T extends Proposal>(
   prompt: string,
   schema: object,
   scope?: (output: T) => T,
-  target = run.job.target,
+  onlyCopy = false,
 ): Promise<T> {
   const copies = withCopies<T>(run.ctx, item);
   const scoped = (output: T) => (scope ? scope(copies(output)) : copies(output));
@@ -1249,7 +1223,7 @@ async function propose<T extends Proposal>(
     prompt: joined([prompt, brief]),
     schema,
     failure: BROKEN_PROPOSAL,
-    review: proposalReview(run.ctx, item, scoped, target),
+    review: proposalReview(run.ctx, item, scoped, onlyCopy),
     dirs: [...(backdropDirs(run.ctx, item) ?? []), ...recentPieces(run.ctx, item.profile_id, { except: item.id }).dirs, ...dirs],
     servers,
   }));
@@ -1943,7 +1917,7 @@ function checkVideoCopy(run: Run, item: Item, copies: ChannelCopy[], answer: Nat
 }
 
 /** Una versión nueva con otro copy sobre el mismo video, también de una pieza de antes: se conservan la composición y el MP4. */
-async function correctCopy(run: PieceRun, item: Item, regenerating = false): Promise<void> {
+async function correctCopy(run: PieceRun, item: Item): Promise<void> {
   const { ctx } = run;
   const agent = automations.agentFor(ctx.store, 'produce') ?? run.job.agent;
   const folder = compositionFolder(ctx.config);
@@ -1951,26 +1925,22 @@ async function correctCopy(run: PieceRun, item: Item, regenerating = false): Pro
   const spec = item.spec as Spec;
   const current = ownChannels(ctx, item);
   // Lo que solo toca la cuenta de otro perfil no pasa por el productor de la pieza.
-  const answer = current.length && (regenerating || piece.annotations.length)
+  const answer = current.length && piece.annotations.length
     ? await withReferences(run, piece, ({ brief, dirs, servers }) =>
         pieceSession(run, piece, agent, contextBrief(ctx, agent, piece))<NativeAnswer>({ request: joined([nativeCopyRequest(ctx, piece), brief]) }, NATIVE_REVISION_SCHEMA, { tools: ['Read', 'Glob', 'Grep', 'Skill'], dirs, servers }))
     : null;
   const answered = answer ? declaring(copiesFor(current, answer.copies), answer.figures) : current;
-  const own = regenerating ? answered : correctedCopies(piece, current, answered);
+  const own = correctedCopies(piece, current, answered);
   if (answer) checkVideoCopy(run, item, own, answer);
-  const copies = [...own, ...(await guestCopies(run, item, spec, own, regenerating ? () => true : askedCopy(item)))];
+  const copies = [...own, ...(await guestCopies(run, item, spec, own, askedCopy(item)))];
   const previous = folder.delivery(item.id, item.iteration);
   const updated = await lifecycle.recordVersion(ctx, item, { copies, spec }, run.signal);
   const video = videoOf(updated);
   // Una pieza de antes no tiene composición en carpeta que conservar: solo cambia su copy.
   if (previous) folder.deliver(item.id, updated.iteration, { review: String(answer?.revision ?? ''), copies, video: video ? mediaFolder(ctx.config).path(video) : null, from: item.iteration });
-  if (answer && piece.annotations.length) proposeLearning(run, item, answer);
+  if (answer) proposeLearning(run, item, answer);
   log(run, 'step', 'Copy corregido', `Versión ${updated.iteration}: composición y MP4 de la versión ${item.iteration}`);
 }
-
-/** Otra versión del copy de un video, con la anotación del copy si la hay; las demás anotaciones quedan para los ajustes. */
-const regenerateCopy = (run: PieceRun, item: Item): Promise<void> =>
-  correctCopy(run, { ...item, annotations: item.annotations.filter((annotation) => annotation.target === 'copy') }, true);
 
 /** Cada avance del render, a lo más uno por cada décimo, como paso de la ejecución que se ve en la cola. */
 function progressLog(run: Run): (percent: number, stage: string) => void {
@@ -2168,7 +2138,7 @@ type SlidesTask = {
 const always = <T>(value: T) => () => value;
 
 /** El encargo que también escribe los textos. `scope` recorta la respuesta a lo que se guarda. */
-function newVersion(ctx: PromptContext, item: Item, scope = (output: Proposal) => output, target: RegenerationTarget | null = null): Pick<SlidesTask, 'schema' | 'version' | 'review'> {
+function newVersion(ctx: PromptContext, item: Item, scope = (output: Proposal) => output): Pick<SlidesTask, 'schema' | 'version' | 'review'> {
   const copies = withCopies<Proposal>(ctx, item);
   const before = item.spec?.slides ?? [];
   return {
@@ -2178,7 +2148,7 @@ function newVersion(ctx: PromptContext, item: Item, scope = (output: Proposal) =
       const slides = slidesOf(answer as Proposal).map((slide, index) => ({ ...before[index], ...slideTexts(slide) }));
       return scope(copies({ ...answer, copies: answer.copies ?? [], rules: answer.rules ?? [], script: item.spec?.script ?? '', slides }));
     },
-    review: always(proposalReview<Proposal>(ctx, item, (output) => output, target)),
+    review: always(proposalReview<Proposal>(ctx, item, (output) => output)),
   };
 }
 
@@ -2580,11 +2550,9 @@ async function produce(run: PieceRun): Promise<void> {
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
 
-/** Solo la parte regenerada de una propuesta: los copies o la lámina pedida. */
-function regeneratedPart(proposal: Proposal, target: RegenerationTarget): Proposal {
-  const part = target === 'copy'
-    ? { ...proposal, slides: [], script: '' }
-    : { ...proposal, copies: [], script: '', slides: proposal.slides.filter((_, index) => index === target - 1) };
+/** Solo los copies de una propuesta, con las cifras que declaran. */
+function copyPart(proposal: Proposal): Proposal {
+  const part = { ...proposal, slides: [], script: '' };
   return { ...part, figures: figuresIn(proposal.figures ?? [], proposalTexts(part)) };
 }
 
@@ -2611,37 +2579,18 @@ const currentVersion = (ctx: PromptContext, item: Item): Proposal => ({
   script: item.spec?.script ?? '',
 });
 
-async function regenerate(run: PieceRun, item: Item, target: RegenerationTarget): Promise<void> {
-  const { ctx } = run;
-  const current = currentVersion(ctx, item);
-  const scope = (output: Proposal): Proposal => partialVersion(current, {
-    ...withRegenerated(current, { copies: output.copies, slides: slidesOf(output) }, target),
-    figures: output.figures,
-    rules: mergedRules(current.rules, output.rules),
-  });
-  if (target === 'copy' || !isVisual(item.format)) {
-    // El copy de una pieza que solo sale en cuentas de otros perfiles no es de quien la produce.
-    const proposal = current.copies.length ? await propose<Proposal>(run, item, regeneratePrompt(ctx, run.job.agent, item, target), PROPOSAL_SCHEMA, scope) : current;
-    await saveTexts(run, item, proposal, () => target === 'copy');
-  } else {
-    await produceSlides(run, item, { ...newVersion(ctx, item, scope, target), request: regenerateRequest(ctx, item, target), only: [target], rewrite: always(() => false) });
-  }
-  log(run, 'step', 'Regenerada', annotationLabel(target));
-}
-
 async function revise(run: PieceRun): Promise<void> {
   const { ctx, job } = run;
   const item = requireItem(ctx, job);
-  if (item.status !== 'ajustes') return;
+  // Una con destino quedó en cola cuando se regeneraba una parte de la pieza: ya no se hace, y al terminar se avisa.
+  if (item.status !== 'ajustes' || job.target !== null) return;
   warnInsumos(ctx, item);
   // Las anotaciones de un video van al mismo productor, que corrige su carpeta o solo el copy.
   if (durationKey(item) !== null) {
-    if (job.target === 'copy') await regenerateCopy(run, item);
-    else if (onlyCopy(item.annotations) && videoOf(item)) await correctCopy(run, item);
+    if (onlyCopy(item.annotations) && videoOf(item)) await correctCopy(run, item);
     else await produceVideo(run, withVideoSkills(ctx, item));
     return;
   }
-  if (job.target !== null) return regenerate(run, item, job.target);
   // El copy de un canal cambia solo si una anotación lo pide.
   const piece = forOwner(item);
   if (!piece.annotations.length) {
@@ -2670,7 +2619,7 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
   const rewrite = askedCopy(item);
   if (!isVisual(item.format) || onlyCopy(piece.annotations)) {
     const version = await propose<Revision>(run, piece, revisePrompt(ctx, job.agent, piece), REVISION_SCHEMA,
-      (output) => partialVersion(current, { ...channelScoped(piece, own, output), slides: current.slides }), isVisual(item.format) ? 'copy' : null);
+      (output) => partialVersion(current, { ...channelScoped(piece, own, output), slides: current.slides }), isVisual(item.format));
     return { updated: await saveTexts(run, item, version, rewrite), answer: version, version };
   }
   if (onlyRecompose(piece.annotations)) {
@@ -2703,7 +2652,7 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
       if (keepsCopy(answer)) return partialVersion(current, { ...output, slides: output.slides.map(slideTexts) });
       return output;
     },
-    review: (answer) => (!onlyLook(answer) ? task.review?.(answer) ?? null : asksCopy ? proposalReview<Proposal>(ctx, piece, (output) => output, 'copy') : null),
+    review: (answer) => (!onlyLook(answer) ? task.review?.(answer) ?? null : asksCopy ? proposalReview<Proposal>(ctx, piece, (output) => output, true) : null),
     request: [...reviseRequest(ctx, piece, []), changeBrief(ctx, item)],
     schema: SLIDES_CORRECTION_SCHEMA,
     rewrite: (answer) => (keepsCopy(answer) ? askedCopy(item, 'copy') : rewrite),

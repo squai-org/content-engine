@@ -310,9 +310,9 @@ test('ni la primera plantilla ni su nombre deciden el diseño de una pieza', asy
   });
   ctx.store.setStatus(series, 'revision', null);
   const asked = briefs.length;
-  const job = lifecycle.regenerate(ctx, series, 2);
+  lifecycle.edit(ctx, series, { status: 'ajustes', annotations: [{ target: 2, text: 'Otra' }] });
   await work();
-  assert.match(ctx.store.getJob(job.id)?.error ?? '', /borrada\.html.*toda la pieza/);
+  assert.match(ctx.store.listItemJobs(series).at(-1)?.error ?? '', /borrada\.html.*toda la pieza/);
   assert.equal(briefs.length, asked);
 });
 
