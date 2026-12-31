@@ -7,16 +7,16 @@ import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { attachmentFile } from './attachments.ts';
 import type { Context } from './context.ts';
-import { InputError, type Message } from './domain.ts';
+import { InputError, type Message, type SkillPackage } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { sentLink } from './links.ts';
 import type { ActionKind } from './proposals.ts';
-import { readSkillPackage, type SkillPackage, skillLink } from './skill-packages.ts';
+import { readSkillPackage, skillLink } from './skill-packages.ts';
 import { frontmatterText } from './workspace.ts';
 
 type Payload = SkillPackage & { profile: string; origin: string };
-/** La opción de «Disponible para» que no es un perfil. */
-const GENERAL = 'general';
+/** La opción de «Disponible para» que no es un perfil: ningún id de perfil lleva este signo. */
+const GENERAL = '*';
 
 type Source = { profile: string; conversation_id: string; attachment: unknown; link: unknown; signal?: AbortSignal };
 
@@ -27,7 +27,7 @@ export async function readSentSkill(ctx: Context, { profile, conversation_id, at
   if (!id === !asked) throw new InputError('Indica el adjunto o el enlace de la skill, uno de los dos.');
   const messages: Message[] = ctx.store.conversations.messages(conversation_id);
   if (id) {
-    if (!ctx.store.conversations.hasAttachment(conversation_id, id)) throw new InputError('Ese archivo no se envió en este hilo. Pide que lo adjunten aquí.');
+    if (!ctx.store.conversations.hasAttachment(conversation_id, id)) throw new InputError('Ese archivo no se envió en este hilo.');
     const sent = ctx.store.attachments.get(id);
     if (sent?.profile_id === profile && sent.kind === 'enlace') asked = sent.name;
     else {
@@ -77,7 +77,8 @@ export const installSkill: ActionKind<Payload> = {
           `Qué hace: ${found.description}`,
           `Origen: ${String(origen)}`,
           `Trae ${count}: ${found.files.map(({ path }) => path).join(', ')}`,
-          'Los agentes verán su nombre y su descripción desde el siguiente encargo y la abrirán cuando les sirva. Las piezas en curso y las aprobadas no cambian.',
+          'Los agentes de contenido verán su nombre y su descripción desde el siguiente encargo y la abrirán cuando les sirva. Las piezas en curso y las aprobadas no cambian.',
+          ...(found.files.length > 1 ? ['Quien escribe texto o planea lee el SKILL.md, pero no sus otros archivos.'] : []),
           'No trae código ni pide permisos.',
         ].join('\n'),
         confirm: 'Instalar',
@@ -96,6 +97,6 @@ export const installSkill: ActionKind<Payload> = {
     lifecycle.keepInputs(ctx, scope);
     const revision = createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0, 12);
     ctx.workspace.files(scope).installSkill(name, files, { origen: origin, revision, instalada: ctx.now().toISOString() });
-    return `La skill «${name}» quedó instalada para ${scope ? nameOf(ctx, scope) : 'todos los perfiles'}. Se usa desde el siguiente encargo.`;
+    return `La skill «${name}» quedó instalada para ${scope ? nameOf(ctx, scope) : 'todos los perfiles'}. Se usa desde el siguiente encargo.\nOrigen: ${origin}`;
   },
 };

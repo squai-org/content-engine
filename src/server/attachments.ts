@@ -97,9 +97,7 @@ const usesOf = (attachment: Attachment): AttachmentUse[] =>
 function noticeOf(attachment: Attachment): string | null {
   if (attachment.kind === 'enlace') return LINK_NOTICE;
   if (typeOf(attachment)?.reads === 'watch') return 'El agente mira sus fotogramas y lee lo que se dice en él.';
-  if (typeOf(attachment)?.reads) return null;
-  const skill = extensionOf(attachment) === '.zip' ? ' Si es una skill, pide instalarla: se revisa antes.' : '';
-  return `El agente no puede leer este formato: sabrá que lo adjuntaste, pero no qué contiene.${skill}`;
+  return typeOf(attachment)?.reads ? null : 'El agente no puede leer este formato: sabrá que lo adjuntaste, pero no qué contiene.';
 }
 
 export const attachmentView = (attachment: Attachment): AttachmentView => {

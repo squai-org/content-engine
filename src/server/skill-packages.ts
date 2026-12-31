@@ -4,10 +4,7 @@
  * con su motivo (ADR-0035).
  */
 import { inflateRawSync } from 'node:zlib';
-import { InputError, PLAIN_VALUE } from './domain.ts';
-
-export type SkillFile = { path: string; text: string };
-export type SkillPackage = { name: string; description: string; files: SkillFile[] };
+import { InputError, PLAIN_VALUE, type SkillPackage } from './domain.ts';
 
 const SKILL_FILE = 'SKILL.md';
 const MAX_FILES = 100;
@@ -26,6 +23,14 @@ const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const DRAWING = /^(?:icono|personaje)-/;
 
 type Entry = { path: string; flags: number; method: number; packed: number; size: number; offset: number; link: boolean };
+
+/** Lo que un motivo repite del paquete: es texto ajeno y lo lee también el agente, así que va corto y sin controles. */
+const shown = (text: string) => {
+  const clean = text.replace(/[\p{Cc}\p{Cf}]/gu, '');
+  return clean.length > 80 ? `${clean.slice(0, 80)}…` : clean;
+};
+/** Cuántas carpetas se nombran cuando un paquete trae varias skills. */
+const NAMED_ROOTS = 5;
 
 const broken = () => new InputError('El paquete está dañado o no es un .zip que se pueda leer.');
 
@@ -61,12 +66,12 @@ function content({ path, method, packed, offset }: Entry, bytes: Buffer): Buffer
   if (start + packed > bytes.length) throw broken();
   const data = bytes.subarray(start, start + packed);
   if (method === 0) return data;
-  if (method !== 8) throw new InputError(`«${path}» está comprimido de una forma que no se puede leer.`);
+  if (method !== 8) throw new InputError(`«${shown(path)}» está comprimido de una forma que no se puede leer.`);
   try {
     // El tamaño del índice puede mentir: el tope vale para lo que de verdad sale.
     return inflateRawSync(data, { maxOutputLength: MAX_FILE_BYTES });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw new InputError(`«${path}» pesa demasiado para una skill.`);
+    if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw new InputError(`«${shown(path)}» pesa demasiado para una skill.`);
     throw broken();
   }
 }
@@ -78,7 +83,7 @@ function textOf(path: string, bytes: Buffer): string {
   } catch {
     // Se dice igual que un binario.
   }
-  throw new InputError(`«${path}» no es un texto en UTF-8.`);
+  throw new InputError(`«${shown(path)}» no es un texto en UTF-8.`);
 }
 
 /** Una carpeta de un repositorio descargado; vacía, todo él. */
@@ -97,27 +102,54 @@ function unpack(bytes: Buffer, repository?: Repository): { path: string; data: B
   const entries = all.filter(({ path }) => path.startsWith(within));
   const roots = entries.filter(({ path }) => path === SKILL_FILE || path.endsWith(`/${SKILL_FILE}`)).map(({ path }) => path.slice(0, -SKILL_FILE.length));
   if (!roots.length) throw new InputError('El paquete no trae un SKILL.md.');
-  if (roots.length > 1) throw new InputError(`El paquete trae varias skills: ${roots.map((root) => root.slice(top.length).replace(/\/$/, '') || 'la raíz').sort().join(', ')}. Envía una sola.`);
+  const folderName = (root: string) => shown(root.slice(top.length).replace(/\/$/, '') || 'la raíz');
+  if (roots.length > 1) {
+    const named = roots.map(folderName).sort().slice(0, NAMED_ROOTS).join(', ');
+    const more = roots.length > NAMED_ROOTS ? ` y ${roots.length - NAMED_ROOTS} más` : '';
+    throw new InputError(`El paquete trae varias skills: ${named}${more}. Envía una sola.`);
+  }
   const [root] = roots;
+  if (repository && !folder && root !== top && entries.some(({ path }) => !path.startsWith(root))) {
+    throw new InputError(`La skill está dentro del repositorio: envía el enlace de la carpeta «${folderName(root)}».`);
+  }
   if (entries.length > MAX_FILES) throw new InputError(`El paquete trae demasiados archivos: el tope es ${MAX_FILES}.`);
   let total = 0;
   return entries.map((entry) => {
-    if (!entry.path.startsWith(root)) throw new InputError(`«${entry.path}» queda fuera de la carpeta de la skill.`);
+    if (!entry.path.startsWith(root)) throw new InputError(`«${shown(entry.path)}» queda fuera de la carpeta de la skill.`);
     const path = entry.path.slice(root.length);
-    if (entry.link) throw new InputError(`«${path}» es un enlace simbólico y no se admite.`);
+    if (entry.link) throw new InputError(`«${shown(path)}» es un enlace simbólico y no se admite.`);
     if (entry.flags & 1) throw new InputError('El paquete está protegido con contraseña.');
     const data = content(entry, bytes);
     total += data.length;
-    if (data.length > MAX_FILE_BYTES || total > MAX_TOTAL_BYTES) throw new InputError(`«${path}» pesa demasiado para una skill.`);
+    if (data.length > MAX_FILE_BYTES || total > MAX_TOTAL_BYTES) throw new InputError(`«${shown(path)}» pesa demasiado para una skill.`);
     return { path, data };
   });
 }
 
 function checkPath(path: string): void {
-  if (path.split('/').some((part) => part.startsWith('.'))) throw new InputError(`«${path}»: no se admiten archivos ocultos en una skill.`);
-  if (RESERVED.test(path)) throw new InputError(`«${path}» usa un nombre reservado de la app.`);
-  if (!DOCUMENT.test(path)) throw new InputError(`«${path}» no es un documento de texto. Una skill se instala sin código ni archivos binarios.`);
-  if (/[\p{Cc}<>:"|?*]/u.test(path) || path.length > 200) throw new InputError(`«${path}» tiene un nombre que no se admite.`);
+  const parts = path.split('/');
+  if (parts.some((part) => part === '' || part === '.')) throw new InputError(`«${shown(path)}» tiene una ruta que no se admite.`);
+  if (parts.some((part) => part.startsWith('.'))) throw new InputError(`«${shown(path)}»: no se admiten archivos ocultos en una skill.`);
+  if (RESERVED.test(path)) throw new InputError(`«${shown(path)}» usa un nombre reservado de la app.`);
+  if (!DOCUMENT.test(path)) throw new InputError(`«${shown(path)}» no es un documento de texto. Una skill se instala sin código ni archivos binarios.`);
+  if (/[\p{Cc}\p{Cf}<>:"|?*]/u.test(path) || path.length > 200) throw new InputError(`«${shown(path)}» tiene un nombre que no se admite.`);
+}
+
+/** Dos rutas iguales sin contar mayúsculas, o un archivo que también es la carpeta de otro, se pisarían al escribirse. */
+function checkCollisions(paths: string[]): void {
+  const seen = new Map<string, string>();
+  for (const path of paths) {
+    const other = seen.get(path.toLowerCase());
+    if (other) throw new InputError(`«${shown(other)}» y «${shown(path)}» chocan: serían el mismo archivo.`);
+    seen.set(path.toLowerCase(), path);
+  }
+  for (const path of paths) {
+    const parts = path.toLowerCase().split('/');
+    for (let depth = 1; depth < parts.length; depth += 1) {
+      const file = seen.get(parts.slice(0, depth).join('/'));
+      if (file) throw new InputError(`«${shown(file)}» y «${shown(path)}» chocan: un archivo no puede ser también una carpeta.`);
+    }
+  }
 }
 
 const unreadable = (line: string) => new InputError(`El SKILL.md tiene un encabezado que Claude no entiende: «${line.trim().slice(0, 120)}».`);
@@ -140,7 +172,7 @@ function header(markdown: string): Pick<SkillPackage, 'name' | 'description'> {
     const field = /^([A-Za-z][\w-]*):(?:[ \t]+(.*))?$/.exec(line);
     if (!field) throw unreadable(line);
     const [, key, value = ''] = field;
-    if (!HEADER_FIELDS.includes(key)) throw new InputError(`La skill pide «${key}» en su encabezado. Una skill instalada solo trae instrucciones: los permisos los controla la app.`);
+    if (!HEADER_FIELDS.includes(key)) throw new InputError(`La skill pide «${shown(key)}» en su encabezado. Una skill instalada solo trae instrucciones: los permisos los controla la app.`);
     if (fields.has(key)) throw unreadable(line);
     open = { value: value.trim(), more: [] };
     fields.set(key, open);
@@ -163,19 +195,28 @@ function header(markdown: string): Pick<SkillPackage, 'name' | 'description'> {
 /** La carpeta que termina en el SKILL.md, o toda la ruta si es una carpeta. */
 const folderOf = (path: string) => path.replace(/(?:^|\/)SKILL\.md$/, '');
 
+/** La carpeta como se llama en el repositorio, sin los `%` de la dirección. */
+function decoded(folder: string): string {
+  try {
+    return decodeURIComponent(folder);
+  } catch {
+    throw new InputError('Ese enlace de GitHub no se puede leer. Cópialo desde la carpeta de la skill.');
+  }
+}
+
 /**
  * Qué se baja para el enlace que envió la persona. De GitHub se baja el repositorio comprimido y se toma la carpeta del
  * enlace, así la skill llega con sus referencias. El primer tramo tras `tree` o `blob` es la rama o la etiqueta.
  */
 export function skillLink(address: string): { url: string; repository?: Repository } {
   const { hostname, pathname } = new URL(address);
-  if (hostname !== 'github.com') return { url: address };
+  if (hostname !== 'github.com' && hostname !== 'www.github.com') return { url: address };
   const [owner, name, view, ref, ...path] = pathname.split('/').filter(Boolean);
   if (!owner || !name) throw new InputError('Envía el enlace del repositorio o de la carpeta de la skill.');
   const folder = view === 'tree' ? path.join('/') : view === 'blob' && path.at(-1) === SKILL_FILE ? folderOf(path.join('/')) : null;
   // Un archivo suelto, una publicación o una descarga: se baja lo que diga el enlace.
   if (view && folder === null) return { url: view === 'blob' ? `https://raw.githubusercontent.com/${owner}/${name}/${[ref, ...path].join('/')}` : address };
-  return { url: `https://codeload.github.com/${owner}/${name.replace(/\.git$/, '')}/zip/${ref || 'HEAD'}`, repository: { folder: decodeURIComponent(folder ?? '') } };
+  return { url: `https://codeload.github.com/${owner}/${name.replace(/\.git$/, '')}/zip/${ref || 'HEAD'}`, repository: { folder: decoded(folder ?? '') } };
 }
 
 export const isZip = (bytes: Buffer): boolean => bytes.subarray(0, 4).toString('latin1') === 'PK\x03\x04';
@@ -188,6 +229,7 @@ export function readSkillPackage(bytes: Buffer, repository?: Repository): SkillP
     checkPath(path);
     return { path, text: textOf(path, data) };
   });
+  checkCollisions(files.map(({ path }) => path));
   // El SKILL.md va primero; lo demás, por su ruta.
   files.sort((a, b) => Number(b.path === SKILL_FILE) - Number(a.path === SKILL_FILE) || a.path.localeCompare(b.path));
   return { ...header(files[0].text), files };

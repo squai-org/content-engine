@@ -47,9 +47,9 @@ export const working = (card: Card) =>
 /** Un instante, en segundos, del video que tenía la pieza en esa versión. */
 export type Momento = { version: number; at: number };
 /** Abre una pieza en el centro; con `copy`, en esa versión del texto de un canal; y con `moment`, en ese instante del video. */
+export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, moment?: Momento) => void;
 /** Abre en el centro lo que trae la skill que una propuesta quiere instalar. */
 export type OpenSkill = (proposal: string, name: string) => void;
-export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number, moment?: Momento) => void;
 
 /** Lo que se decide desde una tarjeta: mientras se guarda, sus botones esperan; si falla, dice por qué. */
 export function useAct(onDone: () => void) {

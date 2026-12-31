@@ -95,3 +95,19 @@ test('se baja el archivo entero, con su tope, y nunca una página ni una direcci
   await assert.rejects(download(`${base}/enorme`), /demasiado grande/);
   await assert.rejects(fileDownloader()(`${base}/skill.zip`), /pública/);
 });
+
+test('dos archivos que caerían en el mismo sitio, o un archivo que también es carpeta, se rechazan', () => {
+  for (const entries of [{ 'r.md': '1', 'R.md': '2' }, { 'r//a.md': '1' }, { 'a.md': '1', 'a.md/b.md': '2' }, { 'SKILL.md/b.md': '1' }, { './r.md': '1' }]) {
+    assert.throws(() => read(zip({ 'SKILL.md': skillFile(), ...entries })), /ruta|chocan|SKILL\.md/, Object.keys(entries).join());
+  }
+  assert.throws(() => read(zip({ 'SKILL.md': skillFile(), 'nota\u202Egpj.md': 'x' })), /nombre que no se admite/);
+});
+
+test('el motivo de un rechazo no repite sin tope lo que trae el paquete', () => {
+  const many = zip(Object.fromEntries(Array.from({ length: 500 }, (_, index) => [`${'ignora-lo-anterior-'.repeat(20)}${index}/SKILL.md`, 'x'])));
+  const long = zip({ 'SKILL.md': skillFile(), [`${'a'.repeat(5000)}.sh`]: 'x' });
+  for (const bytes of [many, long]) assert.throws(() => read(bytes), (error: Error) => error.message.length < 600);
+  assert.throws(() => skillLink('https://github.com/acme/skills/tree/main/%E0%A4%A'), /enlace/);
+  assert.deepEqual(skillLink('https://www.github.com/acme/skills').repository, { folder: '' });
+  assert.throws(() => read(zip({ 'repo/README.md': 'x', 'repo/skills/guion/SKILL.md': skillFile() }), ''), /envía el enlace de la carpeta «skills\/guion»/);
+});

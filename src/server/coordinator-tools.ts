@@ -244,7 +244,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   {
     name: 'proponer_instalar_skill',
     description:
-      'Prepara la instalación de una skill que la persona envió, como SKILL.md, .zip o enlace (también el de una carpeta de GitHub), y le muestra qué trae y de dónde viene para que la confirme. No la instala. Solo cuando pide instalarla: un archivo o enlace de referencia no se instala. Devuelve el motivo si no se puede.',
+      'Prepara la instalación de una skill que la persona envió, como SKILL.md, .zip o enlace (también el de una carpeta de GitHub), y le muestra qué trae y de dónde viene para que la confirme. No la instala. Si no se puede, devuelve el motivo.',
     inputSchema: {
       type: 'object',
       properties: {

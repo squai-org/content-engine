@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { SkillPackage } from '../../server/skill-packages.ts';
+import type { SkillPackage } from '../../server/domain.ts';
 import { api } from '../api.ts';
 import { Acordeon } from './Acordeon.tsx';
 import { Boton } from './Boton.tsx';

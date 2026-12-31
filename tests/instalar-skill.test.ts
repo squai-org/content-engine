@@ -52,7 +52,7 @@ test('desde un archivo: muestra origen, contenido y alcance, se confirma una sol
   assert.equal(card.status, 'propuesta');
   assert.equal(card.summary.title, `Instalar la skill «${NAME}»`);
   for (const shown of [/Cómo se escribe un guion corto/, /Origen: archivo «guion\.zip»/, /Trae 2 archivos: SKILL\.md, referencias\/ejemplos\.md/]) assert.match(card.summary.detail, shown);
-  assert.deepEqual([card.summary.choices?.label, card.summary.choices?.value, card.summary.choices?.options.map(({ value }) => value)], ['Disponible para', 'squai', ['squai', 'general']]);
+  assert.deepEqual([card.summary.choices?.label, card.summary.choices?.value, card.summary.choices?.options.map(({ value }) => value)], ['Disponible para', 'squai', ['squai', '*']]);
   const contents = await call('GET', `/profiles/squai/proposals/${card.id}/skill`);
   assert.deepEqual(contents.body.files, [{ path: 'SKILL.md', text: skillFile() }, { path: 'referencias/ejemplos.md', text: 'EJEMPLO-UNO' }]);
   assert.equal((await call('GET', `/profiles/ana/proposals/${card.id}/skill`)).status, 404);
@@ -74,7 +74,7 @@ test('desde un enlace de GitHub y para todos: la baja, la nombra como origen y l
   const [card] = await cards(path);
   assert.match(card.summary.detail, new RegExp(`Origen: ${LINK.replaceAll('.', '\\.')}`));
   assert.deepEqual(downloads, ['https://codeload.github.com/acme/skills/zip/main']);
-  await call('POST', `/profiles/squai/proposals/${card.id}/confirm`, { choice: 'general' });
+  await call('POST', `/profiles/squai/proposals/${card.id}/confirm`, { choice: '*' });
   assert.equal((await cards(path))[0].status, 'confirmada');
   assert.equal(installed(null), skillFile());
   assert.match(await nextJob('ana'), OFFERED);

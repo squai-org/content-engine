@@ -160,28 +160,31 @@ async function youtubeCard(id: string, source: string, allowed: (address: string
   return { url, title, text: `Video de YouTube.\nTítulo: ${title}\nCanal: ${author_name}\nEsta ficha no incluye lo que se ve ni lo que se dice en el video.` };
 }
 
+/** Pide la dirección y sigue sus saltos; cada uno pasa las mismas comprobaciones. */
+async function follow(url: URL, allowed: (address: string) => boolean, signal: AbortSignal, wanted: Wanted = PAGE): Promise<{ url: URL; type: string; body: Buffer }> {
+  let next = url;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const answer = await get(next, allowed, signal, wanted);
+    if (!('redirect' in answer)) return { url: next, ...answer };
+    next = new URL(answer.redirect, next);
+  }
+  throw new InputError('El enlace redirige demasiadas veces.');
+}
+
 /** `allowed`: a qué direcciones se puede conectar; en producción, solo a las públicas. */
 export function pageReader(allowed: (address: string) => boolean = publicAddress, youtube = YOUTUBE_CARD): PageReader {
   return async (address, signal) => {
     const limit = AbortSignal.timeout(PAGE_TIMEOUT_MS);
-    let url = new URL(address);
+    const url = new URL(address);
     try {
       const video = youtubeVideo(url);
       if (video) return await youtubeCard(video, youtube, allowed, signal ? AbortSignal.any([signal, limit]) : limit);
-      for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-        const answer = await get(url, allowed, signal ? AbortSignal.any([signal, limit]) : limit);
-        if ('redirect' in answer) {
-          url = new URL(answer.redirect, url);
-          continue;
-        }
-        const { type, body } = answer;
-        const charset = /charset="?([\w-]+)/.exec(type)?.[1] ?? /<meta[^>]+charset="?([\w-]+)/i.exec(body.subarray(0, 2048).toString('latin1'))?.[1] ?? 'utf-8';
-        const text = decoder(charset).decode(body);
-        const page = /html/.test(type) || /^\s*<(?:!doctype html|html)/i.test(text) ? pageText(text) : { title: '', text: text.trim() };
-        if (!page.text) throw new InputError('La página no trae texto que se pueda leer sin un navegador.');
-        return { url: url.href, ...page };
-      }
-      throw new InputError('El enlace redirige demasiadas veces.');
+      const { url: final, type, body } = await follow(url, allowed, signal ? AbortSignal.any([signal, limit]) : limit);
+      const charset = /charset="?([\w-]+)/.exec(type)?.[1] ?? /<meta[^>]+charset="?([\w-]+)/i.exec(body.subarray(0, 2048).toString('latin1'))?.[1] ?? 'utf-8';
+      const text = decoder(charset).decode(body);
+      const page = /html/.test(type) || /^\s*<(?:!doctype html|html)/i.test(text) ? pageText(text) : { title: '', text: text.trim() };
+      if (!page.text) throw new InputError('La página no trae texto que se pueda leer sin un navegador.');
+      return { url: final.href, ...page };
     } catch (error) {
       if (error instanceof InputError || signal?.aborted) throw error;
       throw new InputError(limit.aborted ? 'La página tardó demasiado en responder.' : 'No se pudo abrir la página.');
@@ -204,14 +207,8 @@ export function fileDownloader(allowed: (address: string) => boolean = publicAdd
   };
   return async (address, signal) => {
     const limit = AbortSignal.timeout(FILE_TIMEOUT_MS);
-    let url = new URL(address);
     try {
-      for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-        const answer = await get(url, allowed, signal ? AbortSignal.any([signal, limit]) : limit, wanted);
-        if (!('redirect' in answer)) return answer.body;
-        url = new URL(answer.redirect, url);
-      }
-      throw new InputError('El enlace redirige demasiadas veces.');
+      return (await follow(new URL(address), allowed, signal ? AbortSignal.any([signal, limit]) : limit, wanted)).body;
     } catch (error) {
       if (signal?.aborted) throw error;
       if (error instanceof InputError) throw new InputError(error.message.replace(/^La página/, 'El archivo'), error.code);

@@ -2300,6 +2300,9 @@ export type Assignment = {
   created_at: string;
 };
 /** Una acción con consecuencias que el coordinador prepara y solo corre si la persona la confirma. */
+/** Una skill que se puede instalar desde el chat: documentos de texto, con su SKILL.md primero. */
+export type SkillPackage = { name: string; description: string; files: { path: string; text: string }[] };
+
 /** Algo que la persona elige en la tarjeta antes de confirmar; `value` es lo que llega elegido. */
 export type Choices = { label: string; value: string; options: { value: string; label: string }[] };
 /** Un componente como quedaría, para verlo aislado con los tokens y recursos de `profile` antes de confirmar. */

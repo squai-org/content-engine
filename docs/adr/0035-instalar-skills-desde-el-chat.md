@@ -25,4 +25,6 @@ Por chat se podía cambiar una skill que ya existía, pero no dar de alta una. U
 
 - Muchas skills públicas traen scripts y no se pueden instalar.
 - Quien lee skills con `abrir`, como el que escribe texto, ve el SKILL.md y no sus referencias.
+- Un especialista propio solo usa las skills que nombra su archivo: una recién instalada se le agrega cambiándolo.
+- En un enlace de GitHub, la rama o etiqueta es un solo tramo: una rama con `/` no se encuentra.
 - Actualizar y revertir una instalada es de [#213](https://github.com/squai-org/content-engine/issues/213).
