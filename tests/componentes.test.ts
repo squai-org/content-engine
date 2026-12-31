@@ -6,7 +6,7 @@ import { createApp } from '../src/server/app.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { componentMatches, splitComponent } from '../src/web/views/component-search.ts';
+import { InputError } from '../src/server/domain.ts';
 import { copies, login, reelProposal, setup } from './support.ts';
 
 /** Un componente mínimo: comentario con su descripción y una subcomposición de HyperFrames. */
@@ -33,44 +33,17 @@ async function instance(t: TestContext) {
   return { ctx, app, json };
 }
 
-test('la búsqueda de componentes encuentra por nombre o por descripción, sin distinguir mayúsculas', () => {
-  const { description } = splitComponent('<!--\nChip con el Personaje de marca.\n-->\n<template></template>');
-  assert.equal(description, 'Chip con el Personaje de marca.');
-  assert.ok(componentMatches('squai-chip.html', description, 'CHIP'));
-  assert.ok(componentMatches('squai-chip.html', description, '  personaje '));
-  assert.ok(componentMatches('squai-chip.html', description, ''));
-  assert.ok(!componentMatches('squai-chip.html', description, 'burbuja'));
-  assert.ok(componentMatches('Squai-Cierre.html', '', 'cierre'));
-});
-
-test('Componentes separa General de cada perfil y guarda historial, restaura y retira', async t => {
-  const { json } = await instance(t);
+test('Componentes separa General de cada perfil y solo admite HTML', async t => {
+  const { ctx, json } = await instance(t);
   assert.equal((await json('/api/profiles', { name: 'Lago', type: 'empresa' }, 'POST')).status, 201);
-
-  // Uno general lo ven todos los perfiles como general; uno de Lago no llega a Squai ni a General.
-  assert.equal((await json('/api/files/componentes/sello.html?profile=general', { content: component('Sello común') })).status, 200);
-  assert.equal((await json('/api/files/componentes/chip.html?profile=lago', { content: component('Chip de Lago') })).status, 200);
+  ctx.workspace.files(null).write('componentes', 'sello.html', component('Sello común'), 'chat');
+  const lago = ctx.workspace.files('lago', true);
+  lago.write('componentes', 'chip.html', component('Chip de Lago'), 'chat');
   assert.deepEqual((await json<string[]>('/api/files/componentes?profile=lago')).data, ['chip.html', 'sello.html']);
   assert.deepEqual((await json<Record<string, string>>('/api/file-scopes/componentes?profile=lago')).data, { 'chip.html': 'perfil', 'sello.html': 'general' });
   assert.deepEqual((await json<string[]>('/api/files/componentes?profile=squai')).data, ['sello.html']);
   assert.deepEqual((await json<string[]>('/api/files/componentes?profile=general')).data, ['sello.html']);
-  // Solo HTML.
-  assert.equal((await json('/api/files/componentes/chip.md?profile=lago', { content: 'x' })).status, 400);
-
-  // Editar crea una versión; restaurar la anterior vuelve el código como una versión nueva.
-  const path = '/api/files/componentes/chip.html?profile=lago';
-  assert.equal((await json(path, { content: component('Chip de Lago', 'Nuevo') })).status, 200);
-  const versions = (await json<{ id: number }[]>('/api/files/componentes/chip.html/versions?profile=lago')).data;
-  assert.equal(versions.length, 2);
-  const first = versions.at(-1)!.id;
-  assert.equal((await json(`/api/files/componentes/chip.html/versions/${first}/restore?profile=lago`, {}, 'POST')).status, 200);
-  assert.equal((await json<{ content: string }>(path)).data.content, component('Chip de Lago'));
-  assert.equal((await json<unknown[]>('/api/files/componentes/chip.html/versions?profile=lago')).data.length, 3);
-
-  // Retirarlo de Lago no toca el general.
-  assert.equal((await json(path, undefined, 'DELETE')).status, 200);
-  assert.deepEqual((await json<string[]>('/api/files/componentes?profile=lago')).data, ['sello.html']);
-  assert.equal((await json<{ content: string }>('/api/files/componentes/sello.html?profile=general')).data.content, component('Sello común'));
+  assert.throws(() => lago.write('componentes', 'chip.md', 'x', 'chat'), InputError);
 });
 
 type Answer = { copies: { channel: string; copy: string; first_comment: string }[]; revision: string };
@@ -99,18 +72,17 @@ test('el productor recibe los componentes del perfil como recursos locales y la 
   const app = createApp(ctx);
   const drain = async () => { while (await ctx.queue.work()); };
   const cookie = await login(app);
-  const put = (path: string, content: string) =>
-    app.request(path, { method: 'PUT', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ content }) });
   const lagoCreated = await app.request('/api/profiles', { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Lago', type: 'empresa' }) });
   assert.equal(lagoCreated.status, 201);
-  assert.equal((await put('/api/files/componentes/chip.html?profile=squai', component('Chip de Squai', 'Squai v1'))).status, 200);
-  assert.equal((await put('/api/files/componentes/sello.html?profile=general', component('Sello común'))).status, 200);
+  const squai = ctx.workspace.files('squai', true);
+  squai.write('componentes', 'chip.html', component('Chip de Squai', 'Squai v1'), 'chat');
+  ctx.workspace.files(null).write('componentes', 'sello.html', component('Sello común'), 'chat');
 
   const item = lifecycle.create(ctx, { title: 'Una idea', format: 'motion', service: 'One', cta: 'Diagnóstico' });
   await drain();
   lifecycle.approve(ctx, item.id);
   // Cambiar el componente después de aprobar no cambia lo que recibe esa pieza.
-  assert.equal((await put('/api/files/componentes/chip.html?profile=squai', component('Chip de Squai', 'Squai v2'))).status, 200);
+  squai.write('componentes', 'chip.html', component('Chip de Squai', 'Squai v2'), 'chat');
   await drain();
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision', ctx.store.getItem(item.id)?.error ?? '');
 
@@ -179,11 +151,9 @@ test('la actualización 150 respeta un componente o una skill de marca que la pe
   t.after(() => rmSync(ctx.config.dataDir, { recursive: true, force: true }));
   const app = createApp(ctx);
   const cookie = await login(app);
-  const put = (path: string, content: string) =>
-    app.request(path, { method: 'PUT', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ content }) });
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 147));
-  assert.equal((await put('/api/files/componentes/chip.html?profile=squai', component('Mi chip'))).status, 200);
-  assert.equal((await put('/api/files/skills/marca-video?profile=general', '# Marca\n\nPropia.\n')).status, 200);
+  ctx.workspace.files('squai', true).write('componentes', 'chip.html', component('Mi chip'), 'archivos');
+  ctx.workspace.files(null).write('skills', 'marca-video', '# Marca\n\nPropia.\n', 'archivos');
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 150));
   const read = async (path: string) => ((await (await app.request(path, { headers: { cookie } })).json()) as { content: string }).content;
   assert.equal(await read('/api/files/componentes/chip.html?profile=squai'), component('Mi chip'));

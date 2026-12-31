@@ -61,7 +61,7 @@ test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el Ã
     });
   };
   const readOnly = async () => {
-    assert.equal(await consulting.locator('input, textarea, select, [contenteditable]').count(), 0);
+    assert.equal(await consulting.locator('input:not([type=search]), textarea, select, [contenteditable]').count(), 0);
     assert.equal(await consulting.getByRole('button', { name: /Guardar|Editar|Eliminar|Restaurar|Nuevo|Subir|Instalar/ }).count(), 0);
   };
   const narrowEnough = async (target: Page) =>

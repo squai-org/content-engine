@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { accountName, api, type ChannelInfo, DAY_MS, NETWORK_LABEL, type Profile } from '../api.ts';
+import { Boton } from '../components/Boton.tsx';
+import { Confirmar } from '../components/Confirmar.tsx';
+import { Dialogo } from '../components/Dialogo.tsx';
 import { Icon } from '../ui.tsx';
+import '../components/Campo.css';
 
 type Props = { profile: Profile; notice: string; onChanged: () => void };
 
@@ -26,10 +30,47 @@ function channelState(channel: ChannelInfo): string {
   return 'Sin conectar';
 }
 
+/** Qué página de LinkedIn se conecta. Quien administra solo una no necesita decirlo. */
+function PaginaDeLinkedIn({ onConnect, onClose }: { onConnect: (page: string) => Promise<void>; onClose: () => void }) {
+  const id = useId();
+  const [page, setPage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  return (
+    <Dialogo title="Conectar LinkedIn" onClose={onClose}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          setBusy(true);
+          setFailure('');
+          onConnect(page.trim()).catch((problem: Error) => {
+            setFailure(problem.message);
+            setBusy(false);
+          });
+        }}
+      >
+        <div className="sq-campo">
+          <label className="etiqueta" htmlFor={id}>ID de la página</label>
+          <input id={id} type="text" inputMode="numeric" className="sq-campo-caja" aria-describedby={`${id}-ayuda`} value={page} onChange={(event) => setPage(event.target.value)} />
+          <span id={`${id}-ayuda`} className="sq-campo-pie nota">Un número. Si solo administras una página, déjalo vacío.</span>
+        </div>
+        {failure && <p className="sq-dialogo-error cuerpo" role="alert">{failure}</p>}
+        <div className="sq-dialogo-acciones">
+          <Boton tone="texto" onClick={onClose}>Cancelar</Boton>
+          <Boton type="submit" tone="principal" disabled={busy}>Conectar</Boton>
+        </div>
+      </form>
+    </Dialogo>
+  );
+}
+
 /** Pestaña Canales del perfil: conectar cada red, ver su estado y desconectarla. */
 export function Channels({ profile, notice, onChanged }: Props) {
   const [channels, setChannels] = useState<ChannelInfo[] | null>(null);
   const [error, setError] = useState(notice);
+  /** La página de LinkedIn que falta decir, o el canal que se va a desconectar. */
+  const [asking, setAsking] = useState(false);
+  const [leaving, setLeaving] = useState<ChannelInfo | null>(null);
   const base = `/profiles/${profile.id}/channels`;
 
   const load = useCallback(async () => {
@@ -40,22 +81,18 @@ export function Channels({ profile, notice, onChanged }: Props) {
     load().catch((failure) => setError((failure as Error).message));
   }, [load]);
 
-  async function connect(channel: ChannelInfo) {
+  async function start(network: ChannelInfo['network'], page = '') {
+    const { url } = await api<{ url: string }>(`${base}/${network}/start?organization=${encodeURIComponent(page)}`, 'POST');
+    window.location.href = url;
+  }
+
+  function connect({ network }: ChannelInfo) {
     setError('');
-    try {
-      const page = channel.network === 'linkedin' && profile.type === 'empresa'
-        ? window.prompt('ID numérico de la página de LinkedIn. Si solo administras una, puedes dejarlo en blanco.', '')
-        : '';
-      if (page === null) return;
-      const { url } = await api<{ url: string }>(`${base}/${channel.network}/start?organization=${encodeURIComponent(page.trim())}`, 'POST');
-      window.location.href = url;
-    } catch (failure) {
-      setError((failure as Error).message);
-    }
+    if (network === 'linkedin' && profile.type === 'empresa') setAsking(true);
+    else start(network).catch((failure: Error) => setError(failure.message));
   }
 
   async function disconnect(channel: ChannelInfo) {
-    if (!window.confirm(`¿Desconectar ${NETWORK_LABEL[channel.network]} de ${profile.name}?`)) return;
     await api(`${base}/${channel.network}`, 'DELETE');
     await load();
     onChanged();
@@ -67,6 +104,16 @@ export function Channels({ profile, notice, onChanged }: Props) {
   return (
     <div className="scroll">
       {error && <p className="banner error">{error}</p>}
+      {asking && <PaginaDeLinkedIn onConnect={(page) => start('linkedin', page)} onClose={() => setAsking(false)} />}
+      {leaving && (
+        <Confirmar
+          title={`¿Desconectar ${NETWORK_LABEL[leaving.network]} de ${profile.name}?`}
+          detail="Lo que tenga programado ahí espera hasta que lo reconectes."
+          confirm="Desconectar"
+          onConfirm={() => disconnect(leaving)}
+          onClose={() => setLeaving(null)}
+        />
+      )}
       <div className="list-section">
         <h2>Canales</h2>
         <div className="list">
@@ -84,7 +131,7 @@ export function Channels({ profile, notice, onChanged }: Props) {
                 <span className="muted">{channelState(channel)}</span>
               </span>
               {channel.connected && (
-                <button type="button" className="destructive" onClick={() => disconnect(channel)}>
+                <button type="button" className="destructive" onClick={() => setLeaving(channel)}>
                   Desconectar
                 </button>
               )}

@@ -24,7 +24,8 @@ import { describeTemplate, saveTemplate } from './plantillas-acciones.ts';
 import * as profiles from './profiles.ts';
 import { useRecording } from './recordings.ts';
 import { saveRoutine, switchRoutine } from './routines.ts';
-import { saveResource } from './resource-saving.ts';
+import { changeResource, saveResource } from './resource-saving.ts';
+import { changeSound } from './sound-saving.ts';
 import { confirmOutput, publicationOf } from './scheduling.ts';
 import { ofPiece } from './work.ts';
 import { installSkill } from './skill-install.ts';
@@ -40,7 +41,7 @@ export type Prepared<P> = Pick<ActionProposal, 'summary'> & {
   /** La pieza que abre la tarjeta. */
   item_id?: string;
 };
-type Created = { outcome: string } & ({ item_id: string } | { resource_id: string });
+type Done = { outcome: string; item_id?: string; resource_id?: string; undo?: unknown };
 /** Qué fue de algo confirmado: rige, se cambió después, o se quitó del perfil y no debe volver al agente. */
 export type Standing = 'vigente' | 'corregida' | 'retirada';
 /** Una acción confirmable. Se declara con métodos: así `ActionKind<P>` cabe en el registro sin conversiones. */
@@ -60,11 +61,13 @@ export type ActionKind<P = unknown> = {
   /** Validación sin escrituras. Si tarda, se vuelve a comprobar la versión antes de ejecutar. */
   validate?(ctx: Context, payload: P): Promise<void>;
   /**
-   * La ejecuta y devuelve qué pasó, en una frase, con la pieza que haya creado o el recurso que haya guardado. `InputError` o `LifecycleError`
+   * La ejecuta y devuelve qué pasó, en una frase, con la pieza que haya creado, el recurso que haya guardado o con qué se deshace. `InputError` o `LifecycleError`
    * significan que no llegó a hacer nada y se puede confirmar otra vez. Con cualquier otro error no se sabe: no se repite. Un envío externo usa `id` como clave.
    * `choice` es lo que la persona eligió en la tarjeta, ya comprobado; vacío si no ofrece opciones.
    */
-  run(ctx: Context, payload: P, id: string, choice: string): string | Created | Promise<string | Created>;
+  run(ctx: Context, payload: P, id: string, choice: string): string | Done | Promise<string | Done>;
+  /** Deshace lo que hizo `run` con el `undo` que devolvió, y dice qué pasó. Lanza `InputError` si ya no se puede. No necesita a ningún agente. */
+  undo?(ctx: Context, undo: unknown): string;
   /** Lo que además hay que dejar hecho cuando la persona la descarta. */
   discard?(ctx: Context, payload: P): void;
   /** Pone a trabajar la pieza: la tarjeta sigue contando cómo va y abre lo que quedó. */
@@ -307,7 +310,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, guia: useGuide, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate, especialista: createSpecialist, skill: installSkill, 'cambio-de-skill': changeSkill, pendientes: resolvePending, rutina: saveRoutine, 'estado-de-rutina': switchRoutine };
+export const ACTION_KINDS: Record<string, ActionKind> = { montaje: approveEdit, producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, aprendizaje: saveLearning, 'cambio-aprendizaje': changeLearning, logo: changeLogo, guia: useGuide, recurso: saveResource, 'estado-de-recurso': changeResource, sonido: changeSound, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, grabacion: useRecording, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput, 'version-de-video': adaptVideo, plantilla: saveTemplate, 'contexto-plantilla': describeTemplate, especialista: createSpecialist, skill: installSkill, 'cambio-de-skill': changeSkill, pendientes: resolvePending, rutina: saveRoutine, 'estado-de-rutina': switchRoutine };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -370,6 +373,17 @@ export async function confirm(ctx: Context, profile: string, id: string, by: str
   }
   return card(ctx, own(ctx, profile, id));
 }
+
+/** Deshace lo confirmado, una sola vez. Es la salida cuando un cambio deja al coordinador sin poder responder. */
+export function undo(ctx: Context, profile: string, id: string): Card {
+  const proposal = own(ctx, profile, id);
+  const action = ACTION_KINDS[proposal.kind];
+  if (!undoable(proposal) || !action?.undo) throw new InputError(proposal.undone_at ? 'Ya se deshizo.' : 'Esto no se puede deshacer desde aquí.', 409);
+  ctx.store.coordination.undone(id, action.undo(ctx, proposal.undo));
+  return card(ctx, own(ctx, profile, id));
+}
+
+const undoable = ({ status, undo }: ActionProposal) => status === 'confirmada' && undo !== null;
 
 /** Los archivos de la skill que propone instalar o cambiar una tarjeta, para leerlos antes de confirmar y después. */
 export function skillContents(ctx: Context, profile: string, id: string): SkillContents {
@@ -458,5 +472,5 @@ export function card(ctx: Context, proposal: ActionProposal): Card {
   // Una vez decidida vale la fecha de la pieza, que se pudo mover después.
   const offered = !item || status === 'propuesta' || status === 'confirmando';
   const publication = kind === 'publicar' && item_id ? publicationOf(ctx, profile_id, item_id, offered ? (proposal.payload as { at: string }).at : null) : null;
-  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work, progress: item && work?.busy ? ofPiece(ctx, item) : null, worked: status === 'confirmada' && !!ACTION_KINDS[kind]?.tracksPiece, publication };
+  return { type: 'propuesta', id, kind, summary, status, error, outcome, undoable: undoable(proposal), piece: pieceOf(ctx, profile_id, item_id), copy, work, progress: item && work?.busy ? ofPiece(ctx, item) : null, worked: status === 'confirmada' && !!ACTION_KINDS[kind]?.tracksPiece, publication };
 }

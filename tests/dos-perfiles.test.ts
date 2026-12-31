@@ -157,7 +157,7 @@ test('con dos perfiles de documentos iguales, el señuelo ajeno no llega a ning�
       assert.equal(ctx.store.getItem(id)?.status, 'revision', JSON.stringify(ctx.store.listEvents(id)));
       lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Otro ritmo' }, { target: 'copy', text: 'Más corto' }] });
       await drain();
-      lifecycle.regenerate(ctx, id, 'copy');
+      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [{ target: 'copy', text: 'Más directo' }] });
       await drain();
       assert.equal(ctx.store.getItem(id)?.status, 'revision', JSON.stringify(ctx.store.listEvents(id)));
       assert.ok(ctx.store.listPublications(id).every(({ copy }) => copy), 'cada cuenta tiene su copy');

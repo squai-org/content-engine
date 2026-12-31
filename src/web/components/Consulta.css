@@ -248,6 +248,19 @@ p.sq-consulta-hoja {
   white-space: pre-line;
 }
 
+dl.sq-consulta-hoja dt {
+  color: var(--texto-2);
+}
+
+dl.sq-consulta-hoja dd {
+  margin: 0 0 var(--espacio-12);
+}
+
+dl.sq-consulta-hoja > dd:last-child,
+dl.sq-consulta-hoja > :last-child > dd {
+  margin-bottom: 0;
+}
+
 pre.sq-consulta-hoja {
   overflow-x: auto;
 }

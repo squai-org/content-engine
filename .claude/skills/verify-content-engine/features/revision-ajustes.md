@@ -7,7 +7,6 @@ A produced piece waits in `En revisión` with its rendered láminas, copy per ch
 - `rev-view` shows the rendered láminas (links to `/media/<id>/v<n>-<k>.jpg`), the copy, and the runs.
 - `rev-annotate` covers annotation boxes: `General`, `Copy`, and `Lámina N`.
 - `rev-adjust` covers `Pedir ajustes`: status `Ajustes`, then `El agente está trabajando en esta pieza.`, then back in `En revisión` at `Versión 2`.
-- `rev-regenerate` regenerates only one lámina or the copy (`Regenerar` next to it). This one is not scripted.
 - `rev-list` covers Revisión: the `Esperan tu revisión` section and the count badge on the nav button.
 
 ## How to get to it (user POV)

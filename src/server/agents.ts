@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, posix, relative } from 'node:path';
 import type { Context } from './context.ts';
 import * as automations from './automations.ts';
 import * as channels from './channels.ts';
@@ -28,6 +28,8 @@ import {
   writtenNotes,
   type EditorialNote,
   FIGURES_EVENT,
+  UNPINNED_EVENT,
+  unpinnedWarning,
   FORMATS,
   formatsFor,
   materialChoice,
@@ -70,7 +72,6 @@ import {
   takesVoice,
   producedAs,
   slideProblem,
-  type RegenerationTarget,
   profileDir,
   type Slide,
   type Spec,
@@ -83,7 +84,6 @@ import {
   withSlides,
   type AgentTrace,
   type Usage,
-  withRegenerated,
   type MusicTrack,
 } from './domain.ts';
 import { FIGURES_SCHEMA, figureSources, figuresIn, guestSources, sheetBacking, unsupportedFigures } from './figures.ts';
@@ -93,7 +93,7 @@ import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { prepareReferences, type References } from './referencias.ts';
 import { gsapPath } from './render.ts';
-import { agentDefinition, agentSettings, body, EFFECTS_DIR, VIDEO_ASSETS, withSkillTexts } from './workspace.ts';
+import { agentDefinition, agentSettings, body, EFFECTS_DIR, SKILLS, VIDEO_ASSETS, withSkillTexts } from './workspace.ts';
 import { jpegSize } from './pdf.ts';
 import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
 import { type McpServer, serveTools } from './mcp.ts';
@@ -115,7 +115,7 @@ import { storyPhotoHtml } from './render.ts';
 import { type Content, render, type Rendered, type RenderOptions, type Template, templatePages } from './rendering.ts';
 import type { AgentSkill, Step, TemplateInfo } from './workspace.ts';
 import { recentPieces } from './recientes.ts';
-import { offerSkills, type SkillFolder } from './skills-ofrecidas.ts';
+import { offerSkills, sameAttachments, type SkillFolder, skillsIdentity } from './skills-ofrecidas.ts';
 import { ausentes, leerReproduccion, perfilDePieza, type ProfileFiles } from './insumos.ts';
 
 /** Un adjunto que el agente ve como contenido del mensaje: una imagen o un PDF en base64, con la etiqueta que lo antecede. */
@@ -365,14 +365,6 @@ export function skillsBrief(ctx: PromptContext, profile: string, skills: AgentSk
   ];
 }
 
-/** La carpeta con las skills de un encargo: las mismas que nombra `contextBrief`. */
-function skillFolder({ ctx, job, profile }: Run, agent: string, key?: string): SkillFolder | null {
-  if (!profile) return null;
-  const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
-  const files = item?.profile_id === profile ? owner(ctx, item) : ctx.workspace.profile(profile);
-  return offerSkills(ctx, profile, files.agentContext(agent, key ?? (item ? contextKeys(item) : [])).skills).folder;
-}
-
 /**
  * Las claves del manifiesto para la pieza: su formato, o `reel-grabado` si tiene video grabado, y los pasos con que se
  * compone un video. La story de video sigue el flujo del reel: antes del video, `reel` (el guion para grabar); con él,
@@ -583,25 +575,6 @@ function channelScoped<T extends { copies: ChannelCopy[] }>(item: Item, current:
   const asked = (channel: string) => item.annotations.some(({ target }) => target === 'general' || target === 'copy' || target === channel);
   const copies = output.copies.map((copy) => (asked(copy.channel) ? copy : (current.find((before) => before.channel === copy.channel) ?? copy)));
   return { ...output, copies };
-}
-
-const regeneratePrompt = (ctx: Context, agent: string, item: Item, target: RegenerationTarget): string =>
-  joined([contextBrief(ctx, agent, item), ...regenerateRequest(ctx, item, target), JSON_ONLY]);
-
-function regenerateRequest(ctx: Context, item: Item, target: RegenerationTarget): string[] {
-  const part = target === 'copy' ? 'el copy' : `la lámina ${target}`;
-  const annotations = item.annotations.filter((annotation) => annotation.target === target);
-  return [
-    `Regenera solo ${part} de esta pieza: escribe una versión nueva y mejor.`,
-    `Pieza:\n${itemBrief(item)}`,
-    pieceSheetBrief(ctx, item),
-    channelsBrief(ctx, item),
-    `Propuesta actual:\n${currentProposal(ctx, item)}`,
-    annotations.length
-      ? `Anotación de la persona:\n${annotationList(annotations)}`
-      : `Sin anotación: propón una alternativa distinta a ${part} actual.`,
-    `Devuelve la propuesta completa con todo lo demás igual, palabra por palabra: el servidor solo toma ${part}.`,
-  ];
 }
 
 function transcriptBrief(transcript: Transcript): string {
@@ -851,25 +824,43 @@ function resourceServers({ ctx, job, profile }: Run): McpServer[] {
 }
 
 /**
- * El archivo del agente como quedó en los insumos de la pieza, si él o una skill General que precarga dicen otra cosa
- * ahora. De él salen la descripción, las instrucciones y las skills; el modelo, los topes y las herramientas son de la
- * ejecución y siempre son los vigentes.
+ * Con qué skills responde un agente: `folder`, la carpeta con las que se copian (las mismas que nombra `contextBrief`);
+ * `instructions`, las del agente si las de la pieza aprobada no son las de ahora, y `identity`, la huella del conjunto.
+ * De una pieza aprobada, una skill General que el agente precarga y cambió (texto o auxiliares) va con su versión fijada.
  */
-function pieceInstructions({ ctx, job, profile }: Run, agent: string): string | null {
+function runSkills({ ctx, job, profile }: Run, agent: string, key?: string): { instructions: string | null; folder: SkillFolder | null; identity: string; unpinned: string[] } {
+  if (!profile) return { instructions: null, folder: null, identity: '', unpinned: [] };
   const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
-  if (!item?.insumos || item.profile_id !== profile) return null;
+  const pinned = item?.profile_id === profile;
+  const [files, current] = [pinned ? owner(ctx, item) : ctx.workspace.profile(profile), ctx.workspace.files(null)];
+  const offeredByContext = files.agentContext(agent, key ?? (item ? contextKeys(item) : [])).skills;
   const file = `${agent}.md`;
-  const [own, current] = [owner(ctx, item), ctx.workspace.files(null)];
-  const kept = own.read('agents', file);
-  if (kept === null) return null;
+  const kept = pinned && item.insumos ? files.read('agents', file) : null;
   // Las del perfil ya llegan en el mensaje desde los insumos.
-  const general = agentDefinition(kept).skills.filter((name) => own.list('skills').includes(name) && own.scope('skills', name) === 'general');
-  const changed = general.flatMap((name) => {
-    const text = own.read('skills', name);
-    return text !== null && text !== current.read('skills', name) ? [{ name, text: body(text) }] : [];
+  const preloaded = kept === null ? [] : agentDefinition(kept).skills
+    .filter((name) => files.list('skills').includes(name) && files.scope('skills', name) === 'general')
+    .flatMap((name): AgentSkill[] => {
+      const markdown = files.read('skills', name);
+      if (markdown === null) return [];
+      const auxiliaries = files.skillFiles(name).files;
+      const unchanged = markdown === current.read('skills', name) && sameAttachments(current.skillFiles(name).files, auxiliaries);
+      return unchanged ? [] : [{ name, description: '', markdown, own: false, auxiliaries }];
+    });
+  const skills = [...offeredByContext, ...preloaded.filter(({ name }) => !offeredByContext.some((other) => other.name === name))];
+  const { offered, folder } = offerSkills(ctx, profile, skills);
+  const identity = skillsIdentity(skills);
+  // Las que usa la pieza y se aprobaron sin conservar auxiliares, con los que hay hoy.
+  const unpinned = kept === null || files.pinsSkillFiles() ? [] : [...new Set([...offeredByContext.map(({ name }) => name), ...agentDefinition(kept).skills])]
+    .filter((name) => files.list('skills').includes(name))
+    .map((name) => `${name} (${files.skillFiles(name).files.map(({ path }) => path).join(', ') || 'hoy ninguno'})`);
+  if (kept === null) return { instructions: null, folder, identity, unpinned };
+  if (!preloaded.length) return { instructions: kept === current.read('agents', file) ? null : kept, folder, identity, unpinned };
+  const texts = preloaded.map(({ name, markdown }) => {
+    // Las rutas que el texto da a su carpeta apuntan a la copia fijada.
+    const copy = posix.dirname(offered[skills.findIndex((each) => each.name === name)].path.replaceAll('\\', '/'));
+    return { name, text: body(markdown).replaceAll(`${SKILLS}/${name}/`, `${copy}/`) };
   });
-  if (changed.length) return withSkillTexts(kept, changed);
-  return kept === current.read('agents', file) ? null : kept;
+  return { instructions: withSkillTexts(kept, texts), folder, identity, unpinned };
 }
 
 /**
@@ -899,8 +890,10 @@ export async function ask<T>(
   log(run, 'prompt', agent, message, { helper });
   if (rebuilt) log(run, 'step', 'Sesión rehecha', rebuilt);
   const available = [...(servers ?? []), ...resourceServers(run)];
-  const instructions = definition ?? pieceInstructions(run, agent);
-  const skills = noTools ? null : skillFolder(run, agent, skillsKey);
+  const offered = runSkills(run, agent, skillsKey);
+  const instructions = definition ?? offered.instructions;
+  const skills = noTools ? null : offered.folder;
+  if (!noTools) warnUnpinned(run, offered.unpinned);
   const settings = { ...(definition ? agentSettings(definition).settings : run.ctx.workspace.agentSettings(agent)), ...limits };
   const started = Date.now();
   let trace: AgentTrace | null = null;
@@ -987,10 +980,13 @@ type PieceSession = <T>(message: SessionMessage, schema: object, options?: AskOp
 function pieceSession(run: PieceRun, item: Pick<Item, 'id'>, agent: string, context: string, name = agent): PieceSession {
   const { sessions } = run.ctx.store;
   const owner = { item_id: item.id, profile_id: run.profile, agent: name };
-  const definition = pieceInstructions(run, agent) ?? run.ctx.workspace.files(null).read('agents', `${agent}.md`) ?? '';
-  const fingerprint = createHash('sha256').update(`${definition}\n${context}\n${run.ctx.store.memory.epoch(run.profile)}`).digest('hex');
+  const epoch = run.ctx.store.memory.epoch(run.profile);
   let told: string | null = null;
   return async <T>({ request, news }: SessionMessage, schema: object, options: AskOptions = {}) => {
+    // Con la misma clave que elige las skills de este turno: la huella es la de las que de verdad se ofrecen.
+    const { instructions, identity } = runSkills(run, agent, options.skillsKey);
+    const definition = instructions ?? run.ctx.workspace.files(null).read('agents', `${agent}.md`) ?? '';
+    const fingerprint = createHash('sha256').update(`${definition}\n${context}\n${epoch}${identity && `\n${identity}`}`).digest('hex');
     const turn = async (parts: (string | null | undefined)[], resume: ProviderSession | null, rebuilt?: string) => {
       const answer = await ask<T>(run, parts.filter(Boolean).join('\n\n'), schema, {
         ...options,
@@ -1137,27 +1133,23 @@ function problemsOf<T>(review: Review<T>): (output: T) => string[] {
   };
 }
 
-/**
- * `scope` recorta la respuesta a lo que se guarda. En una regeneración solo se revisan las cifras
- * de la parte pedida.
- */
+/** `scope` recorta la respuesta a lo que se guarda. Con `onlyCopy` solo se revisa el copy: las láminas ya están aprobadas o publicadas. */
 function proposalReview<T extends Proposal>(
   ctx: PromptContext,
   item: Item,
   scope: (output: T) => T = withCopies(ctx, item),
-  target: RegenerationTarget | null = null,
+  onlyCopy = false,
 ): Review<T> {
   return {
     rules: (output) => {
       const proposal = scope(output);
-      // Si solo se escribe el copy, las láminas ya están aprobadas o publicadas: no se revisan otra vez.
-      const slides = target === 'copy' ? null : slidesOf(proposal);
+      const slides = onlyCopy ? null : slidesOf(proposal);
       const count = slides ? slideProblem(producedAs(item), slides.length, networksOf(ctx, item)) : '';
       return [...copiesProblems(proposal.copies), ...(count ? [count] : [])];
     },
     figures: (output) => {
       const proposal = scope(output);
-      return proposalFigures(ctx, item, target === null ? proposal : regeneratedPart(proposal, target));
+      return proposalFigures(ctx, item, onlyCopy ? copyPart(proposal) : proposal);
     },
     version: (output) => proposalFigures(ctx, item, scope(output)),
   };
@@ -1237,8 +1229,7 @@ async function withReferences<T>(run: Run, item: Item, work: (references: Refere
 
 /**
  * Pide una propuesta y la revisa con las reglas de siempre. `scope` recorta la respuesta antes
- * de revisarla (en una regeneración, a la propuesta actual con la parte pedida): se revisa y se
- * devuelve lo que se guarda.
+ * de revisarla: se revisa y se devuelve lo que se guarda.
  */
 async function propose<T extends Proposal>(
   run: Run,
@@ -1246,7 +1237,7 @@ async function propose<T extends Proposal>(
   prompt: string,
   schema: object,
   scope?: (output: T) => T,
-  target = run.job.target,
+  onlyCopy = false,
 ): Promise<T> {
   const copies = withCopies<T>(run.ctx, item);
   const scoped = (output: T) => (scope ? scope(copies(output)) : copies(output));
@@ -1254,7 +1245,7 @@ async function propose<T extends Proposal>(
     prompt: joined([prompt, brief]),
     schema,
     failure: BROKEN_PROPOSAL,
-    review: proposalReview(run.ctx, item, scoped, target),
+    review: proposalReview(run.ctx, item, scoped, onlyCopy),
     dirs: [...(backdropDirs(run.ctx, item) ?? []), ...recentPieces(run.ctx, item.profile_id, { except: item.id }).dirs, ...dirs],
     servers,
   }));
@@ -1552,9 +1543,16 @@ function approvedProposal(ctx: PromptContext, item: Item, spec: Spec): Proposal 
   };
 }
 
+/** Deja a la vista en la pieza qué auxiliares usa que no son los de cuando se aprobó; una vez mientras sean los mismos. */
+function warnUnpinned({ ctx, job }: Run, unpinned: string[]): void {
+  if (!job.item_id || !unpinned.length) return;
+  const detail = `Esta pieza se aprobó sin conservar los archivos auxiliares de sus skills: usa los de ahora, no los de cuando se aprobó, en ${unpinned.join('; ')}. Para fijarlos, renueva las instrucciones de la pieza.`;
+  if (unpinnedWarning(ctx.store.listEvents(job.item_id)) !== detail) ctx.store.addEvent(job.item_id, UNPINNED_EVENT, detail);
+}
+
 function warnInsumos(ctx: Context, item: Item): void {
   const missing = ausentes(ctx, item);
-  if (missing.length) ctx.store.addEvent(item.id, 'aviso', `Faltan en los insumos aprobados: ${missing.join(', ')}. No se sustituyen por la versión actual.`);
+  if (missing.length) ctx.store.addEvent(item.id, 'aviso', `Faltan en los insumos aprobados: ${missing.join(', ')}. No se sustituyen por la versión actual; para tomar la de ahora, renueva las instrucciones de la pieza.`);
 }
 
 /** La pieza con las skills de video que necesita; sin ellas la ejecución termina con cómo recuperarlas, sin reintentos. */
@@ -1948,7 +1946,7 @@ function checkVideoCopy(run: Run, item: Item, copies: ChannelCopy[], answer: Nat
 }
 
 /** Una versión nueva con otro copy sobre el mismo video, también de una pieza de antes: se conservan la composición y el MP4. */
-async function correctCopy(run: PieceRun, item: Item, regenerating = false): Promise<void> {
+async function correctCopy(run: PieceRun, item: Item): Promise<void> {
   const { ctx } = run;
   const agent = automations.agentFor(ctx.store, 'produce') ?? run.job.agent;
   const folder = compositionFolder(ctx.config);
@@ -1956,26 +1954,22 @@ async function correctCopy(run: PieceRun, item: Item, regenerating = false): Pro
   const spec = item.spec as Spec;
   const current = ownChannels(ctx, item);
   // Lo que solo toca la cuenta de otro perfil no pasa por el productor de la pieza.
-  const answer = current.length && (regenerating || piece.annotations.length)
+  const answer = current.length && piece.annotations.length
     ? await withReferences(run, piece, ({ brief, dirs, servers }) =>
         pieceSession(run, piece, agent, contextBrief(ctx, agent, piece))<NativeAnswer>({ request: joined([nativeCopyRequest(ctx, piece), brief]) }, NATIVE_REVISION_SCHEMA, { tools: ['Read', 'Glob', 'Grep', 'Skill'], dirs, servers }))
     : null;
   const answered = answer ? declaring(copiesFor(current, answer.copies), answer.figures) : current;
-  const own = regenerating ? answered : correctedCopies(piece, current, answered);
+  const own = correctedCopies(piece, current, answered);
   if (answer) checkVideoCopy(run, item, own, answer);
-  const copies = [...own, ...(await guestCopies(run, item, spec, own, regenerating ? () => true : askedCopy(item)))];
+  const copies = [...own, ...(await guestCopies(run, item, spec, own, askedCopy(item)))];
   const previous = folder.delivery(item.id, item.iteration);
   const updated = await lifecycle.recordVersion(ctx, item, { copies, spec }, run.signal);
   const video = videoOf(updated);
   // Una pieza de antes no tiene composición en carpeta que conservar: solo cambia su copy.
   if (previous) folder.deliver(item.id, updated.iteration, { review: String(answer?.revision ?? ''), copies, video: video ? mediaFolder(ctx.config).path(video) : null, from: item.iteration });
-  if (answer && piece.annotations.length) proposeLearning(run, item, answer);
+  if (answer) proposeLearning(run, item, answer);
   log(run, 'step', 'Copy corregido', `Versión ${updated.iteration}: composición y MP4 de la versión ${item.iteration}`);
 }
-
-/** Otra versión del copy de un video, con la anotación del copy si la hay; las demás anotaciones quedan para los ajustes. */
-const regenerateCopy = (run: PieceRun, item: Item): Promise<void> =>
-  correctCopy(run, { ...item, annotations: item.annotations.filter((annotation) => annotation.target === 'copy') }, true);
 
 /** Cada avance del render, a lo más uno por cada décimo, como paso de la ejecución que se ve en la cola. */
 function progressLog(run: Run): (percent: number, stage: string) => void {
@@ -2173,7 +2167,7 @@ type SlidesTask = {
 const always = <T>(value: T) => () => value;
 
 /** El encargo que también escribe los textos. `scope` recorta la respuesta a lo que se guarda. */
-function newVersion(ctx: PromptContext, item: Item, scope = (output: Proposal) => output, target: RegenerationTarget | null = null): Pick<SlidesTask, 'schema' | 'version' | 'review'> {
+function newVersion(ctx: PromptContext, item: Item, scope = (output: Proposal) => output): Pick<SlidesTask, 'schema' | 'version' | 'review'> {
   const copies = withCopies<Proposal>(ctx, item);
   const before = item.spec?.slides ?? [];
   return {
@@ -2183,7 +2177,7 @@ function newVersion(ctx: PromptContext, item: Item, scope = (output: Proposal) =
       const slides = slidesOf(answer as Proposal).map((slide, index) => ({ ...before[index], ...slideTexts(slide) }));
       return scope(copies({ ...answer, copies: answer.copies ?? [], rules: answer.rules ?? [], script: item.spec?.script ?? '', slides }));
     },
-    review: always(proposalReview<Proposal>(ctx, item, (output) => output, target)),
+    review: always(proposalReview<Proposal>(ctx, item, (output) => output)),
   };
 }
 
@@ -2585,11 +2579,9 @@ async function produce(run: PieceRun): Promise<void> {
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
 
-/** Solo la parte regenerada de una propuesta: los copies o la lámina pedida. */
-function regeneratedPart(proposal: Proposal, target: RegenerationTarget): Proposal {
-  const part = target === 'copy'
-    ? { ...proposal, slides: [], script: '' }
-    : { ...proposal, copies: [], script: '', slides: proposal.slides.filter((_, index) => index === target - 1) };
+/** Solo los copies de una propuesta, con las cifras que declaran. */
+function copyPart(proposal: Proposal): Proposal {
+  const part = { ...proposal, slides: [], script: '' };
   return { ...part, figures: figuresIn(proposal.figures ?? [], proposalTexts(part)) };
 }
 
@@ -2616,37 +2608,18 @@ const currentVersion = (ctx: PromptContext, item: Item): Proposal => ({
   script: item.spec?.script ?? '',
 });
 
-async function regenerate(run: PieceRun, item: Item, target: RegenerationTarget): Promise<void> {
-  const { ctx } = run;
-  const current = currentVersion(ctx, item);
-  const scope = (output: Proposal): Proposal => partialVersion(current, {
-    ...withRegenerated(current, { copies: output.copies, slides: slidesOf(output) }, target),
-    figures: output.figures,
-    rules: mergedRules(current.rules, output.rules),
-  });
-  if (target === 'copy' || !isVisual(item.format)) {
-    // El copy de una pieza que solo sale en cuentas de otros perfiles no es de quien la produce.
-    const proposal = current.copies.length ? await propose<Proposal>(run, item, regeneratePrompt(ctx, run.job.agent, item, target), PROPOSAL_SCHEMA, scope) : current;
-    await saveTexts(run, item, proposal, () => target === 'copy');
-  } else {
-    await produceSlides(run, item, { ...newVersion(ctx, item, scope, target), request: regenerateRequest(ctx, item, target), only: [target], rewrite: always(() => false) });
-  }
-  log(run, 'step', 'Regenerada', annotationLabel(target));
-}
-
 async function revise(run: PieceRun): Promise<void> {
   const { ctx, job } = run;
   const item = requireItem(ctx, job);
-  if (item.status !== 'ajustes') return;
+  // Una con destino quedó en cola cuando se regeneraba una parte de la pieza: ya no se hace, y al terminar se avisa.
+  if (item.status !== 'ajustes' || job.target !== null) return;
   warnInsumos(ctx, item);
   // Las anotaciones de un video van al mismo productor, que corrige su carpeta o solo el copy.
   if (durationKey(item) !== null) {
-    if (job.target === 'copy') await regenerateCopy(run, item);
-    else if (onlyCopy(item.annotations) && videoOf(item)) await correctCopy(run, item);
+    if (onlyCopy(item.annotations) && videoOf(item)) await correctCopy(run, item);
     else await produceVideo(run, withVideoSkills(ctx, item));
     return;
   }
-  if (job.target !== null) return regenerate(run, item, job.target);
   // El copy de un canal cambia solo si una anotación lo pide.
   const piece = forOwner(item);
   if (!piece.annotations.length) {
@@ -2675,7 +2648,7 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
   const rewrite = askedCopy(item);
   if (!isVisual(item.format) || onlyCopy(piece.annotations)) {
     const version = await propose<Revision>(run, piece, revisePrompt(ctx, job.agent, piece), REVISION_SCHEMA,
-      (output) => partialVersion(current, { ...channelScoped(piece, own, output), slides: current.slides }), isVisual(item.format) ? 'copy' : null);
+      (output) => partialVersion(current, { ...channelScoped(piece, own, output), slides: current.slides }), isVisual(item.format));
     return { updated: await saveTexts(run, item, version, rewrite), answer: version, version };
   }
   if (onlyRecompose(piece.annotations)) {
@@ -2708,7 +2681,7 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
       if (keepsCopy(answer)) return partialVersion(current, { ...output, slides: output.slides.map(slideTexts) });
       return output;
     },
-    review: (answer) => (!onlyLook(answer) ? task.review?.(answer) ?? null : asksCopy ? proposalReview<Proposal>(ctx, piece, (output) => output, 'copy') : null),
+    review: (answer) => (!onlyLook(answer) ? task.review?.(answer) ?? null : asksCopy ? proposalReview<Proposal>(ctx, piece, (output) => output, true) : null),
     request: [...reviseRequest(ctx, piece, []), changeBrief(ctx, item)],
     schema: SLIDES_CORRECTION_SCHEMA,
     rewrite: (answer) => (keepsCopy(answer) ? askedCopy(item, 'copy') : rewrite),

@@ -42,9 +42,6 @@ test('si el agente no existe o el documento deja de decir quién atiende algo, e
     assert.deepEqual(await cards(await say('Cámbialo', change('- idea: planner', text))), [], text);
     assert.match(results.at(-1) ?? '', reason);
   }
-  // También desde la Biblioteca.
-  assert.equal((await call('PUT', '/files/manifiesto/encargos.md', { content: before?.replace('idea: planner', 'idea: nadie') })).status, 400);
-  assert.equal((await call('DELETE', '/files/manifiesto/encargos.md')).status, 400);
   assert.equal(files.read('manifiesto', ATTENDANTS), before);
   await say('Dame una idea', order);
   assert.equal(ctx.store.listJobs().find(({ action }) => action === 'encargo')?.agent, 'planner');

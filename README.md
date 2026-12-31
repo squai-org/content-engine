@@ -56,7 +56,7 @@ Para una versión concreta: `content-engine-deploy <sha>`. Si el servicio no res
 
 El despliegue instala ffmpeg si falta y actualiza la unidad de systemd. Al arrancar, el servidor crea en `data/workspace` los archivos mínimos que falten y aplica en orden las actualizaciones numeradas de `src/server/workspace-updates/index.ts`. Cada número se registra una vez en SQLite. Si una actualización falla, el arranque se detiene y el error queda en los logs.
 
-En Archivos, «Actualizaciones del workspace» indica qué cambios manuales se reemplazaron. «Revertir actualización N» o `npm run workspace:revert -- N` con el entorno del servidor restaura todos los archivos afectados en todos los perfiles, incluidos los binarios, incluso si hubo cambios posteriores. Las copias previas en SQLite son independientes de la retención del historial. El siguiente arranque respeta la reversión.
+En Servidor, la pestaña Actualizaciones indica qué cambios manuales se reemplazaron. «Revertir» o `npm run workspace:revert -- N` con el entorno del servidor restaura todos los archivos afectados en todos los perfiles, incluidos los binarios, incluso si hubo cambios posteriores. Las copias previas en SQLite son independientes de la retención del historial. El siguiente arranque respeta la reversión.
 
 ## Operación
 
@@ -97,7 +97,7 @@ Un template es un HTML con dos etiquetas `meta`: `size` (por ejemplo `1080x1350`
 
 El productor compone cada post, carrusel y story de foto como un HTML por lámina en la carpeta de la pieza. Ahí tiene los `tokens.css`, los logos y los recursos del perfil, y sus plantillas como punto de partida: puede usar una, cambiarla o hacer otra composición. Un perfil sin plantillas produce igual. Mira el resultado con el mismo render que se publica y lo corrige antes de entregar. El servidor comprueba que las láminas estén, que se dibujen y que no pidan nada de fuera. La primera puede decir otra medida con `<meta name="size" content="1080x1080">`; si la pieza sale en Instagram, de 4:5 a 1.91:1. Las decisiones están en el [ADR 0009](docs/adr/0009-laminas-compuestas-en-carpeta.md) y el [ADR 0010](docs/adr/0010-la-plantilla-es-un-punto-de-partida.md).
 
-Cómo se componen se cambia en Biblioteca → General → Skills, en `composicion-de-laminas`. Los topes de cada agente (modelo, esfuerzo, turnos, minutos y dólares) están en su archivo, y todos los límites del servidor, con su motivo, en [Los límites de los agentes](docs/limites-de-los-agentes.md).
+Cómo se componen está en la skill `composicion-de-laminas`, que se cambia pidiéndolo en el chat. Los topes de cada agente (modelo, esfuerzo, turnos, minutos y dólares) están en su archivo, y todos los límites del servidor, con su motivo, en [Los límites de los agentes](docs/limites-de-los-agentes.md).
 
 ### Foto de fondo
 
@@ -109,7 +109,7 @@ La persona puede subir su propia foto desde el detalle del post (`POST /api/item
 
 Motion, reel y story de video no usan plantilla. El productor escribe una carpeta de [HyperFrames](https://github.com/heygen-com/hyperframes) para cada pieza y el servidor la renderiza sin red, comprueba la [salida estándar](GLOSSARY.md) y guarda el MP4. Instala `ffprobe` junto a `ffmpeg`. La decisión está en el [ADR 0005](docs/adr/0005-video-con-composicion-nativa.md).
 
-Cómo se ve y suena un video se cambia en Biblioteca, sin desplegar:
+Cómo se ve y suena un video se cambia pidiéndolo en el chat, sin desplegar:
 
 | Qué | Dónde |
 | --- | --- |
@@ -122,7 +122,7 @@ Cómo se ve y suena un video se cambia en Biblioteca, sin desplegar:
 | Marca del perfil, cierre, efectos de sonido y música | `DESIGN.md` del perfil |
 | Duración por formato, zona segura y nivel de la voz | Bloque de valores de `sistema-de-video.md` |
 
-Los nombres de skill de la tabla son los que trae la app: puedes cambiarlos si también cambias la línea del manifiesto. Si solo cambias el nombre de la carpeta, la app encuentra la skill por el `name` de su encabezado. Si una skill se borró, la pieza se detiene y dice cuál recuperar: en Biblioteca → General → Skills, créala con ese nombre, abre su historial y restaura la versión anterior.
+Los nombres de skill de la tabla son los que trae la app: puedes cambiarlos si también cambias la línea del manifiesto. Si solo cambias el nombre de la carpeta, la app encuentra la skill por el `name` de su encabezado. Si se retiró una skill, la pieza se detiene y dice cuál falta: pide en el chat recuperarla.
 
 El guion y la propuesta se aprueban una sola vez, en el hilo donde se pidió el video o en el detalle de la pieza ([ADR 0014](docs/adr/0014-preproduccion-aprobada-en-el-hilo.md)).
 

@@ -1,5 +1,5 @@
 /**
- * Las pantallas que mostraban las listas editoriales, después de retirarlas (#236): Perfiles, Automatización, las plantillas y
+ * Las pantallas que mostraban las listas editoriales, después de retirarlas (#236): Perfiles, Automatización y
  * Analítica. Se ejecuta sola: `node --test tests/retiro-de-listas-navegador.test.ts`. Con `CE_CAPTURAS=<carpeta>` deja
  * capturas para revisar la interfaz. Es evidencia para #230.
  */
@@ -24,12 +24,16 @@ test('un perfil muestra su planificación y no sus listas, y cada cambio se guar
   page.setDefaultTimeout(15_000);
   const planning = () => ctx.store.getPlanning('squai');
   await page.goto(`${url}/?vista=perfiles&perfil=squai`);
-  await step('no hay pestaña de listas', ['Ficha', 'Estrategia', 'Canales', 'Planificación', 'Templates', 'Recursos', 'Aprendizajes'], () => page.getByRole('tab').allTextContents());
+  await step('no hay pestaña de listas', ['Canales', 'Planificación'], () => page.getByRole('tab').allTextContents());
   await page.getByRole('tab', { name: 'Planificación' }).click();
   const main = page.getByRole('main');
   await step('sus secciones', ['Piezas', 'Rendimiento e informe', 'Horarios de publicación'], () => main.getByRole('heading', { level: 3 }).allTextContents());
   await step('sus números', FIELDS, () => main.getByRole('spinbutton').evaluateAll((fields) => fields.map((field) => (field as HTMLInputElement).labels?.[0]?.textContent ?? '')));
   await step('sin las listas', 0, () => main.getByText(/taxonom|pilar|gancho|embudo|llamados? a la acción/i).count());
+  await step('los campos de una fila quedan a la misma altura aunque una ayuda ocupe más renglones', true, () => main.locator('.sq-planificacion-campos').evaluateAll((rows) => rows.every((row) => {
+    const boxes = [...row.querySelectorAll('.sq-numerico')].map((field) => field.getBoundingClientRect());
+    return boxes.every((box) => boxes.filter(({ top }) => Math.abs(top - box.top) < 20).every(({ top }) => top === box.top));
+  })));
   await step('sin listas nativas', 0, () => main.locator('select').count());
   await capture(page, 'planificacion-claro');
 
@@ -127,27 +131,6 @@ test('en el teléfono y en oscuro la planificación cabe, y Automatización usa 
   await main.getByRole('button', { name: 'Sumar 1: Días del rendimiento' }).click();
   await step('y guarda', before + 1, async () => ctx.store.getPlanning('squai').performance_days);
   await capture(page, 'automatizacion-telefono-oscuro');
-});
-
-test('las plantillas se muestran con los servicios que salen de las fichas', options, async (t) => {
-  const asked: string[] = [];
-  const { page, url } = await openApp(t, [], {}, async (page, ctx) => {
-    const files = ctx.workspace.profile('squai');
-    for (const name of files.list('servicios')) files.remove('servicios', name);
-    files.write('servicios', 'asesoria.md', '# Asesoría\n', 'archivos');
-    files.write('servicios', 'taller.md', '# Taller\n', 'archivos');
-    page.on('request', (request) => {
-      if (request.url().endsWith('/api/templates/preview')) asked.push((request.postDataJSON() as { service: string }).service);
-    });
-  });
-  page.setDefaultTimeout(15_000);
-  await page.goto(`${url}/?vista=perfiles&perfil=squai`);
-  await page.getByRole('tab', { name: 'Templates' }).click();
-  await page.getByRole('button', { name: 'Servicio: Asesoría' }).click();
-  await step('los del perfil', ['Asesoría', 'Taller'], () => page.getByRole('listbox', { name: 'Servicio' }).getByRole('option').allTextContents());
-  await page.getByRole('option', { name: 'Taller' }).click();
-  await step('la muestra se pide con el elegido', 'Taller', async () => asked.at(-1)!);
-  await capture(page, 'plantillas-servicio');
 });
 
 test('Analítica conserva cómo se clasificó el histórico y no inventa lo que nadie anotó', options, async (t) => {
@@ -265,8 +248,7 @@ test('dos marcas recorren alta, encargo, campaña, corrección, aprendizaje y re
     });
 
     // Aprendizaje: se aprueba para el servicio, y solo está en esta marca.
-    await page.goto(`${url}/?vista=perfiles&perfil=${id}`);
-    await page.getByRole('tab', { name: 'Aprendizajes' }).click();
+    await page.goto(`${url}/?vista=aprendizajes`);
     await step(`${name}: el aprendizaje espera`, `Nombra el barrio de ${name}.`, () => page.getByRole('textbox', { name: 'Aprendizaje' }).inputValue());
     await step(`${name}: con su servicio`, true, () => page.getByRole('button', { name: 'Alcance: Servicio Taller' }).isVisible());
     await page.getByRole('button', { name: 'Aprobar', exact: true }).click();

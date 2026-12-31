@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import type { Item } from '../src/server/domain.ts';
+import { InputError, type Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
@@ -56,18 +56,17 @@ test('la actualización instala las skills oficiales de HyperFrames con proceden
       revision: '1ec03c4e190fb7262c8ad65884dfd576a81f1ebd',
       license: 'Apache-2.0',
     });
-    // Biblioteca las muestra pero no las cambia ni las borra.
-    const before = data.content;
-    assert.equal((await call(`/api/files/skills/${name}?profile=general`, 'PUT', { content: 'otra cosa' })).status, 403);
-    assert.equal((await call(`/api/files/skills/${name}?profile=general`, 'DELETE')).status, 403);
-    assert.equal((await call(`/api/files/skills/${name}`)).data.content, before);
+    // Biblioteca las muestra pero nadie las cambia ni las borra.
+    const files = ctx.workspace.files(null);
+    assert.throws(() => files.write('skills', name, 'otra cosa', 'chat'), InputError);
+    assert.throws(() => files.remove('skills', name), InputError);
   }
   // La referencia de subtítulos viene dentro de la skill oficial; la antigua skill de subtítulos no se instala.
   assert.ok(existsSync(join(skills, 'hyperframes', 'references', 'captions.md')));
   assert.deepEqual(readdirSync(skills).filter((name) => /caption|subtitul/i.test(name)), []);
   // Las propias siguen editables.
   assert.equal((await call('/api/files/skills/marca-video')).data.official, undefined);
-  assert.equal((await call('/api/files/skills/marca-video?profile=general', 'PUT', { content: '# Marca\n\nPropia.\n' })).status, 200);
+  ctx.workspace.files(null).write('skills', 'marca-video', '# Marca\n\nPropia.\n', 'chat');
 
   revertWorkspaceUpdate(ctx, 147);
   for (const name of OFFICIAL) assert.ok(!existsSync(join(skills, name, 'SKILL.md')), name);
