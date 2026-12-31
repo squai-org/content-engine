@@ -1,0 +1,27 @@
+/* Ver más o ver menos: un texto, no un botón. */
+.sq-ver-mas,
+.sq-ver-mas:hover {
+  position: relative;
+  flex: none;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-4);
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--acento-texto);
+}
+
+.sq-ver-mas:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* El área que se toca. */
+.sq-ver-mas::after {
+  position: absolute;
+  inset: -12px;
+  content: '';
+}

@@ -29,7 +29,7 @@ const WIDTH = 280;
 const EDGE = 8;
 const GAP = 4;
 
-/** Sin tildes ni mayúsculas, para buscar. */
+/** Un texto para buscar en él: sin tildes ni mayúsculas. */
 export const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
 /**

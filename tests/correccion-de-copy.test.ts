@@ -31,7 +31,7 @@ async function inReview(revise: (input: ExecutorInput) => object, produced: obje
 test('corregir solo el copy conserva la declaración y el aviso de la lámina intacta sin reintentar', async () => {
   let revisions = 0;
   const figures = [{ text: '17 sedes', source: 'ausente.md' }];
-  const { correct } = await inReview(
+  const { correct, ctx, id } = await inReview(
     () => {
       revisions++;
       return { ...carousel, copies: copies('Copy reescrito.'), figures: [] };
@@ -41,7 +41,7 @@ test('corregir solo el copy conserva la declaración y el aviso de la lámina in
   const after = await correct('Más corto.');
   assert.deepEqual([revisions, after.iteration, after.publications?.[0].copy], [1, 2, 'Copy reescrito.']);
   assert.deepEqual(after.spec?.figures, figures);
-  assert.equal(currentFigures(after.events ?? []), '17 sedes');
+  assert.equal(currentFigures(ctx.store.listEvents(id)), '17 sedes');
 });
 
 test('un copy corregido con una cifra sin respaldo se pide otra vez', async () => {

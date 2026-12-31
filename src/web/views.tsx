@@ -9,15 +9,10 @@ import { proposeDraft } from './drafts.ts';
 import { openProposal } from './publicaciones.ts';
 import { GENERAL, NEW_PIECE, type Place, type View } from './place.ts';
 import { Analytics } from './views/Analytics.tsx';
-import { Automation } from './views/Automation.tsx';
 import { Calendar } from './views/Calendar.tsx';
 import { Chat, type Hilo } from './views/Chat.tsx';
 import { Library } from './views/Library.tsx';
-import type { LogsScope } from './views/Logs.tsx';
-import { Profiles } from './views/Profiles.tsx';
 import { Review } from './views/Review.tsx';
-import { Server } from './views/Server.tsx';
-import { Settings } from './views/Settings.tsx';
 
 /** Una pieza que se abre en el centro y qué se viene a ver de ella: la versión del texto de un canal, una lámina, un instante del video o una ejecución. */
 export type Aim = {
@@ -70,12 +65,6 @@ export type Shell = {
   showFile: (file: FileLink) => void;
   /** Vuelve a pedir las piezas. */
   refresh: () => Promise<void>;
-  /** Vuelve a pedir el estado de la app y las piezas. */
-  boot: () => Promise<void>;
-  showLogs: (scope: LogsScope) => void;
-  /** De vuelta de conectar una cuenta: el perfil que la conectó y el error, si lo hubo. */
-  connection?: { profile: string; notice: string };
-  logs?: LogsScope;
   library: {
     scope: string;
     file?: FileLink;
@@ -141,7 +130,7 @@ function chat(shell: Shell, main: boolean) {
   );
 }
 
-/** El registro de vistas: agregar una es agregar su id en `place.ts`, su entrada aquí y desde dónde se abre: el menú (`Menu.tsx`) o Ajustes (`Ajustes.tsx`). */
+/** El registro de vistas: agregar una es agregar su id en `place.ts`, su entrada aquí y desde dónde se abre, en el menú (`Menu.tsx`). Un ajuste no es una vista: va en su sección de Ajustes (`Ajustes.tsx`). */
 export const VIEWS: Record<View, ViewSpec> = {
   principal: {
     label: 'Estudio',
@@ -175,20 +164,6 @@ export const VIEWS: Record<View, ViewSpec> = {
     ),
   },
   analitica: { label: 'Analítica', render: ({ profile }) => <Analytics key={profile} profile={profile} /> },
-  perfiles: {
-    label: 'Perfiles',
-    render: ({ status, place, go, boot, connection }) => (
-      <Profiles
-        open={place.profile}
-        onOpen={(profile) => go({ view: 'perfiles', profile })}
-        timezone={status.timezone}
-        onLibrary={(profile) => go({ view: 'biblioteca', profile })}
-        onPlanningSaved={boot}
-        onChannelsChanged={boot}
-        returned={connection}
-      />
-    ),
-  },
   biblioteca: {
     label: 'Biblioteca',
     render: ({ status, items, itemsLoaded, itemsError, refresh, profiles, place, go, adjust, header, openPiece, library, profile }) => (
@@ -213,15 +188,5 @@ export const VIEWS: Record<View, ViewSpec> = {
         file={library.file}
       />
     ),
-  },
-  automatizacion: {
-    label: 'Automatización',
-    render: ({ status, boot }) => <Automation status={status} onSaved={boot} />,
-  },
-  ajustes: { label: 'Credenciales', render: () => <Settings /> },
-  servidor: {
-    label: 'Servidor',
-    // Pedir los registros de una ejecución desde aquí abre su pestaña.
-    render: ({ logs, openPiece, refresh, showLogs }) => <Server key={logs ? JSON.stringify(logs) : ''} logs={logs} onOpenRun={(item, run) => openPiece({ item, run })} onChanged={refresh} onShowLogs={showLogs} />,
   },
 };

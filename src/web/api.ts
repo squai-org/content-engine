@@ -3,7 +3,6 @@ import { annotationLabel, type AttachmentView, type Format, type ItemView, type 
 
 export type {
   AgentRun,
-  AgentSummary,
   Propuesta,
   AppView,
   Annotation,
@@ -24,7 +23,6 @@ export type {
   Job,
   JobEvent,
   LogEntry,
-  LogLevel,
   MediaInsight,
   PerformanceDimension,
   RankedPiece,
@@ -32,7 +30,6 @@ export type {
   PlannerProfiles,
   Network,
   Profile,
-  ProfileIdentity,
   ProfileType,
   Publication,
   PublicationStatus,
@@ -40,7 +37,6 @@ export type {
   ServerSnapshot,
   Slide,
   Status,
-  Usage,
   VersionOrigin,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
@@ -52,7 +48,6 @@ export {
   canActivate,
   channelId,
   conversionsSummary,
-  currentFigures,
   DAY_MS,
   DEFAULT_TIME,
   FORMATS,
@@ -79,7 +74,6 @@ export {
   isVideoFormat,
   missingMaterial,
   localClock,
-  LOG_LEVELS,
   logLine,
   MAX_CAPTION,
   NETWORK_LABEL,
