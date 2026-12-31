@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
-import { activate, copies, proposal, useTool } from './support.ts';
+import { activate, copies, proposal, useTool, writeSlides } from './support.ts';
 import { openApp, options, step } from './web-support.ts';
 
 test('la tarjeta es la misma desde que se propone hasta que termina, y el foco se queda en ella', options, async (t) => {
@@ -15,7 +15,10 @@ test('la tarjeta es la misma desde que se propone hasta que termina, y el foco s
     activate(ctx);
     ctx.store.updateHook('aprobar-preproduccion', { enabled: true });
     ctx.executor = async (input: ExecutorInput) => {
-      if (input.agent !== 'coordinador') return { ...structuredClone(proposal), copies: copies(proposal.copies[0].copy, 'squai/instagram') };
+      if (input.agent !== 'coordinador') {
+        if (input.writable) writeSlides(input.writable, proposal.slides);
+        return { ...structuredClone(proposal), copies: copies(proposal.copies[0].copy, 'squai/instagram'), revision: 'Revisado.' };
+      }
       await useTool(input, 'proponer_produccion', { pieza: piece });
       // La tarjeta ya está en el hilo y la respuesta todavía no.
       await new Promise<void>((done) => { answer = done; });
@@ -48,5 +51,6 @@ test('la tarjeta es la misma desde que se propone hasta que termina, y el foco s
   await step('al confirmar, la misma tarjeta dice que espera turno', [true, [true, true]], async () => [await card.getByText('Espera turno', { exact: true }).isVisible(), await kept()]);
 
   while (await ctx.queue.work());
+  assert.equal(ctx.store.getItem(piece)?.error, null);
   await step('al terminar, la misma tarjeta dice en qué quedó', [true, [true, true]], async () => [await card.getByText('Pieza en revisión', { exact: true }).isVisible(), await kept()]);
 });
