@@ -13,6 +13,7 @@ import { consultResults } from './coordinator-results.ts';
 import { type Assignment, FORMATS, InputError, isNetwork, type Message, NETWORKS, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
 import { LEARNING_TOOLS } from './learning-tools.ts';
 import { checkLinks, type Page, sentLink } from './links.ts';
+import { readSentSkill } from './skill-install.ts';
 import { VERSIONS } from './final-video.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
 import { PLACES, prepareFile, TEXT_MODES } from './final-file-preparation.ts';
@@ -239,6 +240,25 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       additionalProperties: false,
     },
     run: (turn, args) => proposed(turn, 'especialista', args),
+  },
+  {
+    name: 'proponer_instalar_skill',
+    description:
+      'Prepara la instalación de una skill que la persona envió, como SKILL.md, .zip o enlace (también el de una carpeta de GitHub), y le muestra qué trae y de dónde viene para que la confirme. No la instala. Si no se puede, devuelve el motivo.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        adjunto: { ...string, description: 'El id del archivo adjunto en este hilo; vacío si es un enlace escrito.' },
+        enlace: { ...string, description: 'El enlace que la persona envió en este hilo; vacío si es un adjunto.' },
+      },
+      required: ['adjunto', 'enlace'],
+      additionalProperties: false,
+    },
+    async run(turn, { adjunto, enlace }) {
+      const { run: { ctx, signal }, profile, message: { conversation_id } } = turn;
+      const found = await readSentSkill(ctx, { profile, conversation_id, attachment: adjunto, link: enlace, signal });
+      return proposed(turn, 'skill', found);
+    },
   },
   {
     name: 'crear_piezas',

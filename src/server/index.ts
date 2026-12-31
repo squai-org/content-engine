@@ -13,7 +13,7 @@ import { startPipeline } from './pipeline.ts';
 import { createContext } from './wiring.ts';
 import { downloadPhoto, downloadSound, mediaTools, folderRenderer } from './engines.ts';
 import { mediaFolder } from './media.ts';
-import { pageReader } from './links.ts';
+import { fileDownloader, pageReader } from './links.ts';
 import { createLogger } from './logger.ts';
 import { createMonitor } from './monitor.ts';
 import { chromiumRenderer, pageSettler, slidesRenderer } from './render.ts';
@@ -44,6 +44,7 @@ const ctx = createContext({
   photos: (url) => downloadPhoto(url, config.photoSources),
   soundSource: downloadSound,
   readPage: pageReader(),
+  downloadFile: fileDownloader(),
   media: mediaTools(config),
   networks: {
     instagram: graphInstagram({ config, store, now, log }),
