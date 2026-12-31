@@ -75,7 +75,8 @@ export type LibraryEntry = {
     | { type: 'file'; kind: string; name: string }
     /** `context`: para qué sirve la plantilla, si alguien lo escribió. */
     | { type: 'template'; name: string; context: string }
-    | { type: 'resource'; url: string }
+    /** `detail`: dónde se piden su procedencia, sus descripciones y sus versiones. */
+    | { type: 'resource'; url: string; detail: string }
     /** `facts`: lo que se sabe del sonido, como su licencia y su origen. */
     | { type: 'audio'; url: string; facts: [name: string, value: string][] }
     | { type: 'text'; text: string }

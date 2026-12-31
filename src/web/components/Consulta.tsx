@@ -9,13 +9,15 @@ import {
   LIBRARY_SECTIONS,
   type LibraryEntry,
   type LibrarySection,
+  type ResourceDetail,
 } from '../../server/domain.ts';
-import { ACTION_LABEL, api, appBase, type FileVersion, inProfile, type RoutineView, spokenDate, spokenRhythm, STATUS_LABEL } from '../api.ts';
+import { ACTION_LABEL, api, appBase, type FileLink, type FileVersion, inProfile, RESOURCE_LABEL, type RoutineView, spokenDate, spokenRhythm, STATUS_LABEL, type TemplatePreview } from '../api.ts';
+import { originLabel, when } from '../historial.ts';
 import { Frame, Icon, Markdown, splitFrontmatter } from '../ui.tsx';
-import { originLabel, when } from '../views/History.tsx';
-import { usePreview } from '../views/Templates.tsx';
 import { Boton } from './Boton.tsx';
+import { Busqueda } from './Busqueda.tsx';
 import { Enlace } from './Enlace.tsx';
+import { VistaComponente } from './VistaComponente.tsx';
 import './Consulta.css';
 
 export type ConsultaView = LibrarySection | 'todo';
@@ -45,23 +47,36 @@ type Props = {
   name: string;
   view: ConsultaView;
   onView: (view: ConsultaView) => void;
-  /** Abre el chat del perfil con esta petición escrita, sin enviarla. */
+  /** Abre el chat con esta petición escrita, sin enviarla. */
   onAsk: (text: string) => void;
+  /** El archivo que se vino a ver: se abre en cuanto carga la lista. */
+  file?: FileLink;
 };
 
+const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+
 /** La Biblioteca en solo lectura: seis vistas sobre una misma lista. Los cambios se piden en el chat; una rutina además se pausa y se reanuda aquí. */
-export function Consulta({ scope, name, view, onView, onAsk }: Props) {
+export function Consulta({ scope, name, view, onView, onAsk, file }: Props) {
   const [entries, setEntries] = useState<LibraryEntry[] | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
   const list = useRef<HTMLUListElement>(null);
   const returned = useRef<string | null>(null);
   const general = scope === 'general';
 
-  const load = () => api<LibraryEntry[]>(`/library?scope=${scope}`).then(setEntries, (failure: Error) => setError(failure.message));
+  const load = () => api<LibraryEntry[]>(`/library?scope=${scope}`).then(setEntries, (failure: Error) => setError(`No se pudo cargar la Biblioteca: ${failure.message}`));
   useEffect(() => {
     load();
   }, [scope]);
+
+  const loaded = entries !== null;
+  useEffect(() => {
+    if (!file || !loaded) return;
+    const found = entries.find(({ open }) => open?.type === 'file' && open.kind === file.kind && open.name === file.name);
+    if (found) setOpen(found.id);
+    else setError(`No existe ${file.name}.`);
+  }, [file, loaded]);
 
   // Al volver de una ficha, el foco vuelve a la fila de la que se salió.
   useEffect(() => {
@@ -70,14 +85,17 @@ export function Consulta({ scope, name, view, onView, onAsk }: Props) {
     returned.current = null;
   }, [open]);
 
-  const shown = (entries ?? []).filter((entry) => view === 'todo' || entry.section === view);
-  const count = (of: ConsultaView) => (entries ?? []).filter((entry) => of === 'todo' || entry.section === of).length;
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  const matching = (entries ?? []).filter(({ title, detail }) => words.every((word) => plain(`${title} ${detail}`).includes(word)));
+  const shown = matching.filter((entry) => view === 'todo' || entry.section === view);
+  const count = (of: ConsultaView) => matching.filter((entry) => of === 'todo' || entry.section === of).length;
   const owner = (entry: LibraryEntry) => (entry.owner === 'perfil' ? name : 'General');
   const current = entries?.find((entry) => entry.id === open);
   const [title, hint] = emptyText(view, general, name);
 
   return (
     <div className="sq-consulta">
+      {!current && <Busqueda aria-label="Buscar en la Biblioteca" placeholder="Buscar por nombre o descripción" value={query} onChange={setQuery} />}
       <div className="sq-consulta-filtros" role="group" aria-label="Vistas de la Biblioteca">
         {(['todo', ...LIBRARY_SECTIONS] as const).map((of) => (
           <button
@@ -99,7 +117,10 @@ export function Consulta({ scope, name, view, onView, onAsk }: Props) {
       {view === 'rutinas' && !general && !current && (
         <div><Boton onClick={() => onAsk(`Quiero una rutina para ${name}: `)}>Nueva rutina</Boton></div>
       )}
-      {error && <p className="sq-consulta-error" role="alert">No se pudo cargar la Biblioteca: {error}</p>}
+      {view === 'recursos' && !current && (
+        <div><Boton onClick={() => onAsk(`Quiero añadir un recurso en ${name}: `)}>Añadir un recurso</Boton></div>
+      )}
+      {error && <p className="sq-consulta-error" role="alert">{error}</p>}
       {current ? (
         <Ficha
           key={current.id}
@@ -118,6 +139,11 @@ export function Consulta({ scope, name, view, onView, onAsk }: Props) {
         />
       ) : !entries ? (
         !error && <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>
+      ) : shown.length === 0 && words.length ? (
+        <div className="sq-consulta-vacio">
+          <h2 className="titulo-3">Sin resultados</h2>
+          <p className="cuerpo">Prueba con otras palabras{view === 'todo' ? '' : ' o en «Todo»'}.</p>
+        </div>
       ) : shown.length === 0 ? (
         <div className="sq-consulta-vacio">
           <h2 className="titulo-3">{title}</h2>
@@ -179,7 +205,7 @@ function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack, 
           <Boton onClick={() => onAsk(`Crea la estrategia de ${owner}`)}>Pedir en el chat</Boton>
         </div>
       ) : open.type === 'file' ? (
-        <Documento kind={open.kind} name={open.name} profile={profile} about={entry.detail} />
+        <Documento kind={open.kind} name={open.name} profile={profile} about={entry.detail} onAsk={() => onAsk(`Quiero cambiar «${entry.title}» de ${owner}: `)} />
       ) : open.type === 'template' ? (
         <>
           <Template name={open.name} profile={profile} />
@@ -191,9 +217,25 @@ function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack, 
           </Boton>
         </>
       ) : open.type === 'resource' ? (
-        <Recurso url={`${appBase}api${open.url}`} name={entry.title} kind={entry.detail} />
+        <Recurso path={open.detail} onAsk={() => onAsk(`Quiero cambiar el recurso «${entry.title}» de ${owner}: `)} />
       ) : open.type === 'audio' ? (
-        <audio controls src={open.url} aria-label={entry.title} />
+        <>
+          <audio controls src={open.url} aria-label={entry.title} />
+          {/* Los efectos de fábrica no llevan datos ni se cambian. */}
+          {open.facts.length > 0 && (
+            <>
+              <dl className="sq-consulta-hoja cuerpo">
+                {open.facts.map(([fact, value], index) => (
+                  <div key={index}>
+                    <dt>{fact}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <Boton onClick={() => onAsk(`Quiero cambiar el sonido «${entry.title}»: `)}>Pedir un cambio en el chat</Boton>
+            </>
+          )}
+        </>
       ) : open.type === 'text' ? (
         <p className="sq-consulta-hoja cuerpo">{open.text}</p>
       ) : open.type === 'brand' ? (
@@ -435,21 +477,28 @@ function PorConfirmar({ profile, owner, onAsk }: { profile: string; owner: strin
   );
 }
 
+/** De dónde es una skill oficial, que solo cambia con las actualizaciones del workspace. */
+type Official = { origin: string; version: string; revision: string; license: string };
+
 /** Un documento del workspace: la versión vigente y, si se pide, cualquiera de las anteriores. */
-function Documento({ kind, name, profile, about }: { kind: string; name: string; profile?: string; about: string }) {
+function Documento({ kind, name, profile, about, onAsk }: { kind: string; name: string; profile?: string; about: string; onAsk: () => void }) {
   const [current, setCurrent] = useState<string | null>(null);
+  const [official, setOfficial] = useState<Official | null>(null);
   const [versions, setVersions] = useState<FileVersion[]>([]);
   const [past, setPast] = useState<{ id: number; content: string } | null>(null);
   const [error, setError] = useState('');
   const path = `/files/${kind}/${name}`;
-  // Un componente es código: se consulta por su descripción y su historial.
+  // Un componente es código: se consulta por cómo se ve, su descripción y su historial.
   const code = name.endsWith('.html');
 
   useEffect(() => {
     const failed = (failure: Error) => setError(failure.message);
-    if (!code) api<{ content: string }>(inProfile(path, profile)).then((file) => setCurrent(file.content), failed);
+    api<{ content: string; official?: Official }>(inProfile(path, profile)).then((file) => {
+      setCurrent(file.content);
+      setOfficial(file.official ?? null);
+    }, failed);
     api<FileVersion[]>(inProfile(`${path}/versions`, profile)).then(setVersions, failed);
-  }, [path, profile, code]);
+  }, [path, profile]);
 
   const show = (version: FileVersion) => {
     if (version.id === versions[0]?.id) return setPast(null);
@@ -463,10 +512,19 @@ function Documento({ kind, name, profile, about }: { kind: string; name: string;
   return (
     <>
       {error && <p className="sq-consulta-error" role="alert">{error}</p>}
-      {code ? (
-        <p className="sq-consulta-hoja cuerpo">{about}</p>
-      ) : content === null ? (
+      {official && (
+        <p className="sq-consulta-nota cuerpo">
+          Skill oficial de HyperFrames {official.version} (revisión {official.revision.slice(0, 7)}, {official.license}), de{' '}
+          <Enlace href={official.origin}>{official.origin.replace(/^https:\/\//, '')}</Enlace>. Solo cambia con las actualizaciones del workspace.
+        </p>
+      )}
+      {content === null ? (
         !error && <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>
+      ) : code ? (
+        <>
+          <VistaComponente name={name.replace(/\.html$/, '')} profile={profile ?? 'general'} content={content} />
+          <p className="sq-consulta-hoja cuerpo">{about}</p>
+        </>
       ) : name.endsWith('.css') ? (
         <pre className="sq-consulta-hoja">{content}</pre>
       ) : (
@@ -474,6 +532,7 @@ function Documento({ kind, name, profile, about }: { kind: string; name: string;
           <Markdown source={splitFrontmatter(content).body} />
         </div>
       )}
+      {!official && kind !== 'informes' && <Boton onClick={onAsk}>Pedir un cambio en el chat</Boton>}
       <section className="sq-consulta-historial">
         <h3 className="etiqueta">Historial</h3>
         {versions.length === 0 ? (
@@ -486,7 +545,6 @@ function Documento({ kind, name, profile, about }: { kind: string; name: string;
                   type="button"
                   className="sq-consulta-fila"
                   aria-current={version.id === (past?.id ?? versions[0].id) || undefined}
-                  disabled={code}
                   onClick={() => show(version)}
                 >
                   <span className="sq-consulta-texto">
@@ -504,17 +562,15 @@ function Documento({ kind, name, profile, about }: { kind: string; name: string;
 }
 
 function Template({ name, profile }: { name: string; profile?: string }) {
-  const [content, setContent] = useState('');
+  const [preview, setPreview] = useState<TemplatePreview | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    api<{ content: string }>(inProfile(`/files/templates/${name}`, profile)).then(
-      (file) => setContent(file.content),
-      (failure: Error) => setError(failure.message),
-    );
+    api<{ content: string }>(inProfile(`/files/templates/${name}`, profile))
+      .then(({ content }) => api<TemplatePreview>('/templates/preview', 'POST', { content, service: '', profile }))
+      .then(setPreview, (failure: Error) => setError(failure.message));
   }, [name, profile]);
-  const { preview, error: previewError } = usePreview(content, '', 0, profile);
 
-  if (error || previewError) return <p className="sq-consulta-error" role="alert">Sin vista previa: {error || previewError}</p>;
+  if (error) return <p className="sq-consulta-error" role="alert">Sin vista previa: {error}</p>;
   if (!preview) return <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>;
   if (preview.engine === 'hyperframes') return <p className="sq-consulta-nota cuerpo">Template de video anterior: ya no se usa.</p>;
   return (
@@ -524,18 +580,65 @@ function Template({ name, profile }: { name: string; profile?: string }) {
   );
 }
 
-function Recurso({ url, name, kind }: { url: string; name: string; kind: string }) {
+const FROM = { persona: 'aportada por la persona', inferida: 'inferida del archivo' } as const;
+
+/** Un recurso visual: cómo se ve, de dónde salió, qué se sabe de él y sus versiones. */
+function Recurso({ path, onAsk }: { path: string; onAsk: () => void }) {
+  const [version, setVersion] = useState<number | null>(null);
+  const [detail, setDetail] = useState<ResourceDetail | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api<ResourceDetail>(`${path}${version === null ? '' : `?version=${version}`}`).then(setDetail, (failure: Error) => setError(failure.message));
+  }, [path, version]);
+
+  if (error) return <p className="sq-consulta-error" role="alert">{error}</p>;
+  if (!detail) return <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>;
+  const url = `${appBase}api${detail.preview}`;
   return (
     <>
-      {kind === 'fuente' ? (
+      {detail.kind === 'fuente' ? (
         <>
           <style>{`@font-face { font-family: "sq-consulta-muestra"; src: url("${url}"); }`}</style>
           <p className="sq-consulta-hoja sq-consulta-fuente">Aa Ññ 123</p>
         </>
       ) : (
-        <img className="sq-consulta-imagen" src={url} alt={name} />
+        <img className="sq-consulta-imagen" src={url} alt={detail.name} />
       )}
-      <a className="cuerpo" href={url} download={name}>Descargar el original</a>
+      <a className="cuerpo" href={url} download={detail.name}>Descargar el original</a>
+      <dl className="sq-consulta-hoja cuerpo">
+        <dt>Tipo</dt>
+        <dd>{RESOURCE_LABEL[detail.kind]}</dd>
+        {detail.descriptions.map(({ from, text }) => (
+          <div key={from}>
+            <dt>Descripción {FROM[from]}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+        {detail.unread && (
+          <>
+            <dt>No se pudo leer el contenido</dt>
+            <dd>{detail.unread} El archivo se conserva.</dd>
+          </>
+        )}
+        <dt>Procedencia</dt>
+        <dd>{detail.provenance}</dd>
+      </dl>
+      <Boton onClick={onAsk}>Pedir un cambio en el chat</Boton>
+      <section className="sq-consulta-historial">
+        <h3 className="etiqueta">Historial</h3>
+        <ul className="sq-consulta-lista">
+          {detail.versions.map((row) => (
+            <li key={row.version}>
+              <button type="button" className="sq-consulta-fila" aria-current={row.version === detail.version || undefined} onClick={() => setVersion(row.version)}>
+                <span className="sq-consulta-texto">
+                  <span className="cuerpo">{[`Versión ${row.version}`, row.at && when(row.at), row.provenance].filter(Boolean).join(' · ')}</span>
+                </span>
+                {row.current && <span className="sq-consulta-insignia etiqueta">Vigente</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
     </>
   );
 }

@@ -34,12 +34,16 @@ export function music(ctx: Pick<Context, 'config' | 'store'>): Music[] {
   return ctx.store.listMusic().map((track) => view(ctx, track));
 }
 
-/** Lo que se sabe de un sonido, como lo lee la persona; sin lo que nadie anotó. */
-export const facts = ({ kind, description, tags, mood, bpm, duration, author, license, attribution, source }: MusicTrack): [string, string][] =>
-  ([
+/** Lo que se sabe de un sonido, como lo lee la persona; sin lo que nadie anotó. Uno que llegó varias veces dice cada procedencia. */
+export function facts(ctx: Pick<Context, 'store'>, sound: MusicTrack): [string, string][] {
+  const { kind, description, tags, mood, bpm, duration, author, license, attribution, source } = sound;
+  const imports = ctx.store.soundImports(sound.id);
+  return ([
     ['Tipo', kind === 'musica' ? 'Música' : 'Efecto'], ['Descripción', description], ['Etiquetas', tags.join(', ')], ['Ánimo', mood],
     ['BPM', bpm ? String(bpm) : ''], ['Duración', duration ? `${duration} s` : ''], ['Autor', author], ['Licencia', license], ['Atribución', attribution], ['Origen', source],
+    ...(imports.length > 1 ? imports.map(({ name, ...from }) => ['También llegó como', [name, from.author, from.license, from.source].filter(Boolean).join(' · ')]) : []),
   ] as [string, string][]).filter(([, value]) => value);
+}
 
 export function library(ctx: SoundsContext, prefix = ''): SoundLibrary {
   return { music: music(ctx), effects: effects(ctx).map(effect => ({ ...effect, url: prefix + effect.url })), imported: imported(ctx) };
@@ -48,25 +52,6 @@ export function library(ctx: SoundsContext, prefix = ''): SoundLibrary {
 /** Los efectos importados a la biblioteca, aparte de los instalados en el workspace. */
 export function imported(ctx: Pick<Context, 'config' | 'store'>): Music[] {
   return ctx.store.listSounds().filter((sound) => sound.kind === 'efecto').map((sound) => view(ctx, sound));
-}
-
-/** Busca entre los sonidos importados por texto (nombre, descripción, etiquetas, autor, ánimo) y tipo. */
-export function search(ctx: Pick<Context, 'config' | 'store'>, query: { q?: string; kind?: string }): Music[] {
-  if (query.kind && !SOUND_KINDS.includes(query.kind as SoundKind)) throw new InputError(`El tipo de sonido es ${SOUND_KINDS.join(' o ')}.`);
-  const words = (query.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-  return ctx.store.listSounds()
-    .filter((sound) => !query.kind || sound.kind === query.kind)
-    .filter((sound) => {
-      const text = [sound.title, sound.description, sound.tags.join(' '), sound.author, sound.mood, sound.license].join(' ').toLowerCase();
-      return words.every((word) => text.includes(word));
-    })
-    .map((sound) => view(ctx, sound));
-}
-
-/** De dónde llegó un sonido y con qué permisos: una anotación por importación. */
-export function provenance(ctx: Pick<Context, 'store'>, id: string): SoundImport[] {
-  if (!ctx.store.getMusic(id)) throw new InputError('No existe ese sonido.', 404);
-  return ctx.store.soundImports(id);
 }
 
 function found(ctx: SoundsContext, id: string): MusicTrack {

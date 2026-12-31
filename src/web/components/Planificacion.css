@@ -20,6 +20,8 @@
 .sq-planificacion-campos {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  /* Si la ayuda de uno ocupa más renglones, los controles de la fila siguen a la misma altura. */
+  align-items: start;
   gap: var(--espacio-24) var(--espacio-16);
 }
 

@@ -98,6 +98,12 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
       add('marca', `templates/${name}`, label, 'perfil', { type: 'template', name, context }, context || 'Template');
     }
   }
+  // Cómo trabaja Claude es igual para todos los perfiles: se consulta en General.
+  if (!profile) {
+    for (const kind of ['agents', 'manifiesto'] as const) {
+      for (const name of files.list(kind)) file('skills', kind, name, fileTitle(kind, name), kind === 'agents' ? description(files.read(kind, name) ?? '') : '');
+    }
+  }
   for (const [kind, detail, of] of DOCUMENTS) {
     if (!profile && of === 'perfil') continue;
     for (const name of files.list(kind)) {
@@ -116,11 +122,11 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     const owner = profile ? (resource.scope ?? 'general') : 'general';
     // El logo de marca sale solo de los del perfil; uno General es un recurso más.
     const section = resource.kind === 'logo' && owner === 'perfil' ? 'marca' : 'recursos';
-    add(section, `resource/${resource.id}`, resource.name, owner, { type: 'resource', url: `${library}/${resourceKey(resource)}` }, resource.kind);
+    add(section, `resource/${resource.id}`, resource.name, owner, { type: 'resource', url: `${library}/${resourceKey(resource)}`, detail: `${library}/${resource.id}/detail` }, resource.kind);
   }
   const { music, imported, effects } = sounds.library(ctx, new URL(ctx.config.publicUrl).pathname.replace(/\/$/, ''));
   for (const sound of [...music, ...imported]) {
-    add('recursos', `sound/${sound.id}`, sound.title, 'general', { type: 'audio', url: sound.url, facts: sounds.facts(sound) }, 'Sonido');
+    add('recursos', `sound/${sound.id}`, sound.title, 'general', { type: 'audio', url: sound.url, facts: sounds.facts(ctx, sound) }, 'Sonido');
   }
   for (const { name, url } of effects) add('recursos', `efecto/${name}`, name, 'general', { type: 'audio', url, facts: [] }, 'Efecto de sonido');
 

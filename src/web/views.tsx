@@ -13,7 +13,7 @@ import { Automation } from './views/Automation.tsx';
 import { Calendar } from './views/Calendar.tsx';
 import { Chat, type Hilo } from './views/Chat.tsx';
 import { Learnings } from './views/Learnings.tsx';
-import { Library, type LibraryTab } from './views/Library.tsx';
+import { GENERAL, Library } from './views/Library.tsx';
 import type { LogsScope } from './views/Logs.tsx';
 import { Profiles } from './views/Profiles.tsx';
 import { Review } from './views/Review.tsx';
@@ -74,9 +74,7 @@ export type Shell = {
   logs?: LogsScope;
   library: {
     scope: string;
-    tab: LibraryTab;
-    onTab: (tab: LibraryTab) => void;
-    file?: string;
+    file?: FileLink;
   };
 };
 
@@ -175,12 +173,12 @@ export const VIEWS: Record<View, ViewSpec> = {
   analitica: { label: 'Analítica', render: ({ profile }) => <Analytics key={profile} profile={profile} /> },
   perfiles: {
     label: 'Perfiles',
-    render: ({ status, place, go, openPiece, boot, connection }) => (
+    render: ({ status, place, go, boot, connection }) => (
       <Profiles
         open={place.profile}
         onOpen={(profile) => go({ view: 'perfiles', profile })}
         timezone={status.timezone}
-        onOpenItem={(item) => openPiece({ item, profile: place.profile })}
+        onLibrary={(profile) => go({ view: 'biblioteca', profile })}
         onPlanningSaved={boot}
         onChannelsChanged={boot}
         returned={connection}
@@ -189,17 +187,17 @@ export const VIEWS: Record<View, ViewSpec> = {
   },
   biblioteca: {
     label: 'Biblioteca',
-    render: ({ go, library }) => (
+    render: ({ go, library, profile }) => (
       <Library
         scope={library.scope}
         onScope={(profile) => go({ view: 'biblioteca', profile })}
         onAsk={(text) => {
-          proposeDraft(library.scope, text);
-          go({ view: 'chat', profile: library.scope });
+          // Lo general se pide en el chat del perfil activo.
+          const asked = library.scope === GENERAL ? profile : library.scope;
+          proposeDraft(asked, text);
+          go({ view: 'chat', profile: asked });
         }}
-        tab={library.tab}
-        onTab={library.onTab}
-        initial={library.file}
+        file={library.file}
       />
     ),
   },

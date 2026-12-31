@@ -2202,16 +2202,12 @@ button.destructive:focus-visible {
 }
 
 .log-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  align-items: start;
+  gap: 16px;
   width: 100%;
   max-width: 980px;
-}
-
-.log-filters input:not([type]) {
-  flex: 1;
-  min-width: 140px;
 }
 
 .log-row summary {

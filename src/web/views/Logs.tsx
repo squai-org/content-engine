@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
+import { Boton } from '../components/Boton.tsx';
+import { CampoFecha } from '../components/CampoFecha.tsx';
+import { Eleccion, Selector } from '../components/Selector.tsx';
+import '../components/Campo.css';
 import { api, DAY_MS, type LogEntry, type LogLevel, LOG_LEVELS, logLine } from '../api.ts';
 
 const LEVEL_LABEL: Record<LogLevel, string> = { info: 'Info', warn: 'Aviso', error: 'Error' };
@@ -25,6 +29,19 @@ function clock(iso: string): string {
     minute: '2-digit',
     second: '2-digit',
   });
+}
+
+/** El día de hoy de quien mira. */
+const today = () => new Date().toLocaleDateString('en-CA');
+
+function Filtro({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const id = useId();
+  return (
+    <div className="sq-campo">
+      <label className="etiqueta" htmlFor={id}>{label}</label>
+      <input id={id} type="text" className="sq-campo-caja" value={value} onChange={(event) => onChange(event.target.value)} />
+    </div>
+  );
 }
 
 /** Los registros de una pieza o de una ejecución, que es lo que abre "Ver registros". */
@@ -74,44 +91,27 @@ export function Logs({ scope }: { scope?: LogsScope }) {
   return (
     <div className="scroll">
       <div className="log-filters">
-        <select aria-label="Nivel" value={filters.level} onChange={(event) => set('level')(event.target.value)}>
-          <option value="">Todos los niveles</option>
-          {LOG_LEVELS.map((level) => (
-            <option key={level} value={level}>
-              {LEVEL_LABEL[level]}
-            </option>
-          ))}
-        </select>
-        <input
-          aria-label="Texto"
-          placeholder="Buscar texto"
-          value={filters.q}
-          onChange={(event) => set('q')(event.target.value)}
-        />
-        <input
-          aria-label="Pieza"
-          placeholder="Pieza (id)"
-          value={filters.item}
-          onChange={(event) => set('item')(event.target.value)}
-        />
-        <input
-          aria-label="Ejecución"
-          placeholder="Ejecución (id)"
-          value={filters.job}
-          onChange={(event) => set('job')(event.target.value)}
-        />
-        <input aria-label="Desde" type="date" value={filters.from} onChange={(event) => set('from')(event.target.value)} />
-        <input aria-label="Hasta" type="date" value={filters.to} onChange={(event) => set('to')(event.target.value)} />
-        <select aria-label="Límite" value={filters.limit} onChange={(event) => set('limit')(event.target.value)}>
-          {LIMITS.map((limit) => (
-            <option key={limit} value={limit}>
-              {limit} registros
-            </option>
-          ))}
-        </select>
-        <button type="button" className="primary" disabled={!entries?.length} onClick={copy}>
+        <Eleccion label="Nivel">
+          <Selector
+            label="Nivel"
+            value={filters.level}
+            options={[{ value: '', label: 'Todos los niveles' }, ...LOG_LEVELS.map((level) => ({ value: level, label: LEVEL_LABEL[level] }))]}
+            onChange={set('level')}
+          />
+        </Eleccion>
+        <Filtro label="Texto" value={filters.q} onChange={set('q')} />
+        <Filtro label="Id de la pieza" value={filters.item} onChange={set('item')} />
+        <Filtro label="Id de la ejecución" value={filters.job} onChange={set('job')} />
+        <CampoFecha past label="Desde" value={filters.from || null} today={today()} onChange={(day) => set('from')(day ?? '')} />
+        <CampoFecha past label="Hasta" value={filters.to || null} today={today()} onChange={(day) => set('to')(day ?? '')} />
+        <Eleccion label="Cuántos">
+          <Selector label="Cuántos" value={filters.limit} options={LIMITS.map((limit) => ({ value: String(limit), label: `${limit} registros` }))} onChange={set('limit')} />
+        </Eleccion>
+      </div>
+      <div>
+        <Boton tone="principal" disabled={!entries?.length} onClick={copy}>
           {copied ? 'Copiado' : 'Copiar para depurar'}
-        </button>
+        </Boton>
       </div>
       {error && <p className="banner error">{error}</p>}
       {entries && !entries.length && <p className="empty">No hay registros con estos filtros.</p>}
