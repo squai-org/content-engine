@@ -38,6 +38,22 @@ function property(line: string): { name: string; value: string } | null {
   return found && { name: found[1].replaceAll('-', ' '), value: found[2].replace(/^(["'])(.*)\1$/, '$2') };
 }
 
+/** Lo que solo da forma al archivo: llaves, comentarios y el nombre de una sección. */
+const STRUCTURE = /^\s*(?:$|---|[:.\w\s-]*\{|\}|\/?\*.*|.*\*\/|[\w-]+:\s*(?:\{\})?)\s*$/;
+
+/** Los colores y las tipografías que dice un fragmento de los documentos de la marca, y cuántas líneas más trae. */
+export function tokensOf(text: string): { colors: Map<string, string>; fonts: Map<string, string>; rest: number } {
+  const found = { colors: new Map<string, string>(), fonts: new Map<string, string>(), rest: 0 };
+  for (const line of text.split('\n')) {
+    if (STRUCTURE.test(line)) continue;
+    const { name, value } = property(line) ?? { name: '', value: '' };
+    if (COLOR.test(value)) found.colors.set(name.replace(/^colou?r /, ''), value);
+    else if (/^(?:fuente|font|family)/.test(name)) found.fonts.set(name, value.split(',')[0].replace(/["']/g, '').trim());
+    else found.rest++;
+  }
+  return found;
+}
+
 const guideFolder = (profile: string) => `${profileDir(profile)}/guia`;
 
 /** Los archivos de la guía vigente, en su orden. Un adjunto enviado no se borra: es el original. */

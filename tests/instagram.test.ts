@@ -159,6 +159,39 @@ test('la analítica tolera la falta de permisos', async () => {
   assert.match(insights.warning, /instagram_manage_insights/);
 });
 
+test('si Instagram deja de contestar por una publicación, quedan sus cifras de antes y no se pide reconectar', async () => {
+  const fetching = insightsFetch();
+  let down = false;
+  const { instagram, channel } = graph((async (input: string | URL | Request) =>
+    down && String(input).includes('/insights') ? new Response(null, { status: 503 }) : fetching(input)) as typeof fetch);
+  const before = await instagram.insights(channel());
+  down = true;
+  const after = await instagram.insights(channel(), before);
+  assert.deepEqual([after.media[0].reach, after.media[0].saved, after.unanswered, after.warning], [320, 7, 'parte', 'Instagram no entregó todas las cifras.']);
+});
+
+test('lee todo lo publicado en 30 días y, si es poco, las 12 últimas', async () => {
+  const day = (date: string) => ({ id: date, timestamp: `${date}T12:00:00+0000` });
+  // Del 30 de noviembre hacia atrás: 20 seguidas y, antes, 5 de septiembre.
+  const recent = Array.from({ length: 20 }, (_, index) => day(`2026-11-${String(30 - index).padStart(2, '0')}`));
+  const old = ['2026-09-05', '2026-09-04', '2026-09-03', '2026-09-02', '2026-09-01'].map(day);
+  let posts = [...recent, ...old];
+  const { clock, instagram, channel } = graph((async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.includes('/insights')) return Response.json({ data: [{ name: 'reach', values: [{ value: Number(url.match(/-(\d\d)\/insights/)?.[1]) }] }] });
+    return Response.json(url.includes('/media?') ? { data: posts } : { username: 'heysquai', followers_count: 1200 });
+  }) as typeof fetch);
+  clock.set('2026-11-30T20:00:00Z');
+
+  const month = await instagram.insights(channel());
+  assert.deepEqual(month.media.map(({ id }) => id), recent.map(({ id }) => id));
+  // Se leen varias a la vez: cada una conserva su cifra.
+  assert.deepEqual(month.media.map(({ reach }) => reach), [30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11]);
+
+  posts = [...recent.slice(0, 3), ...old, ...old, ...old];
+  assert.equal((await instagram.insights(channel())).media.length, 12);
+});
+
 test('la analítica se guarda 15 minutos, se refresca a pedido y se olvida al desconectar', async () => {
   const calls: string[] = [];
   const { ctx, clock, channel } = graph(insightsFetch(calls));

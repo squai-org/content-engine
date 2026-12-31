@@ -1,6 +1,7 @@
 [
   {"login": true},
   {"goto": "/?vista=biblioteca&perfil=squai&seccion=marca"},
+  {"click": {"role": "button", "name": "Ver más"}},
   {"click": {"role": "button", "name": "editorial"}},
   {"see": {"role": "heading", "name": "Para qué sirve"}},
   {"shot": "plantillas/biblioteca.png"},

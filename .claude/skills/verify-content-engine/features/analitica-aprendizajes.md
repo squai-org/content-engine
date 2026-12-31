@@ -1,14 +1,14 @@
 # Analítica
 
-Analítica shows Instagram metrics and the weekly reports. The learnings are in [Biblioteca](./biblioteca.md) › Memoria and are decided in the chat.
+Analítica is a window with the figures each network gives, for all profiles or one. The learnings are in [Biblioteca](./biblioteca.md) › Memoria and are decided in the chat.
 
 ## Sub-features
 
-- `ana-view` covers the Analítica view: `Actualizar`, heading `Informes semanales`, and the metrics. Without Instagram it shows `fetch failed`.
+- `ana-view` covers the Analítica window. The seeded Instagram cannot be reached, so it shows `Instagram no entregó las cifras` and `Reintentar`. With `--bare` it shows `No hay cuentas conectadas`.
 
 ## How to get to it (user POV)
 
-- Nav `Analítica`.
+- The bars icon at the foot of the menu, next to Ajustes, opens Analítica.
 
 ## Driving it with ce-verify
 
@@ -16,8 +16,8 @@ Preconditions:
 
 - Any fresh instance.
 
-- **Whole journey.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/analitica-aprendizajes.json`. It ends with `OK 5 pasos`.
-- **Analítica.** Heading `Informes semanales` (level 2) and the text `fetch failed` appear, because the instance cannot reach Instagram.
+- **Whole journey.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/analitica-aprendizajes.json`. It ends with `OK 4 pasos`.
+- **Analítica.** The text `Instagram no entregó las cifras` appears, because the instance cannot reach Instagram.
 
 ## Gotchas
 

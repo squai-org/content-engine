@@ -2,6 +2,8 @@
 import { annotationLabel, type AttachmentView, type Format, type ItemView, type Job, type JobStatus, type ResourceKind, type Status } from '../server/domain.ts';
 
 export type {
+  AccountPost,
+  AccountResults,
   AgentRun,
   Propuesta,
   AppView,
@@ -14,7 +16,6 @@ export type {
   FileVersion,
   Format,
   Hook,
-  InsightsView,
   ItemChannel,
   ItemEvent,
   FileLink,
@@ -22,9 +23,7 @@ export type {
   Job,
   JobEvent,
   LogEntry,
-  MediaInsight,
-  PerformanceDimension,
-  RankedPiece,
+  Metric,
   Planning,
   PlannerProfiles,
   Network,
@@ -43,10 +42,10 @@ export type { RoutineCard, RoutineView, Activity, ActivityStep, AttachmentUse, A
 export { ATTACHMENT_MAX_MB, contextTokens, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
 export {
   accountName,
+  ANALYTICS_DAYS,
   principalOf,
   canActivate,
   channelId,
-  conversionsSummary,
   DAY_MS,
   DEFAULT_TIME,
   FORMATS,
@@ -67,7 +66,6 @@ export {
   takesVoice,
   inGrid,
   instant,
-  interactionsOf,
   isTime,
   isVideo,
   isVideoFormat,
@@ -76,7 +74,6 @@ export {
   logLine,
   MAX_CAPTION,
   NETWORK_LABEL,
-  PERFORMANCE_DIMENSIONS,
   PLANNING_NUMBERS,
   ruleFile,
   SQUAI,

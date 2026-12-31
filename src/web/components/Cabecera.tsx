@@ -8,8 +8,7 @@ import { Numero } from './Numero.tsx';
 import { Selector } from './Selector.tsx';
 
 export type CabeceraProps = {
-  /** Con él, la cabecera es de la vista; sin él, la vista ya trae el suyo. */
-  title?: string;
+  title: string;
   /** Antes del título. */
   before?: ReactNode;
   /** El buscador de una vista que lo lleva. */
@@ -45,7 +44,7 @@ export function Cabecera({ title, before, search, scope, profile, profiles, prof
     <header className="sq-cabecera">
       {onMenu && <BotonIcono icon="lateral" label="Mostrar el menú" mirrored onClick={onMenu} />}
       {before}
-      {title === undefined ? <span className="sq-cabecera-hueco" /> : <h1 className="titulo-3">{title}</h1>}
+      <h1 className="titulo-3">{title}</h1>
       {search}
       <Selector
         label="Perfil"

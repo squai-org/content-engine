@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import { type InsightsView, type Item, type MediaInsight, performanceOf, type PublishedLink } from '../src/server/domain.ts';
+import { type Item, type MediaInsight, performanceOf, type PublishedLink } from '../src/server/domain.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { linkedinAccount, login, proposal, setup } from './support.ts';
 
@@ -39,7 +39,7 @@ function pieces(
   return { items, links: ctx.store.listPermalinks() };
 }
 
-test('rendimiento reciente: ranking por (guardados + compartidos) / alcance, agregados y conversiones de los últimos 28 días', () => {
+test('rendimiento reciente: ranking por (guardados + compartidos) / alcance y conversiones de los últimos 28 días', () => {
   const { items, links } = pieces([
     { title: 'a', format: 'reel', hook: 'Creencia corregida', conversions: 3 },
     { title: 'b', hook: 'Creencia corregida', conversions: 0 },
@@ -60,7 +60,7 @@ test('rendimiento reciente: ranking por (guardados + compartidos) / alcance, agr
     metrics('https://instagram.com/p/e', { saved: 1 }),
     metrics('https://instagram.com/p/f', { saved: 8, shares: 2 }),
     metrics('https://instagram.com/p/g', { reach: 50 }),
-    // Meta no entregó alcance: cuenta en los agregados, pero no se puede rankear.
+    // Meta no entregó alcance: cuenta en los totales, pero no se puede rankear.
     metrics('https://instagram.com/p/h', { reach: null, saved: null, shares: null }),
     // Publicada hace más de 28 días: queda fuera.
     metrics('https://instagram.com/p/vieja', { saved: 90, timestamp: '2026-10-01T12:00:00+0000' }),
@@ -93,16 +93,6 @@ test('rendimiento reciente: ranking por (guardados + compartidos) / alcance, agr
     conversions: 2,
   });
 
-  // Cada grupo va de la mejor a la peor tasa de guardados y compartidos sobre alcance.
-  assert.deepEqual(performance.groups.hook, [
-    { value: 'Situación vivida', pieces: 3, interactions: 47, saves_shares: 47, reach: 400, conversions: 2 },
-    { value: 'Creencia corregida', pieces: 3, interactions: 42, saves_shares: 35, reach: 300, conversions: 3 },
-    { value: '', pieces: 2, interactions: 0, saves_shares: 0, reach: 50, conversions: null },
-  ]);
-  assert.deepEqual(performance.groups.format.map((group) => group.value), ['carrusel', 'reel', 'post', 'story']);
-  assert.deepEqual(performance.groups.situation.map((group) => group.value), ['Dirige un colegio', '']);
-  assert.deepEqual(Object.keys(performance.groups), ['hook', 'situation', 'pillar', 'format', 'cta']);
-
   // Conversiones registradas: un 0 cargado cuenta como registrado; null no.
   assert.deepEqual(performance.conversions, { total: 5, pieces: 3 });
   assert.match(performance.warning, /Muestra chica: 8 piezas/);
@@ -118,25 +108,8 @@ test('rendimiento reciente: sin aviso de muestra chica desde 10 piezas, y sin pi
 
   const empty = performanceOf(items, links, [], NOW, INITIAL_PLANNING);
   assert.equal(empty.pieces, 0);
-  assert.deepEqual([empty.best, empty.worst, empty.groups.hook], [[], [], []]);
+  assert.deepEqual([empty.best, empty.worst], [[], []]);
   assert.deepEqual(empty.conversions, { total: 0, pieces: 0 });
-});
-
-test('api: Analítica entrega el mismo rendimiento reciente que lee el planner', async () => {
-  const { ctx, clock, instagram } = setup(async () => ({}));
-  clock.set(NOW);
-  const app = createApp(ctx);
-  const headers = { cookie: await login(app) };
-  const item = ctx.store.createItem({ title: 'p', format: 'post', hook: 'Dato verificable de la ficha' });
-  ctx.store.updatePublication(item.id, 'squai', 'instagram', { permalink: 'https://instagram.com/p/x' });
-  instagram.connected = true;
-  instagram.stats = { ...instagram.stats, media: [metrics('https://instagram.com/p/x', { saved: 4, shares: 4, reach: 80 })] };
-  const body = (await (await app.request('/api/insights?refresh=1&profile=squai', { headers })).json()) as InsightsView;
-  assert.deepEqual(body.performance, performanceOf(ctx.store.listItems(), ctx.store.listPermalinks(), instagram.stats.media, NOW, ctx.store.getPlanning('squai')));
-  assert.deepEqual(
-    body.performance.best.map((piece) => [piece.title, piece.rate]),
-    [['p', 0.1]],
-  );
 });
 
 const idea = {

@@ -8,7 +8,6 @@ import { Visor } from './components/Visor.tsx';
 import { proposeDraft } from './drafts.ts';
 import { openProposal } from './publicaciones.ts';
 import { GENERAL, NEW_PIECE, type Place, type View } from './place.ts';
-import { Analytics } from './views/Analytics.tsx';
 import { Calendar } from './views/Calendar.tsx';
 import { Chat, type Hilo } from './views/Chat.tsx';
 import { Library } from './views/Library.tsx';
@@ -77,8 +76,6 @@ export type Shell = {
 
 type ViewSpec = {
   label: string;
-  /** Dibuja su cabecera ella misma. */
-  ownHeader?: boolean;
   render: (shell: Shell) => ReactNode;
 };
 
@@ -140,17 +137,14 @@ function chat(shell: Shell, main: boolean) {
 export const VIEWS: Record<View, ViewSpec> = {
   principal: {
     label: 'Estudio',
-    ownHeader: true,
     render: (shell) => chat(shell, true),
   },
   chat: {
     label: 'Chat',
-    ownHeader: true,
     render: (shell) => chat(shell, false),
   },
   calendario: {
     label: 'Calendario',
-    ownHeader: true,
     render: ({ items, itemsLoaded, itemsError, status, profile, profiles, place, adjust, go, openPiece, refresh, profilesError, loadProfiles, onMenu, tasks }) => (
       <Calendar
         items={items}
@@ -172,10 +166,8 @@ export const VIEWS: Record<View, ViewSpec> = {
       />
     ),
   },
-  analitica: { label: 'Analítica', render: ({ profile }) => <Analytics key={profile} profile={profile} /> },
   biblioteca: {
     label: 'Biblioteca',
-    ownHeader: true,
     render: ({ status, items, itemsLoaded, itemsError, refresh, profiles, place, go, adjust, header, openPiece, library, profile }) => (
       <Library
         scope={library.scope}

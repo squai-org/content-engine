@@ -9,6 +9,7 @@ import { BotonIcono } from './BotonIcono.tsx';
 import './Campo.css';
 import { Confirmar } from './Confirmar.tsx';
 import { Dialogo } from './Dialogo.tsx';
+import { Etiqueta, helpId } from './Etiqueta.tsx';
 import { Icono } from './Icono.tsx';
 import { Insignia } from './Insignia.tsx';
 import { Mensaje } from './Mensaje.tsx';
@@ -119,6 +120,8 @@ function channelState(channel: ChannelInfo): string {
   return channel.configured ? 'Sin conectar' : channel.setup;
 }
 
+const PAGE_HELP = 'Escribe su número, o déjalo vacío si solo administras una página';
+
 /** Qué página de LinkedIn se conecta. Quien administra solo una no necesita decirlo. */
 function PaginaDeLinkedIn({ onConnect, onClose }: { onConnect: (page: string) => Promise<void>; onClose: () => void }) {
   const id = useId();
@@ -139,9 +142,8 @@ function PaginaDeLinkedIn({ onConnect, onClose }: { onConnect: (page: string) =>
         }}
       >
         <div className="sq-campo">
-          <label className="etiqueta" htmlFor={id}>ID de la página</label>
-          <input id={id} type="text" inputMode="numeric" className="sq-campo-caja" aria-describedby={`${id}-ayuda`} value={page} onChange={(event) => setPage(event.target.value)} />
-          <span id={`${id}-ayuda`} className="sq-campo-pie nota">Un número. Si solo administras una página, déjalo vacío.</span>
+          <Etiqueta field={id} label="ID de la página" help={PAGE_HELP} />
+          <input id={id} type="text" inputMode="numeric" className="sq-campo-caja" aria-describedby={helpId(id, PAGE_HELP)} value={page} onChange={(event) => setPage(event.target.value)} />
         </div>
         {failure && <p className="sq-dialogo-error cuerpo" role="alert">{failure}</p>}
         <div className="sq-dialogo-acciones">

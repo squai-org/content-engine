@@ -10,7 +10,7 @@ import { appTheme, capture, openApp, options } from './web-support.ts';
 
 const NOW = new Date('2027-03-22T13:00:00Z');
 const SIZES = [['escritorio', 1440, 900], ['mediana', 900, 800], ['telefono', 390, 844]] as const;
-const VIEWS = ['principal', 'chat', 'calendario', 'analitica', 'biblioteca'];
+const VIEWS = ['principal', 'chat', 'calendario', 'biblioteca'];
 const NATIVE = 'select, input[type=date], input[type=time], input[type=datetime-local], input[type=month], input[type=week], input[type=color]';
 
 test('cada pantalla cabe y usa los controles de la app en todos los anchos y temas', options, async (t) => {
@@ -44,6 +44,7 @@ test('cada pantalla cabe y usa los controles de la app en todos los anchos y tem
 
   const places = [
     ...VIEWS.map((view) => [view, `vista=${view}&perfil=squai${view === 'chat' ? `&hilo=${thread}` : ''}`]),
+    ['analítica', 'vista=analitica'],
     ['calendario por semana', 'vista=calendario&perfil=squai&modo=semana&dia=2027-03-24'],
     ['biblioteca general', 'vista=biblioteca&perfil=general'],
     ['biblioteca, marca', 'vista=biblioteca&perfil=squai&seccion=marca'],

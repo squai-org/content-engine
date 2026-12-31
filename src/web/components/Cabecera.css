@@ -6,8 +6,7 @@
   padding: var(--espacio-12) var(--espacio-16) 0 var(--espacio-24);
 }
 
-.sq-cabecera > h1,
-.sq-cabecera > .sq-cabecera-hueco {
+.sq-cabecera > h1 {
   flex: 1;
   min-width: 0;
 }
