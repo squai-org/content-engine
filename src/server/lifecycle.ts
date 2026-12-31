@@ -32,6 +32,7 @@ import {
   canActivate,
   type ChannelOption,
   channelId,
+  type Figure,
   type FinalFile,
   type Format,
   formatFits,
@@ -45,7 +46,6 @@ import {
   type Look,
   hasRecordedVideo,
   NETWORK_LABEL,
-  copyLimitProblems,
   type Network,
   type Publication,
   isRecompose,
@@ -73,6 +73,7 @@ import { type Files, isUpload, mediaFolder, readBackdrop, type StagedRecording }
 import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
 import { filesFor, missing, updateFile } from './final-files.ts';
+import * as reviews from './copy-review.ts';
 import * as facts from './memory-facts.ts';
 import { MEMORY_AGENT } from './memory-notes.ts';
 import { storyPhotoHtml } from './render.ts';
@@ -348,7 +349,7 @@ export function recordPiecePlan(ctx: Context, item: Item, plan: PiecePlan, signa
   signal?.throwIfAborted();
   const saved = ctx.store.updateItem(item.id, { ...plan.fields, spec: plan.spec });
   facts.drafted(ctx, saved);
-  saveCopies(ctx, item.id, plan.copies);
+  saveCopies(ctx, item.id, plan.copies, plan.spec.figures);
   const from = MATERIAL_NAME[materialNeed(item) ?? 'video'];
   ctx.store.addEvent(item.id, 'planner', `Título, ${plan.spec.slides.length ? 'texto' : 'guion'}, copy, campos y fecha completados desde ${from}`);
   return saved;
@@ -470,7 +471,7 @@ export type Preproduction = Omit<Version, 'render'>;
 export function recordPreproduction(ctx: Context, job: Job, item: Item, preproduction: Preproduction, signal?: AbortSignal): Item {
   signal?.throwIfAborted();
   const saved = ctx.store.updateItem(item.id, { spec: preproduction.spec });
-  saveCopies(ctx, item.id, preproduction.copies);
+  saveCopies(ctx, item.id, preproduction.copies, preproduction.spec.figures);
   facts.drafted(ctx, saved);
   ctx.store.addEvent(item.id, 'preproduccion', 'Guion, copy y campos listos para aprobar');
   const hook = preproductionRequired(saved)
@@ -647,6 +648,7 @@ function linkOutput(ctx: Context, item: Item): void {
       ...approval(ctx, publication),
       ...(publication.status === 'error' ? { status: 'programada', error: null } : {}),
     });
+    reviews.keep(ctx, item.id, publication);
   }
   // Cuándo sale ya se confirmó: una corrección posterior parte de esa fecha y no de la que se pidió antes.
   if (item.final_file?.when) updateFile(ctx, item.id, { when: null });
@@ -659,14 +661,12 @@ function linkOutput(ctx: Context, item: Item): void {
 export function approveOutput(ctx: Context, id: string, at: string): Item {
   const item = ctx.store.getItem(id);
   if (item?.status !== 'aprobada') return edit(ctx, id, { status: 'aprobada', scheduled_at: at });
+  requireComplete(ctx, item);
   linkOutput(ctx, edit(ctx, id, { scheduled_at: at }));
   return ctx.store.getItem(id) as Item;
 }
 
-/**
- * Lo que falta para aprobar la pieza. De un archivo terminado, cualquier dato de cualquier destino. De las demás, el copy
- * para la cuenta de otro perfil, que lo escribe un encargo aparte.
- */
+/** Lo que falta para aprobar la pieza: de un archivo terminado, cualquier dato de cualquier destino; de las demás, un copy que quepa en cada red. */
 function requireComplete(ctx: Context, item: Item): void {
   if (item.final_file) {
     const problems = missing(ctx, item);
@@ -675,12 +675,11 @@ function requireComplete(ctx: Context, item: Item): void {
   }
   if (item.format === 'story') return;
   const pending = ctx.store.listPublications(item.id).filter((publication) => !isSent(publication));
-  for (const { copy, network } of pending) {
-    const [problem] = copyLimitProblems(copy, network);
-    if (problem) throw new LifecycleError(problem, 409);
+  for (const publication of pending.filter(({ copy }) => copy.trim())) {
+    const [problem] = reviews.technicalProblems(item, publication);
+    if (problem) throw new LifecycleError(about(ctx, item, publication, problem), 409);
   }
-  const empty = pending.filter((publication) =>
-    publication.profile_id !== item.profile_id && !publication.copy.trim());
+  const empty = pending.filter((publication) => !publication.copy.trim());
   if (!empty.length) return;
   throw new LifecycleError(`Falta el copy de ${empty.map((publication) => channels.where(ctx, publication)).join(' y de ')}. Escríbelo, pide ajustes en el copy o desactiva ese canal.`, 409);
 }
@@ -1084,7 +1083,7 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
     .find((entry) => entry.profile_id === profile && entry.network === network);
   if (!publication) throw new LifecycleError('La pieza no sale en ese canal.', 404);
   if (publication.status !== 'error') throw new LifecycleError('Solo se reintenta una publicación con error.', 409);
-  const problems = missing(ctx, item, publication);
+  const problems = item.final_file ? missing(ctx, item, publication) : reviews.technicalProblems(item, publication);
   if (problems.length) throw new LifecycleError(problems.join(' '), 409);
   // Con otro video elegido, reintentar sacaría el que ya no quiere: se confirma en su tarjeta.
   if (item.final_file && publication.assets && publication.assets.join() !== filesFor(item, publication).join()) {
@@ -1241,7 +1240,7 @@ export function writeCopy(
   id: string,
   { profile_id, network }: ChannelKey,
   text: CopyText,
-  origin: Pick<CopyVersion, 'author' | 'request' | 'assignment_id'>,
+  origin: Pick<CopyVersion, 'author' | 'request' | 'assignment_id'> & { figures?: Figure[] },
   use = true,
 ): Item {
   const { item, publication } = copyEditable(ctx, id, profile_id, network);
@@ -1265,7 +1264,7 @@ export function correctCopy(
   ctx: Context,
   target: NonNullable<Assignment['target']>,
   text: CopyText,
-  origin: Pick<CopyVersion, 'request' | 'assignment_id'>,
+  origin: Pick<CopyVersion, 'request' | 'assignment_id'> & { figures?: Figure[] },
 ): Item {
   const { item, publication, base } = copyToCorrect(ctx, target.item_id, target.profile_id, target.network, target.number);
   const number = ctx.store.copies.add(publication, { ...text, ...origin, base: base.number, author: 'agente' });
@@ -1284,7 +1283,7 @@ export function restoreCopy(ctx: Context, id: string, profile: string, network: 
 }
 
 /** Guarda un texto ya escrito como pieza: nace en revisión, con la primera versión de cada canal. */
-export function createText(ctx: Context, input: ItemSeed, channels: ChannelKey[], text: CopyText, assignment_id: string): Item {
+export function createText(ctx: Context, input: ItemSeed, channels: ChannelKey[], text: CopyText & { figures?: Figure[] }, assignment_id: string): Item {
   const { id } = ctx.store.createItem({ ...input, format: 'texto' }, channels);
   const spec: Spec = { template: '', slides: [], script: '' };
   const item = ctx.store.updateItem(id, { spec, iteration: 1 });
@@ -1475,16 +1474,18 @@ export type Version = {
 
 /**
  * Guarda el copy y el primer comentario de cada canal de la respuesta. Un destino ya publicado (o publicándose)
- * conserva el texto con que salió: una versión nueva no cambia lo que ya está en la red.
+ * conserva el texto con que salió: una versión nueva no cambia lo que ya está en la red. `declared` son las cifras de toda la
+ * pieza, para los textos que no traen las suyas.
  */
-function saveCopies(ctx: Context, id: string, copies: ChannelCopy[]): void {
+function saveCopies(ctx: Context, id: string, copies: ChannelCopy[], declared?: Figure[]): void {
   const { copies: versions } = ctx.store;
+  const owner = ctx.store.getItem(id)?.profile_id;
   for (const publication of ctx.store.listPublications(id)) {
     const written = copies.find(({ channel }) => channel === `${publication.profile_id}/${publication.network}`);
     if (!written || isSent(publication)) continue;
     const { copy, first_comment } = written;
     if (copy === publication.copy && first_comment === publication.first_comment) continue;
-    versions.use(publication, versions.add(publication, { copy, first_comment, base: publication.copy_version, author: 'agente', request: '', assignment_id: null }), false);
+    versions.use(publication, versions.add(publication, { copy, first_comment, base: publication.copy_version, author: 'agente', request: '', assignment_id: null, figures: written.figures ?? (publication.profile_id === owner ? declared : undefined) }), false);
   }
 }
 
@@ -1530,7 +1531,7 @@ export async function recordVersion(
     const backdrop = version.replay?.backdrop ?? (composesOnPhoto(item) && item.footage ? media.path(item.footage) : undefined);
     const replay = updated.insumos && backdrop ? guardarReproduccion(ctx, item, { backdrop }) : null;
     ctx.store.addItemVersion(item.id, { iteration, spec: updated.spec as Spec, insumos: updated.insumos, music_id: updated.music_id, replay, assets });
-    saveCopies(ctx, item.id, version.copies);
+    saveCopies(ctx, item.id, version.copies, version.spec.figures);
   } catch (error) {
     // Sin guardar, la versión nueva sobra: se borra y la pieza sigue con sus archivos de antes.
     if (version.render) media.prune(item.id, [...item.assets, ...keptAssets(ctx, item.id)]);

@@ -290,6 +290,10 @@ _Avoid_: zona protegida, objetos protegidos, máscara
 La pasada opcional en que el agente `critico` ve la pieza terminada, el encargo y la marca, sin saber cómo se hizo, y le deja observaciones al productor una sola vez. No bloquea, no califica ni propone otra dirección. Viene apagada: se enciende con `enabled: true` en su archivo.
 _Avoid_: control de calidad, QA, revisión visual, puntaje
 
+**Informe del copy**:
+Lo que se comprobó del texto de un destino que falta por salir, y lo que no. Cada comprobación dice quién la sostiene: lo **midió el servidor** (el límite de la red, si una cifra declarada está escrita en su fuente vigente), lo **declaró el productor** (que no hay cifras) o es un **juicio** (el tono, que lee el agente `critico` si está encendido con la skill `revision-de-copy` del perfil que firma). Su estado es bloqueo, aviso, superada, sin comprobar o no aplica: solo el bloqueo, que es técnico, impide confirmar, y un aspecto sin comprobar nunca se muestra como superado. Vale para la huella del texto, la cuenta, las fuentes y los documentos consultados; si algo cambia, se retira. Ver [ADR 0037](docs/adr/0037-informe-del-copy.md).
+_Avoid_: verificación de datos, puntaje, control de calidad
+
 **Situación**:
 El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es una **nota editorial**.
 _Avoid_: segmento, perfil, público

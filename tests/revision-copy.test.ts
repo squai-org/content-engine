@@ -3,18 +3,21 @@
  * comparar versiones, volver a una y qué pasa con lo aprobado. El proveedor y las redes son simulados.
  */
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { ConversationView, CopyRef, ItemView, Publication } from '../src/server/domain.ts';
 import { publishDue } from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
+import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { linkedinAccount, login, setup, useTool } from './support.ts';
 
 type Turn = { name: string; args: Record<string, unknown> };
-type Written = { title?: string; copy: string; first_comment: string; motivo: string };
+type Written = { title?: string; copy: string; first_comment: string; motivo: string; figures?: { text: string; source: string }[] };
 type Assigned = Extract<ConversationView['messages'][number]['cards'][number], { type: 'encargo' }>;
 
 const BASE = 'Esperar cuesta tiempo.\n\nUn tablero lo mostró.';
@@ -269,4 +272,27 @@ test('si LinkedIn rechaza la longitud se conserva la versión y se ve el motivo'
   const rejected = await piece(id);
   assert.match(of(rejected, 'squai').error ?? '', /supera el límite/);
   assert.deepEqual(texts(rejected), [[1, BASE, null]]);
+});
+
+test('un texto pedido y su corrección llegan con el informe hecho: cifras declaradas y tono, una lectura por texto', async () => {
+  const { ask, piece, provide, correct, ctx } = await scene();
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number === 294));
+  const critic = '.claude/agents/critico.md';
+  writeFileSync(join(ctx.workspace.root, critic), INITIAL_FILES[critic].replace('enabled: false', 'enabled: true'));
+  ctx.workspace.profile('squai').write('bases', 'ficha.md', '# Ficha\n\nEl 40 % espera.', 'archivos');
+  const read: string[] = [];
+  const writing = (copy: string) => provide((input) => {
+    if (input.agent !== 'critico') return { title: 'T', ...answer(copy), figures: [{ text: '40 %', source: 'ficha.md' }] };
+    read.push(input.prompt);
+    return { hallazgos: [] } as unknown as Written;
+  });
+  const statuses = (item: ItemView) => item.copy_reports!['squai/linkedin'].checks.map(({ aspect, status }) => [aspect, status]);
+  writing('El 40 % espera.');
+  const { id } = ((await ask()).cards[0] as Assigned).piece!;
+  const done = [['limite', 'superada'], ['limite', 'sin-comprobar'], ['cifras', 'superada'], ['tono', 'superada']];
+  assert.deepEqual(statuses(await piece(id)), done);
+  writing('Espera el 40 %.');
+  await correct(id, 'Al revés');
+  assert.deepEqual(statuses(await piece(id)), done);
+  assert.equal(read.length, 2);
 });

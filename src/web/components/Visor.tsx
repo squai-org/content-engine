@@ -16,6 +16,7 @@ import { Esqueleto } from './Esqueleto.tsx';
 import { dayAndTime, FORMAT_ICON, isLate, NETWORK_ICON } from './Ficha.tsx';
 import { Icono } from './Icono.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
+import { Informe } from './Informe.tsx';
 import { Interruptor } from './Interruptor.tsx';
 import { Laminas } from './Laminas.tsx';
 import { Medios } from './Medios.tsx';
@@ -211,6 +212,8 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
   const filmOf = (entry: Look): Toma => ({ label: nameOfLook(entry.iteration), src: entry === lookInUse ? `${appBase}media/${item.assets.find(isVideo)}` : `${appBase}api/items/${id}/composicion/video?version=${entry.iteration}` });
   /** Se miran láminas o un video que no son las que saldrían: no se pide un cambio ni se programa sobre ellas. */
   const oldLook = look !== lookInUse;
+  /** Solo del texto en uso: una versión anterior no es la que se revisó. */
+  const report = inUse && !oldLook && (story || shown) ? item.copy_reports?.[here] : undefined;
   const slides = oldLook && look ? look.assets : item.assets;
   const at = Math.min(current, Math.max(0, slides.length - 1));
   const several = item.assets.length > 1;
@@ -671,6 +674,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
               />
             )}
             {copyHere}
+            {report && <Informe report={report} />}
             {(publication.permalink || received.length > 0 || (item.format === 'carrusel' && publication.network === 'linkedin' && !oldLook && item.assets.length > 0)) && (
               <p className="sq-visor-enlaces cuerpo">
                 {publication.permalink && <Enlace href={publication.permalink}>Ver en {NETWORK_LABEL[publication.network]}</Enlace>}
