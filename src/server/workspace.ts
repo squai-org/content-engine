@@ -55,6 +55,8 @@ const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)
 
 export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes', 'memoria', 'especialistas'] as const;
 export type Kind = (typeof KINDS)[number];
+/** Lo que un perfil puede retirar y recuperar después. Sus documentos, los agentes y el manifiesto se cambian: sin ellos la app no trabaja. */
+export const RETIRABLE: readonly Kind[] = ['servicios', 'research', 'templates', 'componentes'];
 
 /** Un archivo del workspace, visto desde un perfil. */
 /** `own`: el del perfil aunque no exista y rija el General de su nombre, para recuperar lo retirado. */

@@ -6,7 +6,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { type Call, PNG, scene, voice } from './chat-support.ts';
 import { setup } from './support.ts';
 
-type Edit = { archivo: string; anterior?: string; seccion?: string; instruccion?: string; restaurar?: number };
+type Edit = { archivo: string; anterior?: string; seccion?: string; instruccion?: string; restaurar?: number; borrar?: boolean };
 const change = (...cambios: Edit[]): Call => [
   'proponer_cambio',
   { alcance: 'todo', conflicto: '', cambios: cambios.map((edit) => ({ anterior: '', seccion: '', instruccion: '', ...edit })) },
@@ -108,7 +108,7 @@ test('se encuentran, se abren y se cambian los agentes y el manifiesto, con su h
 });
 
 test('se restaura una versión guardada: muestra qué cambia, deja una versión nueva y descartar no la toca', async () => {
-  const { ctx, results, say, cards, decide, agree } = await scene();
+  const { ctx, results, say, cards, agree } = await scene();
   const files = ctx.workspace.profile('squai');
   for (const line of ['Uno.', 'Dos.', 'Tres.']) files.write('bases', 'icp.md', `# Cliente ideal\n\n${line}\n`, 'archivos');
   const old = files.versions('bases', 'icp.md').find(({ id }) => files.version('bases', 'icp.md', id)?.content.includes('Uno.'))?.id ?? 0;
@@ -235,6 +235,33 @@ test('un documento nuevo y el manifiesto que lo nombra se confirman juntos, y un
   files.remove('bases', 'tono-video.md');
   await agree('Recupérala', change({ archivo: 'bases/tono-video.md', restaurar: id }));
   assert.equal(files.read('bases', 'tono-video.md'), '# Tono en video\n\nCercano.\n');
+});
+
+test('una ficha, un research y una plantilla se retiran desde el chat, y se recuperan', async () => {
+  const { ctx, results, say, cards, agree } = await scene();
+  const files = ctx.workspace.files('squai', true);
+  const kept = {
+    'servicios/taller.md': '# Taller\n\nDos horas.\n',
+    'research/precios.md': '# Precios\n\nLos de otoño.\n',
+    'templates/cierre.html': '<meta name="formats" content="post">\n<meta name="size" content="1080x1080">\n<p>Cierre</p>\n',
+  };
+  for (const [file, content] of Object.entries(kept)) {
+    const [kind, name] = file.split('/') as ['servicios', string];
+    files.write(kind, name, content, 'archivos');
+    const card = await agree(`Quita ${file}`, change({ archivo: file, borrar: true }));
+    assert.match(card.summary.title, /^Retirar .* de Squai$/);
+    assert.match(card.summary.detail, /se puede recuperar/);
+    assert.equal(files.read(kind, name), null, file);
+
+    await say('¿Qué retiré?', ['buscar', { texto: name.replace(/\..*/, ''), seccion: 'sistema' }]);
+    assert.ok((results.at(-1) ?? '').includes(`retirado:${file}`), results.at(-1));
+    await agree('Tráelo de vuelta', change({ archivo: `retirado:${file}`, restaurar: 1 }));
+    assert.equal(files.read(kind, name), content, file);
+  }
+  // Lo que la app necesita para trabajar se cambia, no se quita.
+  for (const file of ['bases/icp.md', 'templates/tokens.css', 'agents/productor.md', 'contexto/manifiesto.md']) {
+    assert.deepEqual(await cards(await say(`Quita ${file}`, change({ archivo: file, borrar: true }))), [], file);
+  }
 });
 
 test('una skill oficial se consulta y no se cambia', async () => {

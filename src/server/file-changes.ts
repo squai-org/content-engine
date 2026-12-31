@@ -14,9 +14,9 @@ import { designProblem, formatsOf, sampleLinks, sheetOf, templateId } from './pl
 import type { ActionKind } from './proposals.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
 import { fileTitle } from './routes/library.ts';
-import { agentSettings, definitionProblem, type File, fileKey, isKind, MANIFEST, manifestProblem, READ_ONLY, savedText, templateMeta } from './workspace.ts';
+import { agentSettings, definitionProblem, type File, fileKey, isKind, MANIFEST, manifestProblem, READ_ONLY, RETIRABLE, savedText, templateMeta } from './workspace.ts';
 
-/** Un cambio: volver a la versión `restaurar`, quitar la nota (`borrar`) o poner `instruccion` donde estaba `anterior` o al final de `seccion`. */
+/** Un cambio: volver a la versión `restaurar`, quitar el archivo (`borrar`) o poner `instruccion` donde estaba `anterior` o al final de `seccion`. */
 type Edit = File & { seccion: string; anterior: string; instruccion: string; restaurar: number | null; borrar?: boolean };
 type Payload = { profile: string; scope: string; edits: Edit[] };
 /** Lo que guardó un cambio confirmado: por archivo, la versión que dejó y la que había (null si no existía). */
@@ -47,7 +47,7 @@ function readEdit(value: unknown): Edit {
   if (readOnly) throw new InputError(readOnly, 403);
   if (edit.kind === 'memoria' && !isNoteName(edit.name)) throw new InputError('Ese id no es de una nota: una nota es `memoria/<tema>.md`, en minúsculas y con guiones.');
   if (edit.borrar) {
-    if (edit.kind !== 'memoria' && edit.kind !== 'componentes') throw new InputError('Solo se borran las notas de la memoria y se retiran componentes. Lo demás se cambia o se restaura.');
+    if (edit.kind !== 'memoria' && (!RETIRABLE.includes(edit.kind) || isBrandFile(edit.kind, edit.name))) throw new InputError('Solo se borran las notas de la memoria y se retiran fichas, research, plantillas y componentes. Lo demás se cambia o se restaura.');
     if (edit.anterior || edit.instruccion || edit.restaurar) throw new InputError('Borra el archivo o cambia su texto: son dos cambios distintos.');
     return edit;
   }
@@ -230,6 +230,7 @@ function changesText(ctx: Context, { profile, scope }: Payload, changes: Change[
       const back = restaurar ? [`Vuelve a la versión ${restaurar}.`] : [];
       return [title, ...back, ...componentText(ctx, profile, change)];
     }
+    if (borrar && kind !== 'memoria') return [title, 'Deja de usarse. Se conserva en el historial y se puede recuperar.'];
     if (borrar) return [title, ...pair(before ?? '', '')];
     if (!restaurar) return [title, ...edits.flatMap(({ anterior, instruccion, seccion }) => pair(anterior, instruccion, seccion))];
     const at = versions(kind, name).find(({ id }) => id === restaurar)?.at;
@@ -289,7 +290,7 @@ export const changeFiles: ActionKind<Payload> = {
     const template = changes.length === 1 && isTemplate(first) ? templateId(first.name) : null;
     const what = template ? `la plantilla «${sheetOf(template, first.before ?? first.after).name}»` : files.length > 2 ? `${files.length} archivos` : listed(files);
     const erased = payload.edits.every(({ borrar }) => borrar);
-    const retired = erased && changes.every(isComponent);
+    const retired = erased && !ofMemory(changes);
     const components = changes.filter(isComponent).map((change) => {
       const { kind, name, before, after, edits: [{ borrar }] } = change;
       return {

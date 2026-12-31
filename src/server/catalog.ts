@@ -20,7 +20,7 @@ import { finalImage } from './recientes.ts';
 import { imageContent, resourcePreview } from './resource-tools.ts';
 import { entries, fileTitle } from './routes/library.ts';
 import { existingProfile } from './routes/request.ts';
-import { type File, fileKey, frontmatterText, type Kind, KINDS, savedText } from './workspace.ts';
+import { type File, fileKey, frontmatterText, type Kind, KINDS, RETIRABLE, savedText } from './workspace.ts';
 
 const PAGE = 10;
 export const OPEN_CHARS = 12_000;
@@ -82,10 +82,10 @@ function libraryEntry(ctx: Context, profile: string, { id, section, title, detai
 function systemEntries(ctx: Context, profile: string, shown: Entry[]): Entry[] {
   const files = ctx.workspace.files(profile);
   const known = new Set(shown.flatMap(({ file }) => (file ? [fileKey(file)] : [])));
-  const retired = files.retired('componentes').map((name) => ({
-    id: `${RETIRED}:componentes/${name}`, section: SYSTEM, title: fileTitle('componentes', name), detail: 'retirado', owner: 'perfil',
-    content: '', file: { kind: 'componentes' as const, name, own: true },
-  }));
+  const retired = RETIRABLE.flatMap((kind) => files.retired(kind).map((name) => ({
+    id: `${RETIRED}:${kind}/${name}`, section: SYSTEM, title: fileTitle(kind, name), detail: 'retirado', owner: 'perfil',
+    content: '', file: { kind, name, own: true },
+  })));
   // Un recurso retirado se nombra para poder recuperarlo.
   const resources = [[ctx.workspace.profile(profile).resources, 'perfil'], [ctx.workspace.generalResources, 'general']] as const;
   const gone = resources.flatMap(([library, owner]) => library.retired().map((resource) => ({
