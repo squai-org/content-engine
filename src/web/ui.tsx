@@ -122,7 +122,7 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Thumb({ item, className = 'thumb' }: { item: ItemView; className?: string }) {
+export function Thumb({ item, className }: { item: ItemView; className: string }) {
   const [asset] = item.assets;
   if (!asset) {
     return (

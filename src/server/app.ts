@@ -242,18 +242,17 @@ export function createApp(ctx: Context): Hono {
     return c.json(ctx.store.listLogs(query));
   });
 
+  // Un canal vencido sigue en Analítica, con su última lectura. El que la persona desconectó, no.
   app.get('/api/insights/channels', (c) => c.json(store.listChannels()
-    .filter(channel => isConnected(channel, ctx.now()))
-    .map(({ profile_id, network, username }) => ({ profile_id, network, username }))));
+    .filter(({ token }) => token !== '')
+    .map(({ profile_id, network }) => ({ profile_id, network }))));
 
   app.get('/api/insights', async (c) => {
     const network = c.req.query('network') ?? 'instagram';
     if (!isNetwork(network)) throw new InputError('Red no válida.');
-    const channel = channels.connected(ctx, asked(c.req.query('profile')).id, network);
-    if (!channel) return c.json({ error: `Conecta ${NETWORK_LABEL[network]} para ver la analítica.` }, 409);
-    const insights = await channels.insights(ctx, channel, c.req.query('refresh') === '1');
-    const performance = channels.performance(ctx, channel, insights);
-    return c.json({ ...insights, performance });
+    const channel = store.getChannel(asked(c.req.query('profile')).id, network);
+    if (!channel?.token) return c.json({ error: `Conecta ${NETWORK_LABEL[network]} para ver la analítica.` }, 409);
+    return c.json(await channels.results(ctx, channel, c.req.query('refresh') === '1'));
   });
 
   app.post('/api/templates/preview', async (c) => {

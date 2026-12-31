@@ -7,7 +7,6 @@ const VIEW_IDS = [
   'calendario',
   'revision',
   'aprendizajes',
-  'analitica',
   'perfiles',
   'biblioteca',
   'automatizacion',
@@ -49,6 +48,9 @@ const isDay = (value: string) => {
   const date = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 };
+
+/** Analítica tuvo su vista: un enlace guardado a ella abre su ventana. */
+export const asksAnalytics = (search: string) => new URLSearchParams(search).get('vista') === 'analitica';
 
 export function parsePlace(search: string): Place {
   const params = new URLSearchParams(search);

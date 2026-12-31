@@ -15,7 +15,6 @@ import {
   type Slide,
   unrequestedSlideChanges,
   localClock,
-  performanceOf,
   textProblems,
 } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
@@ -281,8 +280,11 @@ test('api: estado, conexión y analítica de instagram', async () => {
   instagram.connected = true;
   assert.equal(await status(), 1);
   assert.deepEqual(await (await app.request('/api/insights?refresh=1&profile=squai', { headers })).json(), {
-    ...instagram.stats,
-    performance: performanceOf([], [], [], ctx.now(), ctx.store.getPlanning('squai')),
+    readAt: 0,
+    followers: 1200,
+    posts: [],
+    stale: null,
+    warning: '',
   });
   const [channel] = (await (await app.request('/api/profiles/squai/channels', { headers })).json()) as {
     connected: boolean;

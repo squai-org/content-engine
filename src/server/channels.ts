@@ -1,9 +1,12 @@
 import type { Context } from './context.ts';
 import {
+  type AccountResults,
   type Account,
+  ANALYTICS_DAYS,
   canActivate,
   type Channel,
   channelId,
+  DAY_MS,
   type MediaInsight,
   type ChannelInfo,
   type ChannelKey,
@@ -13,6 +16,7 @@ import {
   performanceOf,
   type Insights,
   InputError,
+  metricCounts,
   isConnected,
   isNetwork,
   type Network,
@@ -20,6 +24,7 @@ import {
   NETWORKS,
   type ProfileIdentity,
 } from './domain.ts';
+import { ChannelDisconnected } from './networks.ts';
 
 /** El destino que nombró el agente: `perfil/red`, o solo la red si es del perfil del hilo. */
 export function readChannel(profile: string, value: unknown): ChannelKey {
@@ -152,6 +157,42 @@ export async function insights(ctx: Deps, channel: Channel, refresh = false): Pr
   const fresh = await ctx.networks[channel.network].insights(channel, cached);
   ctx.store.setSetting(insightsKey(channel), fresh);
   return fresh;
+}
+
+/**
+ * Lo que muestra Analítica de un canal. Si la red no contesta o la cuenta se desconectó, entrega la lectura anterior y dice
+ * por qué; sin una lectura anterior, falla.
+ */
+export async function results(ctx: Deps & Pick<Context, 'log'>, channel: Channel, refresh = false): Promise<AccountResults> {
+  const previous = ctx.store.getSetting<Insights | null>(insightsKey(channel), null);
+  let read: Insights;
+  let stale: AccountResults['stale'] = null;
+  try {
+    if (!isConnected(channel, ctx.now())) throw new ChannelDisconnected('La cuenta está desconectada.');
+    read = await insights(ctx, channel, refresh);
+  } catch (error) {
+    const disconnected = error instanceof ChannelDisconnected;
+    if (!previous) throw disconnected ? new InputError((error as Error).message, 409) : error;
+    ctx.log.warn('analitica.red', `Se muestra la lectura anterior de ${where(ctx, channel)}: ${(error as Error).message}`);
+    read = previous;
+    stale = disconnected ? 'cuenta' : 'red';
+  }
+  const since = ctx.now().getTime() - ANALYTICS_DAYS * DAY_MS;
+  const items = new Map(ctx.store.channelPosts(channel).map(({ permalink, item_id }) => [permalink, item_id]));
+  return {
+    readAt: read.fetchedAt,
+    followers: channel.network === 'instagram' ? read.followers : null,
+    posts: read.media.filter(({ timestamp }) => Date.parse(timestamp) >= since).map((media) => {
+      const id = items.get(media.permalink);
+      const item = id === undefined ? null : ctx.store.getItem(id);
+      return {
+        id: media.id, item: item?.id ?? null, format: item?.format ?? null, title: item?.title ?? media.caption.split('\n')[0].trim(),
+        cover: item?.assets[0] ?? null, thumbnail: media.thumbnail, permalink: media.permalink, metrics: metricCounts(media),
+      };
+    }),
+    stale,
+    warning: read.warning,
+  };
 }
 
 /** Muestra cronológica de la cuenta conectada, sin clasificar las publicaciones. */

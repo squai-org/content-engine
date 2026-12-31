@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { type AppStatus, api, appBase, type FileLink, type ItemView, principalOf, type Profile, SQUAI, Unauthorized } from './api.ts';
 import { Ajustes } from './components/Ajustes.tsx';
+import { Analitica } from './components/Analitica.tsx';
 import { Ayuda } from './components/Ayuda.tsx';
 import { Cabecera, type CabeceraProps } from './components/Cabecera.tsx';
 import { Carga } from './components/Carga.tsx';
@@ -9,7 +10,7 @@ import { Esqueleto } from './components/Esqueleto.tsx';
 import { Cajon, Menu, type MenuProps, Pestanas } from './components/Menu.tsx';
 import { type Cita, Tareas, waitingIn } from './components/Tareas.tsx';
 import { useDisposicion, useTamano } from './disposicion.ts';
-import { NEW_PIECE, parsePlace, type Place, placeHref, settled, type View } from './place.ts';
+import { asksAnalytics, NEW_PIECE, parsePlace, type Place, placeHref, settled, type View } from './place.ts';
 import { savedProfile, saveProfile } from './preferences.ts';
 import { useBoard } from './trabajo.ts';
 import { Icon } from './ui.tsx';
@@ -91,6 +92,8 @@ export function App() {
   const [changes, setChanges] = useState(0);
   const [drawer, setDrawer] = useState(false);
   const [settings, setSettings] = useState(false);
+  /** La ventana de Analítica y el perfil que filtra; `behind` mientras se mira una pieza que se abrió desde ella. */
+  const [analytics, setAnalytics] = useState<{ profile: string | null; behind?: boolean } | null>(asksAnalytics(window.location.search) ? { profile: null } : null);
   const size = useTamano();
   const layout = useDisposicion(size, place.piece !== undefined);
   // En Estudio y en el chat manda el perfil de la URL: un enlace o volver atrás también cambian el activo.
@@ -148,6 +151,7 @@ export function App() {
       setFile(undefined);
       // A dónde apuntaba lo último que se abrió ya no vale para lo que trae el historial.
       setAim(null);
+      setAnalytics((now) => now && { profile: now.profile });
       setPlace(parsePlace(window.location.search));
     };
     window.addEventListener('popstate', back);
@@ -209,6 +213,7 @@ export function App() {
     if (href !== window.location.pathname + window.location.search) window.history.pushState(from, '', href);
     setLogs(undefined);
     setFile(undefined);
+    if (!next.piece) setAnalytics(null);
     setPlace(next);
   };
   /** Cambia lo que se consulta dentro de la vista: queda en la URL sin sumar un paso al historial. */
@@ -265,6 +270,7 @@ export function App() {
   /** Una pieza se abre donde está el chat, con el perfil que la tiene. Desde otra vista se va a Estudio, y al cerrarla se vuelve. */
   const openPiece = (next: Aim) => {
     setAim(next);
+    setAnalytics(null);
     const owner = next.profile ?? items.find(({ id }) => id === next.item)?.profile_id ?? profile;
     const same = chatting && owner === profile;
     const here: Place = same ? place : { view: 'principal', profile: owner };
@@ -305,6 +311,7 @@ export function App() {
     onView: choose,
     onThread: (owner, thread) => go({ view: 'chat', profile: owner, thread }),
     onSettings: () => setSettings(true),
+    onAnalytics: () => setAnalytics({ profile: null }),
   };
   /** Si se vino del Calendario a un hilo, la flecha devuelve allí. */
   const { from, depth = 0 } = step();
@@ -324,7 +331,11 @@ export function App() {
     onPulse: setPulse,
     aim,
     openPiece,
-    closePiece: () => shut('piece'),
+    closePiece: () => {
+      // Lo que se abrió desde Analítica vuelve a ella.
+      setAnalytics((now) => now && { profile: now.profile });
+      shut('piece');
+    },
     pieceCreated,
     pieceChanged: changed,
     askChange: (item, about) => {
@@ -380,6 +391,20 @@ export function App() {
       {drawer && <Cajon {...menu} onClose={() => setDrawer(false)} />}
       {settings && (
         <Ajustes size={size} status={status} profiles={profiles} review={items.filter((item) => item.status === 'revision').length} onView={choose} onClose={() => setSettings(false)} />
+      )}
+      {analytics && !analytics.behind && (
+        <Analitica
+          profiles={profiles}
+          profile={analytics.profile}
+          timezone={status.timezone}
+          onProfile={(id) => setAnalytics({ profile: id })}
+          onPiece={(item, owner) => {
+            openPiece({ item, profile: owner });
+            setAnalytics({ profile: analytics.profile, behind: true });
+          }}
+          onAccounts={(id) => go({ view: 'perfiles', profile: id })}
+          onClose={() => setAnalytics(null)}
+        />
       )}
       <Ayuda />
     </>

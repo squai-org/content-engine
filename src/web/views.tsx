@@ -8,7 +8,6 @@ import { Visor } from './components/Visor.tsx';
 import { proposeDraft } from './drafts.ts';
 import { openProposal } from './publicaciones.ts';
 import { NEW_PIECE, type Place, type View } from './place.ts';
-import { Analytics } from './views/Analytics.tsx';
 import { Automation } from './views/Automation.tsx';
 import { Calendar } from './views/Calendar.tsx';
 import { Chat, type Hilo } from './views/Chat.tsx';
@@ -177,7 +176,6 @@ export const VIEWS: Record<View, ViewSpec> = {
     label: 'Aprendizajes',
     render: ({ profile, openPiece }) => <Learnings key={profile} profile={profile} onOpen={(item) => openPiece({ item })} />,
   },
-  analitica: { label: 'Analítica', render: ({ profile }) => <Analytics key={profile} profile={profile} /> },
   perfiles: {
     label: 'Perfiles',
     render: ({ status, place, go, boot, connection }) => (

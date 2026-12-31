@@ -122,6 +122,17 @@
   padding-left: 20px;
 }
 
+/* Ajustes y Analítica, solo con su ícono. */
+.sq-menu-pie {
+  display: flex;
+  flex: none;
+  gap: var(--espacio-4);
+}
+
+.sq-menu-rail > .sq-menu-pie {
+  flex-direction: column;
+}
+
 .sq-menu-rail {
   align-items: center;
   padding: var(--espacio-12) var(--espacio-8);

@@ -1,7 +1,7 @@
 import * as channels from './channels.ts';
 import type { Context } from './context.ts';
 import { conversionsSummary, DAY_MS, localClock, percent, type Item, NETWORK_LABEL, type Performance, type Profile, type RankedPiece, rankedLine } from './domain.ts';
-import { type Channel, InputError, type Insights, isConnected, isNetwork, type MediaInsight, type Network,
+import { type Channel, InputError, type Insights, isConnected, isNetwork, type MetricCounts, metricCounts, METRICS, type Network,
   NETWORKS, PERFORMANCE_DIMENSIONS, type PerformanceDimension, rankPerformance } from './domain.ts';
 import * as facts from './memory-facts.ts';
 import { ChannelDisconnected } from './networks.ts';
@@ -9,8 +9,6 @@ import { ChannelDisconnected } from './networks.ts';
 type ResultsContext = Pick<Context, 'store' | 'networks' | 'now' | 'config'>;
 export type ResultsQuery = { from?: string; to?: string; network?: string; account?: string; item?: string };
 
-const METRICS = ['likes', 'comments', 'reach', 'saved', 'shares', 'views'] as const;
-type Metrics = Record<(typeof METRICS)[number], number | null>;
 type ResultPublication = {
   item: string;
   title: string;
@@ -21,7 +19,7 @@ type ResultPublication = {
   status: 'available' | 'missing' | 'inaccessible';
   reason: 'account-unavailable' | 'post-unavailable' | null;
   classification: Record<PerformanceDimension, string | null>;
-  metrics: Metrics;
+  metrics: MetricCounts;
   conversions: number | null;
   conversionSource: 'manual' | null;
 };
@@ -46,14 +44,6 @@ function reportDay(value: string | undefined): string | null {
     throw new InputError('Fecha inválida. Usa AAAA-MM-DD.');
   }
   return value;
-}
-
-function metricCounts(media?: MediaInsight): Metrics {
-  const missing = new Set<string>(media?.unreported);
-  return Object.fromEntries(METRICS.map(key => {
-    const value = media?.[key];
-    return [key, typeof value === 'number' && Number.isFinite(value) && !missing.has(key) ? value : null];
-  })) as Metrics;
 }
 
 function summarize(publications: ResultPublication[]) {

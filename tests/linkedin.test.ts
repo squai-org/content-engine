@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import type { ChannelInfo, Item } from '../src/server/domain.ts';
+import type { AccountPost, ChannelInfo, Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { shareOnLinkedIn } from '../src/server/linkedin.ts';
 import { mediaFolder } from '../src/server/media.ts';
@@ -696,9 +696,10 @@ test('linkedin: analítica por canal, con caché y cuota del miembro aun al actu
     ctx.store.updatePublication(item.id, profile_id, 'linkedin', { status: 'publicada', permalink: 'https://www.linkedin.com/feed/update/urn:li:' + post + '/' });
     const path = '/insights?network=linkedin&profile=' + profile_id;
     const body = await (await call(path)).json();
-    assert.equal(body.media.length, 1);
-    assert.equal(body.media[0].reach, profile_id === 'ana' ? 60 : 90);
-    assert.equal(body.performance.best[0].title, profile_id);
+    assert.equal(body.followers, null, 'la app no lee los seguidores de LinkedIn');
+    assert.deepEqual(body.posts.map(({ item: from, title, metrics }: AccountPost) => [from, title, metrics]), [[item.id, profile_id, profile_id === 'ana'
+      ? { likes: 2, comments: 2, reach: 60, saved: null, shares: 2, views: 2 }
+      : { likes: 4, comments: 1, reach: 90, saved: null, shares: 3, views: 120 }]]);
     const count = calls.length;
     await call(path);
     assert.equal(calls.length, count);

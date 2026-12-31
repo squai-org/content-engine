@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
-import type { Insights, InsightsView, Performance, PerformanceGroup } from '../src/server/domain.ts';
 import { migrateAll } from '../src/server/editorial.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
@@ -133,28 +132,6 @@ test('en el teléfono y en oscuro la planificación cabe, y Automatización usa 
   await capture(page, 'automatizacion-telefono-oscuro');
 });
 
-test('Analítica conserva cómo se clasificó el histórico y no inventa lo que nadie anotó', options, async (t) => {
-  const group = (value: string, conversions: number | null): PerformanceGroup => ({ value, pieces: 1, interactions: 10, saves_shares: 10, reach: 100, conversions });
-  const performance: Performance = {
-    days: 30, pieces: 2, best: [], worst: [], totals: { reach: 200, saved: 20, shares: 0 }, unmeasured: 0, conversions: { total: 0, pieces: 1 }, warning: '',
-    groups: { hook: [group('', null)], situation: [group('', null)], pillar: [group('Bodegas honestas', 0), group('', null)], format: [group('post', 0)], cta: [group('', null)] },
-  };
-  const insights: Insights = { fetchedAt: 0, username: 'squai', followers: 10, mediaCount: 0, media: [], warning: '' };
-  const { page, url } = await openApp(t, [], {}, async (page, ctx) => {
-    ctx.store.saveChannel('squai', 'instagram', ACCOUNT);
-    await page.route('**/api/insights?*', (route) => route.fulfill({ json: { ...insights, performance } satisfies InsightsView }));
-  });
-  page.setDefaultTimeout(15_000);
-  await page.goto(`${url}/?vista=analitica`);
-  const main = page.getByRole('main');
-  const card = (title: string) => main.locator('.result-card').filter({ has: page.getByText(title, { exact: true }) });
-  await step('el pilar del histórico, con su cero registrado', true, async () => /Bodegas honestas.*0 conversiones/.test((await card('Pilar').textContent()) ?? ''));
-  await step('lo que no se anotó no cuenta como cero', 1, async () => ((await card('Pilar').textContent()) ?? '').match(/conversiones/g)?.length ?? 0);
-  await step('una nota que nadie usó no se compara', [0, 0, 0], () => Promise.all(['Gancho', 'Situación', 'CTA'].map((title) => card(title).count())));
-  await step('el canal se elige con el control de la app', [1, 0], async () => [await main.getByRole('button', { name: 'Canal: squai · instagram · squai' }).count(), await main.locator('select').count()]);
-  await capture(page, 'analitica-historico');
-});
-
 test('dos marcas recorren alta, encargo, campaña, corrección, aprendizaje y resultados sin listas ni cruces', options, async (t) => {
   const agents: Record<string, (input: ExecutorInput) => unknown> = {};
   const { page, url, ctx } = await openApp(t, [], {}, async (_page, ctx, clock) => {
@@ -234,18 +211,16 @@ test('dos marcas recorren alta, encargo, campaña, corrección, aprendizaje y re
     await step(`${name}: la corrección es otra versión`, ['revision', 2], async () => [ctx.store.getItem(piece.id)!.status, ctx.store.getItem(piece.id)!.iteration]);
 
     // Resultados, con la cuenta de esta marca.
-    ctx.networks.instagram.insights = async () => ({ ...noInsights, fetchedAt: ctx.now().getTime(), media: [{ permalink: `https://ig.test/p/${id}`, id, caption: '', thumbnail: '', timestamp: ctx.now().toISOString(), type: 'IMAGE', likes: 7, comments: 0, reach: 100, saved: 10, shares: 0, views: null }] });
+    ctx.networks.instagram.insights = async ({ profile_id }) => ({ ...noInsights, fetchedAt: ctx.now().getTime(), media: [{ permalink: `https://ig.test/p/${profile_id}`, id: profile_id, caption: '', thumbnail: '', timestamp: ctx.now().toISOString(), type: 'IMAGE', likes: 7, comments: 0, reach: 100, saved: 10, shares: 0, views: null }] });
     await say('¿Cómo vamos?', 'consultar_resultados', { sugerencia: 'Repetir el tema' });
     await step(`${name}: sus resultados`, [true, false], async () => {
       const text = await region('Resultados').innerText();
       return [text.includes(`Publicada de ${name}`), text.includes(`de ${other}`)];
     });
-    await page.goto(`${url}/?vista=analitica&perfil=${id}`);
-    const pillar = page.locator('.result-card').filter({ has: page.getByText('Pilar', { exact: true }) });
-    await step(`${name}: Analítica conserva su pilar`, [true, false], async () => {
-      const text = await pillar.innerText();
-      return [text.includes(`Pilar de ${name}`), /conversiones|Beta.*Acme|Acme.*Beta/s.test(text)];
-    });
+    await page.goto(`${url}/?vista=analitica`);
+    const analytics = page.getByRole('dialog', { name: 'Analítica' });
+    await analytics.getByRole('navigation', { name: 'Perfiles' }).getByRole('button', { name, exact: true }).click();
+    await step(`${name}: Analítica muestra solo lo suyo`, [`100 de alcancePublicada de ${name}`], () => analytics.getByRole('group', { name: /^Publicaciones/ }).getByRole('button').allTextContents());
 
     // Aprendizaje: se aprueba para el servicio, y solo está en esta marca.
     await page.goto(`${url}/?vista=aprendizajes`);

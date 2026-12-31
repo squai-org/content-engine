@@ -1,7 +1,7 @@
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
 import type { Logger } from './logger.ts';
-import { type Account, type Channel, InputError, type Insights, isVideo, isVideoFormat, type MediaInsight } from './domain.ts';
+import { type Account, ANALYTICS_DAYS, type Channel, DAY_MS, InputError, type Insights, isVideo, isVideoFormat, type MediaInsight } from './domain.ts';
 import { ChannelDisconnected, type Found, type NetworkClient, NoAnswer, type PublishRequest, type Published, type Sent, since } from './networks.ts';
 
 /** Qué falta para conectar cuentas mientras el servidor no tenga la app de la red. */
@@ -17,6 +17,9 @@ const GRANTS = [
 const POLL_MS = 5000;
 const MAX_POLLS = 60;
 const MEDIA_LIMIT = 12;
+/** Hasta cuántas publicaciones se piden para leer las del período de Analítica, y de cuántas se leen las cifras a la vez. */
+const PERIOD_LIMIT = 100;
+const AT_ONCE = 6;
 const METRIC_SETS = ['reach,saved,shares,views', 'reach,saved'];
 const MEDIA_FIELDS =
   'id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count';
@@ -166,10 +169,12 @@ export function graphInstagram(deps: Deps): NetworkClient {
   async function insights(channel: Channel): Promise<Insights> {
     const userId = channel.accountId;
     const profile = await api(channel, userId, { fields: 'username,followers_count,media_count' });
-    const list = await api(channel, `${userId}/media`, { fields: MEDIA_FIELDS, limit: String(MEDIA_LIMIT) });
+    const list = await api(channel, `${userId}/media`, { fields: MEDIA_FIELDS, limit: String(PERIOD_LIMIT) });
+    const since = now().getTime() - ANALYTICS_DAYS * DAY_MS;
+    // Las del período y, si son pocas, las últimas aunque sean anteriores.
+    const entries = ((list.data as Payload[] | undefined) ?? []).filter((entry, index) => index < MEDIA_LIMIT || Date.parse(String(entry.timestamp)) >= since);
     let warning = '';
-    const media: MediaInsight[] = [];
-    for (const entry of (list.data as Payload[] | undefined) ?? []) {
+    const read = async (entry: Payload): Promise<MediaInsight> => {
       const extra = await metrics(channel, String(entry.id)).catch((error: Error) => {
         if (error instanceof ChannelDisconnected) throw error;
         const piece = store.listPermalinks().find((link) => link.permalink === entry.permalink);
@@ -184,7 +189,7 @@ export function graphInstagram(deps: Deps): NetworkClient {
       const unreported: NonNullable<MediaInsight['unreported']> = [];
       if (entry.like_count == null) unreported.push('likes');
       if (entry.comments_count == null) unreported.push('comments');
-      media.push({
+      return {
         id: String(entry.id),
         caption: String(entry.caption ?? ''),
         type: String(entry.media_product_type ?? entry.media_type ?? ''),
@@ -198,8 +203,10 @@ export function graphInstagram(deps: Deps): NetworkClient {
         saved: extra.saved ?? null,
         shares: extra.shares ?? null,
         views: extra.views ?? null,
-      });
-    }
+      };
+    };
+    const media: MediaInsight[] = [];
+    for (let at = 0; at < entries.length; at += AT_ONCE) media.push(...(await Promise.all(entries.slice(at, at + AT_ONCE).map(read))));
     return {
       fetchedAt: now().getTime(),
       username: String(profile.username ?? ''),

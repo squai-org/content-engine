@@ -29,7 +29,7 @@
  * Lo que se desplaza bajo un título se desvanece al llegar a él, sin corte. El relleno de arriba de cada uno mide al menos
  * lo mismo: con el contenido al inicio no se difumina nada.
  */
-:is(.sq-chat-hilo, .sq-panel-contenido, .sq-central-desplaza, .sq-menu-carpetas) {
+:is(.sq-chat-hilo, .sq-panel-contenido, .sq-central-desplaza, .sq-menu-carpetas, .sq-analitica-detalle) {
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--sq-difumina-arriba, var(--espacio-24)), #000 calc(100% - var(--sq-difumina-abajo, var(--espacio-24))), transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 var(--sq-difumina-arriba, var(--espacio-24)), #000 calc(100% - var(--sq-difumina-abajo, var(--espacio-24))), transparent);
 }
