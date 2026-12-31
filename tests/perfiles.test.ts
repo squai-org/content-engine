@@ -135,6 +135,7 @@ test('un workspace nuevo nace con el perfil squai y solo los archivos mínimos',
     `${SQUAI}/sistema-de-diseno.md`,
     `${SQUAI}/sistema-de-video.md`,
     `${SQUAI}/voz-y-tono.md`,
+    'contexto/encargos.md',
     'contexto/manifiesto.md',
     'redes/instagram.md',
   ]);

@@ -1,4 +1,6 @@
 import { guiasDeMarca } from './210-guias-de-marca.ts';
+import { componentesPorChat } from './211-componentes-por-chat.ts';
+import { especialistasPropios } from './214-especialistas-propios.ts';
 import { memoriaEnElHilo } from './226-memoria-en-el-hilo.ts';
 import { bibliotecaDeGraficos } from './130-biblioteca-de-graficos.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
@@ -32,6 +34,7 @@ import { coordinadorConAdjuntos } from './203-coordinador-con-adjuntos.ts';
 import { coordinadorConAltaDePerfil } from './206-coordinador-con-alta-de-perfil.ts';
 import { coordinadorConCuentas } from './207-coordinador-con-cuentas.ts';
 import { coordinadorConMarca } from './209-coordinador-con-marca.ts';
+import { coordinadorConRutinas } from './215-coordinador-con-rutinas.ts';
 import { coordinadorQuePlanea } from './216-coordinador-que-planea.ts';
 import { textoDeLinkedin } from './218-texto-de-linkedin.ts';
 import { coordinadorQuePrograma } from './227-coordinador-que-programa.ts';
@@ -48,6 +51,7 @@ import { preproduccionEnElChat } from './223-preproduccion-en-el-chat.ts';
 import { coordinadorResuelvePendientes } from './234-coordinador-resuelve-pendientes.ts';
 import { sinTaxonomia } from './235-sin-taxonomia.ts';
 import { grabacionEnElChat } from './224-grabacion-en-el-chat.ts';
+import { revisionDelMp4 } from './225-revision-del-mp4.ts';
 import { propuestaDeComposicion } from './148-propuesta-de-composicion.ts';
 import { menciones } from './205-menciones.ts';
 import { youtube } from './268-youtube.ts';
@@ -58,6 +62,7 @@ import { notasDeAvance } from './275-notas-de-avance.ts';
 import { plantillasReutilizables } from './276-plantillas-reutilizables.ts';
 import { instruccionesDeVideo } from './286-instrucciones-de-video.ts';
 import { revisionDeCopy } from './294-revision-de-copy.ts';
+import { videosDeReferencia } from './277-videos-de-referencia.ts';
 
 /** Un módulo por actualización. No modificar números ya desplegados. */
-export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla, composicionNativa, audioAutonomo, reelNativo, marcaDeVideo, propuestaDeComposicion, componentesDeMarca, retiroDelMotor, coordinadorConEncargos, coordinadorConAdjuntos, coordinadorConAltaDePerfil, coordinadorConCuentas, coordinadorConMarca, textoDeLinkedin, coordinadorQuePrograma, coordinadorConResultados, llamadaALaAccion, coordinadorConArchivos, libertadCreativa, coordinadorQuePlanea, memoriaPorPerfil, composicionLibre, storiesDeFoto, coordinadorResuelvePendientes, sinTaxonomia, preproduccionEnElChat, carruselPorLamina, grabacionEnElChat, archivoTerminado, menciones, youtube, jpgSinPreguntar, videoPorDestino, criteriosCreativos, notasDeAvance, plantillasReutilizables, memoriaEnElHilo, guiasDeMarca, instruccionesDeVideo, revisionDeCopy];
+export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla, composicionNativa, audioAutonomo, reelNativo, marcaDeVideo, propuestaDeComposicion, componentesDeMarca, retiroDelMotor, coordinadorConEncargos, coordinadorConAdjuntos, coordinadorConAltaDePerfil, coordinadorConCuentas, coordinadorConMarca, textoDeLinkedin, coordinadorQuePrograma, coordinadorConResultados, llamadaALaAccion, coordinadorConArchivos, libertadCreativa, coordinadorQuePlanea, memoriaPorPerfil, composicionLibre, storiesDeFoto, coordinadorResuelvePendientes, sinTaxonomia, preproduccionEnElChat, carruselPorLamina, grabacionEnElChat, archivoTerminado, menciones, youtube, jpgSinPreguntar, videoPorDestino, criteriosCreativos, notasDeAvance, plantillasReutilizables, memoriaEnElHilo, guiasDeMarca, videosDeReferencia, instruccionesDeVideo, especialistasPropios, coordinadorConRutinas, revisionDelMp4, componentesPorChat, revisionDeCopy];

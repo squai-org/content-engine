@@ -173,13 +173,19 @@
 }
 
 .sq-aro-hecho,
-.sq-aro-fallido {
+.sq-aro-fallido,
+.sq-aro-programada {
   border: 0;
   color: var(--exito);
 }
 
 .sq-aro-fallido {
   color: var(--error);
+}
+
+/* El morado de lo programado, el del calendario. */
+.sq-aro-programada {
+  color: var(--purple);
 }
 
 @keyframes sq-aro-gira {

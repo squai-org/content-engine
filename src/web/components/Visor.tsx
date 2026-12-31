@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { channelId, composesOnPhoto, type CopyRef, type CopyVersion, formatIn, guionText, NETWORK_LABEL, type Publication, type Slide, slideLines } from '../../server/domain.ts';
+import { channelId, composesOnPhoto, type CopyRef, type CopyVersion, formatIn, guionText, type Look, NETWORK_LABEL, type Publication, type Slide, slideLines } from '../../server/domain.ts';
 import { api, appBase, type Card, FORMAT_LABEL, isVideo, type ItemView, spokenDate, STATUS_LABEL } from '../api.ts';
 import type { Proposal } from '../publicaciones.ts';
 import { Boton } from './Boton.tsx';
@@ -12,6 +12,8 @@ import { Programar } from './Programar.tsx';
 import { Informe } from './Informe.tsx';
 import { Salida } from './Salida.tsx';
 import { Selector } from './Selector.tsx';
+import type { Momento } from './Tarjetas.tsx';
+import { type Toma, Tomas } from './Tomas.tsx';
 import { Comparacion, Versiones } from './Versiones.tsx';
 import './Visor.css';
 
@@ -26,6 +28,8 @@ type Props = {
   target?: CopyRef | null;
   /** La lámina que se vino a ver, desde 1. */
   slide?: number;
+  /** El instante del video que se vino a ver, en la versión en que se señaló. */
+  moment?: Momento;
   /** Lo que el hilo propone publicar de esta pieza y espera a la persona: se ve completo y se confirma aquí. */
   proposal?: Proposal | null;
   /** Se confirmó, o no se pudo: el hilo se vuelve a leer. */
@@ -33,8 +37,8 @@ type Props = {
   /** Cambia cuando algo del hilo avanza: el visor vuelve a leer la pieza. */
   pulse: string;
   onClose: () => void;
-  /** Deja citado en el mensaje que se está escribiendo lo que se mira: la versión del texto y, si hay varias, la lámina. */
-  onAsk: (title: string, copy?: CopyRef, slide?: number) => void;
+  /** Deja citado en el mensaje que se está escribiendo lo que se mira: la versión del texto y, si hay varias, la lámina, o un instante del video. */
+  onAsk: (title: string, copy?: CopyRef, slide?: number, moment?: Momento) => void;
   /** Abre la pieza completa. */
   onOpen: () => void;
 };
@@ -45,7 +49,7 @@ function stateOf(item: ItemView, publication: Publication): [string, Tono] {
   if (publication.status === 'publicando') return ['Publicando', 'acento'];
   if (publication.withdrawn) return ['Por aprobar', 'advertencia'];
   if (item.status === 'revision') return ['En revisión', 'advertencia'];
-  return [STATUS_LABEL[item.status], item.status === 'aprobada' ? 'exito' : item.status === 'error' ? 'error' : 'neutra'];
+  return [STATUS_LABEL[item.status], item.status === 'aprobada' ? 'programada' : item.status === 'error' ? 'error' : 'neutra'];
 }
 
 const origin = ({ author, base }: CopyVersion) =>
@@ -62,7 +66,7 @@ function TextoDeStory({ slides }: { slides: Slide[] }) {
 }
 
 /** Una pieza en el centro, en el lugar del chat, para revisar sus láminas y el texto de cada canal: ver sus versiones, compararlas, volver a una, aprobar y programar. */
-export function Visor({ item: id, profile, timezone, target, slide, proposal, onConfirmed, pulse, onClose, onAsk, onOpen }: Props) {
+export function Visor({ item: id, profile, timezone, target, slide, moment, proposal, onConfirmed, pulse, onClose, onAsk, onOpen }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
   const [failure, setFailure] = useState('');
   const [problem, setProblem] = useState('');
@@ -71,8 +75,8 @@ export function Visor({ item: id, profile, timezone, target, slide, proposal, on
   /** La versión elegida para mirar; null sigue a la que está en uso. */
   const [picked, setPicked] = useState<number | null>(target?.number ?? null);
   const [against, setAgainst] = useState<number | null>(null);
-  /** Lo mismo con las láminas, que tienen sus propias versiones. */
-  const [pickedLook, setPickedLook] = useState<number | null>(null);
+  /** Lo mismo con las láminas o el video, que tienen sus propias versiones. */
+  const [pickedLook, setPickedLook] = useState<number | null>(moment?.version ?? null);
   const [againstLook, setAgainstLook] = useState<number | null>(null);
   /** La lámina que se mira, desde 0. */
   const [current, setCurrent] = useState((slide ?? 1) - 1);
@@ -139,9 +143,13 @@ export function Visor({ item: id, profile, timezone, target, slide, proposal, on
   const inUse = story || shown?.number === publication.copy_version;
   const looks = item.looks ?? [];
   const lookInUse = looks.find(({ assets }) => assets.join() === item.assets.join()) ?? looks.at(-1);
-  const look = looks.find(({ iteration }) => iteration === pickedLook) ?? lookInUse;
+  /** Lo que se veía en una versión: entre `from` e `iteration` solo cambió el copy. */
+  const lookOf = (version: number | null | undefined) => looks.find(({ from, iteration }) => version != null && from <= version && version <= iteration);
+  const look = lookOf(pickedLook) ?? lookInUse;
   const comparedLook = looks.find(({ iteration }) => iteration === againstLook && iteration !== look?.iteration);
-  /** Se miran láminas que no son las que saldrían: no se pide un cambio ni se programa sobre ellas. */
+  const film = item.assets.some(isVideo);
+  const filmOf = (entry: Look): Toma => ({ label: nameOfLook(entry.iteration), src: entry === lookInUse ? `${appBase}media/${item.assets.find(isVideo)}` : `${appBase}api/items/${id}/composicion/video?version=${entry.iteration}` });
+  /** Se miran láminas o un video que no son las que saldrían: no se pide un cambio ni se programa sobre ellas. */
   const oldLook = look !== lookInUse;
   const nameOfLook = (iteration: number) => `Versión ${iteration}${iteration === lookInUse?.iteration ? ' · en uso' : ''}`;
   const slides = oldLook && look ? look.assets : item.assets;
@@ -160,6 +168,11 @@ export function Visor({ item: id, profile, timezone, target, slide, proposal, on
   const output = proposal?.summary.output;
   const offered = proposal && output && !comparing ? { ...proposal, output } : null;
   const hasVersions = versions.length > 1 || looks.length > 1;
+  /** La última corrección del video no se pudo hacer: se repite con lo que se pidió, o se vuelve a otra versión. */
+  const lastJob = item.jobs?.at(-1);
+  const failed = film && item.status === 'error' && lastJob?.action === 'revise' && lastJob.status === 'failed';
+  /** El video de ahora se corrige por instantes; el que hizo la persona sale como está. */
+  const annotatable = film && !oldLook && !sent && item.allowed.moves.includes('ajustes');
 
   async function act(run: () => Promise<unknown>) {
     // El botón se desactiva o desaparece: el foco se queda en el panel, para seguir con el teclado.
@@ -241,9 +254,9 @@ export function Visor({ item: id, profile, timezone, target, slide, proposal, on
                 Elegir otra fecha
               </Boton>
             )}
-            {hasVersions && (
+            {(hasVersions || annotatable) && (
               <Boton tone="texto" onClick={() => setComparing(true)}>
-                Ver versiones
+                {hasVersions ? 'Ver versiones' : 'Señalar un instante'}
               </Boton>
             )}
             <Boton tone="texto" onClick={onOpen}>
@@ -279,13 +292,18 @@ export function Visor({ item: id, profile, timezone, target, slide, proposal, on
               Usar esta versión
             </Boton>
           )}
+          {failed && !oldLook && (
+            <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`/items/${id}/run`, 'POST', { action: 'produce' }))}>
+              Reintentar
+            </Boton>
+          )}
           {item.allowed.approve && (
             <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`/items/${id}/approve`, 'POST'))}>
               {item.allowed.as_is ? 'Producir la imagen' : 'Aprobar preproducción'}
             </Boton>
           )}
           {schedulable && (
-            <Boton tone={confirmed ? 'neutro' : 'principal'} disabled={busy} onClick={() => setScheduling(true)}>
+            <Boton tone={confirmed || failed ? 'neutro' : 'principal'} disabled={busy} onClick={() => setScheduling(true)}>
               {confirmed ? 'Cambiar horario' : 'Programar…'}
             </Boton>
           )}
@@ -297,12 +315,17 @@ export function Visor({ item: id, profile, timezone, target, slide, proposal, on
           {problem || failure}
         </p>
       )}
+      {failed && !oldLook && (
+        <p className="sq-visor-error cuerpo" role="alert">
+          No se pudo corregir el video: {item.error} Lo que ves es la versión anterior.
+        </p>
+      )}
       {(slides.length > 0 || looks.length > 1) && (
         <div className="sq-visor-imagen">
           {looks.length > 1 && look && (
             <Versiones
-              label={looks.some(({ assets }) => assets.length > 1) ? 'Versión de las láminas' : 'Versión de la imagen'}
-              againstLabel={looks.some(({ assets }) => assets.length > 1) ? 'Comparar láminas con' : 'Comparar imagen con'}
+              label={film ? 'Versión del video' : looks.some(({ assets }) => assets.length > 1) ? 'Versión de las láminas' : 'Versión de la imagen'}
+              againstLabel={film ? 'Comparar video con' : looks.some(({ assets }) => assets.length > 1) ? 'Comparar láminas con' : 'Comparar imagen con'}
               versions={looks.map(({ iteration }) => ({ number: iteration, label: nameOfLook(iteration) }))}
               shown={look.iteration}
               onShow={(number) => {
@@ -313,7 +336,15 @@ export function Visor({ item: id, profile, timezone, target, slide, proposal, on
               onAgainst={setAgainstLook}
             />
           )}
-          {slides.some(isVideo) ? (
+          {film && look ? (
+            <Tomas
+              key={look.iteration}
+              shown={filmOf(look)}
+              against={comparedLook && filmOf(comparedLook)}
+              start={look === lookOf(moment?.version) ? moment?.at : undefined}
+              onMark={annotatable ? (at) => onAsk(item.title, undefined, undefined, { version: item.iteration, at }) : undefined}
+            />
+          ) : slides.some(isVideo) ? (
             <Medios assets={slides} />
           ) : (
             slides.length > 0 && (
@@ -326,7 +357,7 @@ export function Visor({ item: id, profile, timezone, target, slide, proposal, on
               />
             )
           )}
-          {comparedLook && comparedLook.assets.length !== slides.length && (
+          {!film && comparedLook && comparedLook.assets.length !== slides.length && (
             <p className="sq-visor-detalle nota">
               La versión {comparedLook.iteration} tiene {comparedLook.assets.length} láminas y la {look?.iteration}, {slides.length}.
             </p>

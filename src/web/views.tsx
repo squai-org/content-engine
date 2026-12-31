@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { type AppStatus, type CopyRef, type ItemView, principalOf } from './api.ts';
 import type { CabeceraProps } from './components/Cabecera.tsx';
+import type { Momento } from './components/Tarjetas.tsx';
 import { proposeDraft } from './drafts.ts';
 import type { Place, View } from './place.ts';
 import { Analytics } from './views/Analytics.tsx';
@@ -15,8 +16,8 @@ import { Review } from './views/Review.tsx';
 import { Server } from './views/Server.tsx';
 import { Settings } from './views/Settings.tsx';
 
-/** Una pieza que se abre en el centro: con qué versión del texto de un canal y en qué lámina. */
-export type Aim = { item: string; copy?: CopyRef | null; slide?: number };
+/** Una pieza que se abre en el centro: con qué versión del texto de un canal, en qué lámina o en qué instante del video. */
+export type Aim = { item: string; copy?: CopyRef | null; slide?: number; moment?: Momento };
 
 /** Lo que la app le da a cada vista. */
 export type Shell = {

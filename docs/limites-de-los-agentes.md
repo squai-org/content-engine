@@ -36,6 +36,9 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Escribe solo en la carpeta de su pieza, en la de sus borradores o en la copia de las notas que ordena | `src/server/claude.ts` · `WRITE_TOOLS` | Seguridad |
 | Quien compone la pieza no tiene web; quien solo escribe borradores, sí | `src/server/claude.ts` · `NETWORK_TOOLS` | Seguridad: una página ajena podría dictar lo que se publica |
 | Quien piensa ideas, investiga, planea o escribe un texto lee la web, y no tiene ninguna herramienta que actúe: solo devuelve una respuesta | `src/server/claude.ts` · `noTools` | Seguridad: lo que diga una página no puede crear, cambiar ni publicar nada |
+| Un especialista propio solo declara la web y la ayuda de `explorador`; lo demás se lo da el servidor | `src/server/workspace.ts` · `SPECIALIST_TOOLS` | Seguridad: su archivo lo escribe un agente y lo confirma una persona |
+| Quien ayuda a un especialista propio consulta con las mismas herramientas de la app y nada del disco | `src/server/claude.ts` · `delegates` | Seguridad |
+| Cada encargo del chat tiene un agente que existe | `src/server/attendants.ts` · `attendantsProblem` | Técnico: sin él nadie lo haría |
 | Una fuente solo se cita si se leyó o apareció en una búsqueda de esa ejecución | `src/server/web-sources.ts` · `webSources` | Técnico: sin eso la persona recibe direcciones inventadas |
 | El coordinador no navega: abre los enlaces que envió la persona en ese hilo, y ninguno más | `src/server/links.ts` · `sentLink` | Seguridad: tiene los datos del perfil y prepara acciones; una página podría pedirle visitar otra con esos datos en la dirección |
 | De un video de YouTube solo se lee su ficha pública: título y canal | `src/server/links.ts` · `youtubeCard` | Técnico: su página no trae el video, y YouTube no deja bajarlo ni sacar sus subtítulos sin ser su dueño ([ADR 0022](adr/0022-videos-y-youtube-en-el-chat.md)) |

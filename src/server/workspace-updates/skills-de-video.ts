@@ -9,3 +9,9 @@ export const NATIVE_SKILL = 'composicion-hyperframes';
 export const RECORDED_SKILL = 'edicion-hyperframes';
 /** El audio de la pieza y la comprobación del que lleva el MP4 (145). */
 export const AUDIO_SKILL = 'audio-de-la-pieza';
+
+/** Los análisis de un video adjunto (277): quién hace cada encargo, con qué skill y qué documentos del perfil la acompañan. */
+export const VIDEO_ANALYSIS: Record<string, { agent: string; skill: string; documents: string[] }> = {
+  'resumen-de-video': { agent: 'explorador', skill: 'resumen-de-video', documents: [] },
+  'ficha-de-produccion': { agent: 'productor', skill: 'referencia-de-produccion', documents: ['DESIGN.md'] },
+};

@@ -34,8 +34,10 @@ test('al entrar a un estado encola la acción con el agente de su automatizació
   assert.equal(ctx.store.getItem(pieza.id)?.status, 'preproduccion');
 });
 
-test('apagada no se dispara sola, pero sigue eligiendo el agente y se dispara a mano', () => {
+test('apagada no se dispara sola ni elige el agente, y se dispara a mano', () => {
   const { ctx, clock } = setup(async () => proposal);
+  ctx.store.updateHook('producir-propuesta', { agent: 'revisor' });
+  assert.equal(automations.agentFor(ctx.store, 'produce'), 'revisor');
   for (const hook of ctx.store.listHooks()) automations.edit(ctx, hook.id, { enabled: false });
   clock.set(SUNDAY_AT);
   assert.deepEqual(automations.tickWeekly(ctx), []);

@@ -48,6 +48,10 @@ _Avoid_: skill necesaria, skill obligatoria
 En la **composición nativa**, la revisión que hace el mismo productor antes de entregar, sin otro agente ni boceto que apruebe la persona. Usa cuatro operaciones acotadas de HyperFrames sobre su carpeta (`lint`, `check`, `snapshot`, `audio`), servidas como herramientas MCP: corren con la misma versión, la misma copia sin red ni credenciales y el mismo navegador que el render, y solo dejan capturas y un borrador en `.capturas/`, que no se entrega. Qué mirar (escenas, cortes, tamaño móvil, instantes extra, legibilidad, encuadre, sincronización, audio del render) lo dice la skill de composición; el servidor no juzga la estética. El productor deja la constancia en la revisión de la entrega.
 _Avoid_: plan de gráficos, marco, plantilla de video (para esta vía)
 
+**Ficha de producción**:
+Cómo está hecho un video adjunto, para usarlo de referencia al crear otro: separa lo que midió el servidor, lo que se vio en fotogramas y lo que es interpretación, y dice qué tomar y qué no copiar. La hace el productor como encargo; el **resumen de un video**, que cuenta de qué trata, lo hace el explorador. Ver [ADR 0034](docs/adr/0034-analisis-de-video-adjunto.md).
+_Avoid_: blueprint, riffsheet, análisis viral
+
 **Montaje de YouTube**:
 Edición de un video largo desde clips y pistas simultáneas del hilo. El guion de montaje conserva los tiempos de cada archivo. Al aprobarlo se genera el corte de revisión en baja resolución. Tras aprobar el corte se compone desde los originales y queda un MP4 descargable en el chat. No crea una publicación ni conecta una cuenta. Ver [edición de YouTube](docs/edicion-youtube.md).
 
@@ -96,8 +100,12 @@ Lo que costó correr una ejecución: dólares, tokens (entrada, salida, lectura 
 _Avoid_: gasto, consumo, precio
 
 **Automatización**:
-La regla que encola una ejecución sola: cuando una pieza entra a un estado o cada semana a un día y hora. También dice qué agente corre esa acción; apagarla solo evita que se dispare sola, y el agente se sigue usando cuando la persona la pide a mano.
-_Avoid_: hook (en prosa), trigger, disparador, regla automática
+La regla que encola una ejecución sola: cuando una pieza entra a un estado o cada semana a un día y hora. También dice qué agente corre esa acción. Apagada no se dispara ni elige agente: lo que la persona pide a mano lo hace el de otra prendida para esa acción o, si no hay, el de fábrica.
+_Avoid_: hook (en prosa), trigger, disparador, regla automática, rutina (esa despierta al coordinador)
+
+**Rutina**:
+Cuándo trabaja el **coordinador** de un perfil sin que le escriban, y con qué objetivo: unos días y una hora. Se pide en el chat y se activa o cambia al confirmarla; se pausa y se reanuda en el chat o en la Biblioteca. Al llegar su hora, el coordinador deja una sola propuesta en el hilo de la rutina, y Principal la muestra hasta que la persona decide. No aprueba, programa ni publica. No es cuánto se publica, que es de la estrategia, ni cuándo sale una pieza, que es de la agenda ([ADR 0032](docs/adr/0032-rutinas-del-coordinador.md)).
+_Avoid_: automatización (esa encola a un agente concreto), frecuencia (sin decir de qué)
 
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render. El orden de la memoria va por el suyo.
@@ -159,7 +167,7 @@ La tarjeta del chat donde se conecta o reconecta el Instagram de un perfil. Mues
 _Avoid_: propuesta (no la ejecuta el servidor: la autoriza la red), login
 
 **Biblioteca**:
-El menú abre en una consulta de solo lectura con seis vistas (Todo, Marca, Recursos, Skills, Memoria y Rutinas) sobre el ámbito elegido; la marca no se edita ahí, los cambios se piden en el chat. Mientras tanto, **Mantenimiento** da el acceso anterior, que reúne Documentos, Fichas, Research, Templates, Skills, Agentes, Manifiesto, Reglas de las redes, Sonidos, Íconos, Ilustraciones, Formas, Fuentes y Logos e imágenes. Arriba se elige el ámbito: **General** (lo que comparten todos los perfiles: skills genéricas, agentes, manifiesto, reglas de las redes, sonidos y recursos visuales generales) o un perfil (sus documentos, fichas, research, templates, skills propias y recursos). Desde un perfil, lo general se ve marcado como tal y en solo lectura; se gestiona desde General. Lo que se crea o sube queda en el ámbito elegido, que se indica antes de guardar, y no cambia el de otro perfil.
+El menú abre en una consulta de solo lectura con seis vistas (Todo, Marca, Recursos, Skills, Memoria y Rutinas) sobre el ámbito elegido; la marca no se edita ahí, los cambios se piden en el chat. De una rutina solo se pausa o se reanuda. Mientras tanto, **Mantenimiento** da el acceso anterior, que reúne Documentos, Fichas, Research, Templates, Skills, Agentes, Manifiesto, Reglas de las redes, Sonidos, Íconos, Ilustraciones, Formas, Fuentes y Logos e imágenes. Arriba se elige el ámbito: **General** (lo que comparten todos los perfiles: skills genéricas, agentes, manifiesto, reglas de las redes, sonidos y recursos visuales generales) o un perfil (sus documentos, fichas, research, templates, skills propias y recursos). Desde un perfil, lo general se ve marcado como tal y en solo lectura; se gestiona desde General. Lo que se crea o sube queda en el ámbito elegido, que se indica antes de guardar, y no cambia el de otro perfil.
 _Avoid_: archivos, recursos (para el menú)
 
 **Recurso visual**:
@@ -207,13 +215,17 @@ _Avoid_: tarea, subagente
 Alguien a quien un agente le pide ayuda dentro de su misma ejecución, como el crítico o quien busca una foto. Comparte su presupuesto y termina con ella. Dentro de la **tarea** tiene su propia fila, que se abre como un chat: qué le pidieron, qué hizo y con qué volvió. Lo que se escribe ahí le llega a quien lo dirige. Ver [ADR 0028](docs/adr/0028-subagentes-en-el-trabajo.md) y [ADR 0031](docs/adr/0031-composicion-en-tres-paneles.md).
 _Avoid_: encargo, ayudante
 
+**Especialista propio**:
+Un agente que la persona da de alta en el chat para un trabajo de un solo **perfil**, con su objetivo, sus instrucciones y sus herramientas permitidas. El coordinador le encarga por su nombre y su resumen queda en el hilo. Solo consulta: no crea piezas, no publica y no activa rutinas. Otro perfil no lo ve.
+_Avoid_: agente (ese es de la app y General), subagente, asistente
+
 **Investigación**:
 El **encargo** que busca en los materiales del perfil y en la web, y devuelve hallazgos con sus fuentes. Separa lo que dice una fuente de lo que supone. No crea piezas ni guarda nada: la persona puede pedir que se conserve en el research del perfil.
-_Avoid_: research semanal (ese lo escribe una rutina)
+_Avoid_: research semanal (ese lo escribe una automatización)
 
 **Plan**:
 El **encargo** que devuelve ideas numeradas para un período, con su fecha, sus fuentes y los choques con lo que ya tiene fecha. Una idea del plan no es una **pieza** hasta que la persona la elige, en la tarjeta o en el chat; elegirla otra vez no la repite. La pieza sigue el camino de cualquier idea nueva, con sus automatizaciones: puede empezar a producirse sola, y publicarla sigue esperando a la persona. Lo que vale solo para ese plan va en el encargo y no cambia la estrategia.
-_Avoid_: parrilla (esa la escribe la rutina semanal y sí crea piezas), campaña (para la lista de ideas)
+_Avoid_: parrilla (esa la escribe la automatización semanal y sí crea piezas), campaña (para la lista de ideas)
 
 **Propuesta de acción**:
 Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurre si la persona lo confirma. Recuerda la versión que la persona vio: si cambió, no se ejecuta. No es la propuesta del productor, que es el contenido de una pieza.
@@ -222,6 +234,9 @@ _Avoid_: sugerencia, permiso
 **Cambio de un archivo**:
 La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución, y las notas de la **memoria del perfil**, que orientan y no son insumos. Las notas también se borran. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
 _Avoid_: edición, cambio de marca (para uno que no es de la marca)
+
+**Componente de marca**:
+Subcomposición de HyperFrames (`componentes/<nombre>.html`) que un perfil o General guarda para que el productor la reutilice. Se crea, cambia, retira y recupera por chat; cita los recursos de Biblioteca por su versión.
 
 **Salida**:
 Lo que recibirían las cuentas donde falta publicar una pieza: el archivo, su versión y el texto de cada una. La persona la ve completa antes de confirmar, desde el visor o en una propuesta del hilo, y la confirma para ahora o para una fecha y hora. Si algo cambió desde que la vio, no se confirma y se muestra la de ahora. Una fecha vencida nunca se vuelve un envío inmediato: hay que elegir otra o pedir que salga ahora. Repetir una confirmación no publica dos veces.
@@ -300,7 +315,7 @@ Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. S
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
-Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. Las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y las láminas o el MP4 se conservan. Si todas son de láminas, solo cambian esas: el servidor deja las demás, y lo que comparten, como estaban. En un video, si la persona confirmó en la tarjeta que el guion queda igual, el servidor pide que lo que se leía se siga leyendo. Una anotación general vale para toda la pieza; en un carrusel puede cambiar cuántas láminas son, su orden y todo su diseño. Ver [ADR 0013](docs/adr/0013-el-servidor-cumple-el-alcance-de-una-correccion.md).
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. Las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y las láminas o el MP4 se conservan. La de un instante guarda la versión del video en que se vio: si la pieza ya tiene otro MP4, no se corrige y hay que señalarla en el de ahora. Si todas son de láminas, solo cambian esas: el servidor deja las demás, y lo que comparten, como estaban. En un video, si la persona confirmó en la tarjeta que el guion queda igual, el servidor pide que lo que se leía se siga leyendo. Una anotación general vale para toda la pieza; en un carrusel puede cambiar cuántas láminas son, su orden y todo su diseño. Ver [ADR 0013](docs/adr/0013-el-servidor-cumple-el-alcance-de-una-correccion.md).
 _Avoid_: nota, comentario, feedback
 
 **Regeneración**:
@@ -319,8 +334,8 @@ _Avoid_: modal, vista previa
 Lo único que el hilo muestra de una pieza que se va a publicar: el nombre, dónde y cuándo sale y en qué va. Junta el **encargo** que escribe sus textos y la propuesta de publicarla, y cambia de estado en el mismo lugar; si se vuelve a hablar de ella, pasa a ese mensaje. El archivo, los textos completos y la confirmación están en el **visor**. Si la pieza se borra, la tarjeta lo dice.
 _Avoid_: tarjeta de encargo, tarjeta de texto
 
-**Versión de las láminas**:
-Las imágenes de una pieza en un momento, con el número de la versión de la pieza que las trajo. Un cambio que solo toca el copy no suma otra. En el **visor** se mira cualquiera y se compara una lámina entre dos versiones. Volver a una la dibuja otra vez con sus textos y su copy, y queda como versión nueva; de una pieza ya limpia no queda ninguna.
+**Versión de las láminas o del video**:
+Las imágenes de una pieza en un momento, con el número de la versión de la pieza que las trajo. Un cambio que solo toca el copy no suma otra. En el **visor** se mira cualquiera y se compara una lámina, o el video, entre dos versiones. Volver a una de láminas la dibuja otra vez con sus textos y su copy; a una de video, trae el MP4 que se guardó, sin render. Las dos quedan como versión nueva; de una pieza ya limpia no queda ninguna.
 _Avoid_: variante, iteración
 
 **Versión de un archivo**:

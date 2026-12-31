@@ -75,7 +75,9 @@ export type LibraryEntry = {
     | { type: 'resource'; url: string }
     | { type: 'audio'; url: string }
     | { type: 'text'; text: string }
+    /** Un disparador del servidor, igual para todos los perfiles. */
     | { type: 'routine'; hook: Hook }
+    | { type: 'rutina'; routine: RoutineView }
     /** Una de las dos skills de marca del perfil: se arma con sus documentos, no tiene archivo propio. */
     | { type: 'brand'; skill: BrandSkill }
     | null;
@@ -224,11 +226,12 @@ export type Spec = {
  */
 export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId;
 /**
- * `at`, si lo hay, es el instante del MP4 en segundos al que se refiere la anotación. `scoped`: la persona confirmó en la
+ * `at`, si lo hay, es el instante del MP4 en segundos al que se refiere la anotación, y `version`, la de la pieza en que se
+ * vio: dice de qué MP4 es. `scoped`: la persona confirmó en la
  * tarjeta que solo cambia su lámina, y quien compone no puede ampliarlo. `keepsScript`: confirmó que el guion
  * del video no cambia. Solo los pone el servidor.
  */
-export type Annotation = { target: AnnotationTarget; text: string; at?: number; scoped?: true; keepsScript?: true };
+export type Annotation = { target: AnnotationTarget; text: string; at?: number; version?: number; scoped?: true; keepsScript?: true };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
 export type RegenerationTarget = 'copy' | number;
 
@@ -375,8 +378,11 @@ export type ItemVersion = {
   assets: string[];
   created_at: string;
 };
-/** Una versión de las láminas de una pieza que se ve distinta de la anterior. `usable`: se puede volver a ella. */
-export type Look = Pick<ItemVersion, 'iteration' | 'assets'> & { usable: boolean };
+/**
+ * Una versión de las láminas o del video de una pieza que se ve distinta de la anterior. `usable`: se puede volver a ella.
+ * `from`: la primera versión con esos archivos; hasta `iteration` solo cambió el copy.
+ */
+export type Look = Pick<ItemVersion, 'iteration' | 'assets'> & { from: number; usable: boolean };
 
 /**
  * Lo que guarda una versión para reproducirse: la composición final (con los archivos que lee como `insumo:<archivo>`)
@@ -690,6 +696,27 @@ export type Hook = {
   enabled: boolean;
   last_fired: string | null;
 };
+
+/** Cuándo despierta el coordinador de un perfil y con qué objetivo. No fija cuánto se publica ni cuándo sale una pieza. */
+export type Routine = {
+  id: string;
+  profile_id: string;
+  name: string;
+  goal: string;
+  /** Los días en que corre, 0 = domingo, en el reloj de la app. */
+  days: number[];
+  time: string;
+  enabled: boolean;
+  /** Desde cuándo cuenta: lo que tocaba antes ya corrió, estaba en pausa o era de otro horario. */
+  since: string;
+  /** El hilo donde el coordinador trae sus propuestas; null hasta la primera. */
+  conversation_id: string | null;
+  created_at: string;
+};
+/** `next_at`: cuándo vuelve a correr; null si está en pausa. */
+export type RoutineView = Pick<Routine, 'id' | 'name' | 'goal' | 'days' | 'time' | 'enabled' | 'conversation_id'> & { timezone: string; next_at: string | null };
+/** La rutina que propone una tarjeta. `profile`: el nombre del perfil. */
+export type RoutineCard = Pick<Routine, 'name' | 'goal' | 'days' | 'time' | 'enabled'> & { profile: string; timezone: string };
 
 /** Lo que el ciclo de vida permite hacer con una pieza en su estado actual. */
 export type Allowed = {
@@ -1628,6 +1655,27 @@ export function spokenDate(iso: string, timezone: string): string {
   return new Intl.DateTimeFormat('es', { timeZone: timezone, dateStyle: 'full', timeStyle: 'short', hourCycle: 'h23' }).format(new Date(iso));
 }
 
+const DAY_LABELS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+/** «Cada lunes y jueves a las 08:00». */
+export function spokenRhythm(days: number[], time: string): string {
+  // La semana se lee desde el lunes.
+  const names = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((day) => DAY_LABELS[day]);
+  const which = days.length === 7 ? 'Todos los días' : `Cada ${new Intl.ListFormat('es').format(names)}`;
+  return `${which} a las ${time}`;
+}
+
+/** La primera vez que el reloj de `timezone` marca esa hora en uno de esos días después de `after`; null sin días. */
+export function nextRun(days: number[], time: string, after: Date, timezone: string): Date | null {
+  const { date, weekday } = localClock(after, timezone);
+  for (let ahead = 0; ahead <= 7; ahead++) {
+    if (!days.includes((weekday + ahead) % 7)) continue;
+    const day = new Date(Date.parse(`${date}T00:00:00Z`) + ahead * DAY_MS).toISOString().slice(0, 10);
+    const at = zonedToUtc(day, time, timezone);
+    if (at > after) return at;
+  }
+  return null;
+}
+
 /** Lo inverso de toZonedInput: el instante ISO que marca ese reloj en `timezone`, o null si está vacío. */
 export function fromZonedInput(value: string, timezone: string): string | null {
   const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value);
@@ -2006,10 +2054,11 @@ export function normalizeAnnotations(input: unknown): Annotation[] | null {
   if (!Array.isArray(input)) return null;
   const annotations: Annotation[] = [];
   for (const entry of input) {
-    const { target, text, at } = (entry ?? {}) as Record<string, unknown>;
+    const { target, text, at, version } = (entry ?? {}) as Record<string, unknown>;
     if (!isAnnotationTarget(target) || typeof text !== 'string') return null;
-    if (at !== undefined && at !== null && !(typeof at === 'number' && Number.isFinite(at) && at >= 0)) return null;
-    if (text.trim()) annotations.push({ target, text: text.trim(), ...(typeof at === 'number' ? { at } : {}) });
+    if (at !== undefined && at !== null && !isInstant(at)) return null;
+    if (version !== undefined && !(isInstant(at) && Number.isInteger(version) && Number(version) >= 1)) return null;
+    if (text.trim()) annotations.push({ target, text: text.trim(), ...(isInstant(at) ? { at } : {}), ...(version !== undefined ? { version: Number(version) } : {}) });
   }
   return annotations;
 }
@@ -2034,6 +2083,9 @@ export function annotationLabel(target: AnnotationTarget, unit: AnnotationUnit =
 export function annotationList(annotations: Annotation[], unit: AnnotationUnit = 'Lámina'): string {
   return annotations.map(({ target, text, at }) => `- ${annotationLabel(target, unit)}${at === undefined ? '' : ` en ${instant(at)}`}: ${text}`).join('\n');
 }
+
+/** Un instante de un video, en segundos desde el principio. */
+export const isInstant = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
 /** Un instante del video en minutos, segundos y décimas: 3.5 → "0:03.5". */
 export function instant(seconds: number): string {
@@ -2157,9 +2209,10 @@ export type AttachmentView = Omit<Attachment, 'profile_id' | 'message_id'> & { u
 /**
  * Lo que un mensaje cita, con la versión que tenía al enviarlo. Con `copy`, cita una versión del texto de un canal.
  * `name`: cómo lo nombra el texto del mensaje (`@Guía`, un enlace), para saber qué se pide de cada cita. `link`: la
- * publicación concreta que se citó, porque cada destino pudo recibir otro archivo.
+ * publicación concreta que se citó, porque cada destino pudo recibir otro archivo. `second`: el instante del
+ * video de esa versión.
  */
-export type Reference = { kind: 'pieza' | 'recurso'; id: string; version: number; copy?: CopyRef; slide?: number; name?: string; link?: string };
+export type Reference = { kind: 'pieza' | 'recurso'; id: string; version: number; copy?: CopyRef; slide?: number; second?: number; name?: string; link?: string };
 /** Algo que se puede citar desde el chat de un perfil. `type`: el formato de la pieza o la clase del recurso. */
 export type Mention = Pick<Reference, 'kind' | 'id' | 'version' | 'link'> & { title: string; type: Format | ResourceKind; owner: string; status: Status | null; at: string };
 /** Un paso del coordinador: algo que hizo con una herramienta de la app, dicho para la persona. `nota`: lo que dijo antes de darlo. */
@@ -2176,7 +2229,8 @@ export type Activity = {
 export type Message = {
   id: number;
   conversation_id: string;
-  author: 'persona' | 'coordinador';
+  /** `rutina`: nadie escribió; le tocaba a una rutina y el texto es su objetivo. */
+  author: 'persona' | 'coordinador' | 'rutina';
   text: string;
   refs: Reference[];
   attachments: Attachment[];
@@ -2208,7 +2262,11 @@ export type Conversation = {
 /** Un hilo en la lista de su perfil. */
 /** La conversación fija de un perfil, la que se abre en Principal. Su id sale del perfil: existe aunque todavía no tenga mensajes. */
 export const principalOf = (profile: Profile['id']): Conversation['id'] => `principal-${profile}`;
-export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_at'> & { status: Message['status'] };
+export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_at'> & {
+  status: Message['status'];
+  /** Si lo último es una propuesta que trajo una rutina y la persona todavía no la decide ni la responde. */
+  proposal: boolean;
+};
 /** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
 export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
   /** Cuántos mensajes hay antes de los que trae. */
@@ -2244,6 +2302,8 @@ export type Assignment = {
   message_id: number;
   /** Qué se encargó: la clave en `ASSIGNMENT_KINDS` (assignments.ts). */
   kind: string;
+  /** El especialista propio del perfil que lo atiende, por su nombre; null si es un agente de la app. */
+  specialist: string | null;
   brief: string;
   /** Los materiales del catálogo. En montaje, ids de adjuntos del hilo o la propuesta confirmada. */
   refs: string[];
@@ -2268,6 +2328,8 @@ export type Assignment = {
 /** Una acción con consecuencias que el coordinador prepara y solo corre si la persona la confirma. */
 /** Algo que la persona elige en la tarjeta antes de confirmar; `value` es lo que llega elegido. */
 export type Choices = { label: string; value: string; options: { value: string; label: string }[] };
+/** Un componente como quedaría, para verlo aislado con los tokens y recursos de `profile` antes de confirmar. */
+export type ComponentPreview = { name: string; profile: string; content: string };
 export type ActionProposal = {
   id: string;
   profile_id: string;
@@ -2280,8 +2342,8 @@ export type ActionProposal = {
   target: string | null;
   /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
   expected_version: string | null;
-  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró; `sample`, las imágenes de un diseño, por su dirección en la app. `short` es el detalle con sus fragmentos recortados: la tarjeta lo muestra y abre el entero. */
-  summary: { title: string; detail: string; short?: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices };
+  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró; `sample`, las imágenes de un diseño, por su dirección en la app. `components`, el código de cada componente que cambia. `short` es el detalle con sus fragmentos recortados: la tarjeta lo muestra y abre el entero. */
+  summary: { title: string; detail: string; short?: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices; routine?: RoutineCard; components?: ComponentPreview[] };
   status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
   /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
   error: string | null;
@@ -2429,7 +2491,8 @@ export type WorkDetail = Work & {
   copy: CopyRef | null;
 };
 /** El trabajo de un perfil. `ended`: lo que terminó hoy y no espera a la persona. */
-export type WorkBoard = { pending: Pending[]; running: Work[]; waiting: Work[]; ended: Work[] };
+/** `proposals`: los hilos donde la propuesta de una rutina espera a la persona. */
+export type WorkBoard = { pending: Pending[]; proposals: ConversationSummary[]; running: Work[]; waiting: Work[]; ended: Work[] };
 
 /** La publicación de la que habla una tarjeta: con esto el hilo junta en una sola todo lo que se hizo con ella. */
 export type CardPublication = {
@@ -2452,7 +2515,7 @@ export type CardPublication = {
 };
 /** Lo que un hilo muestra junto a un mensaje. La interfaz solo conoce estos tipos: el agente nunca envía interfaz. */
 export type Card =
-  | (Pick<Assignment, 'id' | 'kind' | 'brief' | 'status' | 'question' | 'note' | 'error'> & {
+  | (Pick<Assignment, 'id' | 'kind' | 'specialist' | 'brief' | 'status' | 'question' | 'note' | 'error'> & {
       type: 'encargo';
       /** Si ya empezó o espera su turno; solo mientras está `pendiente`. */
       running: boolean;
