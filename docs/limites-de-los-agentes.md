@@ -25,7 +25,7 @@ Van en el frontmatter de cada archivo de `.claude/agents` y se cambian ahí o pi
 | `maxBudgetUsd`; sin él, `AGENT_MAX_BUDGET_USD` | `src/server/claude.ts` · `maxBudgetUsd` | Costo |
 | Sin memoria propia en el archivo del agente | `src/server/workspace.ts` · `La memoria es de cada perfil` | Seguridad: un agente trabaja para varios perfiles |
 
-Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» continúa desde ahí: la carpeta, los borradores y la conversación. La planificación de la semana y los encargos del chat no son de una pieza y empiezan de nuevo.
+Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» continúa desde ahí: la carpeta, los borradores y la conversación. La planificación de la semana y los encargos del chat no son de una pieza y empiezan de nuevo. Una investigación con lista de fuentes sí conserva lo que ya leyó.
 
 ## Permisos
 
@@ -129,6 +129,10 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | 8.000 caracteres y 10 referencias por mensaje; 100 piezas y 20 publicadas del perfil en el chat | `src/server/chat.ts` · `MAX_TEXT` | Costo: lo demás se busca |
 | 400 caracteres por nota de avance | `src/server/activity.ts` · `NOTE_CHARS` | Técnico: una nota es una o dos frases; lo que se pase se corta solo en el hilo |
 | 5 encargos por mensaje del chat, también los que escriben el copy de un archivo terminado | `src/server/assignments.ts` · `MAX_PER_MESSAGE` | Costo |
+| 10 fuentes en una investigación con lista | `src/server/research.ts` · `MAX_SOURCES` | Costo: todas llegan juntas a quien responde |
+| 24.000 caracteres guardados de cada fuente de esa lista | `src/server/research.ts` · `MAX_TEXT` | Costo: todas llegan juntas a quien responde |
+| Esa investigación gasta y dura, sumando lo que se retome, hasta dos ejecuciones completas de su agente | `src/server/research.ts` · `FULL_RUNS` | Costo |
+| Tres repeticiones, además de leer cada fuente y responder una vez | `src/server/research.ts` · `REPEATS` | Costo |
 | 10 recursos por lectura y 1.000 caracteres por descripción | `src/server/resource-reading.ts` · `READING_BATCH` | Costo: la cola también produce piezas |
 
 ## Retirados en el [#249](https://github.com/squai-org/content-engine/issues/249)

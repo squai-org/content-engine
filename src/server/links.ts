@@ -15,7 +15,7 @@ export type Page = { url: string; title: string; text: string };
 export type PageReader = (url: string, signal?: AbortSignal) => Promise<Page>;
 
 const PAGE_BYTES = 3 * 1024 * 1024;
-const PAGE_TIMEOUT_MS = 20_000;
+export const PAGE_TIMEOUT_MS = 20_000;
 const MAX_REDIRECTS = 5;
 
 const PRIVATE = new BlockList();
@@ -255,6 +255,15 @@ export function sentLink(messages: Message[], asked: unknown): string {
   const url = typeof asked === 'string' ? sentLinks(messages).get(linkKey(asked.trim())) : undefined;
   if (!url) throw new InputError('Solo se abren los enlaces que la persona envió en este hilo.', 403);
   return url;
+}
+
+/** De dónde sale una dirección en el hilo: la envió la persona o ya es fuente ahí (`known`). null si de ninguno. */
+export function linkOrigin(messages: Message[], known: string[], asked: unknown): { url: string; origin: 'persona' | 'hilo' } | null {
+  const key = typeof asked === 'string' ? linkKey(asked.trim()) : '';
+  const sent = key && sentLinks(messages).get(key);
+  if (sent) return { url: sent, origin: 'persona' };
+  const source = key && known.find((url) => linkKey(url) === key);
+  return source ? { url: source, origin: 'hilo' } : null;
 }
 
 /**
