@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { activate, proposal, useTool } from './support.ts';
-import { openApp, options, step } from './web-support.ts';
+import { closePiece, openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -129,9 +129,11 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
   await page.setViewportSize({ width: 1440, height: 900 });
 
   await open().click();
+  await page.getByRole('dialog', { name: 'Sin planillas' }).getByRole('button', { name: 'Abrir pieza' }).click();
   await page.getByText('Origen de la idea').click();
   await step('la pieza dice por qué se propuso', true, () => page.getByRole('dialog').getByText('Es lo que más preguntan.').isVisible());
   await page.keyboard.press('Escape');
+  await closePiece(page);
 
   // La estrategia: un pilar por otro. La persona ve el cambio y confirma.
   await say('Quita Anti-humo y añade Datos propios', 'proponer_cambio', { alcance: 'Todas las piezas', conflicto: '', cambios: [{ archivo: 'recursos:bases/estrategia.md', anterior: '- Anti-humo', seccion: '', instruccion: '- Datos propios', restaurar: 0 }] });

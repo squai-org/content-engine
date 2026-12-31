@@ -9,7 +9,7 @@ Planea, produce, revisa y publica contenido de Instagram con agentes de Claude C
 3. Una persona revisa, anota ajustes y aprueba.
 4. El sistema publica en la fecha programada, solo las piezas aprobadas. Ninguna pieza se publica sin aprobación humana.
 
-Cada ejecución de un agente se ve como una conversación, y se puede cancelar o reejecutar: las de una pieza, en el hilo de la pieza; las que esperan o corren y las del planner, en Servidor. Lo que corre para un perfil se sigue junto al chat, en el panel Trabajo.
+Cada ejecución de un agente se ve como una conversación, y se puede cancelar o reejecutar: las de una pieza, en el hilo de la pieza; las que esperan o corren y las del planner, en Servidor. Lo que corre para un perfil se sigue junto al chat, en el panel Tareas.
 
 ## Requisitos
 

@@ -256,9 +256,7 @@ type MessagesProps = {
   thread: ConversationView;
   /** Cómo va la respuesta del último mensaje, más al día que el hilo; sin ella vale la que trae él. */
   live: Activity | null;
-  /** La pieza que está abierta en el panel. */
-  piece?: string;
-  /** El trabajo que está abierto en el panel. */
+  /** La tarea que está abierta en el panel. */
   work: string | null;
   onWork: (id: string) => void;
   onOpen: OpenPiece;
@@ -268,7 +266,7 @@ type MessagesProps = {
 };
 
 /** Los mensajes de un hilo. Solo el último se puede reintentar. */
-export function Messages({ thread: { profile_id: profile, messages }, live, piece, work, onWork, onOpen, onRetry, onChanged }: MessagesProps) {
+export function Messages({ thread: { profile_id: profile, messages }, live, work, onWork, onOpen, onRetry, onChanged }: MessagesProps) {
   const last = messages.at(-1);
   const cards = joinCards(messages);
   const notes = writingNotes(messages);
@@ -311,7 +309,7 @@ export function Messages({ thread: { profile_id: profile, messages }, live, piec
             {waiting && activity && <Escribiendo text={activity.text} />}
             {cards.get(message.id)?.map((card) =>
               card.type === 'publicacion' ? (
-                <Publicacion key={card.id} card={card} profile={profile} opened={card.item === piece} onOpen={onOpen} onDone={onChanged} />
+                <Publicacion key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
               ) : (
                 <Tarjeta key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onDone={onChanged} />
               ),

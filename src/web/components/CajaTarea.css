@@ -1,0 +1,78 @@
+/* La caja del Chat del kit, dentro de un panel: sin vidrio propio sobre el vidrio del panel. */
+.sq-caja {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--espacio-8);
+  padding: var(--espacio-8) var(--espacio-8) var(--espacio-8) var(--espacio-16);
+  border-radius: var(--radio-28);
+  background: var(--relleno-2);
+}
+
+.sq-caja > textarea,
+.sq-caja > textarea:focus {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  max-height: 132px;
+  padding: 6px 0;
+  overflow-y: auto;
+  resize: none;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--texto-1);
+  caret-color: var(--acento-texto);
+  font: 400 16px/24px var(--font-texto);
+}
+
+.sq-caja > textarea::placeholder {
+  color: var(--texto-2);
+  opacity: 1;
+}
+
+.sq-caja > .sq-caja-error {
+  grid-column: 1 / -1;
+  margin: var(--espacio-4) 0 0;
+  color: var(--error);
+}
+
+.sq-caja-boton,
+.sq-caja-boton:hover:not(:disabled) {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: var(--acento);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--sobre-acento);
+}
+
+.sq-caja-boton:disabled {
+  opacity: var(--deshabilitado);
+  cursor: default;
+}
+
+.sq-caja-detener path {
+  fill: currentColor;
+}
+
+@media (pointer: coarse) {
+  .sq-caja-boton,
+  .sq-caja-boton:hover:not(:disabled) {
+    width: 44px;
+    height: 44px;
+  }
+
+  .sq-caja > textarea {
+    min-height: 44px;
+    padding-block: 10px;
+  }
+}

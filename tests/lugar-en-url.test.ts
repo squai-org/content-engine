@@ -11,10 +11,10 @@ test('la URL dice la vista, el perfil y el hilo, bajo la ruta pública', () => {
   assert.deepEqual(parsePlace('?vista=cola'), { view: 'servidor', profile: undefined, thread: undefined });
 });
 
-test('sin vista o con una que no existe se abre el Calendario', () => {
-  assert.equal(parsePlace('').view, 'calendario');
-  assert.equal(parsePlace('?vista=nada').view, 'calendario');
-  assert.equal(parsePlace('?vista=toString').view, 'calendario');
+test('sin vista o con una que no existe se abre Estudio', () => {
+  assert.equal(parsePlace('').view, 'principal');
+  assert.equal(parsePlace('?vista=nada').view, 'principal');
+  assert.equal(parsePlace('?vista=toString').view, 'principal');
 });
 
 test('un perfil o un hilo que no son un id se descartan: acaban en rutas de la API', () => {

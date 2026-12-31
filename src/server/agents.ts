@@ -94,6 +94,7 @@ import { agentDefinition, body, EFFECTS_DIR, VIDEO_ASSETS, withSkillTexts } from
 import { jpegSize } from './pdf.ts';
 import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
 import { type McpServer, serveTools } from './mcp.ts';
+import { type Mailbox, mailbox } from './work-messages.ts';
 import {
   BRANDED, brandPrint, drawFolder, type Measure, missingTexts, photoTool, PORTRAIT, type Size, SLIDES_SERVER, isSlide, slideFile, slideFiles, slidesBrief, slideSize, type SlidesReport, slideTools, stageCited, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
   writePages, writtenSlides,
@@ -171,6 +172,8 @@ export type ExecutorInput = AgentSettings & {
    */
   session?: { resume: string | null; spentUsd?: number };
   signal?: AbortSignal;
+  /** Por donde le llega lo que la persona escribe mientras trabaja. */
+  mailbox?: Mailbox;
   onEvent?: (event: AgentEvent) => void;
   /** Para quien muestra la respuesta mientras se escribe. */
   onWriting?: (writing: Writing) => void;
@@ -927,6 +930,8 @@ export async function ask<T>(
     ...(media?.length ? { media } : {}),
     ...(onSession ? { onSession } : {}),
     ...(onWriting ? { onWriting } : {}),
+    // En el chat se le escribe con otro mensaje, y a quien ayuda se le escribe por quien lo dirige.
+    ...(helper || ['chat', 'memoria', 'describe'].includes(run.job.action) ? {} : { mailbox: mailbox(run.ctx, run.job.id) }),
     signal,
     onEvent: (event) => {
       log(run, event.kind, event.name, event.body, { call: event.call, helper: event.helper ?? helper });

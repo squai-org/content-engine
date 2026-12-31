@@ -68,7 +68,7 @@ test('sin narración: se lee el plan, se aprueba con el teclado una sola vez y t
   await work();
   await step('al terminar, el hilo lo dice sin recargar', [true, 'revision', 1], async () => [await says('Listo'), item().status, ctx.store.listEvents(id).filter(({ kind }) => kind === 'aprobacion').length]);
   await press('Revisar video').click();
-  await step('y el video se abre junto al hilo', true, () => page.getByRole('dialog', { name: TITLE }).isVisible());
+  await step('y el video se abre en el lugar del hilo', true, () => page.getByRole('dialog', { name: TITLE }).isVisible());
   await page.keyboard.press('Escape');
 
   // Otro motion: falla el render y se retoma desde la misma tarjeta.

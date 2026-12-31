@@ -40,11 +40,43 @@
   color: var(--error);
 }
 
-/* Un cambio largo se recorre dentro de la tarjeta: la decisión sigue a la vista. */
-.sq-tarjeta-pedido {
-  max-height: 60vh;
-  overflow-y: auto;
+.sq-tarjeta-cuerpo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-8);
+  min-width: 0;
+}
+
+/* Lo primero que se reconoce de una pieza es su imagen. */
+.sq-tarjeta-con-imagen {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--espacio-16);
+  padding: var(--espacio-16);
+}
+
+.sq-tarjeta-con-imagen > .sq-miniatura {
+  width: 100%;
+  border-radius: var(--radio-12);
+}
+
+.sq-recorte {
   white-space: pre-wrap;
+}
+
+/* El relleno propio del botón de texto queda fuera del margen. */
+.sq-recorte-mas {
+  align-self: flex-start;
+  justify-self: start;
+  margin: calc(-1 * var(--espacio-4)) 0 0 calc(-1 * var(--espacio-16));
+}
+
+@media (max-width: 600px) {
+  .sq-tarjeta-con-imagen {
+    grid-template-columns: 80px minmax(0, 1fr);
+    gap: var(--espacio-12);
+  }
 }
 
 /* Progreso de la IA del kit dentro de la tarjeta de un encargo en marcha. */

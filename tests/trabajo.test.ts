@@ -25,8 +25,8 @@ async function scene() {
   ctx.workspace.createProfile('ana', 'squai');
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
-  const call = async (path: string, method = 'GET', profile = 'squai') => {
-    const response = await app.request(`/api/profiles/${profile}/work${path}`, { method, headers });
+  const call = async (path: string, method = 'GET', profile = 'squai', body?: object) => {
+    const response = await app.request(`/api/profiles/${profile}/work${path}`, { method, headers: { ...headers, ...(body && { 'content-type': 'application/json' }) }, ...(body && { body: JSON.stringify(body) }) });
     return { status: response.status, body: await response.json() };
   };
   const board = async (profile?: string) => (await call('', 'GET', profile)).body as WorkBoard;
@@ -44,7 +44,7 @@ async function scene() {
     for (const [kind, name, body = {}, of = {}] of events) input.onEvent?.({ kind, name, body: typeof body === 'string' ? body : JSON.stringify(body), ...of });
   };
   const piece = (title: string, profile_id = 'squai') => lifecycle.create(ctx, { title, format: 'motion', profile_id }).id;
-  return { ctx, clock, call, board, detail, start, finish, emit, piece };
+  return { ctx, clock, call, board, detail, start, finish, emit, piece, input: () => input };
 }
 const ids = (list: Work[]) => list.map(({ id }) => id);
 
@@ -92,7 +92,7 @@ test('por dentro cuenta lo que hizo con palabras de la persona, sin repetirse ni
   clock.advance(65_000);
   const { now, steps, seconds, status, can } = await detail(id);
   assert.deepEqual(steps.map(({ text }) => text), ['Leyó los materiales', 'Buscó «agentes» en las piezas: 2 resultados']);
-  assert.deepEqual([now, status, seconds, can], ['Mirando cómo quedó', 'en-curso', 65, { stop: true, retry: false }]);
+  assert.deepEqual([now, status, seconds, can], ['Mirando cómo quedó', 'en-curso', 65, { stop: true, retry: false, write: true }]);
   await finish(run, new Error('se cortó'));
 });
 
@@ -129,7 +129,7 @@ test('detener una pieza la devuelve a donde estaba y se puede volver a correr', 
   const { settled } = await start();
   const stopped = await call(`/${id}/stop`, 'POST');
   await settled;
-  assert.deepEqual([stopped.status, (stopped.body as WorkDetail).status, (stopped.body as WorkDetail).can], [200, 'detenido', { stop: false, retry: true }]);
+  assert.deepEqual([stopped.status, (stopped.body as WorkDetail).status, (stopped.body as WorkDetail).can], [200, 'detenido', { stop: false, retry: true, write: false }]);
   assert.deepEqual(ids((await board()).running), []);
   const again = await call(`/${id}/retry`, 'POST');
   assert.deepEqual([again.status, (again.body as WorkDetail).status, (await detail(id)).can.stop], [200, 'en-espera', true]);
@@ -143,7 +143,7 @@ test('un guion escrito espera a la persona: no se vuelve a correr ni se repite e
   const { pending, ended, running, waiting } = await board();
   assert.deepEqual([pending.map(({ item: { id }, reason }) => [id, reason]), ended, running, waiting], [[[item, 'Aprobar la preproducción']], [], [], []]);
   const { status, can, steps } = await detail(`pieza-${item}`);
-  assert.deepEqual([status, can, steps.at(-1)?.text], ['hecho', { stop: false, retry: false }, 'Dejó lista la preproducción']);
+  assert.deepEqual([status, can, steps.at(-1)?.text], ['hecho', { stop: false, retry: false, write: false }, 'Dejó lista la preproducción']);
 });
 
 test('lo que agotó sus intentos dice por qué y se reintenta desde ahí', async () => {
@@ -154,7 +154,7 @@ test('lo que agotó sus intentos dice por qué y se reintenta desde ahí', async
     clock.advance(attempt * 10 * 60_000);
   }
   const failed = await detail(`pieza-${item}`);
-  assert.deepEqual([failed.status, failed.error, failed.can], ['fallido', 'Claude no respondió', { stop: false, retry: true }]);
+  assert.deepEqual([failed.status, failed.error, failed.can], ['fallido', 'Claude no respondió', { stop: false, retry: true, write: false }]);
   assert.equal(((await call(`/pieza-${item}/retry`, 'POST')).body as WorkDetail).status, 'en-espera');
   assert.equal(ctx.store.listItemJobs(item).length, 2);
 });
@@ -219,4 +219,33 @@ test('al detener una pieza, quien la ayudaba también queda detenido', async () 
   await call(`/${id}/stop`, 'POST');
   await settled;
   assert.deepEqual((await detail(id)).helpers.map(({ status, now }) => [status, now]), [['detenido', null]]);
+});
+
+test('a quien trabaja se le puede escribir: le llega tal cual, dice cuándo lo leyó y no se repite', async () => {
+  const { call, detail, start, finish, emit, piece, input } = await scene();
+  const id = `pieza-${piece('Año nuevo')}`;
+  const write = (body: object, profile = 'squai') => call(`/${id}/messages`, 'POST', profile, body);
+  const key = (name: string) => `mensaje-${name}`;
+  assert.deepEqual([(await write({ text: 'Antes de empezar', key: key('cero') })).status, (await detail(id)).can.write], [409, false], 'aún no hay quien lo lea');
+
+  const run = await start();
+  assert.equal((await detail(id)).can.write, true);
+  assert.equal((await write({ text: 'Sube el titular', key: key('uno') })).status, 200);
+  await write({ text: 'Sube el titular', key: key('uno') });
+  assert.deepEqual((await detail(id)).messages.map(({ text, read, about }) => [text, read, about]), [['Sube el titular', false, null]], 'espera a que pueda recibir');
+
+  const got: { key: string; text: string }[] = [];
+  const stop = input().mailbox!.open((letter) => got.push(letter));
+  emit(['tool', 'Agent', { subagent_type: 'critico', prompt: 'Mira la pieza' }, { call: 'a' }]);
+  await write({ text: 'Que no mire el fondo', key: key('dos'), helper: 'a' });
+  assert.deepEqual(got.map(({ text }) => text), ['Sube el titular', 'Sobre Crítico: Que no mire el fondo']);
+  input().mailbox!.read(got[0].key);
+  assert.deepEqual((await detail(id)).messages.map(({ about, read }) => [about, read]), [[null, true], ['Crítico', false]]);
+
+  assert.equal((await write({ text: 'De otro perfil', key: key('tres') }, 'ana')).status, 404);
+  assert.equal((await write({ text: 'A nadie', key: key('cuatro'), helper: 'no-esta' })).status, 404);
+  assert.equal((await write({ text: ' ', key: key('cinco') })).status, 400);
+  assert.deepEqual((await detail(id)).steps.map(({ text }) => text).filter((text) => text.includes('titular')), [], 'no se cuenta como un paso');
+  stop();
+  await finish(run, new Error('se cortó'));
 });

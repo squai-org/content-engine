@@ -171,10 +171,23 @@ function fragments(before: string, after: string): [before: string, after: strin
 
 const isTemplate = ({ kind, name, after }: Change) => kind === 'templates' && name.endsWith('.html') && formatsOf(after).length > 0;
 
-/** El cambio como lo lee la persona: los recursos citados, por su nombre. */
-function changesText(ctx: Context, { profile, scope }: Payload, changes: Change[]): string {
+/** Cuánto de un fragmento se lee en la tarjeta sin abrirlo. */
+const SHORT_CHARS = 160;
+
+/** La primera línea de un fragmento, con puntos suspensivos si sigue. */
+function shortened(fragment: string): string {
+  const [line] = fragment.trim().split('\n');
+  const start = line.length > SHORT_CHARS ? line.slice(0, SHORT_CHARS).replace(/\s+\S*$/, '') : line;
+  return start === fragment.trim() ? start : `${start}…`;
+}
+
+/** El cambio como lo lee la persona: los recursos citados, por su nombre. Con `short`, cada fragmento se queda en su primera línea. */
+function changesText(ctx: Context, { profile, scope }: Payload, changes: Change[], short = false): string {
   const { resources, versions } = filesOf(ctx, profile);
-  const named = (value: string) => withResourceNames(value, resources);
+  const named = (value: string) => {
+    const whole = withResourceNames(value, resources);
+    return short ? shortened(whole) : whole;
+  };
   const pair = (before: string, after: string, section = '') =>
     before ? [`Antes: ${named(before)}`, after ? `Después: ${named(after)}` : 'Se quita.'] : after ? [`Se añade${section && ` en «${section}»`}: ${named(after)}`] : [];
   const lines = changes.flatMap((change) => {
@@ -231,16 +244,15 @@ export const changeFiles: ActionKind<Payload> = {
     const template = changes.length === 1 && isTemplate(first) ? templateId(first.name) : null;
     const what = template ? `la plantilla «${sheetOf(template, first.before ?? first.after).name}»` : files.length > 2 ? `${files.length} archivos` : listed(files);
     const erased = payload.edits.every(({ borrar }) => borrar);
+    const detail = (short = false) =>
+      [...reach(name, changes, general), ...(conflict ? [`Choca con la guía: ${conflict}`] : []), changesText(ctx, payload, changes, short)].join('\n');
     return {
       payload,
       target: files.map(fileKey).sort().join(','),
       summary: {
         title: `${erased ? 'Borrar' : only ? 'Restaurar' : 'Cambiar'} ${what} ${general.length ? 'para todos los perfiles' : `de ${name}`}`,
-        detail: [
-          ...reach(name, changes, general),
-          ...(conflict ? [`Choca con la guía: ${conflict}`] : []),
-          changesText(ctx, payload, changes),
-        ].join('\n'),
+        detail: detail(),
+        short: detail(true),
         confirm: erased ? 'Borrar' : only ? 'Restaurar' : general.length ? 'Cambiar para todos' : 'Cambiar',
         ...(template && only && { sample: sampleLinks(filesOf(ctx, profile), profile, { id: template, version: payload.edits[0].restaurar as number }, first.after) }),
       },

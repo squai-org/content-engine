@@ -1,33 +1,58 @@
-.sq-panel .sq-visor-texto > :is(p, h3) {
+.sq-central .sq-visor-texto > :is(p, h3) {
   margin: 0;
 }
 
-.sq-panel .sq-visor-texto > p {
+.sq-central .sq-visor-texto > p {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.sq-panel .sq-visor-texto > h3 {
+.sq-central .sq-visor-texto > h3 {
   margin-bottom: var(--espacio-4);
   color: var(--texto-2);
 }
 
-.sq-panel .sq-visor-detalle {
+.sq-central .sq-visor-detalle {
   margin: 0;
   color: var(--texto-2);
   overflow-wrap: anywhere;
 }
 
-.sq-panel .sq-visor-datos,
-.sq-panel .sq-visor-datos > dd {
+.sq-visor-imagen,
+.sq-visor-ficha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  justify-items: start;
+  gap: var(--espacio-12);
+  min-width: 0;
+}
+
+.sq-visor-imagen > .sq-laminas,
+.sq-visor-ficha > :is(.sq-visor-texto, .sq-salida) {
+  width: 100%;
+}
+
+.sq-central .sq-visor-datos {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--espacio-8) var(--espacio-16);
   margin: 0;
 }
 
-.sq-panel .sq-visor-datos > .nota {
+.sq-central .sq-visor-datos > dt {
   color: var(--texto-2);
 }
 
-.sq-panel .sq-visor-error {
+.sq-central .sq-visor-datos > dd {
+  margin: 0;
+}
+
+.sq-central .sq-visor-texto {
+  max-width: 60ch;
+}
+
+.sq-central .sq-visor-error {
   margin: 0;
   color: var(--error);
 }
@@ -39,12 +64,12 @@
   margin-left: calc(-1 * var(--espacio-16));
 }
 
-.sq-panel .assets > a {
+.sq-central .assets > a {
   flex: none;
   max-width: 100%;
 }
 
-.sq-panel .assets :is(img, video) {
+.sq-central .assets :is(img, video) {
   width: auto;
   max-width: 100%;
   height: auto;

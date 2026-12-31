@@ -1,39 +1,35 @@
-import { useState } from 'react';
+import type { ReactNode } from 'react';
 import type { Profile } from '../api.ts';
-import { savedTheme, saveTheme, type Theme } from '../preferences.ts';
+import { Boton } from './Boton.tsx';
+import { BotonIcono } from './BotonIcono.tsx';
 import './Cabecera.css';
-import { type Option, Selector } from './Selector.tsx';
+import { Numero } from './Numero.tsx';
+import { Selector } from './Selector.tsx';
 
-const THEMES: Option[] = [
-  { value: 'system', label: 'Sistema', icon: 'pantalla' },
-  { value: 'light', label: 'Claro', icon: 'sol' },
-  { value: 'dark', label: 'Oscuro', icon: 'luna' },
-];
-
-type Props = {
+export type CabeceraProps = {
+  /** Con él, la cabecera es de la vista; sin él, la vista ya trae el suyo. */
+  title?: string;
+  /** Antes del título. */
+  before?: ReactNode;
   profile: string;
   /** `null` mientras cargan. */
   profiles: Profile[] | null;
   profilesError: string;
   onLoadProfiles: () => Promise<void>;
   onProfile: (id: string) => void;
+  /** Abre el menú, donde no está a la vista. */
+  onMenu?: () => void;
+  /** Abre Tareas, si está cerrado, y cuántas esperan a la persona. */
+  tasks?: { waiting: number; onOpen: () => void };
 };
 
-/** Lo que vale para toda la app: el tema y el perfil activo. */
-export function Cabecera({ profile, profiles, profilesError, onLoadProfiles, onProfile }: Props) {
-  const [theme, setTheme] = useState(savedTheme);
+/** Arriba del centro: dónde se está, con qué perfil, y cómo volver a lo que está cerrado. */
+export function Cabecera({ title, before, profile, profiles, profilesError, onLoadProfiles, onProfile, onMenu, tasks }: CabeceraProps) {
   return (
-    <div className="sq-cabecera">
-      <Selector
-        label="Tema"
-        compact
-        value={theme}
-        options={THEMES}
-        onChange={(next) => {
-          saveTheme(next as Theme);
-          setTheme(next as Theme);
-        }}
-      />
+    <header className="sq-cabecera">
+      {onMenu && <BotonIcono icon="lateral" label="Mostrar el menú" mirrored onClick={onMenu} />}
+      {before}
+      {title === undefined ? <span className="sq-cabecera-hueco" /> : <h1 className="titulo-3" title={title}>{title}</h1>}
       <Selector
         label="Perfil"
         value={profile}
@@ -42,6 +38,12 @@ export function Cabecera({ profile, profiles, profilesError, onLoadProfiles, onP
         onLoad={onLoadProfiles}
         onChange={onProfile}
       />
-    </div>
+      {tasks && (
+        <Boton onClick={tasks.onOpen}>
+          Tareas
+          <Numero count={tasks.waiting} />
+        </Boton>
+      )}
+    </header>
   );
 }

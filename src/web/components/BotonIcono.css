@@ -1,0 +1,32 @@
+.sq-icono-boton,
+.sq-icono-boton:hover {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-2);
+}
+
+.sq-icono-boton:hover:not(:disabled) {
+  background: var(--relleno-2);
+}
+
+.sq-icono-espejo > svg {
+  scale: -1 1;
+}
+
+@media (pointer: coarse), (max-width: 600px) {
+  .sq-icono-boton,
+  .sq-icono-boton:hover {
+    width: 44px;
+    height: 44px;
+  }
+}

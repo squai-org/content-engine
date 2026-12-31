@@ -74,13 +74,14 @@ test('Un video largo para story y LinkedIn: se corta con su tarjeta, se ve el re
   await step('se está preparando', true, () => cut.getByText('Espera turno', { exact: true }).isVisible());
   await ctx.queue.work();
 
+  await feed.getByRole('region', { name: 'Taller', exact: true }).getByRole('button', { name: 'Revisar' }).waitFor();
+  await step('ninguna tarjeta habla de guion', 0, () => feed.getByText(/guion y la propuesta/).count());
   await feed.getByRole('region', { name: 'Taller', exact: true }).getByRole('button', { name: 'Revisar' }).click();
   const card = page.getByRole('dialog', { name: 'Taller', exact: true });
   await card.waitFor();
   const instagram = card.getByRole('listitem').filter({ hasText: 'Squai en Instagram' });
   const lasts = (scope: typeof card) => scope.locator('video').first().evaluate((media: HTMLVideoElement) => Math.round(media.duration));
   await step('Instagram enseña el tramo y LinkedIn recibe el original', [true, 30, 75], async () => [await instagram.getByText('Sale solo de 0:05 a 0:35.').isVisible(), await lasts(instagram), await lasts(card)]);
-  await step('ninguna tarjeta habla de guion', 0, () => feed.getByText(/guion y la propuesta/).count());
   await shot('231-04-resultado-claro');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });

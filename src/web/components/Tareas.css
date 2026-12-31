@@ -1,0 +1,297 @@
+/* El panel Tareas: grupos que se abren y se cierran, y cada tarea por dentro como un chat. */
+.sq-tareas-filtros {
+  display: flex;
+  flex: none;
+  gap: var(--espacio-4);
+  padding: var(--espacio-4) var(--espacio-12) 0;
+}
+
+/* Segmentado del kit, sin su riel. */
+.sq-tareas-filtro,
+.sq-tareas-filtro:hover {
+  height: 36px;
+  padding: 0 var(--espacio-12);
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-2);
+  font: 600 14px/20px var(--font-texto);
+}
+
+.sq-tareas-filtro:hover {
+  background: var(--relleno-3);
+}
+
+.sq-tareas-filtro[aria-pressed='true'],
+.sq-tareas-filtro[aria-pressed='true']:hover {
+  background: var(--relleno-2);
+  color: var(--texto-1);
+}
+
+/* En la lista, el margen lo pone cada fila. */
+.sq-tareas-filtros + .sq-panel-contenido {
+  gap: var(--espacio-8);
+  padding: var(--espacio-16) var(--espacio-12) var(--espacio-24);
+  --sq-difumina-arriba: var(--espacio-16);
+}
+
+.sq-panel-contenido > .sq-tareas-vacio {
+  margin: 0;
+  color: var(--texto-2);
+}
+
+.sq-tareas-filtros + .sq-panel-contenido > :is(.sq-tareas-vacio, .sq-tarea-error) {
+  padding: 0 var(--espacio-12);
+}
+
+.sq-panel-contenido > .sq-tarea-error {
+  margin: 0;
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
+
+.sq-grupo-titulo,
+.sq-grupo-titulo:hover {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--espacio-8);
+  height: 36px;
+  padding: 0 var(--espacio-12);
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-1);
+  font: 600 14px/20px var(--font-texto);
+}
+
+.sq-grupo-titulo:hover {
+  background: var(--relleno-3);
+}
+
+.sq-grupo-titulo > svg {
+  color: var(--texto-2);
+  transition: rotate var(--duracion-2) var(--curva-estandar);
+}
+
+.sq-grupo-titulo[aria-expanded='false'] > svg {
+  rotate: -90deg;
+}
+
+.sq-grupo-cuenta {
+  color: var(--texto-2);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.sq-grupo-titulo:focus-visible :is(span, svg) {
+  color: inherit;
+}
+
+.sq-grupo-filas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sq-fila,
+.sq-fila:hover {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--espacio-12);
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 56px;
+  padding: var(--espacio-8) var(--espacio-12);
+  border: 0;
+  border-radius: var(--radio-12);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-1);
+  text-align: left;
+}
+
+.sq-fila:is(button):hover,
+.sq-fila[aria-current] {
+  background: var(--relleno-3);
+}
+
+.sq-fila-fin {
+  flex: none;
+  color: var(--texto-2);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sq-fila-con-boton {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-4);
+}
+
+.sq-fila-con-boton > .sq-boton {
+  flex: none;
+  margin-right: var(--espacio-12);
+}
+
+/* El aro de estado. El kit no lo define: se aprobó con la composición (docs/adr/0031-composicion-en-tres-paneles.md). */
+.sq-aro {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: var(--espacio-2);
+  border: 2px solid var(--advertencia);
+  border-right-color: transparent;
+  border-radius: var(--radio-capsula);
+}
+
+.sq-aro-curso {
+  border-color: var(--acento);
+  border-right-color: transparent;
+  animation: sq-aro-gira 1.4s linear infinite;
+}
+
+.sq-aro-turno,
+.sq-aro-detenido {
+  border: 1.5px solid var(--control-contorno);
+}
+
+.sq-aro-idea {
+  border: 1.5px dashed var(--control-contorno);
+}
+
+.sq-aro-hecho,
+.sq-aro-fallido {
+  border: 0;
+  color: var(--exito);
+}
+
+.sq-aro-fallido {
+  color: var(--error);
+}
+
+@keyframes sq-aro-gira {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* Lo que se encargó, lo que se dijo y lo que se respondió: los mensajes del Chat del kit, al tamaño del panel. */
+.sq-dicho {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--espacio-4);
+}
+
+.sq-dicho-persona {
+  align-items: flex-end;
+}
+
+.sq-dicho-texto {
+  max-width: 92%;
+  padding: var(--espacio-12) var(--espacio-16);
+  border-radius: var(--radio-16);
+  background: var(--relleno-3);
+  overflow-wrap: anywhere;
+}
+
+.sq-dicho-persona > .sq-dicho-texto {
+  background: var(--acento-tonal);
+  white-space: pre-wrap;
+}
+
+.sq-dicho-texto .prose {
+  font: inherit;
+}
+
+.sq-dicho-cita {
+  padding: var(--espacio-2) var(--espacio-8);
+  border-radius: var(--radio-4);
+  background: var(--relleno-2);
+  color: var(--texto-2);
+}
+
+.sq-dicho-nota {
+  color: var(--texto-2);
+}
+
+.sq-intercambio,
+.sq-pasos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-12);
+}
+
+.sq-pasos {
+  gap: var(--espacio-8);
+}
+
+.sq-pasos-abrir,
+.sq-pasos-abrir:hover {
+  justify-self: start;
+  gap: var(--espacio-4);
+  height: 32px;
+  padding: 0 var(--espacio-12);
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-2);
+  font: 400 14px/20px var(--font-texto);
+}
+
+.sq-pasos-abrir:hover {
+  background: var(--relleno-3);
+}
+
+.sq-pasos-abrir > svg {
+  transition: rotate var(--duracion-2) var(--curva-estandar);
+}
+
+.sq-pasos-abrir[aria-expanded='true'] > svg {
+  rotate: 90deg;
+}
+
+.sq-ayudantes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: var(--radio-16);
+  background: var(--relleno-3);
+}
+
+.sq-ayudantes > .sq-fila {
+  padding: var(--espacio-12) var(--espacio-16);
+  border-radius: var(--radio-16);
+}
+
+.sq-tarea-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+}
+
+@media (pointer: coarse) {
+  .sq-tareas-filtro,
+  .sq-tareas-filtro:hover,
+  .sq-grupo-titulo,
+  .sq-grupo-titulo:hover,
+  .sq-pasos-abrir,
+  .sq-pasos-abrir:hover {
+    height: 44px;
+  }
+}

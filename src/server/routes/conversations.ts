@@ -10,6 +10,7 @@ const windowOf = (c: Request): chat.Window => ({ last: count(c.req.query('ultimo
 
 /** El chat de un perfil. Todo cuelga de su ruta: un hilo o una pieza de otro perfil responde como si no existiera. */
 export function register(app: Hono, ctx: Context): void {
+  app.get('/api/waiting', (c) => c.json(chat.waiting(ctx)));
   app.get('/api/profiles/:id/pending', (c) => c.json(chat.pending(ctx, profileOfRoute(ctx, c).id)));
 
   app.get('/api/profiles/:id/conversations', (c) => c.json(ctx.store.conversations.list(profileOfRoute(ctx, c).id)));

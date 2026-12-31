@@ -2251,8 +2251,8 @@ export type ActionProposal = {
   target: string | null;
   /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
   expected_version: string | null;
-  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró; `sample`, las imágenes de un diseño, por su dirección en la app. */
-  summary: { title: string; detail: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices };
+  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró; `sample`, las imágenes de un diseño, por su dirección en la app. `short` es el detalle con sus fragmentos recortados: la tarjeta lo muestra y abre el entero. */
+  summary: { title: string; detail: string; short?: string; confirm: string; output?: Output; sample?: string[]; choices?: Choices };
   status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
   /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
   error: string | null;
@@ -2262,8 +2262,9 @@ export type ActionProposal = {
   confirmed_at: string | null;
   created_at: string;
 };
-export type CardPiece = { id: string; title: string; status: Status };
-export const cardPiece = ({ id, title, status }: Item): CardPiece => ({ id, title, status });
+/** `version`, 0 mientras no se ha producido. `image`: su imagen o su video, el primero si son varios. */
+export type CardPiece = { id: string; title: string; status: Status; version: number; image: string | null };
+export const cardPiece = ({ id, title, status, iteration, assets }: Item): CardPiece => ({ id, title, status, version: iteration, image: assets[0] ?? null });
 /** Una investigación o un plan como lo muestra el hilo, con la agenda y las piezas de ahora. */
 export type PlanView = Pick<Plan, 'hypotheses'> & {
   /** Los días que cubre, como los lee una persona; vacío en una investigación. */
@@ -2367,7 +2368,9 @@ export type Work = {
 };
 /** La herramienta con que un agente pide ayuda a otro en su misma ejecución. */
 export const HELPER_TOOL = 'Agent';
-/** Alguien a quien se le pidió ayuda dentro de un trabajo. Solo se mira: a quien se le habla es al coordinador. */
+/** Lo que la persona le escribió a quien trabaja. `about`: el subagente del que habla; `read`: si ya lo leyó. */
+export type WorkMessage = { key: string; about: string | null; text: string; at: string; read: boolean };
+/** Alguien a quien se le pidió ayuda dentro de un trabajo. Lo que se le escribe le llega a quien se la pidió. */
 export type WorkHelper = {
   id: string;
   title: string;
@@ -2389,8 +2392,10 @@ export type WorkDetail = Work & {
   /** Quienes ayudaron, en el orden en que se les pidió. */
   helpers: WorkHelper[];
   error: string | null;
-  /** Si se puede detener, y si se puede volver a correr. */
-  can: { stop: boolean; retry: boolean };
+  /** Lo que la persona le escribió en este intento. */
+  messages: WorkMessage[];
+  /** Si se puede detener, si se puede volver a correr y si se le puede escribir a quien trabaja. */
+  can: { stop: boolean; retry: boolean; write: boolean };
   /** Con qué texto se abre la pieza terminada en el visor. */
   copy: CopyRef | null;
 };

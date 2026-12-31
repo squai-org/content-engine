@@ -14,7 +14,7 @@ import type { Item } from '../src/server/domain.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { slidesRenderer } from '../src/server/render.ts';
 import { copies, headlessShell, useTool } from './support.ts';
-import { answered, look, near, openApp, options, step } from './web-support.ts';
+import { answered, closePiece, fillsPhone, look, near, openApp, openPiece, options, step } from './web-support.ts';
 
 const captures = process.env.CE_CAPTURAS;
 if (captures) mkdirSync(captures, { recursive: true });
@@ -98,26 +98,30 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
   });
   await shot(page, '219-01-revisar-claro');
 
+  await closePiece(page);
   await ask('Fondo azul y un código QR', 'proponer_ajuste', { pieza: id, indicacion: 'Cambia la composición: fondo azul y un código QR. Conserva el mensaje.' });
   const changed = feed.getByRole('region', { name: 'Ajustar «Delegar»' });
   await changed.getByRole('button', { name: 'Ajustar la pieza' }).click();
   await step('el ajuste se encola', 'ajustes', async () => piece(ctx, id).status);
   await work();
-  await step('cambia el fondo, el mensaje sigue igual y se dice qué no se pudo', [true, TITLE, COPY, true], async () => [
-    near((await look(image)).corner, NAVY),
-    piece(ctx, id).spec?.slides[0].title ?? '',
-    await panel.getByRole('region', { name: 'Texto' }).innerText(),
-    await changed.getByText(NO_QR).isVisible(),
-  ]);
+  await step('la tarjeta dice qué no se pudo', true, () => changed.getByText(NO_QR).isVisible());
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await changed.scrollIntoViewIfNeeded();
   await shot(page, '219-02-ajuste-oscuro');
+  await openPiece(page, id);
+  await step('cambia el fondo y el mensaje sigue igual', [true, TITLE, COPY], async () => [
+    near((await look(image)).corner, NAVY),
+    piece(ctx, id).spec?.slides[0].title ?? '',
+    await panel.getByRole('region', { name: 'Texto' }).innerText(),
+  ]);
+  await closePiece(page);
 
   await ask('Vuelve al primero', 'proponer_version_visual', { pieza: id, version: 1 });
   const back = feed.getByRole('region', { name: 'Volver a la versión 1 de «Delegar»' });
   await back.getByRole('button', { name: 'Usar esta versión' }).click();
   await step('la vuelta se encola', 'produciendo', async () => piece(ctx, id).status);
   await work();
+  await openPiece(page, id);
   await step('vuelve la primera imagen como versión nueva', [true, 3], async () => [near((await look(image)).corner, CREAM), piece(ctx, id).iteration]);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -128,8 +132,7 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
   await shot(page, '219-03-telefono-oscuro');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   await shot(page, '219-04-telefono-claro');
-  // El visor pasa a tapar el hilo cuando la página se entera del nuevo ancho: hasta entonces, el foco sigue en la tarjeta.
-  await step('en un teléfono el visor tapa el hilo y recibe el foco', true, () => panel.evaluate((node) => node.matches(':modal') && node.contains(document.activeElement)));
+  await step('en un teléfono ocupa la pantalla y tiene el foco', true, () => fillsPhone(panel));
   await page.keyboard.press('Escape');
   await step('y al cerrarlo se sigue en el hilo', [0, true], async () => [await panel.count(), await page.getByRole('textbox', { name: 'Mensaje' }).isVisible()]);
   await back.scrollIntoViewIfNeeded();
@@ -164,24 +167,26 @@ test('Un perfil con plantillas adapta la suya en una pieza sin tocar la plantill
     return [near(corner, [200, 30, 60]), size, await panel.getByText('Squai en Instagram', { exact: true }).isVisible()];
   });
 
+  await closePiece(page);
   await ask('Otra composición, sin la plantilla', 'proponer_ajuste', { pieza: first, indicacion: 'Cambia toda la composición. Conserva el mensaje.' });
   const adjusted = feed.getByRole('region', { name: 'Ajustar «Primera»' });
   await adjusted.first().getByRole('button', { name: 'Ajustar la pieza' }).click();
   await step('el ajuste se encola', 'ajustes', async () => piece(ctx, first).status);
   await work();
+  await openPiece(page, first);
   await step('cambia esta pieza; la plantilla y la otra siguen igual', [true, true, true], async () => [
     near((await look(image)).corner, NAVY), files.read('templates', 'cita.html') === template, bytes(second).equals(untouched),
   ]);
 
   broken = true;
+  await closePiece(page);
   await ask('Ponle la foto de este enlace', 'proponer_ajuste', { pieza: first, indicacion: 'Usa la foto de https://fuera.test/a.png' });
   await adjusted.last().getByRole('button', { name: 'Ajustar la pieza' }).click();
   await step('el segundo ajuste se encola', 'ajustes', async () => piece(ctx, first).status);
   await work();
-  await step('si no se puede dibujar, la tarjeta dice por qué y la imagen de antes sigue ahí', [true, true], async () => [
-    /no (?:hay|tiene) red/.test(await adjusted.last().getByRole('alert').innerText()),
-    near((await look(image)).corner, NAVY),
-  ]);
+  await step('si no se puede dibujar, la tarjeta dice por qué', true, async () => /no (?:hay|tiene) red/.test(await adjusted.last().getByRole('alert').innerText()));
   await adjusted.last().scrollIntoViewIfNeeded();
   await shot(page, '219-06-error');
+  await openPiece(page, first);
+  await step('y la imagen de antes sigue ahí', true, async () => near((await look(image)).corner, NAVY));
 });

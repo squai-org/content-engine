@@ -69,6 +69,25 @@ export async function step<T>(name: string, expected: T, observe: () => Promise<
  */
 export const answered = (page: Page) => page.getByRole('button', { name: 'Enviar', exact: true }).waitFor();
 
+/**
+ * Una pieza se abre en el centro, en el lugar del hilo. Las pruebas que hablan de ella y la miran la cierran para escribir y
+ * la vuelven a abrir como lo haría un enlace, sin recargar.
+ */
+export const openPiece = (page: Page, id: string) =>
+  page.evaluate((piece) => {
+    const url = new URL(location.href);
+    url.searchParams.set('pieza', piece);
+    history.pushState({}, '', url);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, id);
+export const closePiece = (page: Page) => page.getByRole('button', { name: 'Cerrar la pieza' }).click();
+/** Si ocupa la ventana de un teléfono y tiene el foco. */
+export const fillsPhone = (panel: Locator) =>
+  panel.evaluate((node) => {
+    const { left, top, right, bottom } = node.getBoundingClientRect();
+    return left === 0 && top === 0 && right === innerWidth && bottom === innerHeight && node.contains(document.activeElement);
+  });
+
 /** La app compilada, con datos temporales, sin red externa y con la sesión abierta. */
 export async function openApp(
   t: TestContext,
@@ -92,10 +111,10 @@ export async function openApp(
   await session.route('**/*', (route) => (new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()));
   const page = await session.newPage();
   await prepare(page, ctx, clock);
-  await page.goto(url);
+  await page.goto(`${url}/?vista=calendario`);
   await page.getByPlaceholder('Contraseña').fill('clave');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await page.getByRole('button', { name: /^Tema:/ }).waitFor();
+  await page.getByRole('button', { name: /^Perfil:/ }).waitFor();
   return { page, session, url, ctx };
 }
 

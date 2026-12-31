@@ -1,4 +1,4 @@
-/** Recorrido visible de un texto de LinkedIn: pedirlo, revisarlo junto al chat, corregirlo, compararlo y volver atrás. */
+/** Recorrido visible de un texto de LinkedIn: pedirlo, revisarlo en el lugar del chat, corregirlo, compararlo y volver atrás. */
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { linkedinAccount, useTool } from './support.ts';
-import { answered, openApp, options, step } from './web-support.ts';
+import { answered, openApp, openPiece, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
 const captures = process.env.CE_CAPTURAS;
@@ -21,7 +21,7 @@ const shot = async (page: Page, name: string) => {
 const BASE = 'Esperar cuesta tiempo.\n\nUn tablero lo mostró.';
 const OTHER = 'El lunes nadie sabía qué seguía.\n\nUn tablero lo mostró.';
 
-test('Pedir un texto de LinkedIn, revisarlo junto al chat, corregirlo y volver a la versión anterior', options, async (t) => {
+test('Pedir un texto de LinkedIn, revisarlo en el lugar del chat, corregirlo y volver a la versión anterior', options, async (t) => {
   let turn: { name: string; args: Record<string, unknown> };
   let written = BASE;
   const { page, url, ctx } = await openApp(t, [], {}, async (_page, ctx) => {
@@ -64,10 +64,10 @@ test('Pedir un texto de LinkedIn, revisarlo junto al chat, corregirlo y volver a
   await first.scrollIntoViewIfNeeded();
   const before = await place();
   await first.click();
-  await step('el texto se abre junto al chat', [BASE, true, true], async () => [
+  await step('el texto se abre en el lugar del chat, sobre la misma superficie', [BASE, false, true], async () => [
     await text.innerText(),
     await composer.isVisible(),
-    (await panel.boundingBox())!.x >= (await feed.boundingBox())!.x + (await feed.boundingBox())!.width,
+    JSON.stringify(await panel.boundingBox()) === JSON.stringify(await page.locator('main').boundingBox()),
   ]);
   await page.keyboard.press('Escape');
   await step('al cerrar, el hilo sigue donde estaba, con el borrador y el foco en la tarjeta', [true, 'Un borrador a medias', true, 0], async () => [
@@ -82,14 +82,16 @@ test('Pedir un texto de LinkedIn, revisarlo junto al chat, corregirlo y volver a
   await first.click();
   await shot(page, '218-01-visor-claro');
   await panel.getByRole('button', { name: 'Pedir un cambio' }).click();
-  await step('la versión queda citada y se puede escribir', ['Un borrador a medias', true], async () => [
+  await step('la pieza se cierra, la versión queda citada y se puede escribir', [0, 'Un borrador a medias', true], async () => [
+    await panel.count(),
     await composer.inputValue(),
     await composer.evaluate((node) => node === document.activeElement),
   ]);
   const [{ id }] = ctx.store.listItems();
   written = OTHER;
   await say('Mantén el argumento, cambia por completo la apertura', { name: 'corregir_texto', args: { pieza: id, canal: '', version: 0, pedido: 'Mantén el argumento, cambia por completo la apertura' } });
-  await step('el visor pasa a la versión nueva sin recargar', [OTHER, true], async () => [await text.innerText(), /Versión 2 · en uso/.test(await shown())]);
+  await openPiece(page, id);
+  await step('la pieza muestra la versión nueva', [OTHER, true], async () => [await text.innerText(), /Versión 2 · en uso/.test(await shown())]);
 
   // Comparar y volver.
   await choose('Comparar con', 'Frente a la versión 1');

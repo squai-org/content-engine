@@ -4,7 +4,8 @@
  */
 import { AFTER_LOOKING, helpOf, toolStory } from './activity.ts';
 import type { Context } from './context.ts';
-import { type ActivityStep, HELPER_TOOL, type Job, type JobEvent, type WorkHelper } from './domain.ts';
+import { type ActivityStep, HELPER_TOOL, type Job, type JobEvent, type WorkHelper, type WorkMessage } from './domain.ts';
+import { messagesOf } from './work-messages.ts';
 
 type Phrase = { doing?: string; done: string; percent?: number };
 
@@ -96,6 +97,9 @@ function narrate(ctx: Context, profile: string, events: JobEvent[], state: 'sigu
 /** Recorre el último intento de una ejecución, sin lo que hizo quien la ayudó. */
 export const tell = (ctx: Context, profile: string, job: Job): Told =>
   narrate(ctx, profile, lastAttempt(ctx, job).filter(isMain), job.status === 'running' ? 'sigue' : job.status === 'done' ? 'termino' : 'a-medias');
+
+/** Lo que la persona le escribió en el último intento. */
+export const said = (ctx: Context, job: Job): WorkMessage[] => messagesOf(lastAttempt(ctx, job));
 
 /** Con qué volvió un subagente, sin las indicaciones que Claude Code añade al final para el agente. */
 const answered = (body: string) => body.replace(/\n*^agentId: [\s\S]*$/m, '').trim();

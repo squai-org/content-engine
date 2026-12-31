@@ -61,7 +61,7 @@ const TURN_MINUTES = 5;
 const MAX_TEXT = 8000;
 const MAX_REFS = 10;
 const MAX_TITLE = 60;
-const PRINCIPAL = 'Principal';
+const PRINCIPAL = 'Estudio';
 /** Cuánto del hilo recibe el agente al reconstruirlo, desde lo más reciente. */
 const HISTORY_CHARS = 40_000;
 const MAX_PUBLISHED = 20;
@@ -103,6 +103,15 @@ export function pending(ctx: Context, profile: string): Pending[] {
     const reason = pendingReason(ctx, item);
     return reason ? [{ reason, item }] : [];
   });
+}
+
+/** Cuántas piezas esperan a la persona en cada perfil. Una idea no espera: se sugiere. */
+export function waiting(ctx: Context): Record<string, number> {
+  const count: Record<string, number> = {};
+  for (const piece of ctx.store.listItems()) {
+    if (piece.status !== 'idea' && pendingReason(ctx, lifecycle.view(ctx, piece))) count[piece.profile_id] = (count[piece.profile_id] ?? 0) + 1;
+  }
+  return count;
 }
 
 const reference = (item: Item): Reference => ({ kind: 'pieza', id: item.id, version: item.iteration });
