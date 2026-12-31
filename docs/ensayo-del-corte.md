@@ -33,7 +33,7 @@ Con un solo programador corriendo, `npm run conciliar -- <content.db de ahora> <
 
 Antes de arrancar un respaldo de la misma instalación, con el servicio detenido, `--anotar` le escribe los envíos que ya salieron. Lo demás que cambió después del respaldo no se recupera: copiar antes la base actual.
 
-Parar el servicio es la pausa del programador: no hay otro interruptor. Lo que vence mientras está detenido sale al arrancar.
+Parar el servicio es la pausa del programador: no hay otro interruptor. Lo que vence mientras está detenido sale al arrancar si pasaron menos de 24 horas. Si pasaron más, queda en error sin publicarse.
 
 ## Lo que encontró el ensayo
 
