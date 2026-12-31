@@ -41,7 +41,9 @@ jobs:
           # Playwright también usa apt. Ambas instalaciones deben ir en serie.
           (
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
+            packages=(ffmpeg)
+            if [[ ${{ matrix.shard }} == 3 ]]; then packages+=(sqlite3); fi
+            sudo apt-get install -y --no-install-recommends "${packages[@]}"
             npx playwright-core install --with-deps --only-shell chromium
           ) &
           browser=$!

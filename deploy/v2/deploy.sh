@@ -111,14 +111,28 @@ fi
 # Dejar pasar publicaciones cercanas o en curso. El siguiente ciclo reintenta.
 idle() {
   curl -fsS --max-time 5 "$1" | jq -e '.ok and (.busy==false)' >/dev/null || return 1
-  local count
-  count=$(sqlite3 -readonly "$2/content.db" "select count(*) from items where status='publicando' or
-    (status='aprobada' and datetime(scheduled_at)<=datetime('now','+3 minutes'))") || return 1
+  local count enabled=''
+  # V1 no tiene la columna withdrawn. Una reconexión solo bloquea si ya puede enviar.
+  if [[ $2 == "$state" ]]; then enabled='and p.withdrawn=0'; fi
+  count=$(sqlite3 -readonly "$2/content.db" "select exists (
+    select 1 from items i where i.status='publicando' or
+      (i.status='aprobada' and datetime(i.scheduled_at)<=datetime('now','+3 minutes')
+       and exists (
+         select 1 from publications p join channels c
+           on c.profile_id=p.profile_id and c.network=p.network
+         where p.item_id=i.id $enabled and p.status in ('programada','esperando-reconexion')
+           and c.token<>'' and (c.expires_at is null or c.expires_at>strftime('%s','now')*1000)
+       ))
+  )") || return 1
   [[ $count == 0 ]]
 }
 deadline=$((SECONDS + 600))
 until idle "$health" "$state"; do
   if [[ $mode == timer ]]; then exit 0; fi
+  if [[ $promoting == true ]]; then
+    echo 'V2 en pausa no puede vaciar la cola. Revisar la ventana del corte.' >&2
+    exit 1
+  fi
   if (( SECONDS >= deadline )); then
     echo 'No hay una ventana segura para el despliegue. Se conserva la versión activa.' >&2
     exit 1
@@ -154,15 +168,20 @@ use_proxy() {
   systemctl reload caddy
 }
 proxy_changed=false
+switched=false
 recover() {
   trap - ERR
   echo "Error al activar $candidate. Intentando recuperar el código anterior $previous." >&2
-  if [[ $proxy_changed == true ]]; then
-    use_proxy "$config/Caddyfile" || echo 'ERROR: revisar Caddy de inmediato.' >&2
+  if [[ $switched == true ]]; then
+    touch "$backups/failed-$release" || echo 'No se pudo registrar la versión fallida.' >&2
+    if [[ $proxy_changed == true ]] && ! use_proxy "$config/Caddyfile"; then
+      # Caddy puede seguir enviando la raíz al puerto 8788. Conservar los dos destinos.
+      echo 'ERROR: no se confirmó la reversión de Caddy. V1 sigue activa y V2 sigue en la raíz en pausa.' >&2
+      exit 1
+    fi
+    systemctl stop "$service"
+    switch_to "$previous"
   fi
-  touch "$backups/failed-$release"
-  systemctl stop "$service"
-  switch_to "$previous"
   # No restaurar a ciegas una cola que podría contener envíos ya aceptados.
   systemctl start "$service"
   healthy "$previous" "$health"
@@ -175,6 +194,7 @@ tar -C "$state" -cf "$backups/predeploy.tmp" .
 mv -f "$backups/predeploy.tmp" "$backups/predeploy.tar"
 echo "${previous#main-}" > "$backups/predeploy.sha"
 switch_to "$release"
+switched=true
 systemctl start "$service"
 healthy "$release" "$health"
 if [[ $promoting == true ]]; then

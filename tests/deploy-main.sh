@@ -13,7 +13,18 @@ mkdir -p "$HOME" "$tmp/bin" "$tmp/run" "$etc/caddy" "$config" "$state" "$base/re
 cp deploy/v2/Caddyfile* "$config/"
 cp "$config/Caddyfile" "$etc/caddy/Caddyfile"
 echo 'entorno de prueba' > "$etc/content-engine-v2.env"
-echo 'datos de prueba' > "$state/content.db"
+v1="$tmp/var/lib/content-engine"
+mkdir -p "$v1"
+sqlite3 "$v1/content.db" <<'SQL'
+CREATE TABLE items (id TEXT, status TEXT, scheduled_at TEXT);
+CREATE TABLE publications (item_id TEXT, profile_id TEXT, network TEXT, status TEXT);
+CREATE TABLE channels (profile_id TEXT, network TEXT, token TEXT, expires_at INTEGER);
+INSERT INTO items VALUES ('pieza', 'aprobada', datetime('now', '-1 hour'));
+INSERT INTO publications VALUES ('pieza', 'perfil', 'red', 'esperando-reconexion');
+INSERT INTO channels VALUES ('perfil', 'red', '', NULL);
+SQL
+cp "$v1/content.db" "$state/content.db"
+sqlite3 "$state/content.db" 'ALTER TABLE publications ADD COLUMN withdrawn INTEGER NOT NULL DEFAULT 0'
 
 # El ensayo no necesita privilegios ni rutas configurables en los scripts instalados.
 for name in deploy/ssh-deploy.sh deploy/v2/deploy.sh deploy/v2/build.sh; do
@@ -82,7 +93,13 @@ case "${0##*/}" in
         ;;
       'stop content-engine-v2') touch "$HOME/stopped" ;;
       'start content-engine-v2') rm -f "$HOME/stopped" ;;
-      'reload caddy') touch "$HOME/reloaded" ;;
+      'reload caddy')
+        if [[ ${BAD_RESTORE:-false} == true ]] && cmp -s "$config/Caddyfile" "$etc/caddy/Caddyfile"; then
+          touch "$HOME/restore-failed"
+          exit 1
+        fi
+        cp "$etc/caddy/Caddyfile" "$HOME/reloaded"
+        ;;
       *) exit 2 ;;
     esac
     ;;
@@ -99,20 +116,19 @@ case "${0##*/}" in
     if [[ ${!#} == https://contenido.squai.io/api/health ]]; then
       test ! -e "$HOME/v1-stopped"
       test -e "$HOME/reloaded"
-      cmp "$config/Caddyfile.main" "$etc/caddy/Caddyfile"
+      cmp "$config/Caddyfile.main" "$HOME/reloaded"
       if [[ ${BAD_PROXY:-false} == true ]]; then exit 1; fi
       touch "$HOME/verified"
     fi
     printf '{"ok":true,"busy":false,"base":"%s","commit":"%s","deploymentPaused":%s}\n' \
       "$prefix" "${release#main-}" "${PAUSED:-true}"
     ;;
-  sqlite3) echo 0 ;;
   sleep|runuser) exit 0 ;;
   *) exit 2 ;;
 esac
 SH
 chmod +x "$tmp/bin/simular"
-for tool in sudo systemd-run id npm systemctl curl sqlite3 sleep runuser; do
+for tool in sudo systemd-run id npm systemctl curl sleep runuser; do
   ln -s simular "$tmp/bin/$tool"
 done
 request() { SSH_ORIGINAL_COMMAND="$1" bash "$config/ssh-deploy.sh"; }
@@ -128,10 +144,26 @@ reject "manual:$old"
 reject "manual:$sha"
 PAUSED=false reject "main:$sha"
 V1_BUSY=true reject "main:$sha"
+# Una publicación en curso siempre bloquea. La vencida solo bloquea al recuperar la conexión.
+sqlite3 "$state/content.db" "UPDATE items SET status='publicando'"
+reject "main:$sha"
+sqlite3 "$state/content.db" "UPDATE items SET status='aprobada'; UPDATE channels SET token='conectada'"
+reject "main:$sha"
+sqlite3 "$state/content.db" "UPDATE channels SET token=''"
 test "$(readlink "$base/current")" = "releases/$sha"
 test ! -e "$HOME/reloaded"
+BAD_PROXY=true BAD_RESTORE=true reject "main:$sha"
+test -e "$HOME/restore-failed"
+test ! -e "$HOME/v1-stopped"
+test ! -e "$HOME/stopped"
+cmp "$config/Caddyfile.main" "$HOME/reloaded"
+test "$(readlink "$base/current")" = "releases/main-$sha"
+# Simular la recuperación manual de Caddy y del enlace antes de repetir el corte.
+cp "$config/Caddyfile" "$HOME/reloaded"
+ln -sfn "releases/$sha" "$base/current"
+rm "$tmp/var/backups/content-engine-v2/failed-main-$sha"
 BAD_PROXY=true reject "main:$sha"
-test -e "$HOME/reloaded"
+cmp "$config/Caddyfile" "$HOME/reloaded"
 test ! -e "$HOME/v1-stopped"
 test ! -e "$HOME/stopped"
 cmp "$config/Caddyfile" "$etc/caddy/Caddyfile"
@@ -148,6 +180,15 @@ bash "$config/deploy.sh"
 git -C "$origin" commit -qm siguiente --allow-empty
 next=$(git -C "$origin" rev-parse HEAD)
 reject "main:$sha"
+# El mismo problema impide tanto escribir el respaldo como crear el marcador de fallo.
+backups="$tmp/var/backups/content-engine-v2"
+mv "$backups" "$backups.saved"
+touch "$backups"
+reject "main:$next"
+test ! -e "$HOME/stopped"
+test "$(readlink "$base/current")" = "releases/main-$sha"
+rm "$backups"
+mv "$backups.saved" "$backups"
 export BAD_RELEASE=main-$next
 reject "main:$next"
 test -e "$tmp/var/backups/content-engine-v2/failed-main-$next"
