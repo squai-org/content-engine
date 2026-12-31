@@ -202,11 +202,15 @@ test('nada se sale de su sitio en los anchos intermedios, con el menú abierto o
         if (await fold.isVisible()) await fold.click();
         for (const width of [1440, 1280, 1180, 1024, 900, 768, 640]) {
           await page.setViewportSize({ width, height: 820 });
-          // La forma cambia al medirse el Calendario, no en el mismo cuadro que la ventana.
-          await page.waitForFunction(() => {
+          // El cambio de ancho llega por partes: los paneles, el Calendario que se mide y su forma. Se mira cuando ya no cambia nada.
+          await page.waitForFunction((size) => {
             const box = document.querySelector('.sq-agenda')!;
-            return box.classList.contains('sq-agenda-compacta') === box.clientWidth < 720 && document.querySelectorAll('.sq-agenda-controles').length === (box.clientWidth < 980 ? 1 : 0);
-          });
+            const seen = `${document.querySelector('.sq-app')!.className} ${box.className} ${box.clientWidth}`;
+            const state = window as unknown as { seen?: string; still?: number };
+            state.still = seen === state.seen ? (state.still ?? 0) + 1 : 0;
+            state.seen = seen;
+            return state.still > 5 && seen.includes(`sq-app-${size}`) && box.classList.contains('sq-agenda-compacta') === box.clientWidth < 720 && document.querySelectorAll('.sq-agenda-controles').length === (box.clientWidth < 980 ? 1 : 0);
+          }, width > 1023 ? 'amplia' : 'mediana');
           const at = `${view}, ${width}, menú ${folded === 'si' ? 'recogido' : 'abierto'}${beside && ', con Producción'}`;
           const out = await page.evaluate(() => {
             const seen: string[] = [];
