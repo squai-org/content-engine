@@ -424,7 +424,9 @@ function staleReason(session: ThreadSession, context: string, parts: Record<Rule
   if (rule) return before.length === Object.keys(parts).length ? RULES[rule] : 'La sesión es de una versión anterior de la app.';
   const ids = Object.keys(session.pieces);
   if (ids.some((id) => !(id in prints))) return 'Una pieza ya no está en el perfil.';
-  if (session.sources?.some((id) => !sources.includes(id))) return 'Una pieza o un recurso que la sesión pudo leer ya no está en el perfil.';
+  // Una de antes de anotarlo pudo leer algo ya retirado: se rehace una vez.
+  if (!session.sources) return 'La sesión es de una versión anterior de la app.';
+  if (session.sources.some((id) => !sources.includes(id))) return 'Una pieza o un recurso que la sesión pudo leer ya no está en el perfil.';
   if (Object.entries(prints).every(([id, own]) => own === session.pieces[id])) return null;
   if (session.tokens > SESSION_TOKENS) return 'Cambiaron piezas y la sesión ya era muy larga.';
   return now.toISOString() > session.warm_until ? 'Cambiaron piezas y la sesión llevaba un rato sin usarse.' : null;

@@ -29,12 +29,25 @@ const excerpt = (text: string) => {
   return line.length > MAX_EXCERPT ? `${line.slice(0, MAX_EXCERPT - 1).trimEnd()}…` : line;
 };
 
-/** Si un mensaje, o el que le responde, trata de una pieza que el perfil ya no tiene. */
-export function withdrawn(ctx: Context, profile: string, history: Message[]): (message: Message) => boolean {
-  const gone = (message?: Message) => message?.refs.some(({ kind, id }) => kind === 'pieza' && !ownPiece(ctx, profile, id)) ?? false;
+/**
+ * Si un mensaje, o el que le responde, trata de algo que el perfil ya no tiene: una pieza, un recurso, o los adjuntos que
+ * se guardaron como recurso o como guía y después se retiraron.
+ */
+function withdrawn(ctx: Context, profile: string, history: Message[]): (message: Message) => boolean {
+  const resources = resourcesOf(ctx, profile);
+  const lost = ctx.store.coordination.confirmed(profile).filter((proposal) => proposals.attachmentsOf(proposal).length && proposals.standing(ctx, proposal) === 'retirada');
+  const attachments = new Set(lost.flatMap(proposals.attachmentsOf));
+  const asked = new Set(lost.map(({ message_id }) => message_id));
+  const gone = (message?: Message) =>
+    !!message && (asked.has(message.id)
+      || message.attachments.some(({ id }) => attachments.has(id))
+      || message.refs.some(({ kind, id }) => (kind === 'pieza' ? !ownPiece(ctx, profile, id) : !resources.has(id))));
   return (message) =>
     gone(message) || gone(message.author !== 'coordinador' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to));
 }
+
+/** Los recursos que el perfil puede usar: los suyos y los de General. */
+const resourcesOf = (ctx: Context, profile: string) => new Set(ctx.workspace.profile(profile).resources.list().map(({ id }) => id));
 
 /** Si un texto repite algo que la persona quitó de la memoria. */
 function removed(ctx: Context, profile: string): (text: string) => boolean {
@@ -75,17 +88,21 @@ function plannedText(ctx: Context, assignment: Assignment): object {
   };
 }
 
-const confirmedText = ({ summary, outcome }: ActionProposal) => [summary.title, summary.detail, outcome ?? ''].join('\n');
+/** Lo que se le cuenta al agente de una propuesta. Su detalle no va: puede citar lo que ella misma reemplazó. */
+const toldOf = ({ summary, outcome }: ActionProposal) => [summary.title, outcome ?? ''].join('\n');
 
 /** Qué fue de cada propuesta que la persona confirmó en el perfil: sigue rigiendo, se corrigió después en cualquier hilo, o se retiró. */
-function standing(ctx: Context, profile: string): Map<string, 'vigente' | 'corregida' | 'retirada'> {
+function standing(ctx: Context, profile: string): Map<string, proposals.Standing> {
   const repeated = removed(ctx, profile);
   const all = ctx.store.coordination.confirmed(profile);
   return new Map(all.map((proposal, index) => {
-    const withdrawn = (proposal.item_id !== null && !ownPiece(ctx, profile, proposal.item_id)) || !proposals.holds(ctx, proposal) || repeated(confirmedText(proposal));
-    return [proposal.id, withdrawn ? 'retirada' : all.slice(index + 1).some((later) => proposals.corrects(later, proposal)) ? 'corregida' : 'vigente'];
+    const own = proposal.item_id !== null && !ownPiece(ctx, profile, proposal.item_id) ? 'retirada' : proposals.standing(ctx, proposal) ?? (repeated(toldOf(proposal)) ? 'retirada' : 'vigente');
+    return [proposal.id, own === 'vigente' && all.slice(index + 1).some((later) => proposals.corrects(later, proposal)) ? 'corregida' : own];
   }));
 }
+
+/** El id de un recurso visual entre las referencias de un encargo. */
+const RESOURCE_REF = /^recursos?:([\da-f]{8}-[\da-f-]{27})/;
 
 type Work = { id: string; message: number; created_at: string; pending: boolean; line: Record<string, unknown> };
 
@@ -95,15 +112,20 @@ function workOf(ctx: Context, profile: string, id: string): Work[] {
   const repeated = removed(ctx, profile);
   const thread = coordination.proposals(id);
   const stands = standing(ctx, profile);
+  const history = ctx.store.conversations.messages(id);
+  const gone = withdrawn(ctx, profile, history);
+  const hidden = new Set(history.filter(gone).map((message) => message.id));
+  const resources = resourcesOf(ctx, profile);
   return [
     ...coordination.assignments(id).map((assignment): Work => {
-      const { id, message_id, kind, specialist, brief, status, question, item_id, note, used, error, created_at } = assignment;
+      const { id, message_id, kind, specialist, brief, status, question, item_id, note, used, refs, error, created_at } = assignment;
       const piece = assignments.pieceOf(ctx, profile, item_id);
-      // Lo que salió de una pieza que el perfil ya no tiene, o de algo que se quitó de la memoria, no vuelve al proveedor.
-      const known = (item_id && !piece) || repeated(note ?? '') ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason, saved, url }) => ({ titulo: title, relacion: reason, version: saved, enlace: url })), ...plannedText(ctx, assignment) };
+      // Lo que salió de algo que el perfil ya no tiene, o que se quitó de la memoria, no vuelve al proveedor.
+      const lost = hidden.has(message_id) || [...refs, ...used.map(({ id }) => id)].some((ref) => { const [, own] = RESOURCE_REF.exec(ref) ?? []; return !!own && !resources.has(own); });
+      const known = lost || (item_id && !piece) || repeated(note ?? '') ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason, saved, url }) => ({ titulo: title, relacion: reason, version: saved, enlace: url })), ...plannedText(ctx, assignment) };
       return {
-        id, message: message_id, created_at, pending: status === 'pendiente' || status === 'aclaracion',
-        line: { encargo: id, tipo: kind, especialista: specialist ?? undefined, estado: status, pregunta: question, error, pieza: piece?.id ?? null, ...known },
+        id, message: message_id, created_at, pending: !lost && (status === 'pendiente' || status === 'aclaracion'),
+        line: { encargo: id, tipo: kind, especialista: specialist ?? undefined, estado: status, pregunta: lost ? undefined : question, error, pieza: piece?.id ?? null, ...known },
       };
     }),
     ...thread.flatMap((proposal): Work[] => {
@@ -112,7 +134,7 @@ function workOf(ctx: Context, profile: string, id: string): Work[] {
       if (item_id && !item) return [];
       const stand = stands.get(id);
       // Lo que se retiró se dice sin repetir qué era.
-      const unsaid = stand === 'retirada' || repeated(confirmedText(proposal));
+      const unsaid = stand ? stand === 'retirada' : repeated(toldOf(proposal));
       const avisos = item ? proposals.workOf(ctx, proposal, item)?.notices : undefined;
       return [{
         id, message: message_id, created_at, pending: status === 'propuesta' && !unsaid && !proposals.stale(ctx, proposal),

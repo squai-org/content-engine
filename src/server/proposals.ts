@@ -40,14 +40,18 @@ export type Prepared<P> = Pick<ActionProposal, 'summary'> & {
   item_id?: string;
 };
 type Created = { outcome: string; item_id: string };
+/** Qué fue de algo confirmado: rige, se cambió después, o se quitó del perfil y no debe volver al agente. */
+export type Standing = 'vigente' | 'corregida' | 'retirada';
 /** Una acción confirmable. Se declara con métodos: así `ActionKind<P>` cabe en el registro sin conversiones. */
 export type ActionKind<P = unknown> = {
   /** Lee lo que mandó el agente y arma lo que leerá la persona. Lanza `InputError` si no se puede proponer. */
   prepare(ctx: Context, profile: string, input: Record<string, unknown>): Prepared<P>;
   /** La versión de ahora de aquello sobre lo que actúa; null si ya no existe para el perfil. Sin ella, no caduca. */
   version?(ctx: Context, profile: string, payload: P): string | null;
-  /** Si lo que hizo al confirmarse sigue en pie. Sin ella, dura mientras exista su pieza. */
-  holds?(ctx: Context, profile: string, payload: P, proposal: ActionProposal): boolean;
+  /** Qué fue de lo que hizo al confirmarse. Sin ella, rige mientras no repita algo quitado de la memoria. */
+  standing?(ctx: Context, profile: string, payload: P, proposal: ActionProposal): Standing;
+  /** Los adjuntos que volvió material del perfil: si se retira, tampoco se leen en el hilo que los trajo. */
+  attachments?(payload: P): string[];
   /** Confirmarla otra vez se suma a lo anterior en vez de sustituirlo. */
   adds?: boolean;
   /** Lo que la persona corrigió en la tarjeta antes de confirmar, sobre lo propuesto. Lanza `InputError` si no vale. */
@@ -423,8 +427,11 @@ export function stale(ctx: Context, { kind, profile_id, payload, expected_versio
   return !action || (!!action.version && action.version(ctx, profile_id, payload) !== expected_version);
 }
 
-/** Si lo que se confirmó sigue en pie. */
-export const holds = (ctx: Context, proposal: ActionProposal): boolean => ACTION_KINDS[proposal.kind]?.holds?.(ctx, proposal.profile_id, proposal.payload, proposal) ?? true;
+/** Qué fue de lo confirmado, según su acción; null si ella no lo dice. */
+export const standing = (ctx: Context, proposal: ActionProposal): Standing | null => ACTION_KINDS[proposal.kind]?.standing?.(ctx, proposal.profile_id, proposal.payload, proposal) ?? null;
+
+/** Los adjuntos que una propuesta volvió material del perfil. */
+export const attachmentsOf = ({ kind, payload }: ActionProposal): string[] => ACTION_KINDS[kind]?.attachments?.(payload) ?? [];
 
 /** Si `later` es otra decisión sobre lo mismo y deja sin efecto la anterior. */
 export const corrects = (later: ActionProposal, { kind, target }: ActionProposal): boolean =>

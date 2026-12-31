@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
@@ -17,6 +18,7 @@ import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { login, proposal, setup, useTool } from './support.ts';
 
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const LONG = 'r'.repeat(7000);
 type Step = (input: ExecutorInput) => unknown;
 
@@ -81,7 +83,7 @@ async function scene() {
     };
     return { ctx, call, say, view, fill, attach, decide, restart: () => { ctx.store.close(); return boot(); } };
   };
-  return { ...(await boot()), asked, state, clock };
+  return { ...(await boot()), asked, state, clock, path };
 }
 
 const count = (text: string, part: string) => text.split(part).length - 1;
@@ -279,4 +281,136 @@ test('la actualización 291 suma al coordinador cómo leer el registro, una vez,
 
   const own = run('\n## Cuando el hilo es largo\n\nPregúntame siempre.\n');
   assert.equal(own.after, own.before, 'si ya tiene ese apartado, no se toca');
+});
+
+test('lo que contó un recurso o una guía que se retira tampoco vuelve por la conversación, sus mensajes, sus encargos ni sus adjuntos', async () => {
+  const { ctx, attach, decide, say, state } = await scene();
+  applyWorkspaceUpdates(ctx, [guiasDeMarca]);
+  const library = ctx.workspace.profile('squai').resources;
+  const keep = (name: string) => library.save([{ kind: 'imagen', name, mime: 'image/png', bytes: Buffer.from('png'), origin: { type: 'subida' } }])[0];
+  const [gone, kept] = [keep('Terraza.png'), keep('Balcón.png')];
+  state.reply = 'La terraza tiene toldos amarillos.';
+  let left: Record<string, any> = {};
+  await say('Describe esta', async (input) => {
+    left = await useTool(input, 'encargar_investigacion', { encargo: 'Busca toldos amarillos.', referencias: [] });
+  }, { refs: [{ kind: 'recurso', id: gone.id }] });
+  state.reply = 'El balcón tiene macetas azules.';
+  await say('¿Y esta?', null, { refs: [{ kind: 'recurso', id: kept.id }] });
+  const original = await attach('Guía.md', '# Guía\n\nLa voz es de marinero.');
+  state.reply = 'La guía pide voz de marinero.';
+  await say('Te paso esto', null, { attachments: [original] });
+  state.reply = 'Listo, guía de marinero propuesta.';
+  await decide('Úsala como guía', 'proponer_guia', { adjuntos: [original.id], contenido: 'Voz de marinero.' });
+  state.reply = 'Hecho.';
+  state.lost = true;
+  const before = (await say('¿Qué tenemos?')).prompt;
+  for (const said of ['toldos amarillos', 'macetas azules', 'marinero']) assert.ok(before.includes(said), said);
+
+  library.retire(gone.id);
+  ctx.workspace.profile('squai').write('bases', 'guia-de-marca.md', '# Guía\n\nSin original.\n', 'archivos');
+  let read = {};
+  let opened: Record<string, unknown> = {};
+  const { prompt } = await say('¿Y ahora?', async (input) => {
+    read = await useTool(input, 'leer_mensajes', {});
+    opened = await useTool(input, 'abrir_adjunto', { adjunto: original.id });
+  });
+  for (const [where, text] of Object.entries({ prompt, mensajes: JSON.stringify(read) })) {
+    assert.doesNotMatch(text, /toldos amarillos|marinero/, where);
+    assert.match(text, /macetas azules/, where);
+  }
+  assert.ok(left.encargo, JSON.stringify(left));
+  assert.match(String(opened.error), /No existe ese adjunto/);
+
+  library.restore(gone.id);
+  assert.match((await say('¿Y si vuelve?')).prompt, /toldos amarillos/, 'al recuperarlo se puede volver a leer');
+  ctx.store.close();
+});
+
+test('un adjunto guardado en la Biblioteca y después retirado no se vuelve a leer en el hilo', async () => {
+  const { ctx, attach, say, state } = await scene();
+  const photo = await attach('Patio.png', PNG);
+  state.reply = 'Un patio con glicinas.';
+  await say('Mira', null, { attachments: [photo] });
+  state.reply = 'Hecho.';
+  const { message, conversation } = (() => {
+    const [first] = ctx.store.conversations.messages('principal-squai');
+    return { message: first.id, conversation: first.conversation_id };
+  })();
+  // La validación de la imagen necesita un navegador: aquí queda guardada y confirmada como la deja la acción.
+  const library = ctx.workspace.profile('squai').resources;
+  const [saved] = library.save([{ kind: 'imagen', name: 'Patio.png', mime: 'image/png', bytes: PNG, origin: { type: 'subida' } }]);
+  const card = ctx.store.coordination.propose({
+    profile_id: 'squai', conversation_id: conversation, message_id: message, kind: 'recurso', target: photo.id, expected_version: null, item_id: null,
+    payload: { profile: 'squai', attachment: photo.id, kind: 'imagen', description: '' }, summary: { title: 'Guardar «Patio.png» en la Biblioteca', detail: '', confirm: 'Guardar' },
+  });
+  ctx.store.coordination.claim(card.id, 'persona');
+  ctx.store.coordination.settle(card.id, 'confirmando', 'confirmada', { outcome: '«Patio.png» ya está en la Biblioteca de Squai, como imagen.' });
+  state.lost = true;
+  assert.match((await say('¿Sigue?')).prompt, /glicinas/);
+  library.retire(saved.id);
+  let opened: Record<string, unknown> = {};
+  const { prompt, media } = await say('¿Y ahora?', async (input) => { opened = await useTool(input, 'abrir_adjunto', { adjunto: photo.id }); });
+  assert.doesNotMatch(prompt, /glicinas/);
+  assert.deepEqual(media ?? [], []);
+  assert.match(String(opened.error), /No existe ese adjunto/);
+  ctx.store.close();
+});
+
+test('un aprendizaje que se corrige deja decidida la corrección, aunque diga casi lo mismo', async () => {
+  const { ctx, decide, fill, view } = await scene();
+  const base = { propuesta: '', alcance: 'global', valor: '', pieza: '', motivo: '', destino: '' };
+  await decide('Guárdalo', 'proponer_aprendizaje', { ...base, texto: 'Los cierres llevan siempre una pregunta abierta.' });
+  const [{ id }] = ctx.store.listLearnings();
+  const change = { aprendizaje: String(id), accion: 'corregir', destino: '' };
+  const corrected = await decide('Mejor así', 'proponer_cambio_aprendizaje', { ...change, texto: 'Los cierres llevan casi siempre una pregunta abierta.' });
+  await fill();
+  const decisions = async () => (await view()).record?.decisions.map((each) => [each.id, each.outcome?.includes('casi siempre')]);
+  assert.deepEqual(await decisions(), [[corrected, true]]);
+  learnings.edit(ctx, id, { text: 'Los cierres terminan en punto.' });
+  assert.deepEqual(await decisions(), [], 'si después cambia en la app, esa decisión ya no rige');
+  ctx.store.close();
+});
+
+test('una publicación que se mueve o se desprograma en la app deja de estar decidida para la fecha de antes', async () => {
+  const { ctx, fill, view, say, state } = await scene();
+  const item = ctx.store.createItem({ title: 'Faro azul', format: 'post', profile_id: 'squai' });
+  await say('Prográmala');
+  const [{ id: message_id, conversation_id }] = ctx.store.conversations.messages('principal-squai');
+  const at = '2027-03-30T14:00:00.000Z';
+  const card = ctx.store.coordination.propose({
+    profile_id: 'squai', conversation_id, message_id, kind: 'publicar', target: item.id, expected_version: null, item_id: item.id,
+    payload: { item: item.id, at, seen: '' }, summary: { title: 'Programar «Faro azul» para el martes', detail: '', confirm: 'Programar' },
+  });
+  ctx.store.coordination.claim(card.id, 'persona');
+  ctx.store.coordination.settle(card.id, 'confirmando', 'confirmada', { outcome: 'Programada para el martes.' });
+  ctx.store.updateItem(item.id, { scheduled_at: at });
+  ctx.store.setStatus(item.id, 'aprobada', null);
+  await fill();
+  const decisions = async () => (await view()).record?.decisions.map(({ id }) => id);
+  assert.deepEqual(await decisions(), [card.id]);
+
+  ctx.store.updateItem(item.id, { scheduled_at: '2027-04-02T14:00:00.000Z' });
+  assert.deepEqual(await decisions(), []);
+  state.lost = true;
+  const line = (await say('¿Cuándo sale?')).prompt.split('\n').find((each) => each.includes(card.id));
+  assert.match(line ?? '', /"vigente":false/);
+
+  ctx.store.updateItem(item.id, { scheduled_at: at });
+  assert.deepEqual(await decisions(), [card.id]);
+  ctx.store.setStatus(item.id, 'revision', null);
+  assert.deepEqual(await decisions(), [], 'sin la aprobación tampoco rige');
+  ctx.store.close();
+});
+
+test('una sesión guardada antes de anotar qué pudo leer se rehace una vez', async () => {
+  const { ctx, say, path } = await scene();
+  await say('Hola');
+  // Como la dejó una versión de la app que todavía no anotaba qué se podía leer.
+  const db = new DatabaseSync(path);
+  const { changes } = db.prepare("UPDATE conversations SET session_state = json_remove(session_state, '$.sources') WHERE json_type(session_state, '$.sources') = 'array'").run();
+  db.close();
+  assert.equal(changes, 1);
+  assert.equal((await say('¿Sigues?')).session?.resume, null);
+  assert.ok((await say('¿Y ahora?')).session?.resume);
+  ctx.store.close();
 });

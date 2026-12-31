@@ -97,8 +97,8 @@ export const saveRoutine: ActionKind<Settings & { profile: string; id: string | 
     return { ...payload, ...rhythm(days, time) };
   },
   // El ritmo pudo cambiarse en la tarjeta: el que quedó lo dice el resultado.
-  holds: (ctx, profile, { name, goal }, { outcome }) =>
-    ctx.store.routines.list(profile).some((routine) => routine.name === name && routine.goal === goal && outcome?.includes(spokenRhythm(routine.days, routine.time))),
+  standing: (ctx, profile, { name, goal }, { outcome }) =>
+    ctx.store.routines.list(profile).some((routine) => routine.name === name && routine.goal === goal && outcome?.includes(spokenRhythm(routine.days, routine.time))) ? 'vigente' : 'corregida',
   run(ctx, { profile, id, ...settings }) {
     requireNew(ctx, profile, settings.name, id);
     if (id) ctx.store.routines.change(id, settings);
@@ -126,7 +126,7 @@ export const switchRoutine: ActionKind<{ profile: string; id: string; enabled: b
     };
   },
   version: versionOf,
-  holds: (ctx, profile, { id, enabled }) => ctx.store.routines.get(profile, id)?.enabled === enabled,
+  standing: (ctx, profile, { id, enabled }) => (ctx.store.routines.get(profile, id)?.enabled === enabled ? 'vigente' : 'corregida'),
   run(ctx, { profile, id, enabled }) {
     const routine = enable(ctx, profile, id, enabled);
     return enabled ? `Rutina reanudada. ${upcoming(routine)}` : 'Rutina en pausa. Puedes reanudarla desde la Biblioteca o pedirlo en el chat.';
