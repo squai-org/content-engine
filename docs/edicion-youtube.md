@@ -51,3 +51,16 @@ Una plantilla fija sirve cuando el programa exige una estructura repetida. Aquí
 Antes de compartir, comprobar el MP4 desde el inicio hasta el último segundo, la sincronía, los subtítulos que se hayan pedido, las licencias y la lectura de textos y capturas. Comparar el archivo con las [recomendaciones de codificación de YouTube](https://support.google.com/youtube/answer/1722171?hl=es). La recomendación de conservar la frecuencia original requiere decidir un reloj común cuando las fuentes difieren.
 
 Después de publicar por separado, comparar con videos de formato y duración similares. [YouTube Analytics](https://support.google.com/youtube/answer/9314415?hl=es) destaca los primeros 30 segundos, los momentos destacados, las caídas y las repeticiones. Una repetición puede indicar interés o confusión. Revisar el fragmento y probar un cambio concreto en la edición siguiente. Ninguna cadencia garantiza retención.
+
+## Gancho contraintuitivo
+
+La actualización 310 añade una sección a `edicion-youtube`: el montaje propone abrir con algo del video que contradiga lo que la audiencia da por hecho, y que el video demuestre. Es una sección de la skill, así que se cambia o se quita desde la app. El rótulo se ve en la composición final, no en la vista previa.
+
+| Decisión | Fuente y límite |
+| --- | --- |
+| Contradecir algo que se da por hecho y descartar lo obvio o increíble | [Davis, 1971](https://pages.ucsd.edu/~mckenzie/Davis1971PhilosophySS.pdf). Trata de teorías, no de videos. |
+| Nombrar la creencia antes de corregirla | [Muller y Sharma](https://openjournals.library.sydney.edu.au/IISME/article/view/6345). Mide aprendizaje en física, no retención. |
+| De 3 a 8 segundos al inicio | [youtube-skills](https://github.com/sergebulaev/youtube-skills/blob/ace74da11c417d112fe787c68d7982f525cf048e/references/hook-formulas.md), MIT. |
+| Adelantar pronto la prueba | [youtube-agent-skill](https://github.com/Jakeschincariol/youtube-agent-skill/blob/a2feb2104981a375ffd4f87ee04f4f5344ac43c6/skills/yt-script/hooks.json), MIT. Pide evidencia en 15 segundos. |
+
+No se encontró un estudio que mida si un gancho contraintuitivo retiene más en YouTube. Se comprueba con la cifra de los primeros 30 segundos de [YouTube Analytics](https://support.google.com/youtube/answer/9314415?hl=es).
