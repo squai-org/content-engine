@@ -64,7 +64,7 @@ test('junta las cuentas por red, filtra por perfil y vuelve después de mirar un
   await step('una cuenta sin la cifra no muestra un cero', true, async () => /Sin dato guardados/.test((await network('Instagram').getByRole('button', { name: /^Ana/ }).textContent()) ?? ''));
   await capture(page, 'analitica-todos');
   // Cada ancho en que cambia la composición, y los de en medio.
-  for (const width of [1280, 1040, 940, 920, 860, 780, 736, 720, 640, 560]) {
+  for (const width of [1440, 1280, 1040, 940, 920, 900, 860, 780, 736, 720, 640, 560]) {
     await page.setViewportSize({ width, height: 800 });
     await step(`a ${width} cabe y ninguna cifra pisa a otra`, [true, []], async () => [await fits(page), await clashes(page)]);
     if (width === 780) await capture(page, 'analitica-mediana');
