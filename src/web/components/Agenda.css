@@ -28,30 +28,64 @@
   cursor: grabbing;
 }
 
-.sq-pieza:hover > .sq-cuadro {
+.sq-pieza:hover .sq-cuadro {
   filter: brightness(1.08);
 }
 
-.sq-pieza-datos {
-  display: grid;
-  flex: 1;
-  gap: var(--espacio-2);
-  min-width: 0;
+.sq-pieza-imagen {
+  position: relative;
+  display: flex;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--radio-8);
 }
 
-.sq-pieza-hora,
+/* El degradado termina de oscurecer antes del texto: debajo de él la imagen ya no cambia el contraste. */
+.sq-pieza-hora {
+  --sq-degradado: var(--espacio-16);
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: var(--sq-degradado) 3px 3px;
+  background: linear-gradient(transparent, var(--sq-sobre-imagen) var(--sq-degradado));
+  color: var(--texto-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sq-pieza:not(.sq-pieza-grande) .sq-pieza-hora svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sq-pieza-hora .sq-tono-neutra {
+  color: inherit;
+}
+
+/* El morado de lo programado solo se aclara en la raíz del tema oscuro. */
+.sq-pieza-hora .sq-tono-programada {
+  color: color-mix(in srgb, var(--purple) 60%, var(--texto-1));
+}
+
+/* Sin imagen, el ícono de lo que es queda por encima del degradado. */
+.sq-pieza-imagen > .sq-cuadro-sin:not(:only-child) {
+  padding-bottom: var(--espacio-24);
+}
+
 .sq-pieza-destino {
   display: flex;
   align-items: center;
   gap: var(--espacio-4);
   min-width: 0;
   color: var(--texto-2);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .sq-pieza-titulo {
   display: -webkit-box;
+  flex: 1;
+  min-width: 0;
   max-height: 48px;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -59,7 +93,7 @@
   -webkit-line-clamp: 3;
 }
 
-.sq-pieza:focus-visible :is(.sq-pieza-hora, .sq-pieza-destino) {
+.sq-pieza:focus-visible .sq-pieza-destino {
   color: inherit;
 }
 
@@ -74,15 +108,29 @@
   width: 100%;
 }
 
-.sq-pieza-grande > .sq-cuadro {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 5;
+.sq-pieza-grande > .sq-pieza-imagen {
   border-radius: var(--radio-12);
 }
 
+.sq-pieza-grande .sq-cuadro {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  border-radius: 0;
+}
+
+.sq-pieza-grande .sq-pieza-hora {
+  gap: var(--espacio-4);
+  padding-inline: var(--espacio-8);
+  padding-bottom: var(--espacio-8);
+}
+
+.sq-pieza-grande .sq-cuadro:not(.sq-cuadro-sin) + .sq-pieza-hora {
+  --sq-degradado: 40px;
+}
+
 /* Sin imagen no hay nada que ver en grande. */
-.sq-pieza-grande > .sq-cuadro-sin {
+.sq-pieza-grande .sq-cuadro-sin {
   height: 72px;
   aspect-ratio: auto;
 }
