@@ -20,12 +20,17 @@ ${text}` : text;
   return notes;
 }
 
-export function annotationsOf(notes: Notes): Annotation[] {
+/** `saved`: las que ya tenía la pieza, que conservan la versión del video en que se vieron. Las nuevas son de `version`. */
+export function annotationsOf(notes: Notes, saved: Annotation[] = [], version = 0): Annotation[] {
   return Object.entries(notes)
     .filter(([, text]) => text.trim())
     .map(([key, text]): Annotation => {
       const at = AT.exec(key);
-      if (at) return { target: 'general', at: Number(at[1]), text };
+      if (at) {
+        const seconds = Number(at[1]);
+        const seen = saved.find((each) => each.at === seconds && each.text === text)?.version ?? version;
+        return { target: 'general', at: seconds, text, ...(seen && { version: seen }) };
+      }
       return { target: /^\d+$/.test(key) ? Number(key) : (key as AnnotationTarget), text };
     });
 }

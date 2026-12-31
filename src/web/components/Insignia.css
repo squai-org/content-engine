@@ -33,3 +33,9 @@
   background: var(--error-tinte);
   color: var(--error);
 }
+
+/* El morado de lo programado es el mismo del calendario. */
+.sq-insignia-programada {
+  background: color-mix(in srgb, var(--purple) 17%, transparent);
+  color: color-mix(in srgb, var(--purple) 72%, var(--texto-1));
+}

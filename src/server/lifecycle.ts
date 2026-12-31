@@ -5,6 +5,7 @@ import type { Context } from './context.ts';
 import type { ItemPatch, ItemSeed } from './db.ts';
 import {
   type Action,
+  type Annotation,
   type Assignment,
   type CopyText,
   type CopyVersion,
@@ -575,6 +576,10 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   }
   const moved = status && status !== item.status ? status : null;
   requireFuture(ctx, item, patch, moved);
+  // Un instante de otro MP4 no se corrige. Uno que ya estaba guardado no impide editar lo demás.
+  const saved = (annotation: Annotation) => item.annotations.some(({ at, text, version }) => at === annotation.at && text === annotation.text && version === annotation.version);
+  const outdated = (patch.annotations ?? item.annotations).find((annotation) => annotation.version !== undefined && (moved === 'ajustes' || !saved(annotation)) && !showsSameVideo(ctx, item, annotation.version));
+  if (outdated) throw new LifecycleError(`Ese instante es del video de la versión ${outdated.version} y la pieza ya tiene otro. Míralo en el video de ahora y vuelve a pedirlo.`, 409);
   if (moved) {
     if (!HUMAN_MOVES[item.status].includes(moved)) {
       throw new LifecycleError(`No se puede pasar de ${item.status} a ${moved}.`, 409);
@@ -807,27 +812,44 @@ export function regenerate(ctx: Context, id: string, target: RegenerationTarget)
   return job;
 }
 
+/** El MP4 de una versión guardada, si se conserva: el de su carpeta entregada o el que todavía usa la pieza o una publicación. */
+export function versionVideo(ctx: Pick<Context, 'config' | 'store'>, id: string, iteration: number): string | null {
+  const delivered = compositionFolder(ctx.config).deliveredVideo(id, iteration);
+  if (delivered) return delivered;
+  const asset = ctx.store.listItemVersions(id).find((version) => version.iteration === iteration)?.assets.find(isVideo);
+  const path = asset && mediaFolder(ctx.config).path(asset);
+  return path && existsSync(path) ? path : null;
+}
+
+/** Si la pieza sigue con el MP4 de esa versión: entre las dos pudo cambiar solo el copy. */
+export function showsSameVideo(ctx: Pick<Context, 'store'>, item: Item, iteration: number): boolean {
+  const seen = ctx.store.listItemVersions(item.id).find((version) => version.iteration === iteration)?.assets.find(isVideo);
+  return seen !== undefined && seen === item.assets.find(isVideo);
+}
+
 /** Las versiones guardadas que todavía se pueden volver a dibujar, de la primera a la última. */
 export function redrawable(ctx: Context, item: Item): number[] {
   if (item.cleaned_at || item.final_file) return [];
   const folder = compositionFolder(ctx.config);
-  const media = mediaFolder(ctx.config);
   return ctx.store.listItemVersions(item.id).filter(({ iteration, insumos, spec }) => {
     if (!insumos) return false;
-    if (durationKey(item) !== null) return folder.deliveredVideo(item.id, iteration) !== null || existsSync(media.path(media.version(item.id, iteration).video));
+    if (durationKey(item) !== null) return versionVideo(ctx, item.id, iteration) !== null;
     // Las de antes de componer en carpeta se dibujan con su plantilla o con la caja de su texto.
     return folder.delivery(item.id, iteration) !== null || !!spec.template || !!spec.slides[0]?.box || (composesOnPhoto(item) && !spec.slides.length);
   }).map(({ iteration }) => iteration);
 }
 
-/** Las versiones de las láminas de la pieza. De las que solo cambiaron el copy cuenta la última, que lo trae. */
+/** Las versiones de las láminas o del video de la pieza; de un video, las que se conservan. De las que solo cambiaron el copy cuenta la última, que lo trae. */
 export function looks(ctx: Context, item: Item): Look[] {
-  if (item.cleaned_at || !isVisual(item.format) || durationKey(item) !== null) return [];
+  if (item.cleaned_at || !isVisual(item.format)) return [];
   const usable = redrawable(ctx, item);
   const versions = ctx.store.listItemVersions(item.id).filter(({ assets }) => assets.length);
-  return versions
-    .filter(({ assets }, index) => assets.join() !== versions[index + 1]?.assets.join())
-    .map(({ iteration, assets }) => ({ iteration, assets, usable: usable.includes(iteration) }));
+  let from = 0;
+  return versions.flatMap(({ iteration, assets }, index) => {
+    if (assets.join() !== versions[index - 1]?.assets.join()) from = iteration;
+    if (assets.join() === versions[index + 1]?.assets.join() || (assets.some(isVideo) && !versionVideo(ctx, item.id, iteration))) return [];
+    return [{ from, iteration, assets, usable: usable.includes(iteration) }];
+  });
 }
 
 /** Si la pieza puede volver ahora a una versión guardada. */

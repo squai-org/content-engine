@@ -4,7 +4,7 @@ import { Ajustes } from './components/Ajustes.tsx';
 import { Cabecera, type CabeceraProps } from './components/Cabecera.tsx';
 import { Disposicion, Fondo } from './components/Disposicion.tsx';
 import { Cajon, Menu, type MenuProps, Pestanas } from './components/Menu.tsx';
-import { Tareas, waits } from './components/Tareas.tsx';
+import { Tareas, waitingIn } from './components/Tareas.tsx';
 import { useDisposicion, useTamano } from './disposicion.ts';
 import { parsePlace, type Place, placeHref, settled, type View } from './place.ts';
 import { savedProfile, saveProfile } from './preferences.ts';
@@ -246,7 +246,7 @@ export function App() {
   const chatting = place.view === 'principal' || place.view === 'chat';
   // En Estudio y en los chats está siempre a la vista, si cabe al lado y la persona no lo cerró. En lo demás, cuando se pide.
   const listed = place.work !== undefined || (size === 'amplia' && chatting && !layout.closed);
-  const waitingHere = board ? board.pending.filter(waits).length : (waiting[profile] ?? 0);
+  const waitingHere = board ? waitingIn(board) : (waiting[profile] ?? 0);
   const waitingBy = { ...waiting, [profile]: waitingHere };
   /** Recordar que se abrió o se cerró solo tiene sentido donde está siempre. */
   const remember = (closed: boolean) => size === 'amplia' && chatting && layout.close(closed);
@@ -351,6 +351,7 @@ export function App() {
               pulse={`${pulse}/${changes}`}
               onSelect={(work) => showTasks(work ?? LIST)}
               onPiece={(item, copy) => openPiece({ item, copy })}
+              onThread={(thread) => go({ view: 'chat', profile, thread })}
               onEdit={open}
               onChanged={() => {
                 reloadBoard();

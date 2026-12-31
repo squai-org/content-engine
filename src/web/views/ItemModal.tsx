@@ -296,7 +296,7 @@ export function ItemModal({
     const moved = !itemId || scheduled_at !== scheduled_base;
     return {
       ...rest,
-      annotations: annotationsOf(notes),
+      annotations: annotationsOf(notes, item?.annotations, item?.iteration),
       ...(moved && { scheduled_at, ...(itemId && { expected_scheduled_at: scheduled_base }) }),
       ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
       ...(item?.duration_range && { target_seconds: target_seconds.trim() === '' ? null : Number(target_seconds.replace(',', '.')) }),

@@ -103,7 +103,6 @@ export function usedOf(run: Run, { referencias = [], fuentes }: Cited, opened: M
 }
 
 export const idea: AssignmentKind = {
-  agent: 'planner',
   async run(run, assignment, materials, opened) {
     const { ctx } = run;
     const { profile_id, conversation_id, message_id } = assignment;
@@ -113,7 +112,7 @@ export const idea: AssignmentKind = {
     const answer = await ask<Answer>(run, prompt, IDEA_SCHEMA, answersOnly(materials));
     const question = answer?.aclaracion?.trim();
     if (question) return { question };
-    if (!answer?.idea) throw new Error('El planner no devolvió una idea ni una pregunta.');
+    if (!answer?.idea) throw new Error('El agente no devolvió una idea ni una pregunta.');
     const proposed = answer.idea;
     return {
       note: answer.motivo?.trim() ?? '',

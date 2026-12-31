@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
+import { ATTENDANTS, attendantOf, attendantsProblem } from './attendants.ts';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
 import { profileCriteria } from './workspace-updates/criterios-del-perfil.ts';
 import { assetText } from './workspace-updates/assets.ts';
@@ -53,11 +54,12 @@ import { citesResource, frozenLibrary, layeredLibrary, resourceLibrary } from '.
 /** Un archivo del catálogo de video: íconos y personajes SVG o fuentes, sin subcarpetas ni rutas relativas. */
 const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)$/i;
 
-export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes', 'memoria'] as const;
+export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes', 'memoria', 'especialistas'] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** Un archivo del workspace, visto desde un perfil. */
-export type File = { kind: Kind; name: string };
+/** `own`: el del perfil aunque no exista y rija el General de su nombre, para recuperar lo retirado. */
+export type File = { kind: Kind; name: string; own?: boolean };
 export const fileKey = ({ kind, name }: File) => `${kind}/${name}`;
 
 /** El texto de una versión guardada, con saltos de Unix; falla si no está, si es un borrado o si no es texto. */
@@ -120,6 +122,7 @@ function specsFor(profile: string): Record<Kind, KindSpec> {
     redes: { dir: 'redes', extensions: ['.md'] },
     componentes: { dir: `${dir}/componentes`, general: 'componentes', extensions: ['.html'] },
     memoria: { dir: memoryDir(profile), extensions: ['.md'], derived: MEMORY_INDEX },
+    especialistas: { dir: `${dir}/especialistas`, extensions: ['.md'] },
   };
 }
 
@@ -303,6 +306,16 @@ export function agentSettings(markdown: string): { settings: AgentSettings; prob
   return { settings, problems };
 }
 
+/** Lo único que puede declarar un especialista propio de un perfil: la web y pedir ayuda a quien explora. Lo demás se lo da el servidor. */
+export const SPECIALIST_TOOLS = ['WebSearch', 'WebFetch'];
+export const SPECIALIST_HELPER = 'explorador';
+
+function specialistProblems(markdown: string): string[] {
+  const { settings: { tools, subagents = [] }, problems } = agentSettings(markdown);
+  const extra = [...tools.filter((tool) => !SPECIALIST_TOOLS.includes(tool)), ...subagents.filter((name) => name !== SPECIALIST_HELPER).map((name) => `Agent(${name})`)];
+  return extra.length ? [...problems, `Un especialista solo puede declarar ${SPECIALIST_TOOLS.join(', ')} y Agent(${SPECIALIST_HELPER}): sobra ${extra.join(', ')}.`] : problems;
+}
+
 /** Lo que se puede reescribir del frontmatter sin dar permisos; el nombre y cualquier otro campo los fija el servidor. */
 const FREE_FIELDS = { agents: ['description', 'model', 'effort', 'maxTurns', 'maxMinutes', 'maxBudgetUsd', 'enabled', 'skills'], skills: ['description'] };
 
@@ -407,7 +420,7 @@ function attachments(root: string, dir: string): SkillAttachments {
 
 /** Lo que lee la producción de una pieza: sin research ni informes, que solo lee el planner. */
 /** Los tipos de archivo que tiene cada perfil; los demás son de la Biblioteca General. */
-const PROFILE_KINDS: readonly Kind[] = ['bases', 'servicios', 'research', 'informes', 'templates', 'memoria'];
+const PROFILE_KINDS: readonly Kind[] = ['bases', 'servicios', 'research', 'informes', 'templates', 'memoria', 'especialistas'];
 const PRODUCTION_KINDS: readonly Kind[] = ['bases', 'servicios', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes'];
 /** Los dibujos del catálogo de video que la lista de skills nombra: son de la biblioteca compartida, no del perfil. */
 const DRAWING = /^(icono|personaje)-([a-z0-9][a-z0-9-]*\.svg)$/;
@@ -654,6 +667,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   migrateToProfile(root, versioning);
   ensureInitialFiles(root, versioning);
 
+  /** Si existe ese agente entre los generales. */
+  const hasAgent = (name: string) => NAME.test(name) && existsSync(join(root, '.claude/agents', `${name}.md`));
+
   /**
    * Los archivos vistos desde un perfil: bases, fichas, research y templates en su carpeta; las skills
    * juntan las genéricas de la raíz y las de sus templates; lo demás es compartido.
@@ -663,7 +679,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
    * templates, y las skills son solo las genéricas. Con `ownNewSkills`, una skill que todavía no existe se crea en el
    * perfil y no entre las genéricas.
    */
-  function files(profile: string | null, ownNewSkills = false) {
+  function files(profile: string | null, ownNewSkills = false, ownOnly = false) {
     const specs = specsFor(profile ?? SQUAI.id);
     const profileSkills = profile ? `${profileDir(profile)}/skills` : null;
 
@@ -690,7 +706,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     /** La carpeta de un archivo: en un tipo con General, la del perfil si lo tiene o si es nuevo; si no, la general. */
     function folderFor(spec: KindSpec, name: string): string {
-      if (!spec.general) return spec.dir;
+      if (!spec.general || ownOnly) return spec.dir;
       return ownFile(spec, name) || (!!profile && !existsSync(join(root, spec.general, name))) ? spec.dir : spec.general;
     }
 
@@ -728,9 +744,13 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     /** Lanza `InputError` si ese contenido no se puede guardar en el archivo. */
     function check(kind: Kind, name: string, content: string): void {
       editable(kind, name);
-      if (kind === 'agents') {
-        const { problems } = agentSettings(content);
+      if (kind === 'agents' || kind === 'especialistas') {
+        const problems = kind === 'agents' ? agentSettings(content).problems : specialistProblems(content);
         if (problems.length) throw new InputError(problems.join(' '));
+      }
+      if (kind === 'manifiesto' && name === ATTENDANTS) {
+        const problem = attendantsProblem(content, hasAgent);
+        if (problem) throw new InputError(problem);
       }
       const schema = kind === 'bases' ? VALUE_SCHEMAS.find((candidate) => candidate.document === name) : undefined;
       if (schema) {
@@ -798,8 +818,21 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
       /** De quién es un archivo: del perfil (documentos, fichas, research, templates y sus skills) o General. */
       scope(kind: Kind, name: string): LibraryScope {
-        const own = kind === 'skills' ? profileSkill(name) : !!specs[kind].general && ownFile(specs[kind], name);
+        const { general, dir } = specs[kind];
+        // Lo que todavía no existe se crea en el perfil, salvo una skill.
+        const own = kind === 'skills' ? profileSkill(name) : !!general && !!profile && folderFor(specs[kind], name) === dir;
         return PROFILE_KINDS.includes(kind) || own ? 'perfil' : 'general';
+      },
+
+      /** Los archivos propios del perfil que se quitaron y siguen en el historial. */
+      retired(kind: Kind): string[] {
+        const { dir } = scoped(kind);
+        const history = join(root, VERSIONS_DIR, dir);
+        if (!existsSync(history)) return [];
+        return readdirSync(history)
+          .filter((file) => file.endsWith('.json'))
+          .map((file) => file.slice(0, -'.json'.length))
+          .filter((name) => !existsSync(join(root, dir, name)) && readHistory(root, `${dir}/${name}`).at(-1)?.deleted);
       },
 
       /** Las versiones del archivo, de la más nueva a la más vieja, sin su contenido. */
@@ -855,6 +888,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         rejected: [],
       }),
       official: () => null,
+      retired: () => [],
       scope: (kind, name) => PROFILE_KINDS.includes(kind) || (kind === 'skills' && insumos.profile_skills.includes(name)) ? 'perfil' : 'general',
       list: (kind) =>
         Object.keys(insumos.files)
@@ -1001,6 +1035,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         const files: Record<string, string> = {};
         for (const kind of PRODUCTION_KINDS) {
           for (const name of list(kind)) {
+            // Quién atiende un encargo no es insumo de ninguna pieza.
+            if (kind === 'manifiesto' && name === ATTENDANTS) continue;
             const text = kind === 'skills' && DRAWING.test(name) ? null : read(kind, name);
             if (text !== null) files[`${kind}/${name}`] = put(text);
           }
@@ -1151,6 +1187,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   return {
     root,
     files,
+    /** Los archivos del perfil vistos desde donde se lee y se escribe `file`. */
+    filesFor: (profile: string, { own }: File) => files(profile, false, own),
     profile,
     createProfile,
     generalResources,
@@ -1158,6 +1196,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     writeUpdate(file: string, content: string | Uint8Array | null, number: number, origin: 'actualizacion' | 'restauracion'): boolean {
       return writeVersioned(root, file, content, origin, versioning, undefined, number);
     },
+
+    /** El agente que atiende un encargo del chat, según `contexto/encargos.md`. */
+    attendant: (kind: string): string => attendantOf(kind, files(null).read('manifiesto', ATTENDANTS), hasAgent),
 
     /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, esfuerzo y topes. */
     agentSettings(agent: string): AgentSettings {

@@ -1,0 +1,31 @@
+.sq-tomas {
+  display: grid;
+  justify-items: center;
+  gap: var(--espacio-8);
+}
+
+.sq-tomas-dos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--espacio-8);
+}
+
+.sq-tomas figure {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: var(--espacio-8);
+  min-width: 0;
+  margin: 0;
+}
+
+.sq-tomas video {
+  display: block;
+  max-width: 100%;
+  max-height: min(52vh, 460px);
+  border-radius: var(--radio-12);
+}
+
+.sq-tomas figcaption {
+  color: var(--texto-2);
+}

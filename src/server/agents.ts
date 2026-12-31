@@ -90,19 +90,19 @@ import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { prepareReferences, type References } from './referencias.ts';
 import { gsapPath } from './render.ts';
-import { agentDefinition, body, EFFECTS_DIR, SKILLS, VIDEO_ASSETS, withSkillTexts } from './workspace.ts';
+import { agentDefinition, agentSettings, body, EFFECTS_DIR, SKILLS, VIDEO_ASSETS, withSkillTexts } from './workspace.ts';
 import { jpegSize } from './pdf.ts';
 import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
 import { type McpServer, serveTools } from './mcp.ts';
 import { type Mailbox, mailbox } from './work-messages.ts';
 import {
-  BRANDED, brandPrint, drawFolder, type Measure, missingTexts, photoTool, PORTRAIT, type Size, SLIDES_SERVER, isSlide, slideFile, slideFiles, slidesBrief, slideSize, type SlidesReport, slideTools, stageCited, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
+  BRANDED, brandPrint, drawFolder, EXTENSION, type Measure, missingTexts, photoTool, PORTRAIT, type Size, SLIDES_SERVER, isSlide, slideFile, slideFiles, slidesBrief, slideSize, type SlidesReport, slideTools, stageCited, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
   writePages, writtenSlides,
 } from './laminas.ts';
 import { queueReading, readableImage, READING_BATCH, unreadResources } from './resource-reading.ts';
 import { resourceServer } from './resource-tools.ts';
 import { stageTemplates, unusedTemplates } from './plantillas-produccion.ts';
-import { resourceRefs } from './resources.ts';
+import { linkResources, resourceRefs } from './resources.ts';
 import { REVIEW_SERVER, reviewServer } from './revision.ts';
 import { CAPTURES, composeAndRender, compositionFolder, ENTRY, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
 import { weeklyReport } from './reports.ts';
@@ -159,6 +159,8 @@ export type ExecutorInput = AgentSettings & {
   /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames, las herramientas del chat): solo esos. */
   servers?: McpServer[];
   noTools?: boolean;
+  /** Con `noTools`: puede pedir ayuda a los agentes que nombra su archivo, que reciben sus mismos servidores y nada más. */
+  delegates?: boolean;
   /** Sin las notas de Claude del perfil: para quien debe mirar sin saber lo de antes. */
   withoutMemory?: boolean;
   /** Con `noTools`: conserva las de buscar y leer en la web que declare su archivo. */
@@ -876,7 +878,9 @@ function runSkills({ ctx, job, profile }: Run, agent: string, key?: string): { i
  * `skillsKey`: la clave del manifiesto con que se eligieron las skills, si no es la de la pieza. `drafts`: si el agente
  * tiene dónde escribir borradores, o la carpeta donde los guarda quien llama. `limits`: topes en lugar de los de su archivo.
  */
-type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'withoutMemory' | 'web' | 'session' | 'media' | 'onSession' | 'onUsage' | 'onTrace' | 'onWriting' | 'signal'> & {
+export type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'delegates' | 'withoutMemory' | 'web' | 'session' | 'media' | 'onSession' | 'onUsage' | 'onTrace' | 'onWriting' | 'signal'> & {
+  /** El archivo de quien responde, si no es un agente del workspace: de ahí salen sus instrucciones, sus herramientas y sus topes. */
+  definition?: string;
   /** Por qué esta respuesta no retoma la sesión que había. */
   rebuilt?: string;
   /** Si responde alguien a quien se le pidió ayuda: con qué id se anota lo que hace. */
@@ -888,7 +892,7 @@ export async function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, withoutMemory, web, session, media, onSession, onUsage, onTrace, onWriting, signal = run.signal, skillsKey, drafts, limits, rebuilt, helper }: AskOptions = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, delegates, withoutMemory, web, session, media, onSession, onUsage, onTrace, onWriting, signal = run.signal, definition, skillsKey, drafts, limits, rebuilt, helper }: AskOptions = {},
 ): Promise<T> {
   const folder = drafts === true ? draftsFolder(run) : drafts || null;
   const message = folder ? `${prompt}\n\n${draftsBrief(folder)}` : prompt;
@@ -896,9 +900,9 @@ export async function ask<T>(
   if (rebuilt) log(run, 'step', 'Sesión rehecha', rebuilt);
   const available = [...(servers ?? []), ...resourceServers(run)];
   const offered = runSkills(run, agent, skillsKey);
-  const { instructions } = offered;
+  const instructions = definition ?? offered.instructions;
   const skills = noTools ? null : offered.folder;
-  const settings = { ...run.ctx.workspace.agentSettings(agent), ...limits };
+  const settings = { ...(definition ? agentSettings(definition).settings : run.ctx.workspace.agentSettings(agent)), ...limits };
   const started = Date.now();
   let trace: AgentTrace | null = null;
   let used: Usage | null = null;
@@ -931,6 +935,7 @@ export async function ask<T>(
     ...(skills ? { skills } : {}),
     ...(available.length ? { servers: available } : {}),
     ...(noTools ? { noTools } : {}),
+    ...(delegates ? { delegates } : {}),
     ...(withoutMemory ? { withoutMemory } : {}),
     ...(web ? { web } : {}),
     ...(session ? { session } : {}),
@@ -1589,9 +1594,8 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
     }, { copies: delivered.copies, ...(backdrop && { replay: { backdrop } }) });
     folder.deliver(item.id, updated.iteration, { review: delivered.review, copies: delivered.copies, video: null, from: iteration });
   } else if (durationKey(source) !== null) {
-    const media = mediaFolder(ctx.config);
-    const video = folder.deliveredVideo(item.id, iteration) ?? media.path(media.version(item.id, iteration).video);
-    if (!existsSync(video)) throw new FinalError(`Ya no se conserva el MP4 de la versión ${iteration}, que se hizo con el motor de video anterior. Pide ajustes para componer una versión nueva desde su guion.`);
+    const video = lifecycle.versionVideo(ctx, item.id, iteration);
+    if (!video) throw new FinalError(`Ya no se conserva el MP4 de la versión ${iteration}, que se hizo con el motor de video anterior. Pide ajustes para componer una versión nueva desde su guion.`);
     if (delivered) folder.restore(item.id, iteration);
     updated = await record(async (files) => {
       copyFileSync(video, files.path(files.video));
@@ -1668,12 +1672,23 @@ function stagingOf(ctx: Context, item: Item, chosen: MusicTrack[], material: Pic
   const local = (tracks: MusicTrack[]) => tracks.map((track) => ({ title: track.title, file: media.path(track.file) })).filter((track) => existsSync(track.file));
   const workspaceEffects = [...sounds.effectFiles(ctx).values()].map((file) => ({ file: join(ctx.workspace.root, EFFECTS_DIR, file) }));
   const profile = owner(ctx, item);
+  const componentResources = new Map<string, Uint8Array>();
+  const components = profile.list('componentes').map((name) => ({
+    name,
+    content: linkResources(profile.read('componentes', name) ?? '', profile.resources, (key, mime, bytes) => {
+      // La versión va en el nombre: un componente cambiado no pisa lo que usó la versión anterior de la pieza.
+      const path = `recursos/biblioteca/${key}${EXTENSION[mime] ?? ''}`;
+      componentResources.set(path, bytes);
+      return path;
+    }),
+  }));
   return {
     gsap: gsapPath(),
     music: local(chosen.filter((track) => track.kind !== 'efecto')),
     effects: [...workspaceEffects, ...local(chosen.filter((track) => track.kind === 'efecto'))],
     resources: { root: join(ctx.workspace.root, VIDEO_ASSETS), files: profile.commonResources() },
-    components: profile.list('componentes').map((name) => ({ name, content: profile.read('componentes', name) ?? '' })),
+    components,
+    componentResources,
     ...material,
   };
 }
