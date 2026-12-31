@@ -40,7 +40,7 @@ export type {
   VersionOrigin,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
-export type { RoutineCard, RoutineView, Activity, ActivityStep, AttachmentUse, AttachmentView, Card, CardPiece, CardPublication, ConversationSummary, CopyRef, ConversationView, Mention, Output, Pending, ResearchView, Work, WorkBoard, WorkDetail, WorkHelper } from '../server/domain.ts';
+export type { RoutineCard, RoutineView, Activity, ActivityStep, AttachmentUse, AttachmentView, Card, CardPiece, CardPublication, ConversationSummary, CopyRef, ConversationView, Mention, Output, Pending, ResearchView, Work, WorkBoard, WorkDetail, WorkHelper, WorkTrace } from '../server/domain.ts';
 export { ATTACHMENT_MAX_MB, contextTokens, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
 export {
   accountName,

@@ -1,6 +1,6 @@
 /** Cómo se lee un trabajo que corre aparte del chat, y cómo se sigue desde la interfaz. */
 import { useEffect, useState } from 'react';
-import { ACTION_LABEL, api, type Work, type WorkBoard, type WorkDetail, type WorkHelper } from './api.ts';
+import { ACTION_LABEL, api, type Work, type WorkBoard, type WorkDetail, type WorkHelper, type WorkTrace } from './api.ts';
 import type { Tono } from './components/Insignia.tsx';
 import { spent } from './writing.ts';
 
@@ -82,3 +82,7 @@ export const useBoard = (profile: string | null, pulse: string) => usePolled<Wor
 /** Un trabajo por dentro, al segundo mientras corre. */
 export const useWorkDetail = (profile: string, id: string, pulse: string) =>
   usePolled<WorkDetail>(`/profiles/${profile}/work/${id}`, (work) => (work && !isActive(work) ? null : DETAIL_MS), pulse);
+
+/** Con qué se hizo un trabajo. `pulse`: al cambiar, lo pide otra vez. */
+export const useWorkTrace = (profile: string, id: string, active: boolean, pulse: string) =>
+  usePolled<WorkTrace>(`/profiles/${profile}/work/${id}/trace`, () => (active ? BOARD_MS : null), `${active}-${pulse}`);

@@ -1,7 +1,7 @@
 /** La traza de un trabajo: sus intentos, quién ayudó, cuánto se sabe que gastó y con qué se relaciona, sin contar lo que se dijo. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AgentEvent, ExecutorInput } from '../src/server/agents.ts';
+import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { claudeStream } from '../src/server/claude.ts';
 import { type AgentTrace, LimitReachedError, type WorkTrace } from '../src/server/domain.ts';
@@ -108,7 +108,7 @@ test('dos ayudantes intercalados se cuentan aparte sin sumar su gasto, y de lo q
     [1, 'reinicio', 1, 0, null, 0], [2, 'hecho', 0, MINUTE, 0, 1],
   ]);
   const [answer] = attempts[1].answers;
-  assert.deepEqual(answer.helpers, [{ id: 'a', agent: 'critico', calls: 2, read: 40 }, { id: 'b', agent: 'critico', calls: 1, read: 20 }]);
+  assert.deepEqual(answer.helpers, [{ id: 'a', agent: 'critico', title: 'Crítico', calls: 2, read: 40 }, { id: 'b', agent: 'critico', title: 'Crítico', calls: 1, read: 20 }]);
   assert.deepEqual([answer.cost_usd, cost_usd, total], [0.45, 0.45, { cost_usd: 0.45, complete: false }]);
 });
 

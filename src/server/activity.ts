@@ -345,12 +345,15 @@ function argsOf(body: string): Args {
 /** Cómo se llama en la app a quien se le pide ayuda. */
 const HELPERS: Record<string, string> = { critico: 'Crítico', 'critico-copy': 'Crítico del texto', foto: 'Búsqueda de foto' };
 
+export function agentTitle(name: string): string {
+  const plain = name.replace(/[-_]+/g, ' ');
+  return Object.hasOwn(HELPERS, name) ? HELPERS[name] : plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+
 /** A quién se le pidió ayuda y qué se le pidió. */
 export function helpOf(body: string): { title: string; brief: string } {
   const { subagent_type, prompt } = argsOf(body);
-  const name = text(subagent_type) || 'ayudante';
-  const plain = name.replace(/[-_]+/g, ' ');
-  return { title: Object.hasOwn(HELPERS, name) ? HELPERS[name] : plain.charAt(0).toUpperCase() + plain.slice(1), brief: text(prompt) };
+  return { title: agentTitle(text(subagent_type) || 'ayudante'), brief: text(prompt) };
 }
 
 /** Lo que hizo quien ayuda va en su propia fila: aquí solo se dice que se le espera. */

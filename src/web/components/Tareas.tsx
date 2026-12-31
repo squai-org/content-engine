@@ -18,6 +18,7 @@ import { Insignia, type Tono } from './Insignia.tsx';
 import { Mensaje } from './Mensaje.tsx';
 import { PanelLateral } from './PanelLateral.tsx';
 import { Giro, Progreso } from './Progreso.tsx';
+import { Seguimiento } from './Seguimiento.tsx';
 import { Segmentado } from './Segmentado.tsx';
 import type { OpenPiece } from './Tarjetas.tsx';
 import './Tareas.css';
@@ -151,7 +152,7 @@ type Props = {
   /** Abre la pieza en el centro. */
   onPiece: OpenPiece;
   /** Abre el hilo donde una rutina dejó su propuesta. */
-  onThread: (id: string) => void;
+  onThread: (id: string, message?: number) => void;
   /** Abre una idea nueva, en blanco, en el centro. */
   onNew: () => void;
   /** Lo que se señaló de una pieza para pedir un cambio: queda citado en la caja de su chat. */
@@ -389,7 +390,7 @@ function FilaPieza({ piece, line, onOpen }: { piece: { version: number; image: s
 const LAST = '?ultimos=60';
 
 /** Un trabajo por dentro: lo que se encargó, lo que se hizo, lo que se dijo y una caja para escribir. */
-function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, pulse, cited, onCited, thread: hilo, onSelect, onPiece, onChanged, onClose }: Omit<Props, 'selected' | 'failure' | 'onThread' | 'onNew'> & { id: string }) {
+function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, pulse, cited, onCited, thread: hilo, onSelect, onPiece, onThread, onChanged, onClose }: Omit<Props, 'selected' | 'failure' | 'onNew'> & { id: string }) {
   const listed = [...(board?.running ?? []), ...(board?.waiting ?? [])].some((work) => work.id === id);
   const { value: work, error, set, reload: follow } = useWorkDetail(profile, id, String(listed));
   const waiting = board?.pending.filter(waits).find(({ item }) => `pieza-${item.id}` === id);
@@ -447,10 +448,11 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, 
   // Encima de su pieza, volver es volver a ella.
   const back = over && pieceId && pieceId === openedPiece ? onClose : () => onSelect(null);
 
+  const trail = <Seguimiento profile={profile} id={id} active={!!work && isActive(work)} pulse={`${pulse}-${work?.status}`} onPiece={onPiece} onThread={onThread} />;
   if (!work && !item) {
     return (
       <PanelLateral title="Producción" onBack={back} onClose={onClose}>
-        {error ? <Mensaje tone="error">{error}</Mensaje> : <Esqueleto label="Cargando" rows={2} />}
+        {error ? <><Mensaje tone="error">{error}</Mensaje>{trail}</> : <Esqueleto label="Cargando" rows={2} />}
       </PanelLateral>
     );
   }
@@ -535,6 +537,7 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, 
           {proposed([message, reply])}
         </div>
       ))}
+      {(work || item?.status !== 'idea') && trail}
       {(work?.can.retry || (active && work?.can.stop && !work.can.write) || (waiting && !active && !shown)) && (
         <div className="sq-tarea-acciones">
           {waiting && !active && !shown && (

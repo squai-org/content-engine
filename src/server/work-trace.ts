@@ -3,6 +3,7 @@
  * que arma aquí: nunca un pedido, una respuesta, el cuerpo de una herramienta ni el texto de un error, que están en los
  * eventos de la ejecución. No sirve para aprobar nada: es un seguimiento que puede faltar.
  */
+import { agentTitle } from './activity.ts';
 import type { AttemptRow } from './attempts-store.ts';
 import type { Context } from './context.ts';
 import { LOG_RETENTION_MS } from './db.ts';
@@ -17,6 +18,7 @@ function answerOf({ id, at, agent, model, effort, session, reason, ok, retries, 
   const heard = calls.length > 0;
   return {
     id, at, agent, model, effort, session, reason, ok, retries, duration_ms,
+    title: agentTitle(agent),
     assist: helper !== null,
     cost_usd: reported ? cost_usd : null,
     tokens: {
@@ -26,7 +28,7 @@ function answerOf({ id, at, agent, model, effort, session, reason, ok, retries, 
     },
     helpers: helpers.map((each) => {
       const own = calls.filter((call) => call.helper === each.id);
-      return { ...each, calls: own.length, read: readIn(own) };
+      return { ...each, title: agentTitle(each.agent), calls: own.length, read: readIn(own) };
     }),
   };
 }

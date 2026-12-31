@@ -2622,12 +2622,14 @@ export type AttemptClose = 'hecho' | 'error' | 'tope' | 'acceso' | 'cancelado' |
 export type TraceTokens = { input: number | null; cached: number | null; output: number | null };
 /** Una respuesta de un agente, sin lo que se dijo. Lo que no se informó es null, nunca cero. */
 export type TraceAnswer = Pick<AgentRun, 'id' | 'at' | 'agent' | 'model' | 'effort' | 'session' | 'reason' | 'ok' | 'retries' | 'duration_ms'> & {
+  /** Cómo se llama en la app. */
+  title: string;
   /** Si la app se la pidió a otro agente en nombre de quien trabaja. */
   assist: boolean;
   cost_usd: number | null;
   tokens: TraceTokens;
   /** Los subagentes que abrió. Su gasto ya está en `cost_usd`; `read` es lo que leyeron, también incluido en `tokens`. */
-  helpers: (AgentHelper & { calls: number; read: number })[];
+  helpers: (AgentHelper & { title: string; calls: number; read: number })[];
 };
 export type TraceAttempt = {
   /** null: respuestas de antes de anotar su intento. */
