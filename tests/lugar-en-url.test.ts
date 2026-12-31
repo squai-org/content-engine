@@ -46,6 +46,11 @@ test('un enlace a una vista que pasó a Ajustes abre su sección', () => {
   assert.equal(parsePlace('?vista=perfiles&perfil=ana-ruiz').profile, undefined);
 });
 
+test('un enlace a Revisión, que ya no existe, abre Producción', () => {
+  assert.deepEqual(parsePlace('?vista=revision&perfil=squai'), { view: 'principal', profile: 'squai', thread: undefined, work: 'lista' });
+  assert.deepEqual(parsePlace('?vista=revision&perfil=squai&pieza=p-1'), { view: 'principal', profile: 'squai', thread: undefined, piece: 'p-1', work: 'lista' });
+});
+
 test('sin vista o con una que no existe se abre Estudio', () => {
   assert.equal(parsePlace('').view, 'principal');
   assert.equal(parsePlace('?vista=nada').view, 'principal');

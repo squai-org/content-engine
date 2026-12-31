@@ -8,8 +8,7 @@ import { Numero } from './Numero.tsx';
 import { Selector } from './Selector.tsx';
 
 export type CabeceraProps = {
-  /** Con él, la cabecera es de la vista; sin él, la vista ya trae el suyo. */
-  title?: string;
+  title: string;
   /** Antes del título. */
   before?: ReactNode;
   /** El buscador de una vista que lo lleva. */
@@ -28,6 +27,14 @@ export type CabeceraProps = {
   tasks?: { waiting: number; onOpen: () => void };
 };
 
+/** Abre Producción, con cuántas cosas esperan a la persona. */
+export const BotonProduccion = ({ waiting, onOpen }: NonNullable<CabeceraProps['tasks']>) => (
+  <Boton onClick={onOpen}>
+    Producción
+    <Numero count={waiting} />
+  </Boton>
+);
+
 /** Arriba del centro: dónde se está, con qué perfil, y cómo volver a lo que está cerrado. */
 export function Cabecera({ title, before, search, scope, profile, profiles, profilesError, onLoadProfiles, onProfile, onMenu, tasks }: CabeceraProps) {
   const names = profiles?.map(({ id, name }) => ({ value: id, label: name })) ?? null;
@@ -37,7 +44,7 @@ export function Cabecera({ title, before, search, scope, profile, profiles, prof
     <header className="sq-cabecera">
       {onMenu && <BotonIcono icon="lateral" label="Mostrar el menú" mirrored onClick={onMenu} />}
       {before}
-      {title === undefined ? <span className="sq-cabecera-hueco" /> : <h1 className="titulo-3">{title}</h1>}
+      <h1 className="titulo-3">{title}</h1>
       {search}
       <Selector
         label="Perfil"
@@ -48,12 +55,7 @@ export function Cabecera({ title, before, search, scope, profile, profiles, prof
         onLoad={onLoadProfiles}
         onChange={onProfile}
       />
-      {tasks && (
-        <Boton onClick={tasks.onOpen}>
-          Producción
-          <Numero count={tasks.waiting} />
-        </Boton>
-      )}
+      {tasks && <BotonProduccion {...tasks} />}
     </header>
   );
 }

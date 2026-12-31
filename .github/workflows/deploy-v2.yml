@@ -15,6 +15,7 @@ concurrency:
 # La VM exige que CI haya terminado. Esperarla dentro de CI bloquearía el despliegue.
 jobs:
   confirmar:
+    if: vars.V2_PROMOTED != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:

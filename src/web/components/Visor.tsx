@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { channelId, composesOnPhoto, type CopyRef, currentFigures, formatIn, isSent, isUnresolved, type Look, NETWORK_LABEL, type Slide, slideLines } from '../../server/domain.ts';
-import { api, appBase, type Card, type ChannelKey, type FileLink, FORMAT_LABEL, inProfile, isBusy, isVideo, isVideoFormat, type ItemChannel, type ItemView, missingMaterial, spokenDate, type Status, takesBackdrop, upload } from '../api.ts';
-import { attempted, deliveryBadge, RECOVERY_LABEL, recover } from '../envios.ts';
+import { api, appBase, type Card, type ChannelKey, type FileLink, FORMAT_LABEL, inProfile, isBusy, isVideo, isVideoFormat, type ItemChannel, type ItemView, missingMaterial, spokenDate, takesBackdrop, upload } from '../api.ts';
+import { attempted, RECOVERY_LABEL, recover } from '../envios.ts';
 import { useChanges } from '../cambios.ts';
 import { leftBehind } from '../copy-drafts.ts';
 import { newGuardado } from '../guardado.ts';
@@ -16,9 +16,9 @@ import { Confirmar } from './Confirmar.tsx';
 import { EstadoDeDestino, SalioONo } from './Destinos.tsx';
 import { Enlace } from './Enlace.tsx';
 import { Esqueleto } from './Esqueleto.tsx';
-import { dayAndTime, FORMAT_ICON, isLate, NETWORK_ICON } from './Ficha.tsx';
+import { dayAndTime, FORMAT_ICON, isLate, NETWORK_ICON, stateOf } from './Ficha.tsx';
 import { Icono } from './Icono.tsx';
-import { Insignia, type Tono } from './Insignia.tsx';
+import { Insignia } from './Insignia.tsx';
 import { Informe } from './Informe.tsx';
 import { Interruptor } from './Interruptor.tsx';
 import { Laminas } from './Laminas.tsx';
@@ -79,19 +79,6 @@ type Props = {
   onFile: (file: FileLink) => void;
   /** Lleva a las cuentas de un perfil, para reconectar una. */
   onAccounts: (profile: string) => void;
-};
-
-const STATE: Record<Status, [string, Tono]> = {
-  idea: ['Idea', 'neutra'],
-  preproduccion: ['Guion por aprobar', 'advertencia'],
-  'esperando-material': ['Falta material', 'advertencia'],
-  produciendo: ['En curso', 'acento'],
-  revision: ['Por aprobar', 'advertencia'],
-  ajustes: ['Cambios por aplicar', 'advertencia'],
-  aprobada: ['Programada', 'programada'],
-  publicando: ['Publicando', 'acento'],
-  publicada: ['Publicada', 'exito'],
-  error: ['Con error', 'error'],
 };
 
 /** Lo que dice la imagen de una story, para leerlo sin mirarla. */
@@ -477,7 +464,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
       <Esqueleto label="La pieza todavía no está lista" shape="pieza" />
     ) : undefined;
 
-  const [word, tone] = working && status !== 'publicando' ? (['En curso', 'acento'] as const) : waited ? ([`Falta ${materialOf(item).name.replace(/^la /, 'tu ')}`, 'advertencia'] as const) : (deliveryBadge(status, item.active_channels) ?? STATE[status]);
+  const [word, tone] = working && status !== 'publicando' ? (['En curso', 'acento'] as const) : waited ? ([`Falta ${materialOf(item).name.replace(/^la /, 'tu ')}`, 'advertencia'] as const) : stateOf(item);
   const primary = working ? null : !inUse && !sent ? (
     <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/versions/${shown.number}/restore`, 'POST', { revision: publication?.revision }))}>
       Usar esta versión

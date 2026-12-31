@@ -43,6 +43,8 @@ export function sweepCache(dataDir: string): void {
 }
 
 export function startPipeline(ctx: Context, paused: () => boolean = () => false): () => void {
+  // Durante el corte tampoco se recuperan trabajos ni se arranca el programador de envíos.
+  if (ctx.config.deploymentPaused) return () => {};
   let ticking = false;
   ctx.store.pruneJobs();
   sweepCache(ctx.config.dataDir);
