@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import { type Insumos, type ItemView, resourceKey, unpinnedWarning } from '../src/server/domain.ts';
+import { type Insumos, type ItemView, resourceKey, UNPINNED_EVENT, UNPINNED_WARNING, unpinnedWarning } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { login, offeredSkill, proposal, reelProposal, setup, VIDEO_HTML } from './support.ts';
 
@@ -155,10 +155,8 @@ async function approved(env: ReturnType<typeof world>) {
 
 const warning = (env: ReturnType<typeof world>, id: string) => unpinnedWarning(env.ctx.store.listEvents(id));
 
-test('unos insumos sin inventario usan los auxiliares de ahora y avisan cuáles, solo de las skills que la pieza usa', async () => {
+test('unos insumos sin inventario usan los auxiliares de ahora y lo avisan en una línea', async () => {
   const env = world();
-  env.put('.claude/skills/sin-uso/SKILL.md', skill('sin-uso', 'Nadie la pide.'));
-  env.put('.claude/skills/sin-uso/a.md', 'A');
   env.put(`${OWN}/SKILL.md`, skill('humor-squai', 'CUERPO-DEL-PERFIL'));
   const id = await approved(env);
   await sinInventario(env, id);
@@ -169,12 +167,11 @@ test('unos insumos sin inventario usan los auxiliares de ahora y avisan cuáles,
   await env.ctx.queue.work();
   const composing = env.inputs.find(({ writable }) => writable) as ExecutorInput;
   assert.equal(auxiliary(composing, 'humor-squai', 'references/chistes.md'), 'CHISTES-NUEVOS');
-  const said = warning(env, id) ?? '';
-  assert.match(said, /de ahora/);
-  assert.match(said, /humor-squai \(references\/chistes\.md\)/);
-  assert.match(said, /ganchos \(hoy ninguno\)/);
-  assert.doesNotMatch(said, /sin-uso/);
-  assert.equal(env.ctx.store.listEvents(id).filter(({ detail }) => detail === said).length, 1);
+  assert.equal(warning(env, id), UNPINNED_WARNING);
+  assert.equal(env.ctx.store.listEvents(id).filter(({ kind }) => kind === UNPINNED_EVENT).length, 1);
+  // Un aviso largo guardado antes también se ve como la línea de ahora.
+  env.ctx.store.addEvent(id, UNPINNED_EVENT, 'Esta pieza se aprobó sin conservar los archivos auxiliares de sus skills, en ganchos (hoy ninguno).');
+  assert.equal(warning(env, id), UNPINNED_WARNING);
 
   // Renovar fija los de ahora: el aviso deja de regir.
   await env.ctx.queue.work();
