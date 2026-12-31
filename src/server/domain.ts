@@ -787,7 +787,7 @@ export type ItemView = Item & {
   publications?: Publication[];
   /** Todas las versiones del texto de sus canales, de la primera a la última. */
   copy_versions?: CopyVersion[];
-  /** Solo en el detalle: el informe del texto en uso de cada destino que falta por salir, por `perfil/red`. */
+  /** Solo en el detalle: el informe del texto en uso de cada destino que falta por salir, por `perfil/red`. Falta con la revisión del copy apagada. */
   copy_reports?: Record<string, CopyReport>;
   /** Solo en el detalle, las versiones de sus láminas, de la primera a la de ahora. */
   looks?: Look[];
@@ -1350,7 +1350,7 @@ export type CopyReport = {
 
 /** Una cuenta donde falta que salga la pieza, con el texto exacto que recibiría. */
 /** `jpg` y `video`: ese destino recibe la copia en JPG, o esa versión del video, y no el archivo original. */
-/** `review` falta en las tarjetas guardadas antes de que existiera el informe. */
+/** `review` falta con la revisión del copy apagada y en las tarjetas guardadas antes de que existiera el informe. */
 export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean; format: Format; review?: CopyReport; jpg?: true; video?: Pick<VideoVersion, 'asset' | 'from' | 'to'> };
 /** Lo que saldría de una pieza si la persona lo confirma: el archivo, su versión y cada cuenta con su texto. */
 export type Output = Pick<Item, 'title' | 'format' | 'iteration' | 'assets' | 'scheduled_at'> & {

@@ -4,7 +4,7 @@ import { dirname, join, posix, relative } from 'node:path';
 import type { Context } from './context.ts';
 import * as automations from './automations.ts';
 import * as channels from './channels.ts';
-import { CRITIC } from './copy-review.ts';
+import { CRITIC, reviewsCopy } from './copy-review.ts';
 import { reviewCopies } from './copy-judgement.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
@@ -2314,7 +2314,7 @@ const OBSERVATIONS_SCHEMA = {
  */
 async function freshLook(run: PieceRun, item: Item, agent: string, images: (folder: string) => Promise<string[]>): Promise<string> {
   const { ctx } = run;
-  if (!ctx.workspace.agentSettings(CRITIC).enabled) return '';
+  if (!reviewsCopy(ctx)) return '';
   const folder = join(ctx.config.dataDir, 'cache', 'mirada', randomUUID());
   mkdirSync(folder, { recursive: true });
   try {

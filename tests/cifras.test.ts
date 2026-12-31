@@ -27,10 +27,9 @@ async function scenario(answers: Answer[], idea: Answer = {}) {
     });
     const { id } = (await created.json()) as { id: string };
     await ctx.queue.work();
-    return (await (await app.request(`/api/items/${id}`, { headers })).json()) as {
-      status: string;
-      events: ItemEvent[];
-    };
+    const { status } = (await (await app.request(`/api/items/${id}`, { headers })).json()) as { status: string };
+    // Lo que quedó anotado: con la revisión del copy apagada, como viene, la API no lo entrega.
+    return { status, events: ctx.store.listEvents(id) };
   };
   return { ctx, clock, app, headers, prompts, produce };
 }
