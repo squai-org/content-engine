@@ -32,6 +32,10 @@ _Avoid_: plan de gráficos, marco, plantilla de video, boceto
 Con qué respondió un agente: modelo, esfuerzo, versión de Claude Code, si siguió en su sesión o por qué la rehízo, reintentos, costo y cuánto leyó en cada llamada. Está en su ejecución. No guarda textos. Se conserva 30 días. Ver [ADR 0020](docs/adr/0020-contexto-del-hilo-y-seguimiento.md).
 _Avoid_: traza, métricas
 
+**Modelo del mensaje**:
+El modelo y el esfuerzo que la persona elige para que el coordinador responda un mensaje. Vale para ese mensaje y sus reintentos; el siguiente vuelve al **predeterminado**, que es el del archivo del coordinador. Solo se elige entre los comprobados con la versión instalada de Claude Code. El **modelo efectivo** es el que informó Claude al responder; se guarda con el mensaje y no se muestra en el hilo. Ver [ADR 0298](docs/adr/0298-modelo-por-mensaje.md).
+_Avoid_: modelo del hilo (no queda fijo), modelo del perfil
+
 **Composición de láminas**:
 La carpeta donde el productor escribe un `lamina-N.html` por cada lámina de un post, un carrusel o una story de foto, con los textos aprobados, la marca, los recursos del perfil y sus plantillas como punto de partida. Las mira con el mismo render que se publica, las corrige y las entrega; cada versión guarda su carpeta junto a las imágenes. La medida la dice la primera lámina. Al corregir, el texto y la composición cambian por separado: si se pide otra composición, los textos no se tocan. Se dibuja sin red ni scripts. Ver [ADR 0009](docs/adr/0009-laminas-compuestas-en-carpeta.md).
 _Avoid_: pase visual, plantilla llena
@@ -112,7 +116,7 @@ Cada vez que la cola corre una **ejecución**: la primera, y las que siguen a un
 _Avoid_: reintento de Claude (los que hace Claude Code dentro de una respuesta)
 
 **Seguimiento**:
-Con qué se hizo un trabajo: sus **ejecuciones**, sus **intentos**, quién ayudó, cuánto se sabe que gastó y con qué se relaciona. No guarda textos, se conserva 30 días y puede tener huecos: nada se aprueba con él.
+Con qué se hizo un trabajo: sus **ejecuciones**, sus **intentos**, quién ayudó, cuánto se sabe que gastó y con qué se relaciona. No guarda textos, se conserva 30 días y puede tener huecos: nada se aprueba con él. Es del servidor y no se muestra en Producción.
 _Avoid_: traza, log, auditoría
 
 **Costo de la ejecución**:
@@ -317,6 +321,9 @@ _Avoid_: control de calidad, QA, revisión visual, puntaje
 **Informe del copy**:
 Lo que se comprobó del texto de un destino que falta por salir, y lo que no. Cada comprobación dice quién la sostiene: lo **midió el servidor** (el límite de la red, si una cifra declarada está escrita en su fuente vigente), lo **declaró el productor** (que no hay cifras) o es un **juicio** (el tono, que lee el agente `critico` con la skill `revision-de-copy` del perfil que firma). Su estado es bloqueo, aviso, superada, sin comprobar o no aplica: solo el bloqueo, que es técnico, impide confirmar, y un aspecto sin comprobar nunca se muestra como superado. Vale para la huella del texto, la cuenta, las fuentes y los documentos consultados; si algo cambia, se retira. Con el agente `critico` apagado no hay informe: solo queda el límite de la red al confirmar. Ver [ADR 0037](docs/adr/0037-informe-del-copy.md).
 _Avoid_: verificación de datos, puntaje, control de calidad
+
+**Revisión del archivo**:
+Lo que consta de las láminas o el video que recibe un destino, con el mismo modelo que el **informe del copy**: lo que **midió el servidor** (si se abre, sus medidas, su duración y si trae audio), lo que **recibió y declaró el productor** (qué láminas entregadas vio, qué instantes de un borrador, qué dijo del audio del MP4) y el **juicio** de la mirada nueva, si está encendida. Vale para los bytes exactos: el mismo nombre con otros bytes no la hereda, y una captura anterior al último cambio no cuenta. Un archivo ausente o dañado impide confirmar. Se ve en «Detalles avanzados» de la pieza y solo con el agente `critico` encendido; el bloqueo vale siempre. En el código se llama `MediaReport`. Ver [ADR 0295](docs/adr/0295-evidencia-por-bytes.md).
 
 **Situación**:
 El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es una **nota editorial**.

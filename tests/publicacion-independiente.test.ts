@@ -112,6 +112,7 @@ test('crear, renderizar y aprobar no exige las restricciones de las redes: cualq
     throw new Error('El video debe medir 1080×1920.');
   };
   const asset = `${item.id}/anterior.mov`;
+  writeFileSync(mediaFolder(ctx.config).path(asset), 'mov');
   ctx.store.updateItem(item.id, { assets: [asset] });
   lifecycle.edit(ctx, item.id, { status: 'revision' });
   lifecycle.edit(ctx, item.id, { status: 'aprobada', scheduled_at: ctx.now().toISOString() });

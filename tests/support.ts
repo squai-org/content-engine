@@ -7,6 +7,7 @@ import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { createStore, type ItemSeed, type Store } from '../src/server/db.ts';
 import {
+  type Adapter,
   carriesMusic,
   type Channel,
   channelId,
@@ -206,6 +207,8 @@ export function setup(
   env: Record<string, string> = {},
   ports: {
     photos?: Photos;
+    /** Los modelos que se pueden elegir; sin él, ninguno. */
+    adapter?: () => Promise<Adapter>;
     soundSource?: SoundSource;
     readPage?: PageReader;
     downloadFile?: FileDownloader;
@@ -264,8 +267,13 @@ export function setup(
       const answer = !ports.composes && composesApproved(input) ? {} : await executor(input);
       return composedSlides(store, input, answer) ?? videoAnswer(store, dataDir, input, answer);
     },
+    adapter: ports.adapter ?? (async () => ({ name: 'claude-code', version: 'prueba', models: [] })),
     renderer: async (jobs) => {
       rendered.push(...jobs);
+      for (const { path, html } of jobs) {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, `jpg:${html}`);
+      }
     },
     // Cada lámina de la carpeta se dibuja con el HTML que dejó el productor; `failSlides` decide un problema a partir de él.
     renderSlides: async ({ dir, entries, outputs, width, height }) => {

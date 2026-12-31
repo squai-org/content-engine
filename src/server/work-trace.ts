@@ -3,7 +3,6 @@
  * que arma aquí: nunca un pedido, una respuesta, el cuerpo de una herramienta ni el texto de un error, que están en los
  * eventos de la ejecución. No sirve para aprobar nada: es un seguimiento que puede faltar.
  */
-import { agentTitle } from './activity.ts';
 import type { AttemptRow } from './attempts-store.ts';
 import type { Context } from './context.ts';
 import { LOG_RETENTION_MS } from './db.ts';
@@ -14,11 +13,10 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 const between = (from: string, to: string) => Math.max(0, Date.parse(to) - Date.parse(from));
 const readIn = (calls: ModelCall[]) => sum(calls.map(({ input, cache_read, cache_write }) => input + cache_read + cache_write));
 
-function answerOf({ id, at, agent, model, effort, session, reason, ok, retries, duration_ms, cost_usd, output_tokens, calls, helper, helpers, reported }: AgentRun): TraceAnswer {
+function answerOf({ id, at, agent, requested, model, effort, session, reason, ok, retries, duration_ms, cost_usd, output_tokens, calls, helper, helpers, reported }: AgentRun): TraceAnswer {
   const heard = calls.length > 0;
   return {
-    id, at, agent, model, effort, session, reason, ok, retries, duration_ms,
-    title: agentTitle(agent),
+    id, at, agent, requested, model, effort, session, reason, ok, retries, duration_ms,
     assist: helper !== null,
     cost_usd: reported ? cost_usd : null,
     tokens: {
@@ -28,7 +26,7 @@ function answerOf({ id, at, agent, model, effort, session, reason, ok, retries, 
     },
     helpers: helpers.map((each) => {
       const own = calls.filter((call) => call.helper === each.id);
-      return { ...each, title: agentTitle(each.agent), calls: own.length, read: readIn(own) };
+      return { ...each, calls: own.length, read: readIn(own) };
     }),
   };
 }

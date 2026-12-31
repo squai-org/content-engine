@@ -265,7 +265,7 @@ export function photoTool(dir: string, find: (what: string) => Promise<{ url: st
   };
 }
 
-type Look = { dir: string; measure: Measure; render: SlidesRenderer; signal?: AbortSignal };
+type Look = { dir: string; measure: Measure; render: SlidesRenderer; signal?: AbortSignal; /** Recibe la ruta de cada lámina que sí se le muestra. */ onShown?: (path: string) => void };
 
 /** Dibuja láminas de la carpeta a la medida que digan. Una medida que no sirve no se dibuja. */
 export async function drawFolder({ dir, measure, render, signal }: Look, entries: string[], outputs: string[]): Promise<SlidesReport> {
@@ -294,7 +294,9 @@ export function slideTools(look: Look): Tool[] {
       const { problems } = await drawFolder(look, numbers.map(slideFile), outputs);
       const images = numbers.flatMap((number, index): McpContent[] => {
         const image = existsSync(outputs[index]) ? imageContent(readFileSync(outputs[index]), 'image/jpeg') : null;
-        return image ? [{ type: 'text', text: `Lámina ${number}` }, image] : [];
+        if (!image) return [];
+        look.onShown?.(outputs[index]);
+        return [{ type: 'text', text: `Lámina ${number}` }, image];
       });
       return { content: [{ type: 'text', text: problems.length ? `Problemas al dibujar:\n${problems.map((problem) => `- ${problem}`).join('\n')}` : 'Sin problemas al dibujar.' }, ...images], isError: false };
     },

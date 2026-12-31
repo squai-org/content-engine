@@ -10,7 +10,7 @@ import type { Page } from 'playwright-core';
 import { type Config, licensedPhoto, photoSources } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type SoundSource } from './domain.ts';
 import { BACKDROP_TYPES } from './media.ts';
-import { mp4Index } from './mp4.ts';
+import { isWhole, mp4Index } from './mp4.ts';
 import { videoFrames, videoSeconds, videoStill } from './video-frames.ts';
 import { CAPTURES, deliveryProblems, ENTRY, type FolderRenderer, type FolderReviewer, NOT_COMPOSITION, RenderFailure, type ReviewReport } from './composicion.ts';
 import { fpsNumber, outputRate, renderRate } from './video-output.ts';
@@ -21,6 +21,7 @@ import {
   markFrames,
   measureImage,
   renderEnvironment,
+  UnreadableMedia,
   withBrowser,
 } from './render.ts';
 
@@ -169,7 +170,9 @@ export async function probe(config: Config, path: string, entries: string[], sig
   } catch (error) {
     signal?.throwIfAborted();
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('Falta ffprobe junto a ffmpeg en el servidor.');
-    throw new Error(`No pude verificar el video: ${(error as Error).message.slice(-400)}`);
+    const problem = `No pude verificar el video: ${(error as Error).message.slice(-400)}`;
+    // Con un código de salida ffprobe corrió y rechazó el archivo; sin él, no llegó a mirarlo.
+    throw typeof (error as { code?: unknown }).code === 'number' ? new UnreadableMedia(problem) : new Error(problem);
   }
 }
 
@@ -262,7 +265,8 @@ export function mediaTools(config: Config): MediaTools {
       ])) as { streams: { codec_type: string; codec_name: string; width: number; height: number; avg_frame_rate: string; bit_rate?: string; side_data_list?: { rotation?: number }[] }[]; format: { duration?: string; bit_rate?: string } };
       const video = streams.find((stream) => stream.codec_type === 'video');
       const seconds = Number(format.duration);
-      if (!video || !(seconds > 0)) throw new Error('El archivo no tiene un video que se pueda medir.');
+      if (!video || !(seconds > 0)) throw new UnreadableMedia('El archivo no tiene un video que se pueda medir.');
+      if (/\.(mp4|mov|m4v)$/i.test(path) && !(await isWhole(path))) throw new UnreadableMedia('El video está cortado: le falta contenido.');
       // Un teléfono guarda el video acostado y anota cuánto girarlo: la medida es la que se ve.
       const turned = video.side_data_list?.some(({ rotation = 0 }) => Math.abs(rotation) % 180 === 90);
       const [width, height] = turned ? [video.height, video.width] : [video.width, video.height];

@@ -108,7 +108,7 @@ test('dos ayudantes intercalados se cuentan aparte sin sumar su gasto, y de lo q
     [1, 'reinicio', 1, 0, null, 0], [2, 'hecho', 0, MINUTE, 0, 1],
   ]);
   const [answer] = attempts[1].answers;
-  assert.deepEqual(answer.helpers, [{ id: 'a', agent: 'critico', title: 'Crítico', calls: 2, read: 40 }, { id: 'b', agent: 'critico', title: 'Crítico', calls: 1, read: 20 }]);
+  assert.deepEqual(answer.helpers, [{ id: 'a', agent: 'critico', calls: 2, read: 40 }, { id: 'b', agent: 'critico', calls: 1, read: 20 }]);
   assert.deepEqual([answer.cost_usd, cost_usd, total], [0.45, 0.45, { cost_usd: 0.45, complete: false }]);
 });
 
@@ -167,7 +167,7 @@ test('un encargo cortado por un reinicio, fallido y reintentado conserva todo lo
     ['fallido', [[1, 'reinicio', 1], [2, 'error', 0]]], ['hecho', [[1, 'hecho', 0]]],
   ]);
   assert.equal(new Set(executions.map(({ job_id }) => job_id)).size, 2);
-  assert.deepEqual(executions[0].attempts[1].answers[0].helpers.map(({ title, calls, read }) => [title, calls, read]), [['Crítico', 2, 40], ['Búsqueda de foto', 1, 20]]);
+  assert.deepEqual(executions[0].attempts[1].answers[0].helpers.map(({ agent, calls, read }) => [agent, calls, read]), [['critico', 2, 40], ['foto', 1, 20]]);
   assert.deepEqual([cents(total.cost_usd), total.complete, result, related], [0.45, false, null, null]);
   assert.equal((await get(`work/${work}/trace`, 'ana')).status, 404);
 });
@@ -198,7 +198,7 @@ test('la traza y lo que se guarda para ella no llevan pedidos, cuerpos, errores,
   assert.deepEqual(decoys.filter((decoy) => all.includes(decoy)), []);
 });
 
-test('si el seguimiento falla, el trabajo termina igual y la traza muestra el hueco', async () => {
+test('si el seguimiento falla, el trabajo termina igual y la traza dice el hueco', async () => {
   const { ctx, trace, piece } = await scene((input) => { spend(input, 0.2); return structuredClone(reelProposal); });
   const { attempts, agentRuns } = ctx.store;
   const [open, add] = [attempts.open, agentRuns.add];
@@ -235,7 +235,7 @@ test('si las ejecuciones rotan antes queda su seguimiento, y pasados 30 días se
   assert.deepEqual([never.expired, never.executions], [false, []]);
 });
 
-test('si caduca el seguimiento y la ejecución sigue, sus intentos se muestran como caducados', async () => {
+test('si caduca el seguimiento y la ejecución sigue, sus intentos se dan como caducados', async () => {
   const { ctx, clock, trace, piece } = await scene((input) => { spend(input, 0.2); return structuredClone(reelProposal); });
   const id = piece();
   await ctx.queue.work();

@@ -52,10 +52,10 @@ export function createAgentRuns(db: DatabaseSync, now: () => string) {
   return {
     add(jobId: string, run: Omit<AgentRun, 'id' | 'job_id' | 'at'>): void {
       db.prepare(
-        `INSERT INTO agent_runs (job_id, at, agent, model, effort, version, session, reason, recovered, ok, retries, cost_usd, duration_ms, output_tokens, calls, attempt, helper, helpers, reported)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO agent_runs (job_id, at, agent, requested, model, effort, version, session, reason, recovered, ok, retries, cost_usd, duration_ms, output_tokens, calls, attempt, helper, helpers, reported)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
-        jobId, now(), run.agent, run.model, run.effort, run.version, run.session, run.reason, run.recovered, run.ok ? 1 : 0, run.retries, run.cost_usd,
+        jobId, now(), run.agent, run.requested, run.model, run.effort, run.version, run.session, run.reason, run.recovered, run.ok ? 1 : 0, run.retries, run.cost_usd,
         Math.round(run.duration_ms), run.output_tokens, JSON.stringify(run.calls.slice(-MAX_CALLS).map(pack(run.helpers))),
         run.attempt, run.helper, JSON.stringify(run.helpers.map(named)), run.reported ? 1 : 0,
       );
