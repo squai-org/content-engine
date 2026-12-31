@@ -26,8 +26,9 @@ export function Marco({ label, className, children }: Props) {
       onFocus={() => {
         held.current = true;
       }}
-      onBlur={() => {
-        held.current = false;
+      onBlur={({ target }) => {
+        // Un botón que se apaga mientras se guarda suelta el foco sin que la persona se haya ido.
+        held.current = target.matches(':disabled');
       }}
     >
       {children}
