@@ -7,6 +7,11 @@ test('la URL dice la vista, el perfil y el hilo, bajo la ruta pública', () => {
   assert.equal(placeHref(place, '/v2/'), '/v2/?vista=chat&perfil=squai&hilo=h-12');
   assert.deepEqual(parsePlace('?vista=chat&perfil=squai&hilo=h-12'), place);
   assert.equal(placeHref({ view: 'calendario' }, '/'), '/?vista=calendario');
+  assert.equal(placeHref({ view: 'biblioteca', profile: 'squai', section: 'marca' }, '/'), '/?vista=biblioteca&perfil=squai&seccion=marca');
+  assert.deepEqual(parsePlace('?vista=biblioteca&perfil=squai&seccion=marca'), { view: 'biblioteca', profile: 'squai', thread: undefined, section: 'marca' });
+  assert.equal(parsePlace('?vista=biblioteca&seccion=nada').section, undefined);
+  // Un enlace a una vista que ya no existe lleva a donde quedó lo suyo: los aprendizajes, a la memoria del perfil.
+  assert.deepEqual(parsePlace('?vista=aprendizajes&perfil=squai'), { view: 'biblioteca', profile: 'squai', thread: undefined, section: 'memoria' });
 });
 
 test('la ventana de Ajustes queda en la URL, encima de la vista en la que se abrió', () => {

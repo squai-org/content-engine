@@ -1,0 +1,240 @@
+.sq-detalle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sq-detalle:focus {
+  outline: none;
+}
+
+.sq-detalle-cabecera {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--espacio-8);
+  min-height: 56px;
+  padding: var(--espacio-4) var(--espacio-16) var(--espacio-4) var(--espacio-24);
+}
+
+.sq-detalle-cabecera > h2 {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sq-detalle-cabecera > .sq-selector {
+  flex: none;
+}
+
+/* La flecha, donde el detalle tapa la lista (`Consulta.css`). */
+.sq-detalle-volver {
+  display: none;
+  margin-left: calc(-1 * var(--espacio-12));
+}
+
+.sq-detalle-hoja {
+  flex: 1;
+  min-height: 0;
+  padding: var(--espacio-12) var(--espacio-24) var(--espacio-24);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--texto-1) 40%, transparent) transparent;
+  --sq-difumina-arriba: var(--espacio-12);
+}
+
+/* El texto, hasta 640 px. */
+.sq-detalle-hoja > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-16);
+  max-width: 640px;
+  overflow-wrap: anywhere;
+}
+
+.sq-detalle-hoja :is(p, dl, dd, ul) {
+  margin: 0;
+}
+
+.sq-detalle-hoja > div > pre {
+  margin: 0;
+  overflow-x: auto;
+}
+
+.sq-detalle-acciones {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--espacio-8);
+  padding: var(--espacio-8) var(--espacio-24) var(--espacio-24);
+}
+
+.sq-detalle-parte {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--espacio-8);
+}
+
+.sq-detalle-parte > :is(ul, dl, .sq-detalle-escrito, .sq-fila, .sq-esqueleto) {
+  width: 100%;
+}
+
+.sq-detalle-parte > h3 {
+  margin: 0;
+}
+
+/* La letra y los colores del kit, y los títulos del documento por debajo del suyo. */
+.sq-detalle-escrito {
+  --accent: var(--acento-texto);
+  --text-secondary: var(--texto-2);
+  --separator: var(--separador);
+  --fill: var(--relleno-3);
+  --fill-strong: var(--relleno-2);
+}
+
+.sq-detalle-escrito > .prose {
+  font: 400 16px/24px var(--font-texto);
+}
+
+.sq-detalle-escrito > .prose :is(h1, h2, h3, h4) {
+  margin: var(--espacio-24) 0 var(--espacio-8);
+  font: 600 16px/24px var(--font-texto);
+  letter-spacing: normal;
+}
+
+.sq-detalle-escrito > .prose h1 {
+  font: 600 20px/28px var(--font-titulos);
+}
+
+.sq-detalle-escrito > .prose :is(h3, h4) {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.sq-detalle-parte:has(> .sq-detalle-escrito) > h3 {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.sq-detalle-parte > .sq-detalle-escrito > .prose :is(h1, h2, h3, h4) {
+  font: 600 14px/20px var(--font-texto);
+}
+
+.sq-detalle-escrito > .prose > :first-child {
+  margin-top: 0;
+}
+
+.sq-detalle-apunte {
+  color: var(--texto-2);
+}
+
+/* Un aprendizaje lleva su procedencia en renglones aparte. */
+.sq-detalle-renglones {
+  white-space: pre-line;
+}
+
+.sq-detalle-datos dt {
+  color: var(--texto-2);
+}
+
+.sq-detalle-datos dd:not(:last-child),
+.sq-detalle-datos > div:not(:last-child) {
+  margin-bottom: var(--espacio-12);
+}
+
+.sq-detalle-datos dd > .nota {
+  display: block;
+}
+
+.sq-detalle-activa {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espacio-16);
+}
+
+.sq-detalle-laminas {
+  display: flex;
+  gap: var(--espacio-8);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.sq-detalle-fuente {
+  font-family: 'sq-detalle-muestra';
+  font-size: 40px;
+  line-height: 1.2;
+}
+
+.sq-detalle-imagen {
+  justify-self: start;
+  max-width: 100%;
+  max-height: 420px;
+  border-radius: var(--radio-16);
+}
+
+.sq-detalle-enlaces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+}
+
+.sq-detalle-valores {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 120px), 1fr));
+  gap: var(--espacio-12);
+  padding: 0;
+  list-style: none;
+}
+
+.sq-detalle-valores > li {
+  display: grid;
+  align-content: start;
+  gap: var(--espacio-2);
+  min-width: 0;
+}
+
+.sq-detalle-color,
+.sq-detalle-logo {
+  width: 100%;
+  height: 56px;
+  margin-bottom: var(--espacio-4);
+  border-radius: var(--radio-12);
+}
+
+/* El borde deja ver un color igual al fondo. */
+.sq-detalle-color {
+  box-shadow: inset 0 0 0 1px var(--separador);
+}
+
+.sq-detalle-logo {
+  padding: var(--espacio-8);
+  object-fit: contain;
+  background: var(--relleno-2);
+}
+
+.sq-detalle-letras {
+  display: grid;
+  gap: var(--espacio-8);
+  padding: 0;
+  list-style: none;
+}
+
+.sq-detalle-letras > li {
+  display: grid;
+  gap: var(--espacio-4);
+  padding: var(--espacio-12) var(--espacio-16);
+  border-radius: var(--radio-12);
+  background: var(--relleno-3);
+  font-size: 20px;
+  line-height: 28px;
+}

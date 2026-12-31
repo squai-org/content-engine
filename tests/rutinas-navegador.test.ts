@@ -90,14 +90,15 @@ test('una rutina se corrige y se activa en su tarjeta, espera en Principal y se 
   await page.goto(`${url}/?vista=biblioteca&perfil=squai`);
   await page.getByRole('button', { name: /^Rutinas/ }).click();
   await page.getByRole('main').getByRole('button', { name: /^Ideas del lunes/ }).click();
+  const active = page.getByRole('switch', { name: 'Rutina activa' });
   await step('la Biblioteca muestra cuándo vuelve', true, async () => /^Activa\. Próxima ejecución: (martes|jueves)/.test(await page.getByRole('status').first().innerText()));
   await shot(page, '06-biblioteca');
   await page.route('**/routines/*/pause', (route) => route.fulfill({ status: 500, json: { error: 'No se pudo pausar.' } }), { times: 1 });
-  await page.getByRole('button', { name: 'Pausar', exact: true }).click();
+  await active.click();
   await step('si falla, lo dice y sigue activa', [true, true], async () => [await page.getByRole('alert').getByText('No se pudo pausar.').isVisible(), saved()[0][2] as boolean]);
-  await page.getByRole('button', { name: 'Pausar', exact: true }).click();
+  await active.click();
   await step('se pausa', ['En pausa', false], async () => [await page.getByRole('status').first().innerText(), saved()[0][2] as boolean]);
-  await page.getByRole('button', { name: 'Reanudar', exact: true }).click();
+  await active.click();
   await step('y se reanuda', true, async () => saved()[0][2] as boolean);
   await page.getByRole('button', { name: 'Pedir un cambio en el chat' }).click();
   await step('lo demás se pide en el chat, sin enviarlo', 'Quiero cambiar la rutina «Ideas del lunes» de Squai: ', () => page.getByRole('textbox', { name: /mensaje/i }).inputValue());

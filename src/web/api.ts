@@ -23,8 +23,6 @@ export type {
   ItemView,
   Job,
   JobEvent,
-  Learning,
-  LearningScope,
   LogEntry,
   Metric,
   Planning,

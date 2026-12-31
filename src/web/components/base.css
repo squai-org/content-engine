@@ -2,7 +2,7 @@
  * Foco con teclado del kit (`components/bundle.css`), solo para los controles nuevos: los que tienen una clase `sq-` como
  * primera clase. Al retirar `styles.css`, se cambia por el archivo del kit.
  */
-:is(button, summary, [role='button'], [role='tab'], [role='link'])[class^='sq-']:not([role='option'], [role^='menuitem'], [role='checkbox'], [role='radio'], [role='switch'], .sq-fila, .sq-ayudante):focus-visible {
+:is(button, summary, [role='button'], [role='tab'], [role='link'])[class^='sq-']:not([role='option'], [role^='menuitem'], [role='checkbox'], [role='radio'], [role='switch'], .sq-fila, .sq-consulta-fila, .sq-ayudante):focus-visible {
   outline: none;
   background: var(--texto-1);
   color: var(--fondo-base);
@@ -29,7 +29,7 @@
  * Lo que se desplaza bajo un título se desvanece al llegar a él, sin corte. El relleno de arriba de cada uno mide al menos
  * lo mismo: con el contenido al inicio no se difumina nada.
  */
-:is(.sq-chat-hilo, .sq-panel-contenido, .sq-central-desplaza, .sq-menu-carpetas, .sq-analitica-detalle) {
+:is(.sq-chat-hilo, .sq-panel-contenido, .sq-central-desplaza, .sq-menu-carpetas, .sq-consulta-lado, .sq-detalle-hoja, .sq-analitica-detalle) {
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--sq-difumina-arriba, var(--espacio-24)), #000 calc(100% - var(--sq-difumina-abajo, var(--espacio-24))), transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 var(--sq-difumina-arriba, var(--espacio-24)), #000 calc(100% - var(--sq-difumina-abajo, var(--espacio-24))), transparent);
 }

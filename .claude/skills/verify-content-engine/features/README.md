@@ -36,7 +36,7 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 
 - [Navegación](./navegacion.md) covers the view and profile in the URL, Back, and direct links. Either mode.
 - [Crear idea](./crear-idea.md) covers creating a piece from Calendario and seeing it in Revisión. Either mode.
-- [Biblioteca](./biblioteca.md) covers reading everything the agents use and asking for a change in the chat. `--agentes-falsos`.
+- [Biblioteca](./biblioteca.md) covers the gallery of pieces, reading everything the agents use and asking for a change in the chat. `--agentes-falsos`.
 - [Automatización](./automatizacion.md) covers viewing, toggling, and firing the six default automations. Either mode.
 - [Revisión y ajustes](./revision-ajustes.md) covers annotations and `Pedir ajustes` through to version 2. `--agentes-falsos`.
 - [Aprobar y publicar](./aprobar-publicar.md) covers `Siguiente libre`, approving, going back to review, `Publicar ahora`, a failed publication, and `Reintentar`. `--agentes-falsos`.
@@ -48,7 +48,7 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 - [Agenda y vuelta al hilo](./agenda.md) covers the week agenda, moving a date with confirmation, and the thread a piece came from. `--agentes-falsos`.
 - [Ajustes](./ajustes.md) covers storing the LinkedIn app credentials. Either mode.
 - [Servidor y registros](./servidor-registros.md) covers machine gauges and filtered logs. Either mode.
-- [Analítica y aprendizajes](./analitica-aprendizajes.md) covers the error state without Instagram and the empty learnings. Either mode.
+- [Analítica](./analitica-aprendizajes.md) covers the error state without Instagram. Either mode.
 - [Desde foto y desde video](./desde-foto.md) covers creating a story from an uploaded photo. `--agentes-falsos`.
 - [Preproducción](./preproduccion.md) covers stopping in preproducción, editing the script, approving it, the three video formats up to their MP4, and recovering a missing video skill. `--agentes-falsos`. Run it last.
 - [Cola y agentes](./cola-agentes.md) covers requesting an agent run and watching its job. API steps plus a Cola check, with no recipe file.
