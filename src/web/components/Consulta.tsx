@@ -22,6 +22,9 @@ const pictureOf = ({ open, detail }: LibraryEntry) => (open?.type === 'resource'
 type Props = {
   entries: LibraryEntry[];
   groups: { title: string; entries: LibraryEntry[] }[];
+  /** Cuántas filas se ven, entre todos los grupos, y el enlace para ver las demás. */
+  shown: number;
+  more: ReactNode;
   /** Los grupos llevan su título a la vista. */
   titled: boolean;
   /** Lo que está abierto al lado. */
@@ -40,7 +43,7 @@ type Props = {
 };
 
 /** Lo que se consulta en la Biblioteca: una lista y, al elegir algo, su detalle al lado. Donde no caben los dos, el detalle la tapa. */
-export function Consulta({ entries, groups, titled, open, onOpen, name, scope, children, ...detail }: Props) {
+export function Consulta({ entries, groups, shown, more, titled, open, onOpen, name, scope, children, ...detail }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const closed = useRef<string | null>(null);
   const owner = (entry: LibraryEntry) => (entry.owner === 'perfil' ? name : 'General');
@@ -56,6 +59,13 @@ export function Consulta({ entries, groups, titled, open, onOpen, name, scope, c
     closed.current = null;
   }, [open]);
 
+  let left = Math.max(0, shown);
+  const visible = groups.flatMap((group) => {
+    const rows = group.entries.slice(0, left);
+    left -= rows.length;
+    return rows.length ? [{ ...group, rows }] : [];
+  });
+
   return (
     <div
       className={`sq-consulta${open ? ' sq-consulta-abierta' : ''}`}
@@ -66,11 +76,11 @@ export function Consulta({ entries, groups, titled, open, onOpen, name, scope, c
     >
       <div className="sq-consulta-lado" ref={list}>
         {children}
-        {groups.map(({ title, entries: rows }) => (
+        {visible.map(({ title, entries: all, rows }) => (
           <section key={title} className="sq-consulta-grupo" aria-label={title}>
             {titled && (
               <h2 className="etiqueta">
-                {title} <span className="sq-consulta-conteo">{rows.length}</span>
+                {title} <span className="sq-consulta-conteo">{all.length}</span>
               </h2>
             )}
             <ul className="sq-consulta-lista">
@@ -92,6 +102,7 @@ export function Consulta({ entries, groups, titled, open, onOpen, name, scope, c
             </ul>
           </section>
         ))}
+        {more}
       </div>
       {open && <Detalle key={open.id} entry={open} owner={owner(open)} scope={scope} entries={entries} onOpen={onOpen} onClose={close} {...detail} />}
     </div>
