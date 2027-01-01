@@ -43,8 +43,11 @@
   const start = async () => {
     if (!variant) return;
     if (!params.has('vista')) {
-      await until(() => seen('.login input'), 15000); await frame(); await frame();
-      await tell({ name: 'entrada a la vista', phase: 'info', ms: Math.round(performance.now()) });
+      await fetch('/api/logout', { method: 'POST' });
+      if (!params.has('fuera')) { location.replace(`/?fuera=1&variante=${variant}`); return; }
+      const visto = await until(() => seen('.login input'), 15000); await frame(); await frame();
+      await tell({ name: 'entrada a la vista', phase: 'info', hallada: !!visto, ms: Math.round(performance.now()), html: document.body.innerText.slice(0, 80) });
+      await wait(1500);
       await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'clave' }) });
       location.replace(`/?vista=principal&perfil=squai&variante=${variant}`);
       return;

@@ -2,8 +2,9 @@ name: Diagnóstico en el simulador de iPhone
 on:
   push:
     branches: [claude/diagnostico-menus-telefono]
+    paths-ignore: ['capturas/**']
 permissions:
-  contents: read
+  contents: write
 jobs:
   iphone:
     strategy:
@@ -37,12 +38,13 @@ jobs:
           for vez in 1 2; do
             rm -f "/tmp/fin-$V"
             xcrun simctl openurl "$ID" "http://127.0.0.1:8799/?variante=$V" || true
-            for s in $(seq 1 80); do [ -f "/tmp/fin-$V" ] && break; case $s in 3|15|30) xcrun simctl io "$ID" screenshot "fotos/$vez-$s.png" >/dev/null 2>&1;; esac; sleep 1; done
+            for s in $(seq 1 80); do [ -f "/tmp/fin-$V" ] && break; case $s in 2|4|7|10|14|20|28) xcrun simctl io "$ID" screenshot "fotos/$vez-$s.png" >/dev/null 2>&1;; esac; sleep 1; done
             date; xcrun simctl terminate "$ID" com.apple.mobilesafari; sleep 1
           done || true
           cat servidor.log
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: fotos-${{ strategy.job-index }}
-          path: fotos
+      - run: |
+          N=$([ "${{ matrix.rama }}" = v2 ] && echo antes || echo ahora); mkdir -p capturas/$N
+          for f in fotos/*.png; do sips -Z 900 "$f" --out "capturas/$N/$(basename "$f")" >/dev/null; done
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git reset -q; git add -f capturas; git commit -qm "Capturas con datos de prueba ($N)"; git stash -q -u || true
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 3; done
