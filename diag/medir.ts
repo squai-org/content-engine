@@ -168,7 +168,31 @@ mkdirSync('/tmp/m', { recursive: true });
 execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1080x1350:r=30:d=15', '-vf', 'noise=alls=12:allf=t', '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '8M', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '/tmp/m/v.mp4']);
 execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1080x1350:d=1', '-vf', 'noise=alls=20', '-frames:v', '1', '-q:v', '3', '/tmp/m/i.jpg']);
 console.log(execFileSync('ls', ['-la', '/tmp/m']).toString());
-const only = process.env.VARIANTES?.split(',');
-for (const [name, css] of Object.entries(VARIANTS)) if (!only || only.includes(name)) await run(name, css, true).catch((error) => console.log(name, error));
-if (!only) await run('base', '', false).catch((error) => console.log(error));
+
+// Solo capturas: el fondo de antes y el de ahora, con datos de mentira.
+const BEFORE = '.sq-fondo { inset: 0; width: auto !important; height: auto !important; transform: none !important; overflow: hidden; } .sq-fondo > i { filter: blur(120px) !important; }';
+mkdirSync('capturas', { recursive: true });
+for (const motor of [webkit, chromium]) {
+  const { server, url } = await scene(true);
+  const browser = await motor.launch();
+  for (const [width, height] of [[390, 844], [900, 800], [1440, 900]]) for (const colorScheme of ['light', 'dark'] as const) {
+    const session = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: width === 390, isMobile: width === 390 });
+    const page = await session.newPage();
+    await page.goto(url);
+    await page.getByPlaceholder('Contraseña').fill('clave');
+    await page.getByRole('button', { name: 'Entrar' }).click();
+    await page.getByRole('navigation').waitFor();
+    await page.goto(`${url}/?vista=principal&perfil=squai&trabajo=lista`);
+    await page.waitForTimeout(3000);
+    const name = `capturas/${motor.name()}-${width}-${colorScheme}`;
+    await page.screenshot({ path: `${name}-ahora.png` });
+    await page.addStyleTag({ content: BEFORE });
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: `${name}-antes.png` });
+    console.log(name, await page.evaluate('document.documentElement.scrollWidth - innerWidth'));
+    await session.close();
+  }
+  await browser.close();
+  server.close();
+}
 process.exit(0);
