@@ -1,0 +1,11 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { serve } from '@hono/node-server';
+import { createApp } from '../src/server/app.ts';
+import { PNG } from '../tests/chat-support.ts';
+import { setup } from '../tests/support.ts';
+const { ctx } = setup(async () => { throw new Error('sin Claude'); }, { PUBLIC_URL: 'http://127.0.0.1:8090/v2/' }, { still: async (_v, _a, target) => writeFileSync(target, PNG) });
+mkdirSync(join(ctx.config.dataDir, 'media'), { recursive: true });
+writeFileSync(join(ctx.config.dataDir, 'media', 'a.mp4'), 'video');
+for (let n = 0; n < 60; n++) ctx.store.createItem({ title: `Pieza ${n} ${'texto '.repeat(40)}`, format: 'post', profile_id: 'squai' });
+serve({ fetch: createApp({ ...ctx, config: { ...ctx.config, webDir: process.env.WEB as string } }).fetch, hostname: '127.0.0.1', port: 8788 });

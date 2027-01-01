@@ -21,3 +21,30 @@ jobs:
       - run: node diag/rendimiento.ts
         env:
           WEB: ${{ runner.temp }}/web
+  proxy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: PUBLIC_URL=http://127.0.0.1:8090/v2/ npm run build -- --outDir "$RUNNER_TEMP/web" | tail -2
+      - name: proxy
+        env:
+          WEB: ${{ runner.temp }}/web
+        run: |
+          node diag/servir.ts & sleep 4
+          sed 's/^contenido.squai.io {/:8090 {/' deploy/v2/Caddyfile > "$RUNNER_TEMP/Caddyfile"
+          docker run -d --name proxy --network host -v "$RUNNER_TEMP/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 >/dev/null; sleep 3
+          docker exec proxy caddy version
+          docker exec proxy caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile 2>&1 | tail -1
+          U=http://127.0.0.1:8090/v2
+          curl -sS -c jar -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"password":"clave"}' $U/api/login
+          for path in / $(cd "$WEB"; ls assets/*.js assets/*.css assets/*.ttf | sed 's/^/\//') '/media/a.mp4?miniatura' /media/a.mp4 /api/health /api/profiles /api/items /api/profiles/squai/work; do
+            curl -sS -b jar -D h -o /dev/null -H 'Accept-Encoding: gzip, br, zstd' -w '%{http_code} %{size_download}' "$U$path"; echo " $path"
+            grep -i '^cache-control\|^etag\|^content-encoding' h
+            T=$(grep -i '^etag' h | sed 's/^[^:]*: //' | tr -d '\r'); [ -n "$T" ] && curl -sS -b jar -o /dev/null -H 'Accept-Encoding: gzip, br, zstd' -H "If-None-Match: $T" -w '  otra vez: %{http_code} %{size_download}\n' "$U$path"
+          done; true
