@@ -191,6 +191,11 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, signa
     body: form ? body : JSON.stringify(body),
     signal,
   });
+  return answer<T>(response);
+}
+
+/** Lo que trae una respuesta de la API, o su error. */
+export async function answer<T>(response: Response): Promise<T> {
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (response.status === 401) throw new Unauthorized(data.error ?? 'No autorizado.');
   if (!response.ok) throw new ApiError(data.error ?? `Error ${response.status}`, response.status, data);

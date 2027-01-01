@@ -16,6 +16,7 @@ test('la contraseña se puede escribir antes de que baje la app', options, async
     await route.continue();
   });
   await page.goto(url, { waitUntil: 'commit' });
+  // La entrada no espera a la app.
   const field = page.getByPlaceholder('Contraseña');
   await field.fill('clave');
   assert.equal(asked.filter((path) => path === '/api/status').length, 1);

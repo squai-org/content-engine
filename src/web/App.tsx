@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { type AppStatus, api, appBase, type FileLink, type ItemView, principalOf, type Profile, SQUAI, Unauthorized } from './api.ts';
+import { answer, type AppStatus, api, appBase, type FileLink, type ItemView, principalOf, type Profile, SQUAI, Unauthorized } from './api.ts';
 import { Ajustes } from './components/Ajustes.tsx';
 import { Analitica } from './components/Analitica.tsx';
 import { Ayuda } from './components/Ayuda.tsx';
@@ -19,9 +19,8 @@ import { type Aim, type Shell, VIEWS } from './views.tsx';
 /** Lo que cada paso del historial recuerda: de qué vista se vino, cuántos pasos después y qué abrió. */
 type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' | 'helper' | 'settings'; /** El trabajo se abrió donde Producción no estaba a la vista. */ direct?: boolean };
 
-/** `first`: lo que ya respondió el servidor al entrar, para no volver a preguntarlo. */
-export function App({ first }: { first: AppStatus | null }) {
-  const [status, setStatus] = useState(first);
+export function App() {
+  const [status, setStatus] = useState<AppStatus | null>(null);
   const [locked, setLocked] = useState(false);
   const returned = new URLSearchParams(window.location.search);
   const [place, setPlace] = useState(() => parsePlace(window.location.search));
@@ -87,10 +86,13 @@ export function App({ first }: { first: AppStatus | null }) {
     }
   }, []);
 
-  const boot = useCallback(async (current?: AppStatus | null) => {
+  const boot = useCallback(async () => {
     setBootError('');
     try {
-      if (!current) setStatus(await api<AppStatus>('/status'));
+      // La primera vez ya lo preguntó la página.
+      const { asked } = window;
+      window.asked = undefined;
+      setStatus(asked ? await answer<AppStatus>(await asked) : await api<AppStatus>('/status'));
       setLocked(false);
       await refresh();
     } catch (failure) {
@@ -100,10 +102,10 @@ export function App({ first }: { first: AppStatus | null }) {
   }, [refresh]);
 
   useEffect(() => {
-    boot(first);
+    boot();
     // Lo que trae la vuelta de conectar una cuenta no se queda en la URL. De dónde se vino se conserva: recargar no lo cambia.
     if (window.location.search) window.history.replaceState(window.history.state, '', placeHref(parsePlace(window.location.search), appBase));
-  }, [boot, first]);
+  }, [boot]);
 
   useEffect(() => {
     const back = () => {
@@ -142,7 +144,7 @@ export function App({ first }: { first: AppStatus | null }) {
     if (signedIn) loadProfiles();
   }, [signedIn, loadProfiles]);
 
-  if (locked) return <Login onDone={() => boot()} />;
+  if (locked) return <Login onDone={boot} />;
   // El marco de la app, ya en su sitio, con esqueleto mientras responde el servidor.
   if (!status)
     return (
@@ -158,7 +160,7 @@ export function App({ first }: { first: AppStatus | null }) {
         tabs={null}
       >
         <div className="scroll">
-          <Carga label="Cargando la app" error={bootError} onRetry={() => boot()} rows={4} />
+          <Carga label="Cargando la app" error={bootError} onRetry={boot} rows={4} />
         </div>
       </Disposicion>
     );
