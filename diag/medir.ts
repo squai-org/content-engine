@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { chromium, webkit, type Page } from 'playwright-core';
 import { createApp } from '../src/server/app.ts';
+import { videoStill } from '../src/server/video-frames.ts';
 import { setup, slide } from '../tests/support.ts';
 
 const engine = process.env.MOTOR === 'webkit' ? webkit : chromium;
@@ -15,14 +16,13 @@ const VARIANTS: Record<string, string> = {
   'sin-fondo-borroso': '.sq-fondo > i { filter: none !important; }',
   'sin-vidrio': '*, *::backdrop { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }',
   'sin-mascara': '* { mask-image: none !important; -webkit-mask-image: none !important; }',
-  'fondo-capa': '.sq-fondo { will-change: transform; }',
-  'fondo-capa-sin-velo': '.sq-fondo { will-change: transform; } *::backdrop { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }',
-  'fondo-gradiente': '.sq-fondo > i { filter: none !important; margin: -240px; padding: 240px; box-sizing: content-box; border-radius: 0 !important; background: radial-gradient(closest-side, var(--c) calc(100% - 480px), transparent) !important; }',
+  'sin-velo': '*::backdrop { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }',
+  'fondo-liso': '.sq-fondo { display: none !important; }',
   'sin-nada': '.sq-fondo > i { filter: none !important; } *, *::backdrop { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; mask-image: none !important; -webkit-mask-image: none !important; }',
 };
 
 async function scene(videos: boolean) {
-  const { ctx } = setup(async () => { throw new Error('sin Claude'); }, { PUBLIC_URL: 'http://127.0.0.1' });
+  const { ctx } = setup(async () => { throw new Error('sin Claude'); }, { PUBLIC_URL: 'http://127.0.0.1' }, { still: (video, at, target, signal, width) => videoStill('ffmpeg', video, at, target, signal, width) });
   const media = join(ctx.config.dataDir, 'media');
   mkdirSync(media, { recursive: true });
   const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
