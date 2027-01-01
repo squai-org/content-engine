@@ -9,7 +9,7 @@ import { attachmentLabel, deliver, pathLabel, pointerOf, weightOf } from './atta
 import { DATA_ONLY, OPEN_CHARS } from './catalog.ts';
 import { checkReference, citeOf, titleOfReference } from './citas.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Assignment, type Attachment, InputError, type Medium, type Message, type ThreadPiece, type ThreadRecord } from './domain.ts';
+import { DELIVERED, type ActionProposal, type Assignment, type Attachment, InputError, type Medium, type Message, type ThreadPiece, type ThreadRecord } from './domain.ts';
 import type { Media } from './agents.ts';
 import { ideas, repeats } from './memory-notes.ts';
 import { ownPiece } from './pieces.ts';
@@ -262,7 +262,7 @@ const answered = ({ status }: Message) => status === 'respondido';
 function lineOf({ id, author, text, refs, attachments, status }: Message, delivered: (attachment: Attachment) => boolean, given?: string): string {
   const adjuntos = attachments.map((attachment) => ({
     ...attachmentLabel(attachment),
-    ...pathLabel(attachment, given),
+    ...(status === 'fallido' ? {} : pathLabel(attachment, given)),
     ...(status === 'fallido' ? { aviso: 'Este mensaje no tuvo respuesta: el agente no recibe el contenido.' }
       : delivered(attachment) ? {} : { contenido: pointerOf(attachment, !!given) }),
   }));
@@ -360,6 +360,9 @@ export const threadFiles = (ctx: Context, profile: string, id: string): string =
 
 /** Un adjunto que el agente puede volver a leer: de este hilo, ya respondido o del mensaje actual, y sin nada retirado. */
 export function sentInThread(ctx: Context, profile: string, { conversation_id, id }: Message, attachment: string): boolean {
+  const own = ctx.store.attachments.get(attachment);
+  // Lo que acaba de entregar todavía no está en ningún mensaje a la vista.
+  if (own?.use === DELIVERED && own.message_id === id) return true;
   return messagesIn(ctx, profile, conversation_id)
     .some((message) => (message.id === id || answered(message)) && message.attachments.some((sent) => sent.id === attachment));
 }

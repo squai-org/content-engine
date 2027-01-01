@@ -3,7 +3,7 @@
  * aparte de `media/`, así que ninguno sale en una pieza por haberse adjuntado. Qué hacer con cada uso lo dice `coordinador.md`.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { ReadableStream } from 'node:stream/web';
 import type { Media } from './agents.ts';
@@ -96,7 +96,7 @@ export function checkVideo(name: string, head: Buffer): void {
 
 function cleanName(rawName: string): string {
   const name = basename(rawName.replaceAll('\\', '/')).replace(/\p{Cc}/gu, '').trim();
-  if (!name || name.length > MAX_NAME) throw new InputError('Nombre de archivo inválido.');
+  if (!name || /^\.+$/.test(name) || name.length > MAX_NAME) throw new InputError('Nombre de archivo inválido.');
   return name;
 }
 
@@ -345,13 +345,48 @@ export function giveAttachments(ctx: Context, attachments: Attachment[], given: 
   const files = new Map(attachments.filter(({ kind }) => kind === 'archivo').map((attachment) => [givenName(attachment), join(folderOf(ctx, attachment.profile_id), fileOf(attachment))]));
   for (const name of readdirSync(given)) if (!files.has(name)) rmSync(join(given, name), { force: true });
   for (const [name, path] of files) {
-    if (existsSync(path) && !existsSync(join(given, name))) linkSync(path, join(given, name));
+    if (!existsSync(path) || existsSync(join(given, name))) continue;
+    try {
+      linkSync(path, join(given, name));
+    } catch {
+      // En otro disco no se puede enlazar.
+      copyFileSync(path, join(given, name));
+    }
   }
 }
 
-/** Guarda como adjunto un archivo que hizo el agente, para el mensaje que está respondiendo. `incoming`: una copia ya fuera de su alcance. */
-export function deliverFile(ctx: Context, profile: string, message: number, rawName: string, incoming: string): Attachment {
+/** El principio de un archivo, para comprobar de qué formato es. */
+function headOf(path: string): Buffer {
+  const file = openSync(path, 'r');
+  try {
+    const head = Buffer.alloc(16);
+    return head.subarray(0, readSync(file, head, 0, head.length, 0));
+  } finally {
+    closeSync(file);
+  }
+}
+
+/**
+ * Guarda como adjunto un archivo que hizo el agente, para el mensaje que está respondiendo, con las mismas comprobaciones que
+ * uno que se sube. `take` lo copia fuera de su alcance y dice dónde quedó.
+ */
+export function deliverFile(ctx: Context, profile: string, message: number, rawName: string, take: () => string): Attachment {
   const name = cleanName(rawName);
+  const incoming = take();
+  try {
+    const type = typeFor(name);
+    const { size } = statSync(incoming);
+    if (!size) throw new InputError('El archivo está vacío.');
+    if (size > type.max) throw new InputError(`El archivo pesa más de ${type.max / MB} MB.`);
+    if (!type.matches(headOf(incoming))) throw new InputError(`El contenido no es un archivo ${extensionOf({ name })}.`);
+    if (type.reads === 'text') checkText(incoming, name);
+    return keepDelivered(ctx, profile, message, name, incoming);
+  } finally {
+    rmSync(incoming, { force: true });
+  }
+}
+
+function keepDelivered(ctx: Context, profile: string, message: number, name: string, incoming: string): Attachment {
   const id = randomUUID();
   const attachment: Attachment = { id, profile_id: profile, message_id: message, kind: 'archivo', name, mime: typeFor(name).mime, size: statSync(incoming).size, use: DELIVERED };
   const path = join(folderOf(ctx, profile), fileOf(attachment));
@@ -385,6 +420,7 @@ export function deliver(ctx: Context, attachments: Attachment[], admits?: Medium
   const media: Media[] = [];
   let bytes = 0;
   let characters = 0;
+  const elsewhere = given ? ' Está en su ruta.' : '';
   const lines = attachments.map((attachment) => {
     const line = { ...attachmentLabel(attachment), tipo: attachment.kind === 'enlace' ? 'enlace' : attachment.mime, ...pathLabel(attachment, given) };
     if (attachment.kind === 'enlace') return { ...line, contenido: pointerOf(attachment) };
@@ -397,13 +433,13 @@ export function deliver(ctx: Context, attachments: Attachment[], admits?: Medium
       const content = readFileSync(path, 'utf8');
       const kept = content.slice(0, TURN_TEXT - characters);
       characters += kept.length;
-      return { ...line, texto: kept, ...(kept.length < content.length ? { aviso: 'El texto no cabe entero: falta el final.' } : {}) };
+      return { ...line, texto: kept, ...(kept.length < content.length ? { aviso: `El texto no cabe entero: ${given ? 'sigue en su ruta' : 'falta el final'}.` } : {}) };
     }
-    if (admits && !admits.includes(mediumOf(attachment.mime))) return { ...line, aviso: 'El modelo de este turno no recibe este tipo de archivo.' };
+    if (admits && !admits.includes(mediumOf(attachment.mime))) return { ...line, aviso: `El modelo de este turno no recibe este tipo de archivo.${elsewhere}` };
     const data = readFileSync(path);
     const problem = damage(attachment.mime, data);
     if (problem) return { ...line, aviso: problem };
-    if (bytes + attachment.size > TURN_BYTES) return { ...line, aviso: 'No cabe con los demás adjuntos: el agente no ve su contenido.' };
+    if (bytes + attachment.size > TURN_BYTES) return { ...line, aviso: given ? `No cabe con los demás adjuntos.${elsewhere}` : 'No cabe con los demás adjuntos: el agente no ve su contenido.' };
     bytes += attachment.size;
     media.push({ label: `Adjunto ${attachment.id}`, mime: attachment.mime, data: data.toString('base64') });
     return { ...line, contenido: `Va aparte, después del texto «Adjunto ${attachment.id}».` };

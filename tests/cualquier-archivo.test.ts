@@ -52,16 +52,36 @@ test('sin consola, un formato que no se lee llega con su aviso y sin ninguna rut
 test('lo que Claude entrega queda con su respuesta, se descarga y sirve como un adjunto de la persona', posix, async () => {
   let given = '';
   const { ctx, say } = await scene(async (input) => {
-    writeFileSync(join(input.drafts!, 'reporte.xlsx'), 'PK-REPORTE');
+    writeFileSync(join(input.drafts!, 'reporte.xlsx'), 'PK\x03\x04-REPORTE');
     const delivered = await useTool(input, 'entregar_archivo', { ruta: join(input.drafts!, 'reporte.xlsx'), nombre: 'Reporte de enero.xlsx' });
     given = delivered.adjunto;
     assert.ok(given, JSON.stringify(delivered));
+    // Con otro nombre o contenido pasa por lo mismo que uno que se sube.
+    for (const nombre of ['foto.png', '../', 'x'.repeat(201)]) assert.ok((await useTool(input, 'entregar_archivo', { ruta: 'reporte.xlsx', nombre })).error, nombre);
+    assert.deepEqual(readdirSync(join(ctx.config.dataDir, 'cache/entregas')), [], 'no queda ninguna copia');
     return answer;
   });
   const { messages } = await say('Hazme el reporte');
   assert.deepEqual(messages.map(({ author, attachments }) => [author, attachments.map(({ id, name }) => [id, name])]), [['persona', []], ['coordinador', [[given, 'Reporte de enero.xlsx']]]]);
   const { folder, file } = attachmentFile(ctx, 'squai', given);
-  assert.equal(readFileSync(join(folder, file), 'utf8'), 'PK-REPORTE');
+  assert.equal(readFileSync(join(folder, file), 'utf8'), 'PK\x03\x04-REPORTE');
+});
+
+test('un archivo entregado se abre en el mismo turno, y lo de un intento que falló no se repite', posix, async () => {
+  let attempt = 0;
+  const { ctx, say } = await scene(async (input) => {
+    attempt += 1;
+    writeFileSync(join(input.drafts!, 'notas.md'), 'NOTAS');
+    const { adjunto } = await useTool(input, 'entregar_archivo', { ruta: 'notas.md', nombre: 'notas.md' });
+    assert.match(JSON.stringify(await useTool(input, 'abrir_adjunto', { adjunto })), /NOTAS/);
+    if (attempt === 1) throw new Error('se cortó');
+    return answer;
+  });
+  const failed = await say('Hola');
+  assert.deepEqual(failed.messages.flatMap(({ attachments }) => attachments), []);
+  chat.retry(ctx, 'squai', failed.id, failed.messages[0].id);
+  await ctx.queue.work('chat');
+  assert.deepEqual(chat.view(ctx, 'squai', failed.id).messages.map(({ attachments }) => attachments.map(({ name }) => name)), [[], ['notas.md']]);
 });
 
 test('no se entrega nada de fuera de su carpeta, aunque un enlace lo ponga dentro', posix, async () => {

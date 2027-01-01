@@ -4,6 +4,8 @@ Estado: aceptado (2026-12-30)
 
 Amplía el [ADR 0020](0020-contexto-del-hilo-y-seguimiento.md).
 
+**Reemplazado en parte por el [ADR 0369](0369-cualquier-archivo-en-el-hilo.md):** con consola, un PDF anterior se abre en su ruta.
+
 ## Contexto
 
 Al rehacer una sesión, el hilo volvía desde lo más reciente hasta 40.000 caracteres y del resto solo se decía cuántos mensajes faltaban: una decisión antigua se perdía. Los adjuntos anteriores iban por otro camino, sin contar en ese tope, así que volvían todos cada vez.

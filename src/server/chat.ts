@@ -516,6 +516,8 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     // Cada intento empieza sabiendo qué encargaron los anteriores, también uno de este mismo turno que no pudo retomar la sesión.
     work.earlier = ctx.store.coordination.assignments(id).filter(({ message_id }) => message_id === message.id);
     tracker.restart();
+    // Lo que entregó un intento que no llegó a responder no va con esta respuesta.
+    ctx.store.attachments.hand(message.id, null);
     let spent_usd = resume?.spent_usd ?? 0;
     let tokens = resume?.tokens ?? 0;
     let cacheMinutes = DEFAULT_CACHE_MINUTES;

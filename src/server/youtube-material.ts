@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { attachmentFile } from './attachments.ts';
 import type { Context } from './context.ts';
-import { InputError, MAX_ATTACHMENTS, type Message } from './domain.ts';
+import { DELIVERED, InputError, MAX_ATTACHMENTS, type Message } from './domain.ts';
 
 /** Una URL o un adjunto por sí solos no cambian de editor. */
 function requestKind(message: Message) {
@@ -46,7 +46,7 @@ export function footage(ctx: Context, profile: string, conversation: string, ids
     const { attachment, folder, file } = attachmentFile(ctx, profile, id);
     if (!attachment.message_id || !messages.has(attachment.message_id)) throw new InputError('Ese archivo no pertenece al hilo.');
     const { name, use, mime } = attachment;
-    if (use !== 'publicar' || !/^(video|audio)\//.test(mime)) throw new InputError(`«${name}» debe ser un video o audio marcado para publicar.`);
+    if (!['publicar', DELIVERED].includes(use) || !/^(video|audio)\//.test(mime)) throw new InputError(`«${name}» debe ser un video o audio marcado para publicar.`);
     return { id, name, path: join(folder, file) };
   });
   return files;

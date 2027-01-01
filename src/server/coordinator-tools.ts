@@ -59,12 +59,13 @@ export type Turn = {
 };
 export type TurnTool = ToolDeclaration & { run(turn: Turn, args: Record<string, unknown>): unknown };
 
+/** Solo con consola: sin ella no hay de dónde sacar un archivo. */
+const DELIVERY = 'entregar_archivo';
+
 /**
  * Lo que el coordinador puede hacer cuando nadie le escribió: leer, investigar, planear y dejar algo por confirmar. Una
  * herramienta que no está aquí actúa sobre un pedido de la persona, y una rutina no lo es.
  */
-/** Solo con consola: sin ella no hay de dónde sacar un archivo. */
-const DELIVERY = 'entregar_archivo';
 const PROACTIVE = ['consultar_resultados', 'encargar_investigacion', 'encargar_plan', 'proponer_produccion', 'proponer_cambio', DELIVERY];
 
 /** Una rutina trae una sola propuesta, también si su turno se repite. */
@@ -420,7 +421,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       additionalProperties: false,
     },
     run({ run: { ctx }, profile, message }, { ruta, nombre }) {
-      const { id, name } = deliverFile(ctx, profile, message.id, String(nombre ?? ''), takeOut(ctx, message.conversation_id, ruta));
+      const { id, name } = deliverFile(ctx, profile, message.id, String(nombre ?? ''), () => takeOut(ctx, message.conversation_id, ruta));
       return { adjunto: id, nombre: name };
     },
   },

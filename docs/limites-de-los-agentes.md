@@ -124,7 +124,8 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Sin consola, de los adjuntos anteriores del hilo se abren los textos y las imágenes; un PDF solo llega con el mensaje que lo adjunta. Con ella, todos están en su ruta | `src/server/coordinator-tools.ts` · `openAttachment` | Técnico: el resultado de una herramienta lleva texto e imágenes |
 | Un video adjunto llega como fotogramas y transcripción, cuando el coordinador los pide | `src/server/final-file-look.ts` · `watchAttachment` | Técnico: Claude recibe imágenes, texto y PDF, no video ni audio |
 | 3 minutos para transcribir un video dentro de una respuesta del chat | `src/server/final-file-look.ts` · `LISTEN_MS` | Técnico: la respuesta entera dura 5; pasado ese tiempo todavía puede mirarlo |
-| Hasta 95 MB por archivo y 10 por respuesta al entregar; un formato que la app no conoce se adjunta hasta 50 MB | `src/server/attachments.ts` · `PACK_MAX_BYTES` | Técnico ([ADR 0369](adr/0369-cualquier-archivo-en-el-hilo.md)) |
+| Un formato que la app no conoce se adjunta o se entrega hasta 50 MB; los demás, hasta lo que admite su formato | `src/server/attachments.ts` · `PACK_MAX_BYTES` | Técnico ([ADR 0369](adr/0369-cualquier-archivo-en-el-hilo.md)) |
+| 10 archivos entregados por respuesta | `src/server/domain.ts` · `MAX_ATTACHMENTS` | Técnico |
 | El coordinador solo entrega archivos de su carpeta de trabajo, nunca un enlace | `src/server/work-folders.ts` · `takeOut` | Seguridad: los lee la app, que sí ve la base y las claves |
 | 20 MB y 200.000 caracteres de adjuntos por turno; lo que no cabe se abre en su ruta | `src/server/attachments.ts` · `TURN_BYTES` | Técnico |
 | Una respuesta con la forma que la app guarda | `src/server/agents.ts` · `withContract` | Técnico |

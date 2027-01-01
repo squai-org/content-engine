@@ -989,7 +989,7 @@ function assignedFiles({ ctx, job, profile }: Run): { folder: string; brief: str
   const assignment = ctx.store.coordination.assignmentOfJob(job.id);
   if (!profile || assignment?.profile_id !== profile) return null;
   const given = givenFiles(ctx, assignment.conversation_id);
-  return given && { folder: given.folder, brief: `Adjuntos del hilo, en \`${given.folder}\` y de solo consulta: ${given.names.map((name) => `\`${name}\``).join(', ')}.` };
+  return given && { folder: given.folder, brief: `Adjuntos del hilo, en \`${given.folder}\` y de solo consulta: ${JSON.stringify(given.names)}.` };
 }
 
 /** Solo dónde trabaja: cómo usar cada herramienta ya se lo explica Claude Code. */

@@ -2,7 +2,7 @@
 
 Estado: aceptado (2027-01-01)
 
-Completa el [0368](0368-consola-en-el-chat.md).
+Completa el [0368](0368-consola-en-el-chat.md). Con consola, reemplaza del [0022](0022-videos-y-youtube-en-el-chat.md) que un especialista no vea los adjuntos, y del [0041](0041-registro-del-hilo.md) que un PDF anterior no se pueda volver a abrir.
 
 ## Contexto
 

@@ -184,7 +184,7 @@ export function useAttachments({ profile, draft, change, box, locked }: Args) {
       event.preventDefault();
       add(files, links);
     },
-    toSend: () => draft.attachments.map(({ id, kind, name, use, size }) => (kind === 'enlace' ? { url: name, use } : { id, use })),
+    toSend: () => draft.attachments.map(({ id, kind, name, use }) => (kind === 'enlace' ? { url: name, use } : { id, use })),
   };
 }
 
@@ -282,7 +282,7 @@ export function SentAttachments({ profile, attachments }: { profile: string; att
   if (!attachments.length) return null;
   return (
     <ul className="sq-adjuntos-enviados" aria-label="Adjuntos">
-      {attachments.map(({ id, kind, name, use }) => (
+      {attachments.map(({ id, kind, name, use, size }) => (
         <li key={id}>
           <a className="sq-adjuntos-enviado nota" href={kind === 'enlace' ? name : attachmentPath(profile, id)} target="_blank" rel="noreferrer">
             <span className="sq-adjuntos-nombre">{name}</span>
