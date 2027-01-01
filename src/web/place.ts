@@ -46,6 +46,8 @@ export type Place = {
   piece?: string;
   /** El trabajo que se mira en Producción, el panel de la derecha: su id, o `LIST`. */
   work?: string;
+  /** El subagente que se mira dentro de ese trabajo. */
+  helper?: string;
   /** El día consultado en el Calendario (YYYY-MM-DD), y si se mira por semana en vez de por mes. */
   day?: string;
   week?: boolean;
@@ -58,13 +60,18 @@ export type Place = {
 };
 
 /** La conversación fija de un perfil se ve en Estudio (la vista `principal`), también con un enlace que la trata como un hilo más. */
-export function settled(place: Place): Place {
+export function settled(asked: Place): Place {
+  // Un subagente solo se mira dentro de su trabajo.
+  const place = asked.helper && !asked.work ? { ...asked, helper: undefined } : asked;
   if (place.view !== 'chat' || !place.profile || place.thread !== principalOf(place.profile)) return place;
   return { ...place, view: 'principal', thread: undefined };
 }
 
 /** El perfil y el hilo acaban en rutas de la API: lo que no es un id se descarta. */
 const id = (value: string | null) => (value && /^[a-z0-9-]+$/i.test(value) ? value : undefined);
+
+/** El de un subagente lo pone Claude Code. Solo se busca entre los de su trabajo. */
+const call = (value: string | null) => (value && /^[\w-]+$/.test(value) ? value : undefined);
 
 const isDay = (value: string) => {
   const date = new Date(`${value}T00:00:00Z`);
@@ -91,6 +98,7 @@ export function parsePlace(search: string): Place {
   const message = Number(params.get('mensaje'));
   const piece = id(params.get('pieza'));
   const work = id(params.get('trabajo')) ?? (asked === 'revision' ? LIST : undefined); // Revisión tuvo su vista: lo que listaba está en Producción.
+  const helper = call(params.get('subagente'));
   const day = params.get('dia') ?? '';
   const section = retired?.section ?? LIBRARY_SECTIONS.find((each) => each === params.get('seccion'));
   return settled({
@@ -101,6 +109,7 @@ export function parsePlace(search: string): Place {
     ...(Number.isSafeInteger(message) && message > 0 && { message }),
     ...(piece && { piece }),
     ...(work && { work }),
+    ...(work && helper && { helper }),
     ...(isDay(day) && { day }),
     ...(params.get('modo') === 'semana' && { week: true }),
     ...(section && { section }),
@@ -110,13 +119,14 @@ export function parsePlace(search: string): Place {
 }
 
 /** La URL de un lugar. `base` es la ruta pública de la app (`appBase`). */
-export function placeHref({ view, profile, thread, message, piece, work, day, week, section, settings, settingsProfile }: Place, base: string): string {
+export function placeHref({ view, profile, thread, message, piece, work, helper, day, week, section, settings, settingsProfile }: Place, base: string): string {
   const params = new URLSearchParams({ vista: view });
   if (profile) params.set('perfil', profile);
   if (thread) params.set('hilo', thread);
   if (message) params.set('mensaje', String(message));
   if (piece) params.set('pieza', piece);
   if (work) params.set('trabajo', work);
+  if (work && helper) params.set('subagente', helper);
   if (day) params.set('dia', day);
   if (week) params.set('modo', 'semana');
   if (section) params.set('seccion', section);

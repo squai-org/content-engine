@@ -5,12 +5,12 @@ import { exchangesAbout, type Message, useThread } from '../hilo.ts';
 import { joinCards } from '../publicaciones.ts';
 import { ASSIGNMENT_NAME, helperLine, isActive, usePieceWork, useWorkDetail, WORK_STATUS, workLine, workTitle } from '../trabajo.ts';
 import { Markdown } from '../ui.tsx';
-import { spent } from '../writing.ts';
-import { Hecho } from './Actividad.tsx';
+import { Hecho, Trabajado } from './Actividad.tsx';
 import { Boton } from './Boton.tsx';
 import { CajaTarea } from './CajaTarea.tsx';
 import { cardsOf, Composer } from './Chat.tsx';
 import { Esqueleto } from './Esqueleto.tsx';
+import { Extenso } from './Extenso.tsx';
 import { Cuadro, dayAndTime, EstadoDePieza, FORMAT_ICON, Meta, MetaDePieza } from './Ficha.tsx';
 import { Icono, IconoEstado, type IconoName } from './Icono.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
@@ -146,6 +146,10 @@ type Props = {
   piece?: string;
   /** El trabajo se abrió sin pasar por la lista: volver es volver a donde se abrió. */
   direct?: boolean;
+  /** El subagente que se mira dentro del trabajo. */
+  helper?: string;
+  /** Mira un subagente por dentro o, sin id, vuelve a su trabajo. */
+  onHelper: (id?: string) => void;
   /** Al cambiar, lo que se dijo de la pieza se vuelve a leer. */
   pulse: unknown;
   onSelect: (id: string | null) => void;
@@ -362,7 +366,7 @@ const Dicho = ({ from, about, note, children }: { from: 'persona' | 'agente'; ab
 /** Lo que se encargó y, si salió de un hilo, dónde. */
 const Encargado = ({ text, origin, onThread }: { text: string; origin?: PieceWork['origin']; onThread: Props['onThread'] }) => (
   <Dicho from="persona" note={origin && <>Lo encargó el coordinador. <VerMas onClick={() => onThread(origin.thread, origin.message)}>Ver en el chat</VerMas></>}>
-    {text}
+    <Extenso lines={4}>{text}</Extenso>
   </Dicho>
 );
 
@@ -376,25 +380,8 @@ const Carta = ({ letter: { text, answer, status } }: { letter: PieceWork['letter
 
 /** Lo que contó quien hizo una versión. */
 const Informe = ({ version, text }: PieceWork['reports'][number]) => (
-  <Dicho from="agente" note={`Versión ${version}`}><Markdown source={text} /></Dicho>
+  <Dicho from="agente" note={`Versión ${version}`}><Extenso lines={8}><Markdown source={text} /></Extenso></Dicho>
 );
-
-/** Los pasos que ya dio: abiertos mientras trabaja y recogidos en una línea al terminar. */
-function Pasos({ steps, active, seconds }: { steps: WorkDetail['steps']; active: boolean; seconds: number | null }) {
-  const [open, setOpen] = useState(active);
-  useEffect(() => setOpen(active), [active]);
-  if (!steps.length) return null;
-  const count = steps.length === 1 ? '1 paso' : `${steps.length} pasos`;
-  return (
-    <div className="sq-pasos">
-      <button type="button" className="sq-pasos-abrir" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {active || seconds === null ? `Hizo ${count}` : `Trabajó ${spent(Math.max(seconds, 1))}`}
-        <Icono name="derecha" />
-      </button>
-      {open && <Hecho steps={steps} />}
-    </div>
-  );
-}
 
 function FilaPieza({ piece, line, onOpen }: { piece: { version: number; image: string | null }; line: string; onOpen: () => void }) {
   return (
@@ -412,15 +399,13 @@ function FilaPieza({ piece, line, onOpen }: { piece: { version: number; image: s
 const LAST = '?ultimos=60';
 
 /** Un trabajo por dentro: lo que se encargó, lo que se hizo, lo que se dijo y una caja para escribir. */
-function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct, pulse, cited, onCited, thread: hilo, onSelect, onPiece, onThread, onChanged, onClose }: Omit<Props, 'selected' | 'failure' | 'onNew'> & { id: string }) {
+function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct, helper: inside, onHelper, pulse, cited, onCited, thread: hilo, onSelect, onPiece, onThread, onChanged, onClose }: Omit<Props, 'selected' | 'failure' | 'onNew'> & { id: string }) {
   const listed = [...(board?.running ?? []), ...(board?.waiting ?? [])].some((work) => work.id === id);
   const { value: work, error, set, reload: follow } = useWorkDetail(profile, id, String(listed));
   const waiting = board?.pending.filter(waits).find(({ item }) => `pieza-${item.id}` === id);
   const item = items.find((each) => `pieza-${each.id}` === id) ?? waiting?.item;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
-  /** El subagente que se mira por dentro. */
-  const [inside, setInside] = useState<string | null>(null);
   const pieceId = work?.piece?.id ?? item?.id;
   const ofPiece = /^pieza-(.+)$/.exec(id)?.[1] ?? null;
   const { value: kept, error: unkept, set: setKept, reload: readKept } = usePieceWork(profile, ofPiece, `${work?.status}-${work?.piece?.version}-${item?.status}`);
@@ -506,7 +491,7 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct
         said={work.messages.filter(({ about }) => about === helper.title)}
         active={active}
         onWrite={work.can.write ? (text, key) => write(text, key, helper.id) : undefined}
-        onBack={() => setInside(null)}
+        onBack={() => onHelper()}
         onClose={onClose}
       />
     );
@@ -585,21 +570,24 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct
       {earlier.length + older.length > 0 && <div><VerMas expanded={past} onClick={() => setPast(!past)}>{past ? 'Ver solo la última versión' : 'Ver versiones anteriores'}</VerMas></div>}
       {past && earlier.map((each) => (
         <div key={each.version} className="sq-intercambio">
-          {each.asked && <Dicho from="persona">{each.asked}</Dicho>}
+          {each.asked && <Dicho from="persona"><Extenso lines={4}>{each.asked}</Extenso></Dicho>}
           <Informe {...each} />
           {older.filter(({ version }) => version === each.version).map((letter) => <Carta key={letter.key} letter={letter} />)}
         </div>
       ))}
       {order ? <Carta letter={order} /> : asked && <Encargado text={asked} origin={work?.origin ?? kept?.origin} onThread={onThread} />}
       {active && pieceRow}
-      {work && <Pasos steps={work.steps} active={active} seconds={work.seconds} />}
-      {work && work.helpers.length > 0 && <Ayudantes helpers={work.helpers} onOpen={setInside} />}
       {work?.messages.map(({ key, about, text, read }) => (
         <Dicho key={key} from="persona" about={about} note={read ? 'Leído' : active ? 'Lo lee al terminar este paso' : 'Terminó antes de leerlo'}>
           {text}
         </Dicho>
       ))}
-      {active && work && <div role="status"><Avance work={work} /></div>}
+      {work && (active ? (
+        <div className="sq-actividad">
+          <div role="status"><Avance work={work} /></div>
+          <Hecho steps={work.steps} helpers={work.helpers} onHelper={onHelper} />
+        </div>
+      ) : <Trabajado seconds={work.seconds ?? 0} steps={work.steps} helpers={work.helpers} onHelper={onHelper} />)}
       {report && <Informe {...report} />}
       {newer.map((letter) => <Carta key={letter.key} letter={letter} />)}
       {!active && pieceRow}
@@ -659,32 +647,6 @@ function CajaPieza({ profile, thread, piece, cited, onCited, onStop, onSent }: {
   );
 }
 
-const HELPER_ICON: Partial<Record<WorkHelper['status'], ReactNode>> = {
-  'en-curso': <Giro />,
-  hecho: <IconoEstado name="exito" />,
-  fallido: <IconoEstado name="error" />,
-};
-
-/** Quienes ayudan en un trabajo. Cada uno se abre como un chat, un nivel más adentro. */
-const Ayudantes = ({ helpers, onOpen }: { helpers: WorkHelper[]; onOpen: (id: string) => void }) => (
-  <section className="sq-ayudantes" aria-label="Subagentes">
-    {helpers.map((helper) => {
-      const [word, tone] = WORK_STATUS[helper.status];
-      return (
-        <button key={helper.id} type="button" className="sq-ayudante" onClick={() => onOpen(helper.id)}>
-          <span className={`sq-ayudante-estado sq-tono-${tone}`}>{HELPER_ICON[helper.status]}</span>
-          <span className="sq-fila-texto">
-            <span className="sq-fila-titulo etiqueta">{helper.title}</span>
-            <span className="sq-fila-linea cuerpo">{helper.status === 'en-curso' ? helperLine(helper) : word}</span>
-          </span>
-          <Tiempo work={helper} />
-          <Icono name="derecha" />
-        </button>
-      );
-    })}
-  </section>
-);
-
 /** Un subagente por dentro: lo que le pidieron, lo que hizo y con qué volvió. Lo que se escribe le llega a quien lo dirige. */
 function Ayudante({ helper, said, active, onWrite, onBack, onClose }: { helper: WorkHelper; said: WorkDetail['messages']; active: boolean; onWrite?: (text: string, key: string) => Promise<unknown>; onBack: () => void; onClose: () => void }) {
   const { title, status, brief, steps, found, seconds } = helper;
@@ -699,20 +661,22 @@ function Ayudante({ helper, said, active, onWrite, onBack, onClose }: { helper: 
       onClose={onClose}
       footer={onWrite && <CajaTarea label="Escribe al productor sobre esto" onSend={onWrite} />}
     >
-      {brief && <Dicho from="persona">{brief}</Dicho>}
-      <Pasos steps={steps} active={running} seconds={seconds} />
-      {running && (
-        <div className="sq-avance" role="status">
-          <span className="sq-actividad-ahora cuerpo">
-            <span>{helperLine(helper)}</span>
-            <Tiempo work={helper} />
-          </span>
-          <Progreso />
+      {brief && <Dicho from="persona"><Extenso lines={4}>{brief}</Extenso></Dicho>}
+      {running ? (
+        <div className="sq-actividad">
+          <div className="sq-avance" role="status">
+            <span className="sq-actividad-ahora cuerpo">
+              <span>{helperLine(helper)}</span>
+              <Tiempo work={helper} />
+            </span>
+            <Progreso />
+          </div>
+          <Hecho steps={steps} />
         </div>
-      )}
+      ) : <Trabajado seconds={seconds} steps={steps} />}
       {found && (
         <section aria-label="Lo que encontró">
-          <Dicho from="agente"><Markdown source={found} /></Dicho>
+          <Dicho from="agente"><Extenso lines={8}><Markdown source={found} /></Extenso></Dicho>
         </section>
       )}
       {(status === 'fallido' || status === 'detenido') && <p className="sq-tarea-nota cuerpo">{helperLine(helper)}</p>}
