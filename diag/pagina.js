@@ -58,6 +58,8 @@
     try {
       await rest('Estudio'); await scroll('Estudio', '.sq-chat-hilo');
       await open('Producción', tab(1), () => seen('.sq-panel .sq-fila')); await rest('Producción'); await scroll('Producción');
+      await open('trabajo del productor', clicks('.sq-fila-con-trabajo .sq-ver-mas'), () => seen('.sq-panel button[aria-label="Volver"]')); await scroll('trabajo del productor');
+      await open('volver a Producción', clicks('.sq-panel button[aria-label="Volver"]'), () => seen('.sq-panel .sq-fila'));
       await open('pieza', clicks('.sq-panel .sq-fila'), () => seen('dialog.sq-central')); await scroll('pieza');
       await open('cerrar pieza', clicks('button[aria-label="Cerrar la pieza"]'), () => !seen('dialog.sq-central'));
       await open('Calendario', tab(2), () => seen('.sq-dia')); await scroll('Calendario');

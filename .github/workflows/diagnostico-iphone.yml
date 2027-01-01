@@ -23,7 +23,6 @@ jobs:
           cache: npm
       - run: |
           ID=$(xcrun simctl list devices available | grep -E 'iPhone 1[67] Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}'); echo "ID=$ID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$ID" &
           git checkout -q "origin/${{ matrix.rama }}" -- src
           npm ci --prefer-offline --no-audit --no-fund
           npm run build -- --outDir "$RUNNER_TEMP/web" | tail -12
@@ -32,7 +31,7 @@ jobs:
           WEB: ${{ runner.temp }}/web
           V: ${{ matrix.variante }}
         run: |
-          date; xcrun simctl bootstatus "$ID" -b | tail -1; date
+          xcrun simctl boot "$ID"; date; xcrun simctl bootstatus "$ID" -b | tail -1; date
           node diag/servir.ts > servidor.log 2>&1 &
           sleep 5; mkdir -p fotos
           for vez in 1 2; do
