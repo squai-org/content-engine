@@ -814,10 +814,15 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.get('*', (c) => {
-    const response =
-      sendFile(c, config.webDir, c.req.path === '/' ? 'index.html' : c.req.path) ??
-      sendFile(c, config.webDir, 'index.html');
-    return response ?? c.text('Ejecuta npm run build.', 503);
+    const file = c.req.path === '/' ? null : sendFile(c, config.webDir, c.req.path);
+    if (file) {
+      // El nombre de lo que compila Vite cambia con su contenido: quien ya lo tiene no lo vuelve a pedir.
+      if (c.req.path.startsWith('/assets/')) file.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      return file;
+    }
+    // La página dice qué versión de lo compilado usar: se pregunta siempre si cambió.
+    c.header('Cache-Control', 'no-cache');
+    return sendFile(c, config.webDir, 'index.html') ?? c.text('Ejecuta npm run build.', 503);
   });
 
   return app;

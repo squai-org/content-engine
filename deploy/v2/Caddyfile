@@ -5,7 +5,8 @@ contenido.squai.io {
 	}
 	redir /v2 /v2/ 308
 	handle_path /v2/* {
-		header Cache-Control "private, no-store"
+		# Solo donde la app no dice cuánto se guarda: si se pisa, el navegador vuelve a bajar todo en cada visita.
+		header ?Cache-Control "private, no-store"
 		reverse_proxy 127.0.0.1:8788 {
 			header_up Cookie "(^|;[ ]*)ce_(session|oauth)=[^;]*" ""
 		}
