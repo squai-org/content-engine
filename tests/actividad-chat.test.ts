@@ -246,7 +246,7 @@ test('un encargo en marcha dice qué hace ahora', async () => {
 
 test('cada herramienta del coordinador se cuenta en palabras de la persona', async () => {
   const { ctx } = await scene(async () => ({ respuesta: 'Listo.', piezas: [] }));
-  const tools = coordinatorTools({ run: { ctx, profile: 'squai' }, profile: 'squai', opened: new Map(), pages: new Map(), earlier: [] } as never);
+  const tools = coordinatorTools({ run: { ctx, profile: 'squai' }, profile: 'squai', opened: new Map(), pages: new Map(), earlier: [], console: true } as never);
   assert.deepEqual(tools.map(({ name }) => name).filter((name) => !isTold(name)), []);
 });
 

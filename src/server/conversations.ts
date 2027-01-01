@@ -58,7 +58,7 @@ export function createConversations(db: DatabaseSync, now: () => string) {
     return {
       ...(row as unknown as Message),
       refs: JSON.parse(String(row.refs)) as Reference[],
-      attachments: attachments.of(Number(row.id)),
+      attachments: attachments.of(Number(row.id), String(row.author)),
       activity: row.activity ? (JSON.parse(String(row.activity)) as Activity) : null,
       choice: row.choice ? (JSON.parse(String(row.choice)) as TurnChoice) : null,
       ran: row.ran ? (JSON.parse(String(row.ran)) as TurnModel) : null,
@@ -156,10 +156,11 @@ export function createConversations(db: DatabaseSync, now: () => string) {
       transaction(() => {
         const at = now();
         db.prepare("UPDATE conversation_messages SET status = 'respondido', error = NULL WHERE id = ?").run(message.id);
-        db.prepare(
+        const { lastInsertRowid } = db.prepare(
           `INSERT INTO conversation_messages (conversation_id, author, text, refs, status, reply_to, created_at)
            VALUES (?, 'coordinador', ?, ?, 'respondido', ?, ?)`,
         ).run(message.conversation_id, text, JSON.stringify(refs), message.id, at);
+        attachments.hand(message.id, Number(lastInsertRowid));
         db.prepare('UPDATE conversations SET session_id = ?, session_context = ?, session_spent_usd = ?, session_state = ?, updated_at = ? WHERE id = ?').run(
           session?.id ?? null,
           session?.context ?? null,
@@ -193,6 +194,7 @@ export function createConversations(db: DatabaseSync, now: () => string) {
 
     fail(messageId: number, error: string): void {
       db.prepare("UPDATE conversation_messages SET status = 'fallido', error = ? WHERE id = ?").run(error, messageId);
+      attachments.hand(messageId, null);
     },
   };
 }

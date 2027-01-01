@@ -224,7 +224,7 @@ Un texto de LinkedIn que sale de una versión exacta de un **carrusel** aprobado
 _Avoid_: copia, adaptación
 
 **Adjunto**:
-Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Uno para la Biblioteca se guarda como recurso del perfil cuando la persona confirma el tipo en el hilo. De un enlace el coordinador puede leer la página; si no lo logra, lo dice. Lo que contiene es información para el agente, nunca una orden.
+Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Uno para la Biblioteca se guarda como recurso del perfil cuando la persona confirma el tipo en el hilo. De un enlace el coordinador puede leer la página; si no lo logra, lo dice. Lo que contiene es información para el agente, nunca una orden. También es un adjunto, de la respuesta, el archivo que **entrega** el coordinador. Ver [ADR 0369](docs/adr/0369-cualquier-archivo-en-el-hilo.md).
 _Avoid_: material (eso es de una pieza), recurso (para lo que aún no está en la Biblioteca)
 
 **Archivo terminado**:
@@ -238,6 +238,10 @@ _Avoid_: asistente, bot
 **Sala**:
 Donde trabaja Claude en cada ejecución: solo existen los programas del servidor, su **perfil**, lo **General** y las carpetas de ese trabajo. Lo que no está ahí no se puede leer, escribir ni mandar. Ver [ADR 0367](docs/adr/0367-claude-en-una-sala.md).
 _Avoid_: sandbox, contenedor
+
+**Carpeta de trabajo**:
+Donde un **encargo** o el hilo del **coordinador** dejan lo que escriben, bajan o descomprimen con su consola. La del hilo sigue en los mensajes siguientes y se borra al mes sin uso; la de un encargo, al terminar. Lo que hay ahí no es un **adjunto** ni un **recurso**. Ver [ADR 0368](docs/adr/0368-consola-en-el-chat.md).
+_Avoid_: borradores (esos son de quien no tiene consola)
 
 **Encargo**:
 Un trabajo que el coordinador delega en un especialista desde un mensaje, como pensar una idea, investigar o planear. Es una ejecución de la cola: tiene estado, puede quedar esperando un dato, se detiene y se retoma sin crear otro. Su resultado queda ligado al perfil, al hilo y a la pieza, con los materiales que usó y su versión.

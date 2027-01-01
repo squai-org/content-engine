@@ -5,16 +5,17 @@
  */
 import { createHash } from 'node:crypto';
 import * as assignments from './assignments.ts';
-import { attachmentLabel, deliver, pointerOf, weightOf } from './attachments.ts';
+import { attachmentLabel, deliver, pathLabel, pointerOf, weightOf } from './attachments.ts';
 import { DATA_ONLY, OPEN_CHARS } from './catalog.ts';
 import { checkReference, citeOf, titleOfReference } from './citas.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Assignment, type Attachment, InputError, type Medium, type Message, type ThreadPiece, type ThreadRecord } from './domain.ts';
+import { DELIVERED, type ActionProposal, type Assignment, type Attachment, InputError, type Medium, type Message, type ThreadPiece, type ThreadRecord } from './domain.ts';
 import type { Media } from './agents.ts';
 import { ideas, repeats } from './memory-notes.ts';
 import { ownPiece } from './pieces.ts';
 import { planView } from './plans.ts';
 import * as proposals from './proposals.ts';
+import { giveFiles } from './work-folders.ts';
 
 /** Lo que se devuelve al rehacer una sesión, sin contar el pedido actual: mensajes, encargos, registro y adjuntos anteriores. */
 const THREAD_CHARS = 40_000;
@@ -258,17 +259,18 @@ function recordText({ goal, decisions, pending, cited }: ThreadRecord, told: Set
 const answered = ({ status }: Message) => status === 'respondido';
 
 /** Un mensaje como lo lee el agente. De un adjunto va su nombre; con qué se abre si su contenido no llega. */
-function lineOf({ id, author, text, refs, attachments, status }: Message, delivered: (attachment: Attachment) => boolean): string {
+function lineOf({ id, author, text, refs, attachments, status }: Message, delivered: (attachment: Attachment) => boolean, given?: string): string {
   const adjuntos = attachments.map((attachment) => ({
     ...attachmentLabel(attachment),
+    ...(status === 'fallido' ? {} : pathLabel(attachment, given)),
     ...(status === 'fallido' ? { aviso: 'Este mensaje no tuvo respuesta: el agente no recibe el contenido.' }
-      : delivered(attachment) ? {} : { contenido: pointerOf(attachment) }),
+      : delivered(attachment) ? {} : { contenido: pointerOf(attachment, !!given) }),
   }));
   return JSON.stringify({ mensaje: id, autor: author, texto: text, piezas: refs, ...(adjuntos.length ? { adjuntos } : {}) });
 }
 
 /** Los intercambios más recientes que caben enteros en `room`, y los adjuntos suyos que también caben. */
-function recent(messages: Message[], room: number): { lines: string[]; first: number; attachments: Attachment[]; size: number } {
+function recent(messages: Message[], room: number, given?: string): { lines: string[]; first: number; attachments: Attachment[]; size: number } {
   const exchanges = exchangesOf(messages);
   const lines: string[] = [];
   const attachments: Attachment[] = [];
@@ -276,7 +278,7 @@ function recent(messages: Message[], room: number): { lines: string[]; first: nu
   let size = 0;
   while (first > 0) {
     const exchange = exchanges[first - 1];
-    const bare = exchange.map((message) => lineOf(message, () => false)).join('\n').length;
+    const bare = exchange.map((message) => lineOf(message, () => false, given)).join('\n').length;
     if (size + bare > room) break;
     size += bare;
     const fits = new Set<Attachment>();
@@ -286,7 +288,7 @@ function recent(messages: Message[], room: number): { lines: string[]; first: nu
       size += weight;
       fits.add(attachment);
     }
-    lines.unshift(...exchange.map((message) => lineOf(message, (attachment) => fits.has(attachment))));
+    lines.unshift(...exchange.map((message) => lineOf(message, (attachment) => fits.has(attachment), given)));
     attachments.push(...fits);
     first -= 1;
   }
@@ -303,31 +305,31 @@ type Recovered = {
 };
 
 /** Reparte lo que cabe entre los encargos, el registro y los intercambios, en ese orden. */
-function plan(ctx: Context, profile: string, id: string, past: Message[]) {
+function plan(ctx: Context, profile: string, id: string, past: Message[], given?: string) {
   const messages = allowed(ctx, profile, past);
   const work = workOf(ctx, profile, id);
   const told = render(work, suggestedIn(ctx, id)).length;
-  const whole = recent(messages, THREAD_CHARS - told);
+  const whole = recent(messages, THREAD_CHARS - told, given);
   if (!whole.first && work.length <= MAX_WORK) return { messages, told, record: null, text: '', kept: whole };
   const record = recordOf(ctx, profile, id, messages, work);
   const text = recordText(record, new Set(work.slice(-MAX_WORK).map((each) => each.id)));
-  return { messages, told, record, text, kept: recent(messages, THREAD_CHARS - told - text.length) };
+  return { messages, told, record, text, kept: recent(messages, THREAD_CHARS - told - text.length, given) };
 }
 
 /** El hilo guardado para una sesión que empieza. Los de un turno fallido no traen sus adjuntos: alguno pudo ser la causa. */
-export function recover(ctx: Context, profile: string, id: string, past: Message[], admits?: Medium[]): Recovered {
-  const { messages, told, record, text, kept } = plan(ctx, profile, id, past);
+export function recover(ctx: Context, profile: string, id: string, past: Message[], admits?: Medium[], given?: string): Recovered {
+  const { messages, told, record, text, kept } = plan(ctx, profile, id, past, given);
   const missing = past.length - messages.length + kept.first;
   const where = kept.first ? ` Se leen con \`leer_mensajes\`: del ${messages[0].id} al ${messages[kept.first - 1].id}.` : '';
   const history = [...(missing ? [`Faltan ${missing} mensajes anteriores.${where}`] : []), ...kept.lines].join('\n');
-  return { record: record && text, history, attachments: deliver(ctx, kept.attachments, admits), size: told + text.length + kept.size };
+  return { record: record && text, history, attachments: deliver(ctx, kept.attachments, admits, given), size: told + text.length + kept.size };
 }
 
 /** El registro que ve la persona; null si el hilo cabe entero. */
 export const recordFor = (ctx: Context, profile: string, id: string, messages: Message[]): ThreadRecord | null => plan(ctx, profile, id, messages).record;
 
 /** Mensajes anteriores del hilo por intercambios enteros, con lo que cada uno encargó o propuso. Lo retirado no se lee. */
-export function readMessages(ctx: Context, profile: string, { conversation_id, id }: Message, { desde, texto }: Record<string, unknown>): object {
+export function readMessages(ctx: Context, profile: string, { conversation_id, id }: Message, { desde, texto }: Record<string, unknown>, given?: string): object {
   const past = ctx.store.conversations.messages(conversation_id).filter((message) => message.id < id);
   const from = Number(desde) || 0;
   const wanted = typeof texto === 'string' ? texto.trim().toLowerCase() : '';
@@ -339,7 +341,7 @@ export function readMessages(ctx: Context, profile: string, { conversation_id, i
   for (const [index, exchange] of found.entries()) {
     const lines = exchange.map((message) => {
       const trabajo = work.filter((each) => each.message === message.id).map(({ line }) => line);
-      return { ...(JSON.parse(lineOf(message, () => false)) as object), ...(trabajo.length ? { trabajo } : {}) };
+      return { ...(JSON.parse(lineOf(message, () => false, given)) as object), ...(trabajo.length ? { trabajo } : {}) };
     });
     size += JSON.stringify(lines).length;
     if (index && size > OPEN_CHARS) return { aviso: DATA_ONLY, mensajes, siguiente: exchange[0].id };
@@ -352,8 +354,15 @@ export function readMessages(ctx: Context, profile: string, { conversation_id, i
 export const attachmentsIn = (ctx: Context, profile: string, id: string): string[] =>
   messagesIn(ctx, profile, id).flatMap(({ attachments }) => attachments.map((sent) => sent.id));
 
+/** Deja a la vista de Claude los adjuntos del hilo que no se retiraron, y dice dónde. */
+export const threadFiles = (ctx: Context, profile: string, id: string): string =>
+  giveFiles(ctx, id, messagesIn(ctx, profile, id).flatMap(({ attachments }) => attachments));
+
 /** Un adjunto que el agente puede volver a leer: de este hilo, ya respondido o del mensaje actual, y sin nada retirado. */
 export function sentInThread(ctx: Context, profile: string, { conversation_id, id }: Message, attachment: string): boolean {
+  const own = ctx.store.attachments.get(attachment);
+  // Lo que acaba de entregar todavía no está en ningún mensaje a la vista.
+  if (own?.use === DELIVERED && own.message_id === id) return true;
   return messagesIn(ctx, profile, conversation_id)
     .some((message) => (message.id === id || answered(message)) && message.attachments.some((sent) => sent.id === attachment));
 }

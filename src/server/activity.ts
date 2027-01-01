@@ -4,7 +4,7 @@
  * paso existe porque la herramienta corrió, y ningún avance se calcula. Vive en memoria y al terminar queda con el mensaje.
  */
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Writing } from './agents.ts';
+import type { AgentEvent, Writing } from './agents.ts';
 import type { Context } from './context.ts';
 import type { Store } from './db.ts';
 import { type Activity, type ActivityStep, HELPER_TOOL, type Job, type Network, NETWORK_LABEL } from './domain.ts';
@@ -57,6 +57,8 @@ function site(url: unknown): string {
     return 'un enlace';
   }
 }
+
+const fileOf = (path: unknown) => short(text(path).split(/[\\/]/).at(-1) || 'un archivo', QUOTE_CHARS);
 
 const SECTIONS: Record<string, string> = {
   marca: 'la marca', recursos: 'los recursos', skills: 'las skills', memoria: 'la memoria', piezas: 'las piezas', sistema: 'los archivos del sistema',
@@ -113,6 +115,7 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
     done: ({ titulo }) => `Leyó ${text(titulo) ? quote(titulo) : site(url)}`,
     looks: true,
   }),
+  entregar_archivo: ({ nombre }) => acts('Entregando', 'Entregó', fileOf(nombre)),
   editar_youtube: () => orders('la edición para YouTube'),
   encargar_idea: () => orders('una idea'),
   encargar_texto: () => orders('un texto para LinkedIn'),
@@ -159,7 +162,17 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   mostrar_conexion: ({ red }) => acts('Revisando', 'Mostró', `la conexión con ${NETWORK_LABEL[red as Network] ?? 'la red'}`),
   proponer_version: ({ pieza }, title) => prepares(`volver a otra versión del texto de ${title(pieza)}`),
   proponer_version_visual: ({ pieza }, title) => prepares(`volver a otra versión de ${title(pieza)}`),
-  // Las del CLI que tiene quien recibe un encargo.
+  // Las de Claude Code, en el chat y en los encargos.
+  Bash: ({ description }) => {
+    const what = text(description) && `: ${short(text(description), QUOTE_CHARS)}`;
+    return { doing: `Usando la consola${what}`, done: () => `Usó la consola${what}`, looks: true };
+  },
+  Read: ({ file_path }) => ({ doing: `Leyendo ${fileOf(file_path)}`, done: () => `Leyó ${fileOf(file_path)}`, looks: true }),
+  Write: ({ file_path }) => ({ doing: `Escribiendo ${fileOf(file_path)}`, done: () => `Escribió ${fileOf(file_path)}` }),
+  Edit: ({ file_path }) => ({ doing: `Cambiando ${fileOf(file_path)}`, done: () => `Cambió ${fileOf(file_path)}` }),
+  Glob: () => ({ doing: 'Buscando en los archivos', done: () => 'Buscó en los archivos', looks: true }),
+  Grep: () => ({ doing: 'Buscando en los archivos', done: () => 'Buscó en los archivos', looks: true }),
+  Skill: () => ({ doing: 'Consultando una guía', done: () => 'Consultó una guía', looks: true }),
   WebSearch: ({ query }) => ({ doing: `Buscando ${quote(query)} en la web`, done: () => `Buscó ${quote(query)} en la web`, looks: true }),
   WebFetch: ({ url }) => ({ doing: `Leyendo ${site(url)}`, done: () => `Leyó ${site(url)}`, looks: true }),
 };
@@ -210,6 +223,8 @@ export const AFTER_LOOKING = 'Revisando lo que encontró';
 export type Tracker = {
   /** Las mismas herramientas; cada llamada queda como un paso. */
   watch(tools: Tool[]): Tool[];
+  /** Lo que hace con las herramientas de Claude Code, que no pasan por la app. */
+  follow(event: AgentEvent): void;
   /** Otro intento con el proveedor: lo escrito se descarta y lo que ya se hizo se queda. */
   restart(): void;
   write(writing: Writing): void;
@@ -252,30 +267,52 @@ export function track(ctx: Context, profile: string, message: number, answerOf: 
   const seconds = () => Math.round((performance.now() - started) / 1000);
   const shown = ({ id, text, status }: ActivityStep): ActivityStep => ({ id, text, status });
 
+  /** Empieza un paso, con lo que dijo antes de darlo. */
+  function begin({ doing, looks }: Story): (typeof steps)[number] {
+    for (const note of [...said.values()].map(noteOf)) if (note) steps.push({ id: steps.length + 1, text: note, status: 'nota' });
+    told = Math.max(told, ...said.keys());
+    said.clear();
+    const step: (typeof steps)[number] = { id: steps.length + 1, text: doing, status: 'en-curso', looks };
+    steps.push(step);
+    changed();
+    return step;
+  }
+  const end = (step: ActivityStep, story: Story, result: Args | null) =>
+    Object.assign(step, result ? { text: story.done(result), status: 'hecho' } : { text: `${story.doing}: no se pudo`, status: 'fallido' });
+  /** Los pasos de Claude Code que todavía no terminan, por el id de su llamada. */
+  const calls = new Map<string, { step: ActivityStep; story: Story }>();
+
   const tracker: Tracker = {
     watch: (tools) =>
       tools.map((tool) => ({
         ...tool,
         async run(args) {
-          const { doing, done, looks } = storyOf(tool.name, args, title);
-          for (const note of [...said.values()].map(noteOf)) if (note) steps.push({ id: steps.length + 1, text: note, status: 'nota' });
-          told = Math.max(told, ...said.keys());
-          said.clear();
-          const step: (typeof steps)[number] = { id: steps.length + 1, text: doing, status: 'en-curso', looks };
-          steps.push(step);
-          changed();
+          const story = storyOf(tool.name, args, title);
+          const step = begin(story);
           try {
             const result = await tool.run(args);
-            Object.assign(step, { text: done(fieldsOf(result)), status: 'hecho' });
+            end(step, story, fieldsOf(result));
             return result;
           } catch (error) {
-            Object.assign(step, { text: `${doing}: no se pudo`, status: 'fallido' });
+            end(step, story, null);
             throw error;
           } finally {
             changed();
           }
         },
       })),
+    follow({ kind, name, body, call = '', helper }) {
+      if (helper) return;
+      if (kind === 'tool' && isTold(name)) {
+        const story = storyOf(name, argsOf(body), title);
+        calls.set(call, { step: begin(story), story });
+      }
+      const open = kind === 'tool_result' && calls.get(call);
+      if (!open) return;
+      calls.delete(call);
+      end(open.step, open.story, name === 'error' ? null : {});
+      changed();
+    },
     restart() {
       said.clear();
       told = -1;

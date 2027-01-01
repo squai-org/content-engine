@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { Attachment } from './domain.ts';
+import { type Attachment, DELIVERED, InputError, MAX_ATTACHMENTS } from './domain.ts';
 
 /** Los adjuntos del chat. Sin `message_id` están subidos y a la espera de enviarse. */
 export const ATTACHMENTS_SCHEMA = `
@@ -40,7 +40,22 @@ export function createAttachments(db: DatabaseSync, now: () => string) {
       ).run(id, profile_id, kind, name, mime, size, use, now());
     },
 
-    of: (messageId: number): Attachment[] => read(db.prepare('SELECT * FROM attachments WHERE message_id = ? ORDER BY position').all(messageId)),
+    /** Los de un mensaje. Lo que el agente entrega mientras responde no es de la pregunta: se ve cuando pasa a su respuesta. */
+    of: (messageId: number, author: string): Attachment[] =>
+      read(db.prepare(`SELECT * FROM attachments WHERE message_id = ?${author === 'coordinador' ? '' : ` AND use <> '${DELIVERED}'`} ORDER BY position`).all(messageId)),
+
+    /** Un archivo que dejó el agente para el mensaje que está respondiendo. */
+    deliver(messageId: number, attachment: NewAttachment): void {
+      const { given } = db.prepare(`SELECT COUNT(*) AS given FROM attachments WHERE message_id = ? AND use = '${DELIVERED}'`).get(messageId) as { given: number };
+      if (given >= MAX_ATTACHMENTS) throw new InputError(`Una respuesta lleva hasta ${MAX_ATTACHMENTS} archivos.`);
+      this.add(attachment);
+      db.prepare('UPDATE attachments SET message_id = ?, position = ? WHERE id = ?').run(messageId, given, attachment.id);
+    },
+
+    /** Lo entregado pasa a la respuesta; con null, la respuesta falló y caduca como algo que nadie envió. */
+    hand(questionId: number, answerId: number | null): void {
+      db.prepare(`UPDATE attachments SET message_id = ? WHERE message_id = ? AND use = '${DELIVERED}'`).run(answerId, questionId);
+    },
 
     /** Une los adjuntos a su mensaje, con el uso con que se enviaron. Va dentro de la transacción que guarda el mensaje. */
     attach(messageId: number, attachments: NewAttachment[]): void {

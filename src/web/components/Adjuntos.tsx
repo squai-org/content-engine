@@ -277,16 +277,16 @@ export function DraftAttachments({ files, attachments, locked, onRemoved }: Draf
   );
 }
 
-/** Los adjuntos de un mensaje enviado, cada uno con el uso que se le dio. */
+/** Los adjuntos de un mensaje enviado, cada uno con el uso que se le dio; de lo que entregó el agente, lo que pesa. */
 export function SentAttachments({ profile, attachments }: { profile: string; attachments: AttachmentView[] }) {
   if (!attachments.length) return null;
   return (
     <ul className="sq-adjuntos-enviados" aria-label="Adjuntos">
-      {attachments.map(({ id, kind, name, use }) => (
+      {attachments.map(({ id, kind, name, use, size }) => (
         <li key={id}>
           <a className="sq-adjuntos-enviado nota" href={kind === 'enlace' ? name : attachmentPath(profile, id)} target="_blank" rel="noreferrer">
             <span className="sq-adjuntos-nombre">{name}</span>
-            <span className="sq-adjuntos-detalle">{USE_LABEL[use]}</span>
+            <span className="sq-adjuntos-detalle">{use === 'entregado' ? sizeText(size) : USE_LABEL[use]}</span>
           </a>
         </li>
       ))}

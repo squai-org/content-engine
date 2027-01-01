@@ -627,7 +627,13 @@ export type ModelCapabilities = { tools: boolean; media: Medium[]; structured: b
 /** Un modelo que se puede elegir. `id`: el alias que recibe el adaptador; `resolves`: los que puede informar al usarlo. */
 export type OfferedModel = { id: string; name: string; resolves: string[]; efforts: string[]; can: ModelCapabilities };
 /** Lo que está instalado para hablar con el proveedor. Sin una versión comprobada no ofrece modelos: rige el de cada agente. */
-export type Adapter = { name: string; version: string; models: OfferedModel[] };
+export type Adapter = {
+  name: string;
+  version: string;
+  models: OfferedModel[];
+  /** Si en esta instalación un agente puede trabajar con consola, aislado del servidor. */
+  console?: boolean;
+};
 export type ModelChoice = { model: string; effort: string };
 /** Lo que se eligió para un turno, con el nombre que tenía el modelo al elegirlo. */
 export type TurnChoice = ModelChoice & { name: string };
@@ -1174,8 +1180,8 @@ export class InputError extends Error {
 }
 
 /**
- * Las únicas herramientas que puede usar un agente: leer, buscar y la web. El contenido de la web
- * no es confiable, así que nunca escribir archivos ni ejecutar comandos (ver SEGURIDAD.md).
+ * Las herramientas que un agente puede declarar en su archivo: leer, buscar y la web. Escribir archivos y la consola no se
+ * declaran: las da la app, con una carpeta y dentro de la sala (ver SEGURIDAD.md).
  */
 export const SAFE_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -2332,11 +2338,13 @@ export function slidePosition(index: number, total: number): SlidePosition {
 /** Para qué se adjunta algo: solo guía, el medio que se quiere publicar, o algo que guardar en la Biblioteca. */
 export const ATTACHMENT_USES = ['referencia', 'publicar', 'recurso'] as const;
 export type AttachmentUse = (typeof ATTACHMENT_USES)[number];
+/** El uso de lo que no adjuntó la persona sino que le entregó el agente. Nadie lo elige. */
+export const DELIVERED = 'entregado';
 export const MAX_ATTACHMENTS = 10;
 /** Lo máximo de cualquier adjunto. Cloudflare rechaza peticiones de más de 100 MB; pasar de ahí pide carga por partes (#204). */
 export const ATTACHMENT_MAX_MB = 95;
 export const LINK_NOTICE = 'El agente puede leer la página. Si no lo logra, te lo dirá.';
-/** Un archivo o enlace que la persona adjuntó en el chat de un perfil. En un enlace, `name` es la dirección. */
+/** Un archivo o enlace que la persona adjuntó en el chat de un perfil, o un archivo que el agente le entregó ahí. En un enlace, `name` es la dirección. */
 export type Attachment = {
   id: string;
   profile_id: string;
@@ -2346,7 +2354,7 @@ export type Attachment = {
   name: string;
   mime: string;
   size: number;
-  use: AttachmentUse;
+  use: AttachmentUse | typeof DELIVERED;
 };
 /** Un adjunto como lo entrega la API: los usos que admite y qué no podrá leer el agente. */
 export type AttachmentView = Omit<Attachment, 'profile_id' | 'message_id'> & { uses: AttachmentUse[]; notice: string | null };

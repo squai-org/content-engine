@@ -4,6 +4,8 @@ Estado: aceptado (2026-12-31)
 
 Amplía los [ADR 0006](0006-encargos-y-propuestas-del-coordinador.md) y [0022](0022-videos-y-youtube-en-el-chat.md). Pedido en [#277](https://github.com/squai-org/content-engine/issues/277).
 
+**Reemplazado en parte por el [ADR 0368](0368-consola-en-el-chat.md):** el especialista sí trabaja con la web y la consola.
+
 ## Contexto
 
 El coordinador podía mirar y escuchar un adjunto, pero solo dentro de su respuesta: un video largo no alcanzaba a transcribirse, ningún especialista lo veía y no había un método escrito para resumirlo ni para explicar cómo está hecho.

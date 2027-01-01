@@ -30,5 +30,5 @@ La consola aislada que trae Claude Code no cubre esto: solo encierra los comando
 
 - La VM necesita bubblewrap. Sin él Claude trabaja como antes, protegido solo por los permisos, y V2 lo avisa al arrancar (`claude.sala`).
 - Al instalar este cambio, las sesiones abiertas de Claude se rehacen una vez desde lo guardado en la app: el primer mensaje de cada hilo gasta más. Instalar bubblewrap después las rehace otra vez.
-- La red es la del servidor. En la web se niegan por su nombre esta máquina y los datos de la nube, no un dominio ajeno que apunte a la red interna; la consola, cuando llegue, trae su propio límite.
+- La red es la del servidor, y en la web se niegan por su nombre esta máquina y los datos de la nube. El [ADR 0368](0368-consola-en-el-chat.md) le da una salida propia, que solo llega a direcciones públicas.
 - Quien escribe en la carpeta de Claude Code podría cambiar su inicio de sesión. Hoy nadie puede escribir ahí.

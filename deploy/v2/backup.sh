@@ -11,6 +11,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 sqlite3 -readonly "$data/content.db" ".backup '$tmp/content.db'"
 test "$(sqlite3 -readonly "$tmp/content.db" 'pragma quick_check')" = ok
 # Nacen con el primer archivo que se adjunta en el chat y el primer montaje de YouTube, cuyo trabajo a medias no se guarda.
+# Tampoco trabajo/, la carpeta de la consola de cada hilo.
 nuevas=()
 for carpeta in adjuntos montajes; do
   if [[ -d "$data/$carpeta" ]]; then nuevas+=("$carpeta"); fi

@@ -17,14 +17,14 @@ Van en el frontmatter de cada archivo de `.claude/agents` y se cambian ahí o pi
 
 | Límite | Dónde | Motivo |
 | --- | --- | --- |
-| `tools`: qué herramientas usa | `src/server/workspace.ts` · `SAFE_TOOLS` | Seguridad: ninguna ejecuta comandos |
+| `tools`: qué herramientas declara. La consola y escribir archivos no se declaran: las da la app con una carpeta de trabajo | `src/server/workspace.ts` · `SAFE_TOOLS` | Seguridad |
 | `Agent(nombre)`: a quién puede pedir ayuda | `src/server/workspace.ts` · `SUBAGENT` | Costo: cada ayudante gasta del mismo presupuesto |
 | `model` y `effort` | `src/server/workspace.ts` · `EFFORTS` | Costo |
 | Un mensaje del chat solo elige modelo y esfuerzo de la lista comprobada con la versión instalada; con otra versión no hay lista | `src/server/claude-models.ts` · `CLAUDE_MODELS` | Seguridad: nada del chat llega como argumento a Claude Code |
 | Si Claude informa un modelo que no es el elegido, la respuesta se detiene | `src/server/claude.ts` · `otherModel` | Permiso: con qué modelo se responde lo decide la persona |
 | Un modelo que no recibe imágenes o PDF no los recibe | `src/server/models.ts` · `checkChoice` | Técnico |
 | `maxTurns` | `src/server/workspace.ts` · `maxTurns` | Costo |
-| `maxMinutes`: 20 si no lo dice; 5 en el chat, 10 en un encargo del chat y siempre 5 al responder sobre una pieza ya entregada (`src/server/piece-letters.ts` · `ANSWER_MINUTES`) | `src/server/claude.ts` · `DEFAULT_MINUTES` | Costo: ocupa su lugar en la cola |
+| `maxMinutes`: 20 si no lo dice, también en el chat; 10 en un encargo del chat y siempre 5 al responder sobre una pieza ya entregada (`src/server/piece-letters.ts` · `ANSWER_MINUTES`) | `src/server/claude.ts` · `DEFAULT_MINUTES` | Costo: ocupa su lugar en la cola |
 | `maxBudgetUsd`; sin él, `AGENT_MAX_BUDGET_USD` | `src/server/claude.ts` · `maxBudgetUsd` | Costo |
 | Sin memoria propia en el archivo del agente | `src/server/workspace.ts` · `La memoria es de cada perfil` | Seguridad: un agente trabaja para varios perfiles |
 
@@ -36,20 +36,23 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | --- | --- | --- |
 | Lo que no está permitido se niega sin preguntar | `src/server/claude.ts` · `dontAsk` | Seguridad: no hay nadie mirando la consola |
 | Trabaja en una sala donde solo existen su perfil, lo General y las carpetas de su trabajo; sin bubblewrap en el servidor quedan solo los permisos, y se avisa al arrancar | `src/server/sala.ts` · `inSala` | Seguridad: la base y las claves no dependen de que Claude Code respete una regla ([ADR 0367](adr/0367-claude-en-una-sala.md)) |
+| La consola solo existe en la sala, en el chat y en los encargos que no son de un especialista propio; escribe solo en su carpeta y no lee las sesiones de otros hilos | `src/server/claude.ts` · `consoleSettings` | Seguridad ([ADR 0368](adr/0368-consola-en-el-chat.md)) |
+| La carpeta de trabajo de un hilo se borra al mes sin uso | `src/server/work-folders.ts` · `IDLE_DAYS` | Costo: ocupa el disco del servidor |
+| Lo que corre en la sala sale a internet y no a esta máquina ni a su red | `src/server/public-proxy.ts` · `publicAddress` | Seguridad |
 | No recibe las claves de la app | `src/server/sala.ts` · `PASSED` | Seguridad |
 | Quien lee la web no abre direcciones de esta máquina | `src/server/claude.ts` · `INTERNAL_HOSTS` | Seguridad |
 | Lee su perfil y lo General, nunca otro perfil ni lo privado del servidor | `src/server/isolation.ts` · `deniedReads` | Seguridad |
-| Escribe solo en la carpeta de su pieza, en la de sus borradores o en la copia de las notas que ordena | `src/server/claude.ts` · `WRITE_TOOLS` | Seguridad |
+| Escribe solo en la carpeta de su pieza, en la de su hilo o encargo, o en la copia de las notas que ordena | `src/server/claude.ts` · `WRITE_TOOLS` | Seguridad |
 | Quien compone la pieza no tiene web; quien solo escribe borradores, sí | `src/server/claude.ts` · `NETWORK_TOOLS` | Seguridad: una página ajena podría dictar lo que se publica |
-| Quien piensa ideas, investiga, planea o escribe un texto lee la web, y no tiene ninguna herramienta que actúe: solo devuelve una respuesta | `src/server/claude.ts` · `noTools` | Seguridad: lo que diga una página no puede crear, cambiar ni publicar nada |
+| Quien piensa ideas, investiga, planea o escribe un texto trabaja con la web y la consola, y nada de lo que tiene actúa sobre la app: solo devuelve una respuesta | `src/server/claude.ts` · `noTools` | Seguridad: lo que diga una página no puede crear, cambiar ni publicar nada |
 | Un especialista propio solo declara la web y la ayuda de `explorador`; lo demás se lo da el servidor | `src/server/workspace.ts` · `SPECIALIST_TOOLS` | Seguridad: su archivo lo escribe un agente y lo confirma una persona |
 | Quien ayuda a un especialista propio consulta con las mismas herramientas de la app y nada del disco | `src/server/claude.ts` · `delegates` | Seguridad |
 | Cada encargo del chat tiene un agente que existe | `src/server/attendants.ts` · `attendantsProblem` | Técnico: sin él nadie lo haría |
 | Una fuente solo se cita si se leyó o apareció en una búsqueda de esa ejecución | `src/server/web-sources.ts` · `webSources` | Técnico: sin eso la persona recibe direcciones inventadas |
-| El coordinador no navega: abre los enlaces que envió la persona en ese hilo, y ninguno más | `src/server/links.ts` · `sentLink` | Seguridad: tiene los datos del perfil y prepara acciones; una página podría pedirle visitar otra con esos datos en la dirección |
+| Sin consola, el coordinador no navega: abre los enlaces que envió la persona en ese hilo, y ninguno más | `src/server/links.ts` · `sentLink` | Seguridad: sin sala, una página podría pedirle visitar otra con lo que alcanza a leer |
 | De un video de YouTube solo se lee su ficha pública: título y canal | `src/server/links.ts` · `youtubeCard` | Técnico: su página no trae el video, y YouTube no deja bajarlo ni sacar sus subtítulos sin ser su dueño ([ADR 0022](adr/0022-videos-y-youtube-en-el-chat.md)) |
 | Quien responde sobre una pieza ya entregada solo lee: el cambio es otra ejecución | `src/server/piece-letters.ts` · `tools` | Permiso: lo que la persona tiene por aprobar no cambia mientras conversa |
-| Un encargo solo lleva enlaces de la persona o de las fuentes del hilo | `src/server/links.ts` · `checkLinks` | Seguridad: quien lo recibe sí navega |
+| Sin consola, un encargo solo lleva enlaces de la persona o de las fuentes del hilo | `src/server/links.ts` · `checkLinks` | Seguridad: quien lo recibe sí navega |
 | Un enlace a la red del servidor no se abre, tampoco por una redirección | `src/server/links.ts` · `publicAddress` | Seguridad |
 | Un plan no crea piezas: las crea la persona al elegir, y publicarlas es otro paso | `src/server/plans.ts` · `createPieces` | Permiso |
 | Una skill no ejecuta comandos ni hooks | `src/server/claude.ts` · `disableSkillShellExecution` | Seguridad |
@@ -118,10 +121,13 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | 40.000 caracteres de lo anterior del hilo al rehacer su sesión, con los adjuntos incluidos: hasta 14.000 de encargos con su detalle (`WORK_CHARS`) y 8.000 del registro del hilo (`RECORD_CHARS`) | `src/server/thread.ts` · `THREAD_CHARS` | Costo: lo demás se lee por referencia |
 | Los 20 encargos y propuestas más recientes del hilo, y 300 caracteres por texto en el registro (`MAX_EXCERPT`) | `src/server/thread.ts` · `MAX_WORK` | Costo: lo demás se lee en su mensaje |
 | Del trabajo de una pieza, 4.000 caracteres por informe, por pedido y por mensaje, y 800 de lo que encontró cada subagente (`HELPER_CHARS`), con los últimos 10 mensajes que se cruzaron con la persona (`MAX_LETTERS`) | `src/server/work-reading.ts` · `REPORT_CHARS` | Costo: solo se lee al buscarlo, una versión a la vez |
-| De los adjuntos anteriores del hilo se abren los textos y las imágenes; un PDF solo llega con el mensaje que lo adjunta | `src/server/coordinator-tools.ts` · `openAttachment` | Técnico: el resultado de una herramienta lleva texto e imágenes |
+| Sin consola, de los adjuntos anteriores del hilo se abren los textos y las imágenes; un PDF solo llega con el mensaje que lo adjunta. Con ella, todos están en su ruta | `src/server/coordinator-tools.ts` · `openAttachment` | Técnico: el resultado de una herramienta lleva texto e imágenes |
 | Un video adjunto llega como fotogramas y transcripción, cuando el coordinador los pide | `src/server/final-file-look.ts` · `watchAttachment` | Técnico: Claude recibe imágenes, texto y PDF, no video ni audio |
 | 3 minutos para transcribir un video dentro de una respuesta del chat | `src/server/final-file-look.ts` · `LISTEN_MS` | Técnico: la respuesta entera dura 5; pasado ese tiempo todavía puede mirarlo |
-| 20 MB y 200.000 caracteres de adjuntos por turno | `src/server/attachments.ts` · `TURN_BYTES` | Técnico |
+| Un formato que la app no conoce se adjunta o se entrega hasta 50 MB; los demás, hasta lo que admite su formato | `src/server/attachments.ts` · `PACK_MAX_BYTES` | Técnico ([ADR 0369](adr/0369-cualquier-archivo-en-el-hilo.md)) |
+| 10 archivos entregados por respuesta | `src/server/domain.ts` · `MAX_ATTACHMENTS` | Técnico |
+| El coordinador solo entrega archivos de su carpeta de trabajo, nunca un enlace | `src/server/work-folders.ts` · `takeOut` | Seguridad: los lee la app, que sí ve la base y las claves |
+| 20 MB y 200.000 caracteres de adjuntos por turno; lo que no cabe se abre en su ruta | `src/server/attachments.ts` · `TURN_BYTES` | Técnico |
 | Una respuesta con la forma que la app guarda | `src/server/agents.ts` · `withContract` | Técnico |
 | Un reintento si la respuesta no se puede guardar | `src/server/agents.ts` · `MAX_ATTEMPTS` | Costo |
 | Una pieza a la vez, tres respuestas del chat, dos encargos y un orden de la memoria | `src/server/queue.ts` · `LANES` | Técnico: comparten la memoria y el procesador del servidor |

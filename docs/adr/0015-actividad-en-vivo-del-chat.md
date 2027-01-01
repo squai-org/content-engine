@@ -4,6 +4,8 @@ Estado: aceptado (2026-12-28)
 
 Amplía el [ADR 0006](0006-encargos-y-propuestas-del-coordinador.md). El [ADR 0023](0023-trabajo-de-la-ia-y-respuesta.md) cambia lo que dice del razonamiento: ya no se pide ni se muestra. El [ADR 0026](0026-el-trabajo-junto-al-chat.md) lleva a un panel lo que corre aparte, que se detiene desde ahí.
 
+**Ampliado por el [ADR 0368](0368-consola-en-el-chat.md):** también es un paso lo que hace con las herramientas de Claude Code.
+
 ## Contexto
 
 Mientras el coordinador respondía, el hilo decía siempre «Revisando las piezas del perfil», hiciera lo que hiciera, y la respuesta aparecía de golpe ([#194](https://github.com/squai-org/content-engine/issues/194)). Una respuesta puede tardar minutos y no había cómo saber si avanzaba ni en qué quedó al detenerla.

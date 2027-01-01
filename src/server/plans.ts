@@ -88,7 +88,7 @@ export const investigacion: AssignmentKind = {
     if (!run.ctx.store.research.has(assignment.id)) return findings(run, prompt(), opened, answersOnly(materials));
     return advance(run, assignment, (sources) => {
       const request = prompt(sources);
-      return (options) => findings(run, request, opened, { ...answersOnly(materials), web: false, ...options });
+      return (options) => findings(run, request, opened, { ...answersOnly(materials), web: false, console: false, ...options });
     });
   },
 };

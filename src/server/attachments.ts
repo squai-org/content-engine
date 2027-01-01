@@ -3,13 +3,14 @@
  * aparte de `media/`, así que ninguno sale en una pieza por haberse adjuntado. Qué hacer con cada uso lo dice `coordinador.md`.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { ReadableStream } from 'node:stream/web';
 import type { Media } from './agents.ts';
 import type { Context } from './context.ts';
-import { type Attachment, ATTACHMENT_MAX_MB, ATTACHMENT_USES, type AttachmentUse, type AttachmentView, DAY_MS, InputError, LINK_NOTICE, MAX_ATTACHMENTS, type Medium, PHOTO_MAX_BYTES } from './domain.ts';
+import { type Attachment, ATTACHMENT_MAX_MB, ATTACHMENT_USES, type AttachmentUse, type AttachmentView, DAY_MS, DELIVERED, InputError, LINK_NOTICE, MAX_ATTACHMENTS, type Medium, PHOTO_MAX_BYTES } from './domain.ts';
 import type { NewAttachment } from './attachments-store.ts';
+import { consoleOpen } from './sala.ts';
 import { AUDIO_MAX_BYTES, AUDIO_TYPES, BACKDROP_TYPES, receive } from './media.ts';
 
 const MB = 1024 * 1024;
@@ -55,6 +56,9 @@ const TYPES: Record<string, Type> = {
   '.txt': text('text/plain'),
   '.md': text('text/markdown'),
   '.csv': text('text/csv'),
+  '.json': text('application/json'),
+  '.srt': text('application/x-subrip'),
+  '.vtt': text('text/vtt'),
   '.svg': text('image/svg+xml'),
   '.docx': pack('application/vnd.openxmlformats-officedocument.wordprocessingml.document', zip, 15 * MB),
   '.pptx': pack('application/vnd.openxmlformats-officedocument.presentationml.presentation', zip, PACK_MAX_BYTES),
@@ -69,10 +73,15 @@ const TYPES: Record<string, Type> = {
   '.webm': video('video/webm', starts(0x1a, 0x45, 0xdf, 0xa3)),
 };
 
+/** Cualquier otro formato: la app no sabe qué es y lo guarda como llega. */
+const OTHER = pack('application/octet-stream', () => true, PACK_MAX_BYTES);
+const typeFor = (name: string): Type => { const extension = extensionOf({ name }); return Object.hasOwn(TYPES, extension) ? TYPES[extension] : OTHER; };
+
 const folderOf = (ctx: Context, profile: string) => join(ctx.config.dataDir, 'adjuntos', profile);
-const extensionOf = ({ name }: Pick<Attachment, 'name'>) => extname(name).toLowerCase();
+/** La extensión con que se guarda; vacía si no es una corriente. */
+const extensionOf = ({ name }: Pick<Attachment, 'name'>) => /^\.[a-z\d]{1,16}$/.exec(extname(name).toLowerCase())?.[0] ?? '';
 const fileOf = (attachment: Pick<Attachment, 'id' | 'name'>) => `${attachment.id}${extensionOf(attachment)}`;
-const typeOf = (attachment: Pick<Attachment, 'kind' | 'name'>) => (attachment.kind === 'archivo' ? TYPES[extensionOf(attachment)] : undefined);
+const typeOf = (attachment: Pick<Attachment, 'kind' | 'name'>) => (attachment.kind === 'archivo' ? typeFor(attachment.name) : undefined);
 
 export function videoName(rawName: string): string {
   const name = cleanName(rawName);
@@ -87,17 +96,20 @@ export function checkVideo(name: string, head: Buffer): void {
 
 function cleanName(rawName: string): string {
   const name = basename(rawName.replaceAll('\\', '/')).replace(/\p{Cc}/gu, '').trim();
-  if (!name || name.length > MAX_NAME) throw new InputError('Nombre de archivo inválido.');
+  if (!name || /^\.+$/.test(name) || name.length > MAX_NAME) throw new InputError('Nombre de archivo inválido.');
   return name;
 }
 
 const usesOf = (attachment: Attachment): AttachmentUse[] =>
   ATTACHMENT_USES.filter((use) => use !== 'publicar' || attachment.kind === 'enlace' || typeOf(attachment)?.publishable);
 
+const UNREAD = 'El agente no puede leer este formato: sabrá que lo adjuntaste, pero no qué contiene.';
+
 function noticeOf(attachment: Attachment): string | null {
   if (attachment.kind === 'enlace') return LINK_NOTICE;
   if (typeOf(attachment)?.reads === 'watch') return 'El agente mira sus fotogramas y lee lo que se dice en él.';
-  return typeOf(attachment)?.reads ? null : 'El agente no puede leer este formato: sabrá que lo adjuntaste, pero no qué contiene.';
+  if (typeOf(attachment)?.reads) return null;
+  return consoleOpen() ? 'El agente lo abre con su consola.' : UNREAD;
 }
 
 export const attachmentView = (attachment: Attachment): AttachmentView => {
@@ -160,15 +172,13 @@ async function store(ctx: Context, profile: string, id: string, rawName: string,
   const saved = known();
   if (saved) return saved;
   const name = cleanName(rawName);
-  const extension = extname(name).toLowerCase();
-  const type = Object.hasOwn(TYPES, extension) ? TYPES[extension] : undefined;
-  if (!type) throw new InputError(`Formato no admitido. Usa ${Object.keys(TYPES).map((each) => each.slice(1)).join(', ')}.`);
+  const type = typeFor(name);
   const folder = folderOf(ctx, profile);
   mkdirSync(folder, { recursive: true });
   const max = type.mime.startsWith('video/') ? Math.min(type.max, ctx.config.videoUpload.videoBytes, ctx.config.videoUpload.requestBytes) : type.max;
   const incoming = await receive(join(folder, id), body, max, `El archivo pesa más de ${max / MB} MB.`, (head) => {
     if (!head.length) throw new InputError('El archivo está vacío.');
-    if (!type.matches(head)) throw new InputError(`El contenido no es un archivo ${extension}.`);
+    if (!type.matches(head)) throw new InputError(`El contenido no es un archivo ${extensionOf({ name })}.`);
   });
   try {
     if (type.reads === 'text') checkText(incoming, name);
@@ -318,11 +328,85 @@ export function weightOf(attachment: Attachment): number {
   return reads === 'media' ? (attachment.mime.startsWith('image/') ? IMAGE_CHARS : attachment.size) : 0;
 }
 
-/** Con qué se lee un adjunto cuyo contenido no se entrega. */
-export function pointerOf(attachment: Attachment): string {
+/** Cómo se llama un adjunto en la carpeta que ve Claude: con su nombre, y sin chocar con otro igual. */
+function givenName({ id, name }: Pick<Attachment, 'id' | 'name'>): string {
+  const whole = `${id.slice(0, 8)}-${name}`;
+  return Buffer.byteLength(whole) <= 240 ? whole : `${id}${extensionOf({ name })}`;
+}
+/** Dónde encuentra Claude un adjunto, si trabaja con consola. */
+export const pathLabel = (attachment: Attachment, given?: string) => (given && attachment.kind === 'archivo' ? { ruta: join(given, givenName(attachment)) } : {});
+
+/**
+ * Deja esos adjuntos en la carpeta de solo lectura que ve Claude, y quita los que ya no van. Son enlaces a los mismos
+ * archivos: no ocupan disco otra vez, y en la sala nadie los puede cambiar.
+ */
+export function giveAttachments(ctx: Context, attachments: Attachment[], given: string): void {
+  mkdirSync(given, { recursive: true });
+  const files = new Map(attachments.filter(({ kind }) => kind === 'archivo').map((attachment) => [givenName(attachment), join(folderOf(ctx, attachment.profile_id), fileOf(attachment))]));
+  for (const name of readdirSync(given)) if (!files.has(name)) rmSync(join(given, name), { force: true });
+  for (const [name, path] of files) {
+    if (!existsSync(path) || existsSync(join(given, name))) continue;
+    try {
+      linkSync(path, join(given, name));
+    } catch {
+      // En otro disco no se puede enlazar.
+      copyFileSync(path, join(given, name));
+    }
+  }
+}
+
+/** El principio de un archivo, para comprobar de qué formato es. */
+function headOf(path: string): Buffer {
+  const file = openSync(path, 'r');
+  try {
+    const head = Buffer.alloc(16);
+    return head.subarray(0, readSync(file, head, 0, head.length, 0));
+  } finally {
+    closeSync(file);
+  }
+}
+
+/**
+ * Guarda como adjunto un archivo que hizo el agente, para el mensaje que está respondiendo, con las mismas comprobaciones que
+ * uno que se sube. `take` lo copia fuera de su alcance y dice dónde quedó.
+ */
+export function deliverFile(ctx: Context, profile: string, message: number, rawName: string, take: () => string): Attachment {
+  const name = cleanName(rawName);
+  const incoming = take();
+  try {
+    const type = typeFor(name);
+    const { size } = statSync(incoming);
+    if (!size) throw new InputError('El archivo está vacío.');
+    if (size > type.max) throw new InputError(`El archivo pesa más de ${type.max / MB} MB.`);
+    if (!type.matches(headOf(incoming))) throw new InputError(`El contenido no es un archivo ${extensionOf({ name })}.`);
+    if (type.reads === 'text') checkText(incoming, name);
+    return keepDelivered(ctx, profile, message, name, incoming);
+  } finally {
+    rmSync(incoming, { force: true });
+  }
+}
+
+function keepDelivered(ctx: Context, profile: string, message: number, name: string, incoming: string): Attachment {
+  const id = randomUUID();
+  const attachment: Attachment = { id, profile_id: profile, message_id: message, kind: 'archivo', name, mime: typeFor(name).mime, size: statSync(incoming).size, use: DELIVERED };
+  const path = join(folderOf(ctx, profile), fileOf(attachment));
+  mkdirSync(folderOf(ctx, profile), { recursive: true });
+  renameSync(incoming, path);
+  try {
+    ctx.store.attachments.deliver(message, attachment);
+  } catch (error) {
+    rmSync(path, { force: true });
+    throw error;
+  }
+  return attachment;
+}
+
+/** Con qué se lee un adjunto cuyo contenido no se entrega. `given`: si Claude lo tiene en una carpeta. */
+export function pointerOf(attachment: Attachment, given = false): string {
   if (attachment.kind === 'enlace') return 'Se lee con `abrir_enlace`.';
   const reads = typeOf(attachment)?.reads;
-  if (!reads) return noticeOf(attachment) ?? '';
+  if (given) return `Está en su ruta.${reads === 'watch' ? ' Se mira y se escucha con `mirar_video`.' : ''}`;
+  if (!reads) return UNREAD;
   if (reads === 'watch') return 'Se mira y se escucha con `mirar_video`.';
   // El resultado de una herramienta lleva texto e imágenes, no un PDF.
   return attachment.mime === 'application/pdf' ? 'No va aquí por su tamaño: un PDF solo llega con el mensaje que lo adjunta.' : 'No va aquí: se lee con `abrir_adjunto`.';
@@ -330,31 +414,32 @@ export function pointerOf(attachment: Attachment): string {
 
 /**
  * Lo que el agente recibe de unos adjuntos: una línea por cada uno y, aparte, el contenido que interpreta. El orden es el
- * de prioridad: lo que no cabe en el turno, o no está en `admits`, queda con su aviso. El texto va como JSON, sin forma de salirse de su campo.
+ * de prioridad. `given`: la carpeta donde también los tiene, si trabaja con consola. Lo que no cabe en el turno, o no está en `admits`, queda con su aviso. El texto va como JSON, sin forma de salirse de su campo.
  */
-export function deliver(ctx: Context, attachments: Attachment[], admits?: Medium[]): { lines: string[]; media: Media[] } {
+export function deliver(ctx: Context, attachments: Attachment[], admits?: Medium[], given?: string): { lines: string[]; media: Media[] } {
   const media: Media[] = [];
   let bytes = 0;
   let characters = 0;
+  const elsewhere = given ? ' Está en su ruta.' : '';
   const lines = attachments.map((attachment) => {
-    const line = { ...attachmentLabel(attachment), tipo: attachment.kind === 'enlace' ? 'enlace' : attachment.mime };
+    const line = { ...attachmentLabel(attachment), tipo: attachment.kind === 'enlace' ? 'enlace' : attachment.mime, ...pathLabel(attachment, given) };
     if (attachment.kind === 'enlace') return { ...line, contenido: pointerOf(attachment) };
     const reads = typeOf(attachment)?.reads;
-    if (!reads) return { ...line, aviso: noticeOf(attachment) };
-    if (reads === 'watch') return { ...line, contenido: pointerOf(attachment) };
+    if (!reads) return { ...line, ...(given ? { contenido: pointerOf(attachment, true) } : { aviso: UNREAD }) };
+    if (reads === 'watch') return { ...line, contenido: pointerOf(attachment, !!given) };
     const path = join(folderOf(ctx, attachment.profile_id), fileOf(attachment));
     if (!existsSync(path)) return { ...line, aviso: 'El archivo ya no está en el servidor.' };
     if (reads === 'text') {
       const content = readFileSync(path, 'utf8');
       const kept = content.slice(0, TURN_TEXT - characters);
       characters += kept.length;
-      return { ...line, texto: kept, ...(kept.length < content.length ? { aviso: 'El texto no cabe entero: falta el final.' } : {}) };
+      return { ...line, texto: kept, ...(kept.length < content.length ? { aviso: `El texto no cabe entero: ${given ? 'sigue en su ruta' : 'falta el final'}.` } : {}) };
     }
-    if (admits && !admits.includes(mediumOf(attachment.mime))) return { ...line, aviso: 'El modelo de este turno no recibe este tipo de archivo.' };
+    if (admits && !admits.includes(mediumOf(attachment.mime))) return { ...line, aviso: `El modelo de este turno no recibe este tipo de archivo.${elsewhere}` };
     const data = readFileSync(path);
     const problem = damage(attachment.mime, data);
     if (problem) return { ...line, aviso: problem };
-    if (bytes + attachment.size > TURN_BYTES) return { ...line, aviso: 'No cabe con los demás adjuntos: el agente no ve su contenido.' };
+    if (bytes + attachment.size > TURN_BYTES) return { ...line, aviso: given ? `No cabe con los demás adjuntos.${elsewhere}` : 'No cabe con los demás adjuntos: el agente no ve su contenido.' };
     bytes += attachment.size;
     media.push({ label: `Adjunto ${attachment.id}`, mime: attachment.mime, data: data.toString('base64') });
     return { ...line, contenido: `Va aparte, después del texto «Adjunto ${attachment.id}».` };
