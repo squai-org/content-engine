@@ -220,7 +220,7 @@ const contrasts = (reader: Page, shot: Buffer, spots: Spot[]) =>
 
 test('la hora y el estado van dentro de la miniatura y se leen sobre una imagen clara o una oscura, en los dos temas', options, async (t) => {
   const { page, ctx, session } = await openAgenda(t);
-  await page.route('**/media/*.svg', (route) => {
+  await page.route('**/media/*.svg*', (route) => {
     const fill = route.request().url().includes('clara') ? '#fff' : '#000';
     return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350"><rect width="100%" height="100%" fill="${fill}"/></svg>` });
   });

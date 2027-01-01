@@ -22,18 +22,28 @@
   grid-template-columns: 64px minmax(0, 1fr) var(--sq-tareas);
 }
 
+/*
+ * Se dibuja ocho veces más pequeño y se amplía: se ve igual. A tamaño completo, el navegador del teléfono repetía ese
+ * desenfoque en cada menú que se abría y tardaba más de un segundo.
+ */
 .sq-fondo {
+  --sq-reduce: 8;
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
   z-index: -1;
+  width: calc(100% / var(--sq-reduce));
+  height: calc(100% / var(--sq-reduce));
   overflow: hidden;
   pointer-events: none;
+  transform: scale(var(--sq-reduce));
+  transform-origin: 0 0;
 }
 
 .sq-fondo > i {
   position: absolute;
   border-radius: 50%;
-  filter: blur(var(--desenfoque-fondo));
+  filter: blur(calc(var(--desenfoque-fondo) / var(--sq-reduce)));
 }
 
 .sq-fondo > :nth-child(1) {
