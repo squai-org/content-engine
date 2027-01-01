@@ -1,6 +1,6 @@
 /**
  * Revisión visual del productor: las operaciones de `FolderReviewer` (composicion.ts) como herramientas MCP de una
- * sola carpeta. El adapter de Claude Code (claude.ts) lanza este archivo como servidor MCP por stdio con la carpeta de
+ * sola carpeta. La app (`serveStdio` en mcp.ts) lanza este archivo como servidor MCP por stdio con la carpeta de
  * la pieza fija en sus argumentos: el productor solo elige qué operación y en qué instantes, nunca rutas ni opciones
  * de la consola. Qué mirar en las capturas y cómo corregir es de la skill de composición, no de aquí.
  */

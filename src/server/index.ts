@@ -18,6 +18,7 @@ import { fileDownloader, pageReader } from './links.ts';
 import { createLogger } from './logger.ts';
 import { createMonitor } from './monitor.ts';
 import { chromiumRenderer, pageSettler, slidesRenderer } from './render.ts';
+import { salaNotice, salaProblem } from './sala.ts';
 import { createWorkspace } from './workspace.ts';
 import { applyWorkspaceUpdates } from './workspace-updates.ts';
 import { WORKSPACE_UPDATES } from './workspace-updates/index.ts';
@@ -37,7 +38,7 @@ const ctx = createContext({
   now,
   store,
   workspace,
-  executor: claudeExecutor(config.claudeBin, config.agentMaxBudgetUsd),
+  executor: claudeExecutor(config.claudeBin, config.agentMaxBudgetUsd, { isolated: true }),
   adapter: () => claudeAdapter(config.claudeBin),
   renderer: chromiumRenderer(config.chromiumPath),
   renderFolder: folderRenderer(config),
@@ -64,4 +65,8 @@ console.log(`content-engine en ${config.publicUrl}`);
 void installedVersion(config.claudeBin).then((version) => {
   const found = versionNotice(version);
   if (found) log.warn('claude.version', found);
+});
+void salaProblem().then((problem) => {
+  const found = salaNotice(problem);
+  if (found) log.warn('claude.sala', found);
 });

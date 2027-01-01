@@ -46,7 +46,7 @@ if (command === 'correr') {
   const database = join(dataDir, 'content.db');
   const store = existsSync(database) ? createStore(database) : undefined;
   console.log(store ? `Aprendizajes aprobados de ${database}` : 'Sin base de datos: los prompts van sin aprendizajes aprobados.');
-  const claude = claudeExecutor(process.env.CLAUDE_BIN ?? 'claude', agentMaxBudgetUsd(process.env));
+  const claude = claudeExecutor(process.env.CLAUDE_BIN ?? 'claude', agentMaxBudgetUsd(process.env), { isolated: true });
   console.log(`Corriendo ${fixtures.length} piezas con el workspace ${workspace.root}`);
   const run = await runRegression({
     label,

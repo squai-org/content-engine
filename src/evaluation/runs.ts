@@ -221,7 +221,7 @@ function watched(run: Executor, evaluated: Evaluated | undefined, calls: Call[])
 }
 
 async function runTrial(options: RunOptions, info: RunInfo, entry: Case, attempt: number): Promise<Trial | Failure> {
-  const { app, version, data, root, budget, ports = {}, trialMs = TRIAL_MS, claude = (maxUsd) => app.claude.claudeExecutor(process.env.CLAUDE_BIN ?? 'claude', maxUsd) } = options;
+  const { app, version, data, root, budget, ports = {}, trialMs = TRIAL_MS, claude = (maxUsd) => app.claude.claudeExecutor(process.env.CLAUDE_BIN ?? 'claude', maxUsd, { isolated: true }) } = options;
   const before = budget.spent;
   const calls: Call[] = [];
   let sent = false;

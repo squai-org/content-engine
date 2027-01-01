@@ -62,6 +62,12 @@ export function deniedReads(root: string, profile: string | null, env: NodeJS.Pr
   ];
 }
 
+/** Lo que existe del workspace en la sala de un perfil: lo General, lo suyo y el historial de los dos. */
+export function visibleFolders(profile: string | null): string[] {
+  const allowed = [...GENERAL, ...(profile ? [profileDir(profile)] : [])];
+  return [...allowed, ...allowed.map((dir) => `${VERSIONS_DIR}/${dir}`)];
+}
+
 /** La carpeta de notas de Claude de cada perfil. Mientras no exista, su memoria queda apagada. */
 export function memoryFolder(root: string, profile: string | null): string | null {
   const folder = profile && join(root, memoryDir(profile));

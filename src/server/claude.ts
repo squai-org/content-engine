@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Readable } from 'node:stream';
 import type { AgentEvent, Executor, ExecutorInput, Media, Writing } from './agents.ts';
 import { type AgentSettings, type AgentTrace, FinalError, LimitReachedError, ModelSubstitutedError, PROFILES_DIR, PlainAnswerError, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
 import { agentDefinition, agentSettings, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
@@ -12,7 +13,8 @@ import { absoluteRule, deniedReads, deniedWrites, memoryFolder } from './isolati
 import { CHECKED_VERSION, installedVersion } from './claude-version.ts';
 import { sameModel } from './models.ts';
 import { type StreamEvent, writingReader } from './claude-writing.ts';
-import type { McpServer } from './mcp.ts';
+import { type McpServer, serveStdio } from './mcp.ts';
+import { claudeEnvironment, inSala, insidePid, salaProblem } from './sala.ts';
 
 /** Lo que dura una ejecución si su agente no declara `maxMinutes`. */
 const DEFAULT_MINUTES = 20;
@@ -351,6 +353,9 @@ const NETWORK_TOOLS = ['WebSearch', 'WebFetch'];
  */
 const NO_WEB_HELPER = 'Agent(web-fetch)';
 
+/** La app, lo que corre junto a ella y los datos de la nube no son páginas: quien lee la web no los pide. */
+const INTERNAL_HOSTS = ['localhost', '127.0.0.1', '127.0.0.1', '[::1]', '0.0.0.0', '169.254.169.254'].map((host) => `WebFetch(domain:${host})`);
+
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
 
 /**
@@ -397,7 +402,7 @@ function helperOverrides(helpers: Record<string, string>, available: string[], s
   }));
 }
 
-/** `--mcp-config` en línea: cada servidor propio, por stdio con su comando fijo o por HTTP en esta máquina. */
+/** `--mcp-config` en línea: cada servidor propio, por HTTP en esta máquina. */
 function mcpConfig(servers: McpServer[]) {
   return { mcpServers: Object.fromEntries(servers.map(({ name, ...server }) => [name, { type: 'url' in server ? 'http' : 'stdio', ...server }])) };
 }
@@ -481,7 +486,7 @@ export function claudeArgs(
     [...available, ...(help.length ? ['Agent'] : [])].join(','),
     '--disallowedTools',
     ...UNTRUSTED_READS,
-    ...(available.includes('WebFetch') ? [NO_WEB_HELPER] : []),
+    ...(available.includes('WebFetch') ? [NO_WEB_HELPER, ...INTERNAL_HOSTS] : []),
     // Claude Code deja leer toda su carpeta de trabajo: a quien solo trabaja en la suya se le niega entera.
     ...(noTools && written.length && cwd ? [`Read(${absoluteRule(cwd)})`] : []),
     ...denied,
@@ -501,8 +506,9 @@ const real = (folder: string | null) => (folder && existsSync(folder) ? realpath
  * del JSON Schema) y se pasa tal cual a `claude -p`; el schema va además en `--json-schema` para
  * que Claude Code valide la respuesta y la devuelva en `structured_output`.
  */
-export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
+export function claudeExecutor(bin: string, maxBudgetUsd: number, { isolated = false }: { isolated?: boolean } = {}): Executor {
   return async (input) => {
+    const sala = isolated && (await salaProblem()) === null;
     const file = (agent: string) => join(input.cwd, '.claude', 'agents', `${agent}.md`);
     const read = (agent: string) => (existsSync(file(agent)) ? readFileSync(file(agent), 'utf8') : undefined);
     const asked = (input.subagents ?? []).flatMap((name) => { const markdown = read(name); return markdown ? [[name, markdown]] : []; });
@@ -510,6 +516,8 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
     const checked = (asked.length > 0 || !!input.mailbox) && (await installedVersion(bin)) === CHECKED_VERSION;
     const helpers = checked ? Object.fromEntries(asked) : {};
     const mailbox = checked ? input.mailbox : undefined;
+    // A los servidores por stdio los lanza la app: Claude solo los alcanza por HTTP, también desde la sala.
+    const served = await Promise.all((input.servers ?? []).map((server) => ('url' in server ? { server, close: () => {} } : serveStdio(server))));
     return new Promise((resolve, reject) => {
       const { cwd, signal, onEvent, onUsage } = input;
       if (signal?.aborted) {
@@ -518,10 +526,10 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       }
       const definition = input.writable || input.drafts || input.servers?.length || asked.length ? read(input.agent) : undefined;
       const memory = input.withoutMemory ? null : memoryFolder(cwd, input.profile);
-      const args = claudeArgs({ ...input, mailbox, definition, helpers, denied: [...deniedReads(cwd, input.profile), ...deniedWrites(input.profile)], memory }, maxBudgetUsd);
+      const args = claudeArgs({ ...input, servers: served.map(({ server }) => server), mailbox, definition, helpers, denied: [...deniedReads(cwd, input.profile), ...deniedWrites(input.profile)], memory }, maxBudgetUsd);
       // La variable apaga también la memoria que declare un agente en su archivo, y manda sobre los ajustes.
-      const env = {
-        ...process.env,
+      const env: NodeJS.ProcessEnv = {
+        ...claudeEnvironment(),
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: memory ? undefined : '1',
         // Quien pide ayuda espera la respuesta, y solo a los agentes que nombra su archivo: los de Claude Code no existen.
         CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
@@ -532,13 +540,21 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         ...(input.admits ? { CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1', CLAUDE_CODE_EFFORT_LEVEL: undefined } : {}),
         // Sin esto corta a los 60 s una herramienta de la app, como dibujar un video o buscar una foto. Manda el tope del agente.
         MCP_TOOL_TIMEOUT: String(TOOL_TIMEOUT_MS),
+        CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: String(TOOL_TIMEOUT_MS),
       };
       // Windows limita la línea de comandos a 32767 caracteres, incluidas las comillas escapadas.
       // Con contratos grandes dejamos el esquema en --json-schema y enviamos el pedido por stdin.
       const streamed = !!input.media || !!mailbox;
       const pipePrompt = !streamed && args.join(' ').replace(/"/g, '\\"').length > 30000;
       if (pipePrompt) args.splice(args.indexOf('-p') + 1, 1);
-      const child = pipePrompt || streamed ? spawn(bin, args, { cwd, env }) : spawn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      const run = sala
+        ? inSala(bin, args, {
+            cwd, profile: input.profile,
+            readable: [...(input.dirs ?? []), ...(input.skills ? [input.skills.folder] : [])],
+            writable: [input.writable, input.drafts].filter((dir) => dir !== undefined),
+          }, env)
+        : { command: bin, args, env };
+      const child = spawn(run.command, run.args, { cwd, env: run.env, stdio: [pipePrompt || streamed ? 'pipe' : 'ignore', 'pipe', 'pipe', ...(sala ? ['pipe' as const] : [])] });
       // Si Claude sale antes de leer, el cierre del proceso conserva el diagnóstico de stderr.
       child.stdin?.on('error', (error: NodeJS.ErrnoException) => {
         if (error.code !== 'EPIPE') reject(error);
@@ -605,19 +621,29 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       let timedOut = false;
       let foreignMemory = false;
       let otherModel: string | undefined;
-      const stop = () => child.kill('SIGTERM');
+      let inside = '';
+      (child.stdio[3] as Readable | undefined)?.on('data', (chunk: Buffer) => { inside += chunk.toString(); });
+      const stop = () => {
+        const claude = insidePid(inside);
+        try {
+          if (claude) return void process.kill(claude, 'SIGTERM');
+        } catch {
+          // Ya terminó: se cierra la sala.
+        }
+        child.kill('SIGTERM');
+      };
       const timer = setTimeout(() => {
         timedOut = true;
         stop();
       }, minutes * 60_000);
       signal?.addEventListener('abort', stop, { once: true });
 
-      child.stdout.setEncoding('utf8');
-      child.stdout.on('data', (chunk: string) => {
+      child.stdout!.setEncoding('utf8');
+      child.stdout!.on('data', (chunk: string) => {
         emit(stream.push(chunk));
         listen();
       });
-      child.stderr.on('data', (chunk: Buffer) => {
+      child.stderr!.on('data', (chunk: Buffer) => {
         stderr = (stderr + chunk.toString()).slice(-4000);
       });
       child.on('error', (error) => {
@@ -646,6 +672,6 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         }
         resolve(answer.output);
       });
-    });
+    }).finally(() => served.forEach(({ close }) => close()));
   };
 }

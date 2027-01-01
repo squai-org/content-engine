@@ -35,6 +35,9 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Límite | Dónde | Motivo |
 | --- | --- | --- |
 | Lo que no está permitido se niega sin preguntar | `src/server/claude.ts` · `dontAsk` | Seguridad: no hay nadie mirando la consola |
+| Trabaja en una sala donde solo existen su perfil, lo General y las carpetas de su trabajo; sin bubblewrap en el servidor quedan solo los permisos, y se avisa al arrancar | `src/server/sala.ts` · `inSala` | Seguridad: la base y las claves no dependen de que Claude Code respete una regla ([ADR 0367](adr/0367-claude-en-una-sala.md)) |
+| No recibe las claves de la app | `src/server/sala.ts` · `PASSED` | Seguridad |
+| Quien lee la web no abre direcciones de esta máquina | `src/server/claude.ts` · `INTERNAL_HOSTS` | Seguridad |
 | Lee su perfil y lo General, nunca otro perfil ni lo privado del servidor | `src/server/isolation.ts` · `deniedReads` | Seguridad |
 | Escribe solo en la carpeta de su pieza, en la de sus borradores o en la copia de las notas que ordena | `src/server/claude.ts` · `WRITE_TOOLS` | Seguridad |
 | Quien compone la pieza no tiene web; quien solo escribe borradores, sí | `src/server/claude.ts` · `NETWORK_TOOLS` | Seguridad: una página ajena podría dictar lo que se publica |
