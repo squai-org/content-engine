@@ -3,6 +3,8 @@
 // servidor. Sin `claude` en el PATH no corre.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { AgentEvent, ExecutorInput, Writing } from '../src/server/agents.ts';
@@ -27,7 +29,7 @@ function producer(tools = 'Read, Glob, Skill') {
   write(join(root, '.claude/agents/productor.md'), agent('productor', tools, 'Compones.'));
   const events: AgentEvent[] = [];
   const ask = (extra: Partial<ExecutorInput> = {}) =>
-    claudeExecutor(claudeBin, 3)({ agent: 'productor', prompt: 'p', tools: ['Read', 'Glob', 'Skill'], schema, profile: 'ana', cwd: root, onEvent: (event) => events.push(event), ...extra });
+    claudeExecutor(claudeBin, 3, { isolated: true })({ agent: 'productor', prompt: 'p', tools: ['Read', 'Glob', 'Skill'], schema, profile: 'ana', cwd: root, onEvent: (event) => events.push(event), ...extra });
   return { home, root, write, ask, events, results: () => events.filter(({ kind, name }) => kind === 'tool_result' && !name.startsWith('explorador')).slice(0, -1) };
 }
 
@@ -353,4 +355,19 @@ test('Claude Code real: cada modelo que se ofrece en el chat lleva al que dice l
     const sent = JSON.parse(api.requests.at(-1) ?? '{}') as { model: string; output_config?: { effort?: string } };
     assert.deepEqual([sent.model, sent.output_config?.effort, traces[0].model], [resolves[0], effort, resolves[0]]);
   }
+});
+
+test('Claude Code real: quien lee la web no alcanza esta máquina ni su red', realClaude, async (t) => {
+  const { home, ask, results } = producer('Read, WebSearch, WebFetch');
+  let visits = 0;
+  const local = createServer((_, response) => { visits += 1; response.end('<html><body>INTERNO</body></html>'); });
+  await new Promise<void>((ready) => local.listen(0, '127.0.0.1', ready));
+  t.after(() => local.close());
+  const { port } = local.address() as AddressInfo;
+  const hosts = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`, '169.254.169.254'];
+  const api = await fakeApi(hosts.map((host) => ({ name: 'WebFetch', input: { url: `http://${host}/`, prompt: 'x' } })));
+  useFakeApi(t, home, api);
+  await ask({ tools: ['Read', 'WebSearch', 'WebFetch'] });
+  assert.deepEqual(results().map(({ name, body }) => [name, /denied|deny|permission/i.test(body)]), hosts.map(() => ['error', true]));
+  assert.equal(visits, 0);
 });

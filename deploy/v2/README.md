@@ -57,6 +57,13 @@ sudo npm install -g "@anthropic-ai/claude-code@$(cat /opt/content-engine-v2/curr
 
 Para pasar a otra versión, antes de cambiar el archivo: instalarla en un equipo de desarrollo, correr `npm run comprobar-claude` (sesiones, skills, subagentes, memoria y permisos contra una API falsa, sin gastar) y repasar [los límites de los agentes](../../docs/limites-de-los-agentes.md).
 
+Claude trabaja en una [sala aislada](../../docs/adr/0366-claude-en-una-sala.md), que necesita bubblewrap. Si al arrancar V2 registra `claude.sala`, no se pudo abrir y solo lo protegen sus permisos. Instalarlo basta, sin reiniciar:
+
+```sh
+sudo dnf install -y bubblewrap
+sudo journalctl -u content-engine-v2 | grep claude.sala | tail -1
+```
+
 Una respuesta del chat cuenta en `busy` de `/api/health`, igual que una producción, y dura como mucho 5 minutos, o los que diga `maxMinutes` en el archivo del coordinador. El despliegue la espera y lo intenta en el siguiente ciclo. Una respuesta en cola no lo retiene: se conserva y corre tras el reinicio.
 
 ## Comparar V2 con la app actual

@@ -2,6 +2,7 @@
  * Lo mínimo de MCP que hablan los servidores propios: iniciar, listar herramientas y llamarlas. Por stdio, en un proceso
  * aparte; o por HTTP dentro de este, para las herramientas que escriben en la base o recuerdan lo que hizo la ejecución.
  */
+import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -74,12 +75,10 @@ function same(received: string | undefined, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/**
- * Sirve `tools` mientras dura una ejecución: solo en esta máquina, en un puerto libre y con una credencial de un solo
- * uso que deja de servir al cerrar. `explain` decide qué lee el agente de un fallo.
- */
-export async function serveTools(name: string, tools: Tool[], explain: (error: unknown) => string): Promise<{ server: HttpServer; close(): void }> {
-  const authorization = `Bearer ${randomBytes(32).toString('base64url')}`;
+export type Served = { server: HttpServer; close(): void };
+
+/** Sirve `tools` mientras dura una ejecución. `explain` decide qué lee el agente de un fallo. */
+export function serveTools(name: string, tools: Tool[], explain: (error: unknown) => string): Promise<Served> {
   const declared = tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
   const call = async (tool: string, args: Record<string, unknown>) => {
     const found = tools.find((candidate) => candidate.name === tool);
@@ -91,6 +90,55 @@ export async function serveTools(name: string, tools: Tool[], explain: (error: u
       return text(explain(error), true);
     }
   };
+  return serveHttp(name, (message) => answerMessage(name, declared, call, message));
+}
+
+/**
+ * Lleva a HTTP un servidor por stdio mientras dura una ejecución. Su proceso lo lanza la app y no Claude: así puede leer la
+ * base o dibujar, y en la sala de Claude no hace falta que exista nada de eso.
+ */
+export async function serveStdio({ name, command, args }: StdioServer): Promise<Served> {
+  const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'] });
+  const waiting = new Map<McpMessage['id'], (answer: object) => void>();
+  const failure = (id: McpMessage['id']) => ({ jsonrpc: '2.0', id, error: { code: -32000, message: `El servidor ${name} se cerró.` } });
+  let closed = false;
+  const end = () => {
+    closed = true;
+    for (const [id, answer] of waiting) answer(failure(id));
+    waiting.clear();
+  };
+  child.on('error', end).on('exit', end);
+  // Si se cerró mientras se le escribía, quien espera ya recibió el fallo.
+  child.stdin.on('error', () => {});
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    try {
+      const answer = JSON.parse(line) as McpMessage;
+      waiting.get(answer.id)?.(answer);
+      waiting.delete(answer.id);
+    } catch {
+      // No es un mensaje.
+    }
+  });
+  const { server, close } = await serveHttp(name, async (message) => {
+    const { id } = message;
+    if (closed) return failure(id);
+    const answer = id === undefined || id === null ? null : new Promise<object>((resolve) => waiting.set(id, resolve));
+    child.stdin.write(`${JSON.stringify(message)}\n`);
+    return answer;
+  });
+  return {
+    server,
+    close() {
+      close();
+      child.stdin.end();
+      child.kill();
+    },
+  };
+}
+
+/** Solo en esta máquina, en un puerto libre y con una credencial de un solo uso que deja de servir al cerrar. */
+async function serveHttp(name: string, respond: (message: McpMessage) => Promise<object | null>): Promise<Served> {
+  const authorization = `Bearer ${randomBytes(32).toString('base64url')}`;
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     if (!same(request.headers.authorization, authorization)) return void response.writeHead(401).end();
     if (request.method !== 'POST') return void response.writeHead(405).end();
@@ -100,7 +148,7 @@ export async function serveTools(name: string, tools: Tool[], explain: (error: u
     } catch {
       return void response.writeHead(400).end();
     }
-    const answer = await answerMessage(name, declared, call, message);
+    const answer = await respond(message);
     if (!answer) return void response.writeHead(202).end();
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
   }

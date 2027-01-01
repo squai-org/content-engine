@@ -71,7 +71,7 @@ jobs:
           # Playwright también usa apt. Ambas instalaciones deben ir en serie.
           (
             sudo apt-get update
-            packages=(ffmpeg)
+            packages=(ffmpeg bubblewrap)
             if [[ ${{ matrix.shard }} == 3 ]]; then packages+=(sqlite3); fi
             sudo apt-get install -y --no-install-recommends "${packages[@]}"
             npx playwright-core install --with-deps --only-shell chromium
@@ -80,6 +80,8 @@ jobs:
           # La misma versión que instala el servidor, contra una API falsa: sin credenciales ni gasto.
           npm install -g "@anthropic-ai/claude-code@$(cat deploy/claude-code.version)" &
           claude=$!
+          # Ubuntu no deja abrir una sala sin permisos de administrador; el servidor, que es Oracle Linux, sí.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           web="$RUNNER_TEMP/web"
           npm run build -- --outDir "$web"
           echo "CE_TEST_WEB_DIR=$web" >> "$GITHUB_ENV"
@@ -112,9 +114,9 @@ jobs:
             export CE_CAPTURAS="$RUNNER_TEMP/capturas"
           fi
           npm test 2>&1 | tee test-output.txt
-          # Que ninguna prueba se salte por falta de navegador, FFmpeg o Claude Code: aquí están instalados.
-          if grep -E '# SKIP .*(FFmpeg|headless shell|playwright|claude)' test-output.txt; then
-            echo '::error::Pruebas omitidas por falta de navegador, FFmpeg o Claude Code.'
+          # Que ninguna prueba se salte por falta de navegador, FFmpeg, bubblewrap o Claude Code: aquí están instalados.
+          if grep -E '# SKIP .*(FFmpeg|headless shell|playwright|claude|bubblewrap)' test-output.txt; then
+            echo '::error::Pruebas omitidas por falta de navegador, FFmpeg, bubblewrap o Claude Code.'
             exit 1
           fi
       # Después de las pruebas, para que un error de tipos no esconda los demás fallos.

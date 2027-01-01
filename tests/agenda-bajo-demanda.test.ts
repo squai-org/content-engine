@@ -41,7 +41,7 @@ async function ask(t: Parameters<typeof useFakeApi>[0], search: 'true' | 'false'
   let resume: string | null = null;
   for (const prompt of ['UNO', 'DOS', 'TRES']) {
     full = prompt === 'DOS';
-    await claudeExecutor(claudeBin, 100)({ agent: 'coordinador', prompt, tools: ['Read', 'Glob', 'Skill'], noTools, servers: [server], schema, profile: 'squai', cwd: root, session: { resume }, onSession: (id) => (resume = id) });
+    await claudeExecutor(claudeBin, 100, { isolated: true })({ agent: 'coordinador', prompt, tools: ['Read', 'Glob', 'Skill'], noTools, servers: [server], schema, profile: 'squai', cwd: root, session: { resume }, onSession: (id) => (resume = id) });
   }
   return api.requests.map((raw) => ({ raw, ...(JSON.parse(raw) as Sent) }));
 }

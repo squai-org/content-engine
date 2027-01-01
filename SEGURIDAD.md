@@ -26,6 +26,12 @@ Para mirar una foto subida o las piezas recientes, `claudeArgs` agrega con `--ad
 
 Ningún agente lee por su cuenta el research semanal (`research/` ni su historial en `.versiones/research/`): `claudeArgs` lo bloquea con `--disallowedTools` (`UNTRUSTED_READS`). El planner lo recibe en el prompt, marcado como no confiable.
 
+## La sala
+
+Todo Claude que lanza la app corre dentro de una sala de bubblewrap ([ADR 0366](docs/adr/0366-claude-en-una-sala.md), `src/server/sala.ts`). Ahí no existen la base, las claves, el código instalado ni los demás perfiles, y las conversaciones de cada perfil están aparte. Las claves de la app no se le pasan, con sala o sin ella (`PASSED`).
+
+Riesgos residuales: la sala comparte la red del servidor, el inicio de sesión de Claude existe dentro, y sin bubblewrap instalado quedan solo los permisos. V2 registra `claude.sala` al arrancar cuando pasa eso último.
+
 ## Lectura por perfil
 
 Cada ejecución lee la carpeta de su perfil, la de su pieza y lo General ([ADR 0007](docs/adr/0007-aislamiento-por-perfil.md)). `permissions` (`src/server/claude.ts`) permite `Read` solo en el workspace y en las carpetas que recibe la ejecución, con `--permission-mode dontAsk`, y `deniedReads` (`src/server/isolation.ts`) niega por su nombre las carpetas de los demás perfiles, su historial en `.versiones/`, lo que nadie declaró General y las carpetas donde Claude Code guarda hilos, memoria y temporales. La memoria automática está apagada salvo que el perfil tenga su carpeta, y una ejecución que arranca con otra se corta.

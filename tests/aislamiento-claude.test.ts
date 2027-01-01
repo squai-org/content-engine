@@ -8,7 +8,7 @@ import type { AgentEvent, ExecutorInput } from '../src/server/agents.ts';
 import { claudeExecutor } from '../src/server/claude.ts';
 import { type Call, claudeBin, emptyHome, fakeApi, realClaude, useFakeApi } from './claude-instalado.ts';
 
-test('Claude Code real: leer o buscar en otro perfil falla, y su memoria no llega', realClaude, async (t) => {
+for (const isolated of [true, false]) test(`Claude Code real: leer o buscar en otro perfil falla, y su memoria no llega (${isolated ? 'con' : 'sin'} sala)`, realClaude, async (t) => {
   const { home, root, write } = emptyHome();
   const profile = (id: string) => join(root, 'bases', 'perfiles', id);
   for (const [id, decoy] of [['ana', 'PALABRA-DE-ANA'], ['bruno', 'PALABRA-DE-BRUNO']]) {
@@ -48,7 +48,7 @@ test('Claude Code real: leer o buscar en otro perfil falla, y su memoria no lleg
     agent: 'productor', prompt: 'p', tools: ['Read', 'Glob', 'Grep'], profile: 'ana', cwd: root, dirs: [join(home, 'datos', 'media', 'suya')],
     schema: { type: 'object', properties: { listo: { type: 'boolean' } }, required: ['listo'] }, onEvent: (event) => events.push(event),
   };
-  assert.deepEqual(await claudeExecutor(claudeBin, 3)(input), { listo: true });
+  assert.deepEqual(await claudeExecutor(claudeBin, 3, { isolated })(input), { listo: true });
   const results = events.filter(({ kind }) => kind === 'tool_result');
   const own = results.slice(0, allowed.length);
   assert.deepEqual(own.map(({ name, body }) => [name, /PALABRA-[A-Z-]+/.exec(body)?.[0]]), [['', 'PALABRA-DE-ANA'], ['', 'PALABRA-GENERAL'], ['', 'PALABRA-DE-SU-PIEZA']]);
