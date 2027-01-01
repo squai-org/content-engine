@@ -27,6 +27,8 @@ import { publicationOf } from './scheduling.ts';
 import { especialista, specialistMinutes } from './specialists.ts';
 import { openReferences, type References } from './referencias.ts';
 import { type Materials } from './web-sources.ts';
+import { threadFiles } from './thread.ts';
+import { givenFiles } from './work-folders.ts';
 import { ofAssignment } from './work.ts';
 
 /** Lo que dura un encargo si su agente no declara `maxMinutes`: acota también cuánto retiene un despliegue. */
@@ -154,6 +156,8 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
   const profile = assignment.target?.profile_id ?? assignment.profile_id;
   const run: Run = { ctx, job, profile, signal: signal ? AbortSignal.any([signal, limit]) : limit };
   const current = () => coordination.assignmentOfJob(job.id)?.status === 'pendiente';
+  // Entre el turno que lo encargó y este, pudo retirarse algo del hilo.
+  if (givenFiles(ctx, assignment.conversation_id)) threadFiles(ctx, assignment.profile_id, assignment.conversation_id);
   const opened = new Map<string, Opened>();
   const { server, close } = await serveTools(TOOLS_SERVER, [...readTools({ ctx, profile, opened }), agendaTool(ctx, profile)], toolError(ctx));
   let references: References | null = null;
