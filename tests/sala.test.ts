@@ -1,4 +1,4 @@
-// La sala donde corre Claude (ADR de la sala aislada): qué existe ahí dentro, con qué variables y qué pasa si no se puede abrir.
+// La sala donde corre Claude (ADR 0366): qué existe ahí dentro, con qué variables y qué pasa si no se puede abrir.
 // Casi todo corre con un `claude` falso que cuenta lo que ve; lo que depende del de verdad, contra una API falsa.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { AgentEvent, ExecutorInput } from '../src/server/agents.ts';
 import { claudeExecutor } from '../src/server/claude.ts';
+import { installedVersion } from '../src/server/claude-version.ts';
 import { salaNotice, salaProblem } from '../src/server/sala.ts';
 import { claudeBin, emptyHome, fakeApi, installed, useFakeApi } from './claude-instalado.ts';
 
@@ -23,6 +24,7 @@ function scene(t: TestContext) {
   const paths = {
     ana: join(root, 'bases/perfiles/ana/ficha.md'), bruno: join(root, 'bases/perfiles/bruno/ficha.md'), general: join(root, 'contexto/manifiesto.md'),
     base: join(data, 'content.db'), suya: join(data, 'media/suya/foto.md'), otra: join(data, 'media/otra/foto.md'), hilo: join(home, '.claude/projects/x/hilo.jsonl'),
+    sesion: join(home, '.claude/sessions/1.json'), nueva: join(home, '.claude/lo-que-venga/1.json'),
   };
   for (const [name, path] of Object.entries(paths)) write(path, name);
   write(join(root, '.claude/agents/productor.md'), '---\nname: productor\ndescription: x\ntools: Read, Skill\n---\n\nCompones.\n');
@@ -58,6 +60,15 @@ test('Claude no recibe las claves de la app, con sala o sin ella', posix, async 
   const { home, root } = scene(t);
   const bin = fake(home, "answer({ claves: Object.entries(process.env).filter(([, value]) => value === 'CLAVE').map(([name]) => name), home: process.env.HOME });");
   for (const isolated of [true, false]) assert.deepEqual(await claudeExecutor(bin, 3, { isolated })(input(root)), { claves: [], home });
+  // También cuando solo se le pregunta la versión.
+  const version = fake(home, "console.log(process.env.SESSION_SECRET ? '0.0.1' : '1.2.3');");
+  assert.equal(await installedVersion(version), '1.2.3');
+});
+
+test('una herramienta de la app tiene 15 minutos, también si tarda sin decir nada', posix, async (t) => {
+  const { home, root } = scene(t);
+  const bin = fake(home, 'answer([process.env.MCP_TOOL_TIMEOUT, process.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT]);');
+  assert.deepEqual(await claudeExecutor(bin, 3)(input(root)), ['900000', '900000']);
 });
 
 test('en la sala se escribe en la carpeta del trabajo y en ninguna otra', withSala, async (t) => {

@@ -136,7 +136,7 @@ async function grade(names: [string, string]): Promise<void> {
   if (!allowed) return console.log('No se ha gastado nada. Para calificar, agrega --gasto con lo máximo que autorizas, en dólares.');
   const cases = new Map(readJson<Case[]>(CASES).map((entry) => [entry.id, entry]));
   let model = '';
-  const call = budgeted(allowed, JUDGE_USD, (maxUsd) => claudeExecutor(process.env.CLAUDE_BIN ?? 'claude', maxUsd));
+  const call = budgeted(allowed, JUDGE_USD, (maxUsd) => claudeExecutor(process.env.CLAUDE_BIN ?? 'claude', maxUsd, { isolated: true }));
   const run: typeof call = (input) => call({ ...input, onTrace: (trace) => { model = trace.model; } });
   let silent = 0;
   for (const { version: name, trial, path, criterion } of pending) {

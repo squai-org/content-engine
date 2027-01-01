@@ -5,7 +5,7 @@
  * siguen diciendo sus permisos (claude.ts).
  */
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, sep } from 'node:path';
 import { promisify } from 'node:util';
@@ -29,8 +29,10 @@ const SYSTEM_FILES = [
   'mime.types', 'nsswitch.conf', 'passwd', 'pki', 'protocols', 'resolv.conf', 'services', 'ssl',
 ].map((name) => `/etc/${name}`);
 
-/** Lo que Claude Code guarda de cada conversación. En la sala, cada perfil tiene lo suyo y no ve lo de otro. */
-const CONVERSATIONS = ['agent-memory', 'backups', 'debug', 'file-history', 'paste-cache', 'plans', 'projects', 'session-env', 'shell-snapshots', 'tasks', 'todos'];
+/** De la carpeta de Claude Code, lo que es de la instalación. Lo demás lo escribe cada ejecución: en la sala, cada perfil tiene lo suyo. */
+const SHARED = ['.credentials.json', 'settings.json'];
+/** Lo que se sabe que escribe, aunque todavía no exista. Lo que aparezca después se separa igual en la ejecución siguiente. */
+const KNOWN = ['agent-memory', 'backups', 'debug', 'file-history', 'paste-cache', 'plans', 'projects', 'session-env', 'sessions', 'shell-snapshots', 'tasks', 'todos'];
 
 const readOnly = (path: string) => ['--ro-bind-try', path, path];
 const writable = (path: string) => ['--bind', path, path];
@@ -62,13 +64,26 @@ function programFolders(bin: string): string[] {
   return [...new Set([dirname(bin), dirname(real), ...(packages < 0 ? [] : [real.slice(0, packages + `${sep}node_modules`.length)])])].filter((dir) => !inSystem(`${dir}${sep}`));
 }
 
+const ACCOUNT = '.claude.json';
 /** `~/.claude.json` dice con qué cuenta se inició sesión: cada perfil trabaja con una copia, y una nueva la reemplaza. */
 function refreshAccount(home: string, own: string): void {
-  const [source, copy] = [join(home, '.claude.json'), join(own, '.claude.json')];
+  const [source, copy] = [join(home, ACCOUNT), join(own, ACCOUNT)];
   if (existsSync(source) && (!existsSync(copy) || statSync(source).mtimeMs > statSync(copy).mtimeMs)) copyFileSync(source, copy);
 }
 
-export type Work = {
+/** Lo propio de un perfil dentro de la carpeta de Claude Code: cada entrada tapa la compartida con la suya, carpeta o archivo. */
+function ownEntries(config: string, own: string): string[] {
+  for (const name of KNOWN) mkdirSync(join(config, name), { recursive: true });
+  return readdirSync(config, { withFileTypes: true }).filter(({ name }) => !SHARED.includes(name)).flatMap((entry) => {
+    const copy = join(own, entry.name);
+    if (entry.isDirectory()) mkdirSync(copy, { recursive: true });
+    else if (entry.name === ACCOUNT) refreshAccount(config, own);
+    else if (entry.isFile() && !existsSync(copy)) writeFileSync(copy, entry.name.endsWith('.json') ? '{}' : '');
+    return !existsSync(copy) ? [] : ['--bind', copy, join(config, entry.name)];
+  });
+}
+
+export type SalaFolders = {
   cwd: string;
   profile: string | null;
   /** Lo que lee además de su perfil y lo General. */
@@ -78,12 +93,13 @@ export type Work = {
 };
 
 /** Cómo lanzar `bin` con `args` dentro de la sala de ese trabajo. `env` es el de Claude, ya sin las claves. */
-export function inSala(bin: string, args: string[], { cwd, profile, readable, writable: written }: Work, env: NodeJS.ProcessEnv): { command: string; args: string[]; env: NodeJS.ProcessEnv } {
+export function inSala(bin: string, args: string[], { cwd, profile, readable, writable: written }: SalaFolders, env: NodeJS.ProcessEnv): { command: string; args: string[]; env: NodeJS.ProcessEnv } {
   const home = env.HOME ?? homedir();
   const config = env.CLAUDE_CONFIG_DIR ?? join(home, '.claude');
   const own = join(home, '.salas', profile ?? '_general');
   const program = located(bin, env);
-  for (const dir of [config, own, ...CONVERSATIONS.flatMap((name) => [join(config, name), join(own, '.conversaciones', name)])]) mkdirSync(dir, { recursive: true });
+  const sessions = join(own, '.sesiones');
+  for (const dir of [config, sessions]) mkdirSync(dir, { recursive: true });
   refreshAccount(home, own);
   // Cada montaje tapa lo que había debajo: van de lo general a lo de este trabajo, y lo que se escribe, al final.
   const mounts = [
@@ -91,7 +107,7 @@ export function inSala(bin: string, args: string[], { cwd, profile, readable, wr
     '--bind', own, home,
     ...[...programFolders(program), ...programFolders(process.execPath)].flatMap(readOnly),
     ...writable(config),
-    ...CONVERSATIONS.flatMap((name) => ['--bind', join(own, '.conversaciones', name), join(config, name)]),
+    ...ownEntries(config, sessions),
     '--dir', cwd,
     ...visibleFolders(profile).map((dir) => join(cwd, dir)).flatMap(readOnly),
     ...readable.flatMap(readOnly),

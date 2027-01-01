@@ -354,7 +354,7 @@ const NETWORK_TOOLS = ['WebSearch', 'WebFetch'];
 const NO_WEB_HELPER = 'Agent(web-fetch)';
 
 /** La app, lo que corre junto a ella y los datos de la nube no son páginas: quien lee la web no los pide. */
-const INTERNAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '0.0.0.0', '169.254.169.254'].map((host) => `WebFetch(domain:${host})`);
+const INTERNAL_HOSTS = ['localhost', '127.0.0.1', '127.0.0.1', '[::1]', '0.0.0.0', '169.254.169.254'].map((host) => `WebFetch(domain:${host})`);
 
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
 
@@ -402,7 +402,7 @@ function helperOverrides(helpers: Record<string, string>, available: string[], s
   }));
 }
 
-/** `--mcp-config` en línea: cada servidor propio, por stdio con su comando fijo o por HTTP en esta máquina. */
+/** `--mcp-config` en línea: cada servidor propio, por HTTP en esta máquina. */
 function mcpConfig(servers: McpServer[]) {
   return { mcpServers: Object.fromEntries(servers.map(({ name, ...server }) => [name, { type: 'url' in server ? 'http' : 'stdio', ...server }])) };
 }
@@ -517,8 +517,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number, { isolated = f
     const helpers = checked ? Object.fromEntries(asked) : {};
     const mailbox = checked ? input.mailbox : undefined;
     // A los servidores por stdio los lanza la app: Claude solo los alcanza por HTTP, también desde la sala.
-    const bridges = await Promise.all((input.servers ?? []).flatMap((server) => ('url' in server ? [] : [serveStdio(server)])));
-    const servers = input.servers?.map((server) => bridges.find((bridge) => bridge.server.name === server.name)?.server ?? server);
+    const served = await Promise.all((input.servers ?? []).map((server) => ('url' in server ? { server, close: () => {} } : serveStdio(server))));
     return new Promise((resolve, reject) => {
       const { cwd, signal, onEvent, onUsage } = input;
       if (signal?.aborted) {
@@ -527,7 +526,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number, { isolated = f
       }
       const definition = input.writable || input.drafts || input.servers?.length || asked.length ? read(input.agent) : undefined;
       const memory = input.withoutMemory ? null : memoryFolder(cwd, input.profile);
-      const args = claudeArgs({ ...input, servers, mailbox, definition, helpers, denied: [...deniedReads(cwd, input.profile), ...deniedWrites(input.profile)], memory }, maxBudgetUsd);
+      const args = claudeArgs({ ...input, servers: served.map(({ server }) => server), mailbox, definition, helpers, denied: [...deniedReads(cwd, input.profile), ...deniedWrites(input.profile)], memory }, maxBudgetUsd);
       // La variable apaga también la memoria que declare un agente en su archivo, y manda sobre los ajustes.
       const env: NodeJS.ProcessEnv = {
         ...claudeEnvironment(),
@@ -541,6 +540,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number, { isolated = f
         ...(input.admits ? { CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1', CLAUDE_CODE_EFFORT_LEVEL: undefined } : {}),
         // Sin esto corta a los 60 s una herramienta de la app, como dibujar un video o buscar una foto. Manda el tope del agente.
         MCP_TOOL_TIMEOUT: String(TOOL_TIMEOUT_MS),
+        CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: String(TOOL_TIMEOUT_MS),
       };
       // Windows limita la línea de comandos a 32767 caracteres, incluidas las comillas escapadas.
       // Con contratos grandes dejamos el esquema en --json-schema y enviamos el pedido por stdin.
@@ -672,6 +672,6 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number, { isolated = f
         }
         resolve(answer.output);
       });
-    }).finally(() => bridges.forEach(({ close }) => close()));
+    }).finally(() => served.forEach(({ close }) => close()));
   };
 }

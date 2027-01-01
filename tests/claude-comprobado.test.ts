@@ -357,7 +357,7 @@ test('Claude Code real: cada modelo que se ofrece en el chat lleva al que dice l
   }
 });
 
-test('Claude Code real: quien lee la web no alcanza esta máquina ni su red', realClaude, async (t) => {
+test('Claude Code real: quien lee la web no alcanza esta máquina ni los datos de la nube', realClaude, async (t) => {
   const { home, ask, results } = producer('Read, WebSearch, WebFetch');
   let visits = 0;
   const local = createServer((_, response) => { visits += 1; response.end('<html><body>INTERNO</body></html>'); });

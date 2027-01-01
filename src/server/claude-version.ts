@@ -6,6 +6,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
+import { claudeEnvironment } from './sala.ts';
 
 export const CHECKED_VERSION = readFileSync(new URL('../../deploy/claude-code.version', import.meta.url), 'utf8').trim();
 
@@ -20,7 +21,7 @@ export const unchecked = (): boolean => last !== undefined && last !== CHECKED_V
 export function installedVersion(bin: string): Promise<string | null> {
   let version = known.get(bin);
   if (!version) {
-    version = promisify(execFile)(bin, ['--version'], { timeout: 30_000 }).then(({ stdout }) => /\d+\.\d+\.\d+/.exec(stdout)?.[0] ?? null, () => null);
+    version = promisify(execFile)(bin, ['--version'], { timeout: 30_000, env: claudeEnvironment() }).then(({ stdout }) => /\d+\.\d+\.\d+/.exec(stdout)?.[0] ?? null, () => null);
     known.set(bin, version);
     // Un ejecutable que todavía no responde se vuelve a preguntar.
     void version.then((found) => {

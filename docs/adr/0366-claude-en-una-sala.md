@@ -14,7 +14,7 @@ La consola aislada que trae Claude Code no cubre esto: solo encierra los comando
 
 - **Todo Claude corre en una sala** armada con bubblewrap (`src/server/sala.ts`). Ahí existen los programas del servidor, el perfil, lo General y las carpetas de ese trabajo. La base, las claves, el código instalado y los demás perfiles no están.
 - **Las claves de la app no salen de la app.** Claude recibe una lista corta de variables, con sala o sin ella. Una variable nueva no le llega si no se agrega a esa lista.
-- **Cada perfil guarda aparte sus conversaciones.** La sesión de un perfil no existe en la sala de otro. El inicio de sesión de Claude es el mismo para todos.
+- **Cada perfil guarda aparte sus sesiones de Claude.** La sesión de un perfil no existe en la sala de otro. El inicio de sesión de Claude es el mismo para todos.
 - **La app lanza sus servidores de herramientas** y Claude los alcanza por HTTP. Leer la base o dibujar ocurre fuera de la sala.
 - **Los permisos siguen.** La sala dice qué existe y los permisos dicen qué se puede hacer con eso.
 - **Quien lee la web no pide direcciones de esta máquina.**
@@ -29,6 +29,6 @@ La consola aislada que trae Claude Code no cubre esto: solo encierra los comando
 ## Consecuencias
 
 - La VM necesita bubblewrap. Sin él Claude trabaja como antes, protegido solo por los permisos, y V2 lo avisa al arrancar (`claude.sala`).
-- Al instalar este cambio, las conversaciones abiertas con Claude se rehacen una vez desde lo guardado en la app: el primer mensaje de cada hilo gasta más. Instalar bubblewrap después las rehace otra vez.
-- La red es la del servidor. Lo que llega por HTTP a esta máquina se niega por nombre en la web; la consola, cuando llegue, trae su propio límite.
+- Al instalar este cambio, las sesiones abiertas de Claude se rehacen una vez desde lo guardado en la app: el primer mensaje de cada hilo gasta más. Instalar bubblewrap después las rehace otra vez.
+- La red es la del servidor. En la web se niegan por su nombre esta máquina y los datos de la nube, no un dominio ajeno que apunte a la red interna; la consola, cuando llegue, trae su propio límite.
 - Quien escribe en la carpeta de Claude Code podría cambiar su inicio de sesión. Hoy nadie puede escribir ahí.

@@ -35,7 +35,7 @@ export async function answerMessage(
   return { jsonrpc: '2.0', id, error: { code: -32601, message: `Método desconocido: ${method}` } };
 }
 
-/** Sirve MCP por stdio: un mensaje JSON por línea, como lo habla Claude Code. */
+/** Sirve MCP por stdio: un mensaje JSON por línea. */
 export function serveMcp(answer: (message: McpMessage) => Promise<object | null>): void {
   createInterface({ input: process.stdin }).on('line', async (line) => {
     if (!line.trim()) return;

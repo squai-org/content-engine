@@ -28,7 +28,7 @@ Ningún agente lee por su cuenta el research semanal (`research/` ni su historia
 
 ## La sala
 
-Todo Claude que lanza la app corre dentro de una sala de bubblewrap ([ADR 0366](docs/adr/0366-claude-en-una-sala.md), `src/server/sala.ts`). Ahí no existen la base, las claves, el código instalado ni los demás perfiles, y las conversaciones de cada perfil están aparte. Las claves de la app no se le pasan, con sala o sin ella (`PASSED`).
+Todo Claude que lanza la app corre dentro de una sala de bubblewrap ([ADR 0366](docs/adr/0366-claude-en-una-sala.md), `src/server/sala.ts`). Ahí no existen la base, las claves, el código instalado ni los demás perfiles, y las sesiones de cada perfil están aparte. Las claves de la app no se le pasan, con sala o sin ella (`PASSED`).
 
 Riesgos residuales: la sala comparte la red del servidor, el inicio de sesión de Claude existe dentro, y sin bubblewrap instalado quedan solo los permisos. V2 registra `claude.sala` al arrancar cuando pasa eso último.
 
@@ -36,7 +36,7 @@ Riesgos residuales: la sala comparte la red del servidor, el inicio de sesión d
 
 Cada ejecución lee la carpeta de su perfil, la de su pieza y lo General ([ADR 0007](docs/adr/0007-aislamiento-por-perfil.md)). `permissions` (`src/server/claude.ts`) permite `Read` solo en el workspace y en las carpetas que recibe la ejecución, con `--permission-mode dontAsk`, y `deniedReads` (`src/server/isolation.ts`) niega por su nombre las carpetas de los demás perfiles, su historial en `.versiones/`, lo que nadie declaró General y las carpetas donde Claude Code guarda hilos, memoria y temporales. La memoria automática está apagada salvo que el perfil tenga su carpeta, y una ejecución que arranca con otra se corta.
 
-Riesgos residuales: un perfil creado mientras corre una ejecución no está entre lo que esa ejecución tiene negado, y el límite depende de que Claude Code respete sus reglas. Al cambiar la versión del CLI en el servidor, correr `npm run comprobar-claude` donde esté instalado.
+Estas reglas son la segunda barrera: con la sala, lo ajeno no existe. Riesgos residuales si falta la sala: un perfil creado mientras corre una ejecución no está entre lo que esa ejecución tiene negado, y el límite depende de que Claude Code respete sus reglas. Al cambiar la versión del CLI en el servidor, correr `npm run comprobar-claude` donde esté instalado.
 
 ## Memoria de los perfiles
 
