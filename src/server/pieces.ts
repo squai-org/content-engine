@@ -29,9 +29,9 @@ export function requirePiece(ctx: Context, profile: string, id: unknown): Item {
 }
 
 /** Lo que se le pidió a quien trabaja en la pieza: las anotaciones que aplica o, si la hace, de qué trata. */
-export function askedOf(item: Pick<Item, 'status' | 'annotations' | 'message' | 'spec'>): string {
-  const { status, annotations, message } = item;
-  if (status !== 'ajustes' || !annotations.length) return message;
+export function askedOf(item: Pick<Item, 'status' | 'annotations' | 'message' | 'spec'>, correcting = item.status === 'ajustes'): string {
+  const { annotations, message } = item;
+  if (!correcting || !annotations.length) return message;
   const [{ target, text, at }] = annotations;
   return annotations.length === 1 && target === 'general' && at === undefined ? text : annotationList(annotations, annotationUnit(item));
 }

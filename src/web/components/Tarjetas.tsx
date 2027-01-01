@@ -22,6 +22,7 @@ import { Eleccion, Selector } from './Selector.tsx';
 import { Mosaico, Tarjeta } from './Tarjeta.tsx';
 import './Tarjetas.css';
 import { Miniatura, TarjetaDeTrabajo } from './Trabajo.tsx';
+import { VerMas } from './VerMas.tsx';
 import { VistaComponente } from './VistaComponente.tsx';
 
 type Assignment = Extract<Card, { type: 'encargo' }>;
@@ -137,10 +138,15 @@ type Props = {
   work: string | null;
   /** Abre un trabajo en el panel. */
   onWork: (id: string) => void;
+  /** El trabajo donde se ve la tarjeta, si es dentro de uno: no ofrece abrirlo. */
+  within?: string;
   onOpen: OpenPiece;
   onSkill: OpenSkill;
   onDone: () => void;
 };
+
+/** Abre cómo se trabajó: qué se pidió, quién ayudó y qué contó quien lo hizo. */
+export type VerTrabajo = (id: string, title: string) => ReactNode;
 
 const assignmentTitle = ({ piece, kind, specialist }: Assignment) => piece?.title ?? (specialist ? `Encargo a «${specialist}»` : ASSIGNMENT_NAME[kind] ?? 'Encargo');
 
@@ -153,7 +159,8 @@ function labelOf(card: ThreadCard): string {
 }
 
 /** Lo que va en el hilo: una caja que no cambia y, adentro, siempre la misma `Tarjeta`. Lo que escribe el agente llega como texto, nunca como interfaz. */
-export function TarjetaDelHilo({ card, profile, work: opened, onWork, onOpen, onSkill, onDone }: Props) {
+export function TarjetaDelHilo({ card, profile, work: opened, onWork, within, onOpen, onSkill, onDone }: Props) {
+  const trabajo: VerTrabajo = (id, title) => id !== within && <VerMas label={`Ver trabajo: ${title}`} onClick={() => onWork(id)}>Ver trabajo</VerMas>;
   const underway = 'progress' in card ? card.progress : null;
   return (
     <Marco label={labelOf(card)} className="sq-tarjeta">
@@ -166,11 +173,11 @@ export function TarjetaDelHilo({ card, profile, work: opened, onWork, onOpen, on
       ) : card.type === 'resultados' ? (
         <Resultados card={card} onOpen={onOpen} />
       ) : card.type === 'preproduccion' ? (
-        <Preproduccion card={card} profile={profile} onOpen={onOpen} onDone={onDone} />
+        <Preproduccion card={card} profile={profile} trabajo={trabajo} onOpen={onOpen} onDone={onDone} />
       ) : card.type === 'propuesta' ? (
-        <Propuesta card={card} profile={profile} onOpen={onOpen} onSkill={onSkill} onDone={onDone} />
+        <Propuesta card={card} profile={profile} trabajo={trabajo} onOpen={onOpen} onSkill={onSkill} onDone={onDone} />
       ) : (
-        <Encargo card={card} profile={profile} onOpen={onOpen} onDone={onDone} />
+        <Encargo card={card} profile={profile} trabajo={trabajo} onOpen={onOpen} onDone={onDone} />
       )}
     </Marco>
   );
@@ -184,10 +191,10 @@ const PROPOSAL_ICON: Record<string, IconoName> = {
 };
 const ASSIGNMENT_ICON: Record<string, IconoName> = { idea: 'idea', texto: 'texto', copy: 'texto', correccion: 'texto', investigacion: 'buscar', plan: 'calendario', 'guion-youtube': 'video', 'corte-youtube': 'video', 'final-youtube': 'video', 'resumen-de-video': 'video' };
 
-type Inner<C> = Pick<Props, 'profile' | 'onOpen' | 'onDone'> & { card: C };
+type Inner<C> = Pick<Props, 'profile' | 'onOpen' | 'onDone'> & { card: C; trabajo: VerTrabajo };
 
 /** Lo que se lee y se decide en una propuesta cuando nadie está trabajando en ella. */
-function Propuesta({ card, profile, onOpen, onSkill, onDone }: Inner<Proposal> & Pick<Props, 'onSkill'>) {
+function Propuesta({ card, profile, trabajo, onOpen, onSkill, onDone }: Inner<Proposal> & Pick<Props, 'onSkill'>) {
   const [choice, setChoice] = useState<string | null>(null);
   const [rhythm, setRhythm] = useState<Rhythm | null>(null);
   const { id, kind, summary, status, error, outcome, undone, piece, copy, work } = card;
@@ -225,11 +232,11 @@ function Propuesta({ card, profile, onOpen, onSkill, onDone }: Inner<Proposal> &
       piece={piece}
       copy={copy}
       openLabel={copy ? 'Revisar pieza' : undefined}
-      other={summary.skill && (
+      other={summary.skill ? (
         <Boton tone="texto" onClick={() => onSkill(id, summary.skill!.name)}>
           {kind === 'cambio-de-skill' ? 'Ver cambios' : 'Ver contenido'}
         </Boton>
-      )}
+      ) : done && trabajo(`pieza-${piece.id}`, piece.title)}
       onOpen={onOpen}
       onDone={onDone}
     >
@@ -247,9 +254,9 @@ function Propuesta({ card, profile, onOpen, onSkill, onDone }: Inner<Proposal> &
 }
 
 /** Lo que se lee y se decide en un encargo cuando nadie está trabajando en él. */
-function Encargo({ card, profile, onOpen, onDone }: Inner<Assignment>) {
+function Encargo({ card, profile, trabajo, onOpen, onDone }: Inner<Assignment>) {
   const [marked, setMarked] = useState<number[]>([]);
-  const { id, kind, specialist, brief, status, running, now, question, note, error, piece, copy, used, plan } = card;
+  const { id, kind, specialist, brief, status, running, worked, now, question, note, error, piece, copy, used, plan } = card;
   const path = `/profiles/${profile}/assignments/${id}`;
   const video = `${appBase}api${path}/video`;
   const done = status === 'hecho';
@@ -288,6 +295,7 @@ function Encargo({ card, profile, onOpen, onDone }: Inner<Assignment>) {
       piece={piece}
       copy={copy}
       openLabel={copy ? `Ver versión ${copy.number}` : undefined}
+      other={worked && trabajo(`encargo-${id}`, assignmentTitle(card))}
       onOpen={onOpen}
       onDone={onDone}
     >

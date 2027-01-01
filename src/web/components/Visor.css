@@ -88,6 +88,10 @@
   margin: 0;
 }
 
+.sq-visor-linea > .sq-ver-mas {
+  margin-left: auto;
+}
+
 .sq-visor-tipo {
   display: inline-flex;
   align-items: center;

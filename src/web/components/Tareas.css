@@ -178,6 +178,22 @@
   margin-right: var(--espacio-8);
 }
 
+/* El enlace va debajo de los datos de la fila, no de su imagen. */
+.sq-fila-con-trabajo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+}
+
+.sq-fila-con-trabajo > .sq-ver-mas {
+  margin: 0 0 var(--espacio-12) calc(var(--espacio-8) + 48px + var(--espacio-12));
+}
+
+/* Sin tapar la fila, que abre otra cosa. */
+.sq-fila-con-trabajo > .sq-ver-mas::after {
+  inset: 0 -12px -12px;
+}
+
 /* El foco del kit para una fila: entera en acento. */
 .sq-fila:focus-visible,
 .sq-ayudante:focus-visible {

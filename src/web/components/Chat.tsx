@@ -257,6 +257,8 @@ type CardsProps = {
   /** El trabajo que está abierto en el panel. */
   work: string | null;
   onWork: (id: string) => void;
+  /** El trabajo donde se ven las tarjetas, si es dentro de uno. */
+  within?: string;
   onOpen: OpenPiece;
   onSkill: OpenSkill;
   /** Algo cambió desde una tarjeta: el hilo se vuelve a pedir. */
@@ -264,8 +266,8 @@ type CardsProps = {
 };
 
 /** Las tarjetas de un mensaje. Es una función y no un componente: en el hilo van al lado de los mensajes, sin nada en medio. */
-export const cardsOf = ({ cards, profile, work, onWork, onOpen, onSkill, onChanged }: CardsProps) =>
-  cards.map((card) => <TarjetaDelHilo key={card.id} card={card} profile={profile} work={work} onWork={onWork} onOpen={onOpen} onSkill={onSkill} onDone={onChanged} />);
+export const cardsOf = ({ cards, profile, work, onWork, within, onOpen, onSkill, onChanged }: CardsProps) =>
+  cards.map((card) => <TarjetaDelHilo key={card.id} card={card} profile={profile} work={work} onWork={onWork} within={within} onOpen={onOpen} onSkill={onSkill} onDone={onChanged} />);
 
 type MessagesProps = Omit<CardsProps, 'cards' | 'profile'> & {
   thread: ConversationView;
