@@ -57,7 +57,7 @@ sudo npm install -g "@anthropic-ai/claude-code@$(cat /opt/content-engine-v2/curr
 
 Para pasar a otra versión, antes de cambiar el archivo: instalarla en un equipo de desarrollo, correr `npm run comprobar-claude` (sesiones, skills, subagentes, memoria y permisos contra una API falsa, sin gastar) y repasar [los límites de los agentes](../../docs/limites-de-los-agentes.md).
 
-Claude trabaja en una [sala aislada](../../docs/adr/0366-claude-en-una-sala.md), que necesita bubblewrap. Si al arrancar V2 registra `claude.sala`, no se pudo abrir y solo lo protegen sus permisos. Instalarlo basta, sin reiniciar: la ejecución siguiente ya la usa. Comprobarla con el usuario del servicio:
+Claude trabaja en una [sala aislada](../../docs/adr/0367-claude-en-una-sala.md), que necesita bubblewrap. Si al arrancar V2 registra `claude.sala`, no se pudo abrir y solo lo protegen sus permisos. Instalarlo basta, sin reiniciar: la ejecución siguiente ya la usa. Comprobarla con el usuario del servicio:
 
 ```sh
 sudo dnf install -y bubblewrap

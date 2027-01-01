@@ -28,7 +28,7 @@ Ningún agente lee por su cuenta el research semanal (`research/` ni su historia
 
 ## La sala
 
-Todo Claude que lanza la app corre dentro de una sala de bubblewrap ([ADR 0366](docs/adr/0366-claude-en-una-sala.md), `src/server/sala.ts`). Ahí no existen la base, las claves, el código instalado ni los demás perfiles, y las sesiones de cada perfil están aparte. Las claves de la app no se le pasan, con sala o sin ella (`PASSED`).
+Todo Claude que lanza la app corre dentro de una sala de bubblewrap ([ADR 0367](docs/adr/0367-claude-en-una-sala.md), `src/server/sala.ts`). Ahí no existen la base, las claves, el código instalado ni los demás perfiles, y las sesiones de cada perfil están aparte. Las claves de la app no se le pasan, con sala o sin ella (`PASSED`).
 
 Riesgos residuales: la sala comparte la red del servidor, el inicio de sesión de Claude existe dentro, y sin bubblewrap instalado quedan solo los permisos. V2 registra `claude.sala` al arrancar cuando pasa eso último.
 

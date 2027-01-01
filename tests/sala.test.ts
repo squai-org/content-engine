@@ -1,4 +1,4 @@
-// La sala donde corre Claude (ADR 0366): qué existe ahí dentro, con qué variables y qué pasa si no se puede abrir.
+// La sala donde corre Claude (ADR 0367): qué existe ahí dentro, con qué variables y qué pasa si no se puede abrir.
 // Casi todo corre con un `claude` falso que cuenta lo que ve; lo que depende del de verdad, contra una API falsa.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

@@ -236,7 +236,7 @@ El agente que responde en las conversaciones de un perfil con sus piezas, sus ma
 _Avoid_: asistente, bot
 
 **Sala**:
-Donde trabaja Claude en cada ejecución: solo existen los programas del servidor, su **perfil**, lo **General** y las carpetas de ese trabajo. Lo que no está ahí no se puede leer, escribir ni mandar. Ver [ADR 0366](docs/adr/0366-claude-en-una-sala.md).
+Donde trabaja Claude en cada ejecución: solo existen los programas del servidor, su **perfil**, lo **General** y las carpetas de ese trabajo. Lo que no está ahí no se puede leer, escribir ni mandar. Ver [ADR 0367](docs/adr/0367-claude-en-una-sala.md).
 _Avoid_: sandbox, contenedor
 
 **Encargo**:
