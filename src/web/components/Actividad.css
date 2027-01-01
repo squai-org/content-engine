@@ -105,8 +105,7 @@
   content: '';
 }
 
-.sq-actividad-ayuda > span:nth-of-type(1 of :not(.sq-giro)) {
-  flex: 1;
+.sq-actividad-ayuda > :has(.sq-actividad-quien) {
   min-width: 0;
 }
 

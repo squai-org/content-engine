@@ -26,5 +26,5 @@ El hilo de quien hace una pieza ya existía en Producción, pero solo se llegaba
 
 ## Consecuencias
 
-- Al recargar la página dentro de un trabajo, «Volver» lleva a la lista: el navegador ya no recuerda de dónde se vino.
+- Al recargar la página dentro de un trabajo, «Volver» sigue llevando a donde se abrió. En una pestaña nueva lleva a la lista.
 - De los informes de antes del ADR 0355 no se sabe qué se pidió.
