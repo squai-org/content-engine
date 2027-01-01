@@ -7,6 +7,7 @@
  * (https://code.claude.com/docs/en/model-config#fable-and-usage-credits).
  */
 import { CHECKED_VERSION, installedVersion } from './claude-version.ts';
+import { consoleProblem } from './sala.ts';
 import { type Adapter, EFFORTS, type OfferedModel } from './domain.ts';
 
 const can: OfferedModel['can'] = { tools: true, media: ['imagen', 'pdf'], structured: true, session: true };
@@ -19,5 +20,5 @@ export const CLAUDE_MODELS: OfferedModel[] = [
 
 export async function claudeAdapter(bin: string): Promise<Adapter> {
   const version = await installedVersion(bin);
-  return { name: 'claude-code', version: version ?? '', models: version === CHECKED_VERSION ? CLAUDE_MODELS : [] };
+  return { name: 'claude-code', version: version ?? '', models: version === CHECKED_VERSION ? CLAUDE_MODELS : [], console: version === CHECKED_VERSION && (await consoleProblem()) === null };
 }

@@ -211,7 +211,7 @@ test('un respaldo repetiría lo que salió después: se ve antes de arrancarlo y
 
 test('el respaldo diario de V2 lleva todo lo que no se puede volver a crear', { skip: process.platform === 'win32' }, () => {
   // Lo que cada módulo guarda bajo la carpeta de datos, salvo lo que se rehace o está a medias.
-  const REBUILT = ['cache', 'bocetos', 'cargas'];
+  const REBUILT = ['cache', 'bocetos', 'cargas', 'trabajo'];
   const source = readdirSync('src/server', { recursive: true, encoding: 'utf8' }).filter((path) => path.endsWith('.ts')).map((path) => readFileSync(join('src/server', path), 'utf8')).join('\n');
   const kept = [...new Set([...source.matchAll(/dataDir(?: as string)?, '([a-z]+)'/g)].map(([, name]) => name))].filter((name) => !REBUILT.includes(name));
   assert.ok(kept.includes('adjuntos') && kept.includes('montajes'), kept.join(', '));

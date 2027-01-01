@@ -4,6 +4,7 @@
 // el tiempo máximo y la cancelación.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import type { AgentEvent, Executor, ExecutorInput, Media, Writing } from './agents.ts';
@@ -14,6 +15,7 @@ import { CHECKED_VERSION, installedVersion } from './claude-version.ts';
 import { sameModel } from './models.ts';
 import { type StreamEvent, writingReader } from './claude-writing.ts';
 import { type McpServer, serveStdio } from './mcp.ts';
+import { publicProxy } from './public-proxy.ts';
 import { claudeEnvironment, inSala, insidePid, salaProblem } from './sala.ts';
 
 /** Lo que dura una ejecución si su agente no declara `maxMinutes`. */
@@ -354,20 +356,48 @@ const NETWORK_TOOLS = ['WebSearch', 'WebFetch'];
 const NO_WEB_HELPER = 'Agent(web-fetch)';
 
 /** La app, lo que corre junto a ella y los datos de la nube no son páginas: quien lee la web no los pide. */
-const INTERNAL_HOSTS = ['localhost', '127.0.0.1', '127.0.0.1', '[::1]', '0.0.0.0', '169.254.169.254'].map((host) => `WebFetch(domain:${host})`);
+const INTERNAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '0.0.0.0', '169.254.169.254'];
 
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
+/** Lo que trae Claude Code para trabajar con archivos y programas. Solo con sala. */
+const WORK_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, 'Bash'];
+const readsOnly = (tool: string) => !WORK_TOOLS.includes(tool) || READ_TOOLS.includes(tool);
+
+/**
+ * La consola corre aislada dentro de la sala: escribe solo en la carpeta del trabajo, sale a internet y no a esta máquina, y
+ * no ve el inicio de sesión de Claude. Ningún comando sale de ese aislamiento, aunque lo pida, y sin él Claude no arranca.
+ */
+const consoleSettings = (proxy: string | null, env: NodeJS.ProcessEnv = process.env) => {
+  // Con la salida de la app, que no conecta con la red del servidor. Por SOCKS no habla: eso queda cerrado.
+  const port = proxy && Number(new URL(proxy).port);
+  const home = env.HOME ?? homedir();
+  const config = env.CLAUDE_CONFIG_DIR ?? join(home, '.claude');
+  return {
+    enabled: true,
+    failIfUnavailable: true,
+    autoAllowBashIfSandboxed: true,
+    allowUnsandboxedCommands: false,
+    network: { allowedDomains: ['*'], deniedDomains: INTERNAL_HOSTS, strictAllowlist: true, ...(port ? { httpProxyPort: port, socksProxyPort: port } : {}) },
+    // Ahí están las sesiones de los otros hilos del perfil y con qué cuenta se inició sesión. Claude Code sí necesita las dos que siguen.
+    filesystem: { denyRead: [config, join(home, '.claude.json')], allowRead: ['shell-snapshots', 'session-env'].map((name) => join(config, name)) },
+    credentials: {
+      files: [{ path: join(config, '.credentials.json'), mode: 'deny' }],
+      envVars: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'].map((name) => ({ name, mode: 'deny' })),
+    },
+  };
+};
 
 /**
  * Qué puede hacer la ejecución: `dontAsk` niega sin preguntar todo lo que estas reglas no permiten, así que nada suelto
  * da lectura del disco. Lee el workspace, menos lo que se le niega, y las carpetas de su pieza. Con `writable` compone en
  * esa carpeta: Write y Edit solo ahí, sin red ni consola. Con `drafts` escribe borradores en una carpeta aparte: como nada
  * de ahí se dibuja, se ejecuta ni se entrega, conserva la web que tenga su archivo. `closed`: no lee el workspace, solo la carpeta donde escribe.
+ * `works`: además de lo de su archivo, todo lo de trabajar con archivos y programas.
  */
-function permissions(tools: string[], readable: string[], { writable, drafts, closed }: { writable?: string; drafts?: string; closed?: boolean }): { available: string[]; rules: string[] } {
+function permissions(tools: string[], readable: string[], { writable, drafts, closed, works }: { writable?: string; drafts?: string; closed?: boolean; works?: boolean }): { available: string[]; rules: string[] } {
   const own = tools.filter((tool) =>
     writable ? (SAFE_TOOLS.includes(tool) || WRITE_TOOLS.includes(tool)) && !NETWORK_TOOLS.includes(tool) : SAFE_TOOLS.includes(tool));
-  const available = drafts || (writable && closed) ? [...new Set([...own, 'Read', ...WRITE_TOOLS])] : own;
+  const available = works ? [...new Set([...own, ...WORK_TOOLS])] : drafts || (writable && closed) ? [...new Set([...own, 'Read', ...WRITE_TOOLS])] : own;
   const folder = [writable, drafts].flatMap((dir) => (dir ? [absoluteRule(dir)] : []));
   return {
     available,
@@ -397,7 +427,7 @@ function helperOverrides(helpers: Record<string, string>, available: string[], s
   return Object.fromEntries(Object.entries(helpers).map(([name, markdown]) => {
     const { model, maxTurns, effort, tools } = agentSettings(markdown).settings;
     const { description, prompt } = agentDefinition(markdown);
-    const shared = available.filter((tool) => !WRITE_TOOLS.includes(tool) && (!tools.length || tools.includes(tool)));
+    const shared = available.filter((tool) => readsOnly(tool) && (!tools.length || tools.includes(tool)));
     return [name, { description: description || name, prompt, tools: [...shared, ...servers], ...(model ? { model } : {}), ...(maxTurns ? { maxTurns } : {}), ...(effort ? { effort } : {}) }];
   }));
 }
@@ -419,14 +449,15 @@ export function claudeInput(prompt: string, media: Media[]): string {
 }
 
 export function claudeArgs(
-  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, delegates, web, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd, admits, onWriting, mailbox }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'delegates' | 'web' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills' | 'admits' | 'onWriting' | 'mailbox'> &
-    AgentSettings & { cwd?: string; definition?: string; helpers?: Record<string, string>; denied?: string[]; memory?: string | null },
+  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools: closed, console: works, delegates, web, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd, admits, onWriting, mailbox, proxy = null }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'console' | 'delegates' | 'web' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills' | 'admits' | 'onWriting' | 'mailbox'> &
+    AgentSettings & { cwd?: string; definition?: string; helpers?: Record<string, string>; denied?: string[]; memory?: string | null; proxy?: string | null },
   maxBudgetUsd: number,
 ): string[] {
+  const noTools = closed && !works;
   // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
   const folders = [...dirs, ...(skills ? [skills.folder] : [])];
   const declared = tools.length ? tools : SAFE_TOOLS;
-  const { available, rules } = permissions(noTools ? declared.filter((tool) => web && NETWORK_TOOLS.includes(tool)) : declared, folders, { writable, drafts, closed: noTools });
+  const { available, rules } = permissions(noTools ? declared.filter((tool) => web && NETWORK_TOOLS.includes(tool)) : declared, folders, { writable, drafts, closed: noTools, works });
   const written = [writable, drafts].filter((dir) => dir !== undefined);
   // `noTools` quita las herramientas del CLI, menos las de la web si las pide, y no los servidores que pasa esta ejecución.
   const mcp = servers;
@@ -474,19 +505,20 @@ export function claudeArgs(
       // Una skill es texto que el agente lee: ni sus comandos ni sus hooks corren en el servidor.
       disableSkillShellExecution: true,
       disableAllHooks: true,
+      ...(works ? { sandbox: consoleSettings(proxy) } : {}),
       // Con un modelo elegido, lo que otro tendría que responder termina en un rechazo y no en otro modelo:
       // https://code.claude.com/docs/en/model-config#ask-before-switching
       ...(admits ? { switchModelsOnFlag: false } : {}),
       ...(skills?.off.length ? { skillOverrides: Object.fromEntries(skills.off.map((name) => [name, 'off'])) } : {}),
     }),
     // Solo los servidores MCP que pasa el servidor, nunca los configurados en la máquina o el workspace.
-    ...(mcp.length || noTools ? ['--strict-mcp-config'] : []),
+    ...(mcp.length || noTools || works ? ['--strict-mcp-config'] : []),
     ...(mcp.length ? ['--mcp-config', JSON.stringify(mcpConfig(mcp))] : []),
     '--tools',
     [...available, ...(help.length ? ['Agent'] : [])].join(','),
     '--disallowedTools',
     ...UNTRUSTED_READS,
-    ...(available.includes('WebFetch') ? [NO_WEB_HELPER, ...INTERNAL_HOSTS] : []),
+    ...(available.includes('WebFetch') ? [NO_WEB_HELPER, ...INTERNAL_HOSTS.map((host) => `WebFetch(domain:${host})`)] : []),
     // Claude Code deja leer toda su carpeta de trabajo: a quien solo trabaja en la suya se le niega entera.
     ...(noTools && written.length && cwd ? [`Read(${absoluteRule(cwd)})`] : []),
     ...denied,
@@ -504,11 +536,15 @@ const real = (folder: string | null) => (folder && existsSync(folder) ? realpath
 /**
  * Executor de producción. El prompt llega completo desde arriba del seam (incluido el contrato
  * del JSON Schema) y se pasa tal cual a `claude -p`; el schema va además en `--json-schema` para
- * que Claude Code valide la respuesta y la devuelva en `structured_output`.
+ * que Claude Code valide la respuesta y la devuelva en `structured_output`. `isolated`: si corre en la sala; `exit`, por
+ * dónde sale de ella a internet.
  */
-export function claudeExecutor(bin: string, maxBudgetUsd: number, { isolated = false }: { isolated?: boolean } = {}): Executor {
+export function claudeExecutor(bin: string, maxBudgetUsd: number, { isolated = false, exit = publicProxy }: { isolated?: boolean; exit?: () => Promise<string> } = {}): Executor {
   return async (input) => {
     const sala = isolated && (await salaProblem()) === null;
+    // Lo que sale a internet desde la sala no llega a la red del servidor. Si la máquina ya sale por un proxy, manda ese.
+    const proxy = sala && !process.env.HTTPS_PROXY && !process.env.https_proxy ? await exit() : null;
+    if (input.console && !sala) throw new Error('No hay una sala donde abrir la consola.');
     const file = (agent: string) => join(input.cwd, '.claude', 'agents', `${agent}.md`);
     const read = (agent: string) => (existsSync(file(agent)) ? readFileSync(file(agent), 'utf8') : undefined);
     const asked = (input.subagents ?? []).flatMap((name) => { const markdown = read(name); return markdown ? [[name, markdown]] : []; });
@@ -526,10 +562,11 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number, { isolated = f
       }
       const definition = input.writable || input.drafts || input.servers?.length || asked.length ? read(input.agent) : undefined;
       const memory = input.withoutMemory ? null : memoryFolder(cwd, input.profile);
-      const args = claudeArgs({ ...input, servers: served.map(({ server }) => server), mailbox, definition, helpers, denied: [...deniedReads(cwd, input.profile), ...deniedWrites(input.profile)], memory }, maxBudgetUsd);
+      const args = claudeArgs({ ...input, servers: served.map(({ server }) => server), mailbox, definition, helpers, denied: [...deniedReads(cwd, input.profile), ...deniedWrites(input.profile)], memory, proxy }, maxBudgetUsd);
       // La variable apaga también la memoria que declare un agente en su archivo, y manda sobre los ajustes.
       const env: NodeJS.ProcessEnv = {
         ...claudeEnvironment(),
+        ...(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, NO_PROXY: '127.0.0.1' } : {}),
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: memory ? undefined : '1',
         // Quien pide ayuda espera la respuesta, y solo a los agentes que nombra su archivo: los de Claude Code no existen.
         CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',

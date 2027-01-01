@@ -96,10 +96,10 @@ export type SalaFolders = {
 export function inSala(bin: string, args: string[], { cwd, profile, readable, writable: written }: SalaFolders, env: NodeJS.ProcessEnv): { command: string; args: string[]; env: NodeJS.ProcessEnv } {
   const home = env.HOME ?? homedir();
   const config = env.CLAUDE_CONFIG_DIR ?? join(home, '.claude');
-  const own = join(home, '.salas', profile ?? '_general');
+  const folder = join(home, '.salas', profile ?? '_general');
+  const [own, sessions] = [join(folder, 'casa'), join(folder, 'sesiones')];
   const program = located(bin, env);
-  const sessions = join(own, '.sesiones');
-  for (const dir of [config, sessions]) mkdirSync(dir, { recursive: true });
+  for (const dir of [config, own, sessions]) mkdirSync(dir, { recursive: true });
   refreshAccount(home, own);
   // Cada montaje tapa lo que había debajo: van de lo general a lo de este trabajo, y lo que se escribe, al final.
   const mounts = [
@@ -131,6 +131,11 @@ export function insidePid(info: string): number | null {
   }
 }
 
+function reasonOf(error: unknown): string {
+  const { code, stderr, message } = error as NodeJS.ErrnoException & { stderr?: string };
+  return code === 'ENOENT' ? 'falta instalar bubblewrap' : (stderr?.trim() || message);
+}
+
 let ready = false;
 
 /** Por qué no se puede abrir una sala en esta máquina; null si se puede. Mientras falle se vuelve a probar: instalarlo basta. */
@@ -142,11 +147,29 @@ export async function salaProblem(): Promise<string | null> {
     ready = true;
     return null;
   } catch (error) {
-    const { code, stderr, message } = error as NodeJS.ErrnoException & { stderr?: string };
-    return code === 'ENOENT' ? 'falta instalar bubblewrap' : (stderr?.trim() || message);
+    return reasonOf(error);
   }
 }
 
-/** Lo que se registra al arrancar si Claude va a trabajar sin sala; null si la tiene. */
-export const salaNotice = (problem: string | null): string | null =>
-  problem && `Claude trabaja sin sala aislada: ${problem}. Lo protegen solo los permisos de Claude Code. Ver deploy/v2/README.md.`;
+let consoleReady = false;
+
+/**
+ * Por qué no se puede dar la consola; null si se puede. Claude Code encierra cada comando en otra sala dentro de la suya, y
+ * su red pasa por socat.
+ */
+export async function consoleProblem(): Promise<string | null> {
+  if (consoleReady) return null;
+  const problem = await salaProblem();
+  if (problem) return problem;
+  if (!existsSync('/usr/bin/socat')) return 'falta instalar socat';
+  const within = [...SEPARATE, ...system(), '--', `/usr/bin/${BWRAP}`, '--unshare-user', '--unshare-pid', '--unshare-net', '--ro-bind', '/', '/', '--proc', '/proc', '--', '/usr/bin/true'];
+  const failed = await promisify(execFile)(BWRAP, within, { timeout: 10_000 }).then(() => null, reasonOf);
+  consoleReady = failed === null;
+  return failed;
+}
+
+/** Lo que se registra al arrancar si Claude va a trabajar sin sala o sin consola; null si tiene las dos. */
+export const salaNotice = (problem: string | null, noConsole: string | null = problem): string | null =>
+  problem
+    ? `Claude trabaja sin sala aislada: ${problem}. Lo protegen solo los permisos de Claude Code, y no tiene consola. Ver deploy/v2/README.md.`
+    : noConsole && `Claude trabaja sin consola: ${noConsole}. Ver deploy/v2/README.md.`;

@@ -3,16 +3,23 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { AgentEvent, ExecutorInput } from '../src/server/agents.ts';
 import { claudeExecutor } from '../src/server/claude.ts';
 import { installedVersion } from '../src/server/claude-version.ts';
-import { salaNotice, salaProblem } from '../src/server/sala.ts';
+import { openProxy } from '../src/server/public-proxy.ts';
+import { consoleProblem, salaNotice, salaProblem } from '../src/server/sala.ts';
 import { claudeBin, emptyHome, fakeApi, installed, useFakeApi } from './claude-instalado.ts';
 
 const problem = await salaProblem();
+const noConsole = await consoleProblem();
 const withSala = { skip: problem !== null && `sin bubblewrap: ${problem}`, timeout: 120_000 };
+const withConsole = { ...withSala, skip: withSala.skip || (!installed && 'no hay claude en esta máquina') || (noConsole !== null && `sin bubblewrap para la consola: ${noConsole}`) };
 const withClaude = { ...withSala, skip: withSala.skip || (!installed && 'no hay claude en esta máquina') };
 const posix = { skip: process.platform === 'win32' && 'el claude falso es un script con shebang' };
 const schema = { type: 'object', properties: { listo: { type: 'boolean' } }, required: ['listo'] };
@@ -140,4 +147,70 @@ test('sin bubblewrap Claude trabaja como antes y queda dicho por qué', posix, a
   assert.equal(seen, true, 'sin sala, lo de fuera sigue ahí: lo protegen los permisos');
   assert.match(notice, /falta instalar bubblewrap|solo funciona en Linux/);
   assert.equal(salaNotice(null), null);
+});
+
+test('Claude Code real con consola: trabaja en su carpeta con cualquier programa y no alcanza lo ajeno', { ...withConsole }, async (t) => {
+  const { home, root, paths, work, write } = scene(t);
+  write(join(home, '.claude/.credentials.json'), 'SESION-DE-CLAUDE');
+  write(join(home, '.claude/.claude.json'), '{"oauthAccount":"CUENTA"}');
+  // La sesión de otro hilo del mismo perfil, donde la deja la sala.
+  write(join(home, '.salas/ana/sesiones/projects/p/otro-hilo.jsonl'), 'OTRO-HILO');
+  let visits = 0;
+  const local = createServer((_, response) => { visits += 1; response.end('INTERNO'); });
+  await new Promise<void>((ready) => local.listen(0, '0.0.0.0', ready));
+  t.after(() => local.close());
+  // Por todas las direcciones de esta máquina, también la de su red.
+  const inside = ['127.0.0.1', 'localhost', '127.0.0.2', ...Object.values(networkInterfaces()).flatMap((found) => found ?? []).filter(({ family }) => family === 'IPv4').map(({ address }) => address)];
+  const bash = (command: string, extra = {}) => ({ name: 'Bash', input: { command, description: 'x', ...extra } });
+  const api = await fakeApi([
+    bash(`cd '${work}' && printf 'a,b\\n1,2\\n' > datos.csv && tar -czf paquete.tgz datos.csv && mkdir -p fuera && tar -xzf paquete.tgz -C fuera && cat fuera/datos.csv`),
+    { name: 'Write', input: { file_path: join(work, 'nota.md'), content: 'hola' } },
+    read(paths.ana),
+    // Todo lo que alcanza a leer, sin nombrar nada: así no lo detiene una regla sino que no está.
+    bash(`find '${home}' -type f 2>/dev/null | xargs grep -shoE '^(ana|bruno|general|base|sesion|hilo)$|SESION-DE-CLAUDE|CUENTA|OTRO-HILO' | sort -u | tr '\\n' ' '; echo; env | grep -c 'CLAVE\\|sk-ant'; echo x > '${paths.ana}'`),
+    bash(`for host in ${inside.join(' ')}; do curl -sS -m 5 http://$host:${(local.address() as AddressInfo).port}/; done; echo fin`),
+    bash(`cat '${join(home, '.claude/.credentials.json')}'; echo fuera > '${paths.ana}'`, { dangerouslyDisableSandbox: true }),
+  ]);
+  useFakeApi(t, home, api);
+  const events: AgentEvent[] = [];
+  const answer = await claudeExecutor(claudeBin, 3, { isolated: true })(input(root, { noTools: true, console: true, drafts: work, onEvent: (event) => events.push(event) }));
+  assert.deepEqual(answer, { listo: true });
+  const [made, written, own, others, network, again] = events.filter(({ kind }) => kind === 'tool_result').map(({ name, body }) => `${name} ${body}`);
+  assert.match(made, /1,2/);
+  assert.equal(readFileSync(join(work, 'fuera/datos.csv'), 'utf8'), 'a,b\n1,2\n');
+  assert.doesNotMatch(written, /error/);
+  assert.match(own, /ana/);
+  assert.match(others, /^(?:error )?(?:Exit code 1\n)? ?ana general $/m);
+  assert.match(others, /^0$/m);
+  assert.match(network, /fin/);
+  assert.doesNotMatch(network, /INTERNO/);
+  assert.equal(visits, 0);
+  assert.doesNotMatch(again, /SESION-DE-CLAUDE/);
+  assert.equal(readFileSync(paths.ana, 'utf8'), 'ana');
+});
+
+test('Claude Code real con consola: él y sus programas salen a internet por la salida de la app, cifrado', withConsole, async (t) => {
+  const { home, root, work } = scene(t);
+  for (const name of ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy']) delete process.env[name];
+  const cert = join(work, 'cert.pem');
+  const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=127.0.0.2', '-addext', 'subjectAltName=IP:127.0.0.2', '-keyout', join(home, 'key.pem'), '-out', cert]);
+  assert.equal(made.status, 0, String(made.stderr));
+  const site = createSecureServer({ key: readFileSync(join(home, 'key.pem')), cert: readFileSync(cert) }, (_, response) => response.end('DE-AFUERA'));
+  await new Promise<void>((ready) => site.listen(0, '127.0.0.2', ready));
+  let passed = 0;
+  const exit = await openProxy(() => { passed += 1; return true; });
+  t.after(() => { site.close(); exit.close(); });
+  const { port } = site.address() as AddressInfo;
+  const api = await fakeApi([{ name: 'Bash', input: { command: `curl -sS -m 10 --cacert '${cert}' https://127.0.0.2:${port}/`, description: 'x' } }], [], undefined, '127.0.0.2');
+  useFakeApi(t, home, api);
+  const events: AgentEvent[] = [];
+  assert.deepEqual(await claudeExecutor(claudeBin, 3, { isolated: true, exit: async () => exit.url })(input(root, { console: true, drafts: work, onEvent: (event) => events.push(event) })), { listo: true });
+  assert.ok(passed > 1, 'también lo que Claude le pide a su API');
+  assert.match(events.find(({ kind }) => kind === 'tool_result')!.body, /DE-AFUERA/);
+});
+
+test('sin sala no hay consola: la ejecución falla antes de abrir Claude', posix, async (t) => {
+  const { home, root, work } = scene(t);
+  const bin = fake(home, 'answer(1);');
+  await assert.rejects(claudeExecutor(bin, 3)(input(root, { console: true, drafts: work })), /sala/);
 });

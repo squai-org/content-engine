@@ -161,13 +161,18 @@ export type ExecutorInput = AgentSettings & {
    * habilita Write y Edit solo ahí, limita la lectura al workspace y a esa carpeta y niega lo demás sin preguntar.
    */
   writable?: string;
-  /** Una carpeta vacía donde el agente escribe borradores para comparar y descartar. Se borra al terminar. */
+  /** Una carpeta donde el agente escribe lo que nadie publica: borradores, o su trabajo con consola. Cuánto dura lo decide quien la da. */
   drafts?: string;
   /** Las skills del encargo que no están entre las generales del workspace. */
   skills?: SkillFolder;
   /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames, las herramientas del chat): solo esos. */
   servers?: McpServer[];
   noTools?: boolean;
+  /**
+   * Todo lo que Claude Code trae para trabajar, consola incluida, en la carpeta de `drafts`. Solo existe dentro de la sala:
+   * quien lo pide comprobó antes que el adapter la tenga (`Adapter.console`). Manda sobre `noTools`.
+   */
+  console?: boolean;
   /** Con `noTools`: puede pedir ayuda a los agentes que nombra su archivo, que reciben sus mismos servidores y nada más. */
   delegates?: boolean;
   /** Sin las notas de Claude del perfil: para quien debe mirar sin saber lo de antes. */
@@ -875,7 +880,7 @@ function runSkills({ ctx, job, profile }: Run, agent: string, key?: string): { i
  * tiene dónde escribir borradores, o la carpeta donde los guarda quien llama. `limits`: topes en lugar de los de su archivo.
  * `choice`: el modelo y el esfuerzo de esta respuesta en lugar de los de su archivo, ya validados.
  */
-export type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'>; choice?: ModelChoice } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'delegates' | 'withoutMemory' | 'web' | 'session' | 'media' | 'admits' | 'onSession' | 'onEvent' | 'onUsage' | 'onTrace' | 'onWriting' | 'signal'> & {
+export type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'>; choice?: ModelChoice } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'console' | 'delegates' | 'withoutMemory' | 'web' | 'session' | 'media' | 'admits' | 'onSession' | 'onEvent' | 'onUsage' | 'onTrace' | 'onWriting' | 'signal'> & {
   /** El archivo de quien responde, si no es un agente del workspace: de ahí salen sus instrucciones, sus herramientas y sus topes. */
   definition?: string;
   /** Por qué esta respuesta no retoma la sesión que había. */
@@ -891,17 +896,19 @@ export async function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, delegates, withoutMemory, web, session, media, onSession, onEvent, onUsage, onTrace, onWriting, signal = run.signal, definition, skillsKey, drafts, limits, choice, admits, rebuilt, recovered = 0, helper }: AskOptions = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, console: asked, delegates, withoutMemory, web, session, media, onSession, onEvent, onUsage, onTrace, onWriting, signal = run.signal, definition, skillsKey, drafts, limits, choice, admits, rebuilt, recovered = 0, helper }: AskOptions = {},
 ): Promise<T> {
   const folder = drafts === true ? draftsFolder(run) : drafts || null;
-  const message = folder ? `${prompt}\n\n${draftsBrief(folder)}` : prompt;
+  // Donde no hay sala rige lo demás del pedido.
+  const works = !!asked && !!folder && !!(await run.ctx.adapter()).console;
+  const message = folder ? `${prompt}\n\n${works ? workBrief(folder, drafts === true) : draftsBrief(folder)}` : prompt;
   log(run, 'prompt', agent, message, { helper });
   if (rebuilt) log(run, 'step', 'Sesión rehecha', rebuilt);
   const available = [...(servers ?? []), ...resourceServers(run)];
   const offered = runSkills(run, agent, skillsKey);
   const instructions = definition ?? offered.instructions;
-  const skills = noTools ? null : offered.folder;
-  if (!noTools) warnUnpinned(run, offered.unpinned);
+  const skills = noTools && !works ? null : offered.folder;
+  if (skills || !noTools) warnUnpinned(run, offered.unpinned);
   const settings = { ...(definition ? agentSettings(definition).settings : run.ctx.workspace.agentSettings(agent)), ...limits, ...choice };
   const started = Date.now();
   // El seguimiento nunca cuesta una respuesta.
@@ -936,6 +943,7 @@ export async function ask<T>(
     ...(skills ? { skills } : {}),
     ...(available.length ? { servers: available } : {}),
     ...(noTools ? { noTools } : {}),
+    ...(works ? { console: true } : {}),
     ...(delegates ? { delegates } : {}),
     ...(withoutMemory ? { withoutMemory } : {}),
     ...(web ? { web } : {}),
@@ -973,6 +981,10 @@ function draftsFolder({ ctx }: Run): string {
   mkdirSync(folder, { recursive: true });
   return folder;
 }
+
+/** Solo dónde trabaja: cómo usar cada herramienta ya se lo explica Claude Code. */
+const workBrief = (folder: string, temporary: boolean) =>
+  `Tu carpeta de trabajo es \`${folder}\`: todo lo que escribas va ahí, también desde la consola. ${temporary ? 'Se borra al terminar. Si ya tiene algo, es de un intento anterior de este encargo.' : 'Lo que dejes ahí sigue en los mensajes siguientes de este hilo.'}`;
 
 const draftsBrief = (folder: string) =>
   `Tienes la carpeta \`${folder}\` para pensar por escrito: puedes hacer varios borradores, compararlos y descartarlos antes de responder. Nadie más la ve y se borra al terminar. Si ya tiene borradores tuyos, son de un intento anterior de este encargo.`;

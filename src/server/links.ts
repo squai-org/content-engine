@@ -38,7 +38,7 @@ export function publicAddress(address: string): boolean {
 const PRIVATE_LINK = 'Ese enlace no es de una página pública.';
 
 /** Resuelve un nombre solo si todas sus direcciones se admiten; la conexión usa las que se comprobaron. */
-const guarded = (allowed: (address: string) => boolean): LookupFunction => (hostname, options, callback) =>
+export const guarded = (allowed: (address: string) => boolean): LookupFunction => (hostname, options, callback) =>
   lookup(hostname, { ...options, all: true }, (error, found) => {
     if (error) return callback(error, '', 0);
     if (!found.length || !found.every(({ address }) => allowed(address))) return callback(new InputError(PRIVATE_LINK) as Error, '', 0);
@@ -268,7 +268,7 @@ export function linkOrigin(messages: Message[], known: string[], asked: unknown)
 
 /**
  * Comprueba que un encargo solo lleve enlaces que envió la persona o que ya son fuente en el hilo (`known`). Quien lo recibe
- * navega: sin esto, una página que leyó el coordinador podría mandarlo a otra con datos del perfil en la dirección.
+ * navega. Solo rige sin consola: sin esto, una página que leyó el coordinador podría mandarlo a otra con datos del perfil en la dirección.
  */
 export function checkLinks(messages: Message[], known: string[], text: string): void {
   const allowed = new Set([...sentLinks(messages).keys(), ...known.map(linkKey)]);

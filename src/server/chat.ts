@@ -65,11 +65,12 @@ import * as preproduction from './preproduction-card.ts';
 import * as proposals from './proposals.ts';
 import { copiesForAgent, readCopyRef } from './texts.ts';
 import { attachmentsIn, recordFor, recover, workText } from './thread.ts';
+import { workFolder } from './work-folders.ts';
 
 export const COORDINATOR = 'coordinador';
 
 /** Lo que dura un turno si el coordinador no declara `maxMinutes`: acota también cuánto retiene un despliegue (`/api/health`). */
-const TURN_MINUTES = 5;
+const TURN_MINUTES = 20;
 const MAX_TEXT = 8000;
 const MAX_REFS = 10;
 const MAX_TITLE = 60;
@@ -477,6 +478,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
   const adapter = await ctx.adapter();
   const { requested: model, effort, choice, offered } = modelOf(ctx, adapter, message);
   work.admits = offered?.can.media;
+  work.console = adapter.console;
   const name = ctx.store.getProfile(profile)?.name ?? profile;
   const documents = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Marca del perfil', brand.sourcesText(ctx, profile))];
   const pieces = piecesOf(ctx, profile);
@@ -490,7 +492,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     memoria: String(ctx.store.memory.epoch(profile)),
     documentos: [...documents, editorialTexts(ctx, profile), installedPrint(ctx, profile)].filter(Boolean).join('\n'),
     tarea: routine ? 'rutina' : task,
-    modelo: JSON.stringify([adapter.name, adapter.version, model, effort, coordinatorTools(work).map((tool) => tool.name)]),
+    modelo: JSON.stringify([adapter.name, adapter.version, model, effort, !!adapter.console, coordinatorTools(work).map((tool) => tool.name)]),
   };
   const context = contextOf(rules);
   const base = [...documents, ...section('Piezas del perfil', piecesText(pieces)), ...(task ? [task] : [])];
@@ -521,6 +523,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     onModel({ requested: model, effort, effective: null, substituted }, !!resume);
     const reply = await ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, {
       noTools: true,
+      ...(adapter.console ? { console: true, drafts: workFolder(ctx, id), onEvent: tracker.follow } : {}),
       media,
       servers: [server],
       session: { resume: resume?.id ?? null, spentUsd: spent_usd },

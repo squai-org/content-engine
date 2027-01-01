@@ -239,6 +239,10 @@ _Avoid_: asistente, bot
 Donde trabaja Claude en cada ejecución: solo existen los programas del servidor, su **perfil**, lo **General** y las carpetas de ese trabajo. Lo que no está ahí no se puede leer, escribir ni mandar. Ver [ADR 0367](docs/adr/0367-claude-en-una-sala.md).
 _Avoid_: sandbox, contenedor
 
+**Carpeta de trabajo**:
+Donde un **encargo** o el hilo del **coordinador** dejan lo que escriben, bajan o descomprimen con su consola. La del hilo sigue en los mensajes siguientes y se borra al mes sin uso; la de un encargo, al terminar. Lo que hay ahí no es un **adjunto** ni un **recurso**. Ver [ADR 0368](docs/adr/0368-consola-en-el-chat.md).
+_Avoid_: borradores (esos son de quien no tiene consola)
+
 **Encargo**:
 Un trabajo que el coordinador delega en un especialista desde un mensaje, como pensar una idea, investigar o planear. Es una ejecución de la cola: tiene estado, puede quedar esperando un dato, se detiene y se retoma sin crear otro. Su resultado queda ligado al perfil, al hilo y a la pieza, con los materiales que usó y su versión.
 _Avoid_: tarea, subagente
