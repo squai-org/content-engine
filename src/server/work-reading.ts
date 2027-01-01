@@ -1,12 +1,13 @@
 /**
- * El trabajo de quien hizo una pieza, para el coordinador que lo consulta. Es la única vía por la que le llega: nada de esto
- * va en su contexto ni en el hilo.
+ * El trabajo de quien hizo una pieza: para la persona, en su hilo, y para el coordinador, que lo consulta con una
+ * herramienta. Es la única vía por la que le llega: nada de esto va en su contexto ni en sus mensajes.
  */
 import { DATA_ONLY } from './catalog.ts';
 import type { Context } from './context.ts';
 import { compositionFolder } from './composicion.ts';
-import { InputError, type Item } from './domain.ts';
-import { requirePiece } from './pieces.ts';
+import { InputError, type Item, type PieceWork } from './domain.ts';
+import { askedOf, requirePiece } from './pieces.ts';
+import { askedIn } from './proposals.ts';
 import { removed } from './thread.ts';
 import { ofPiece } from './work.ts';
 import { helpers, said, tell } from './work-steps.ts';
@@ -48,6 +49,16 @@ export function readWork(ctx: Context, profile: string, { pieza, version }: Reco
     ultimo_trabajo: version === undefined ? lastRun(ctx, item, known) : undefined,
     otras_versiones: reports.flatMap((each) => (each === report ? [] : [each.version])),
   };
+}
+
+/** Lo que la persona ve de una pieza en su hilo además de la última ejecución. */
+export function pieceWork(ctx: Context, profile: string, id: string): PieceWork {
+  const item = requirePiece(ctx, profile, id);
+  const reports = ctx.store.pieceReports.of(item.id);
+  const job = ctx.store.latestJob(item.id);
+  // Lo que está en marcha o no terminó todavía no tiene informe: lo pedido es lo que dice la pieza.
+  const pending = !reports.length || (job !== null && job.status !== 'done');
+  return { asked: (pending ? askedOf(item, job?.action === 'revise') : reports[0].asked) || null, origin: askedIn(ctx, item), reports };
 }
 
 /** La marca de que los informes que estaban solo en las carpetas ya se guardaron. */

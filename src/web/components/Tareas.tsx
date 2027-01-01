@@ -1,9 +1,9 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { ACTION_LABEL, api, type ConversationView, FORMAT_LABEL, type Hook, type ItemView, type Pending, takesBackdrop, takesVoice, WEEKDAYS, type Work, type WorkBoard, type WorkDetail, type WorkHelper } from '../api.ts';
+import { ACTION_LABEL, api, type ConversationView, FORMAT_LABEL, type Hook, type ItemView, type Pending, type PieceWork, takesBackdrop, takesVoice, WEEKDAYS, type Work, type WorkBoard, type WorkDetail, type WorkHelper } from '../api.ts';
 import { type DraftReference, useDraft } from '../drafts.ts';
 import { exchangesAbout, type Message, useThread } from '../hilo.ts';
 import { joinCards } from '../publicaciones.ts';
-import { ASSIGNMENT_NAME, helperLine, isActive, useWorkDetail, WORK_STATUS, workLine, workTitle } from '../trabajo.ts';
+import { ASSIGNMENT_NAME, helperLine, isActive, usePieceWork, useWorkDetail, WORK_STATUS, workLine, workTitle } from '../trabajo.ts';
 import { Markdown } from '../ui.tsx';
 import { spent } from '../writing.ts';
 import { Hecho } from './Actividad.tsx';
@@ -22,6 +22,7 @@ import type { OpenPiece } from './Tarjetas.tsx';
 import './Tareas.css';
 import { Avance, Miniatura, Tiempo } from './Trabajo.tsx';
 import { Vacio } from './Vacio.tsx';
+import { VerMas } from './VerMas.tsx';
 
 /** Lo que se señaló de una pieza: su título y en qué texto, lámina o instante, y lo que queda escrito para empezar. */
 export type Cita = DraftReference & { text?: string };
@@ -143,15 +144,15 @@ type Props = {
   selected: string | null;
   /** La pieza abierta en el centro. */
   piece?: string;
-  /** Va encima del centro, no al lado. */
-  over?: boolean;
+  /** El trabajo se abrió sin pasar por la lista: volver es volver a donde se abrió. */
+  direct?: boolean;
   /** Al cambiar, lo que se dijo de la pieza se vuelve a leer. */
   pulse: unknown;
   onSelect: (id: string | null) => void;
   /** Abre la pieza en el centro. */
   onPiece: OpenPiece;
-  /** Abre el hilo donde una rutina dejó su propuesta. */
-  onThread: (id: string) => void;
+  /** Abre un hilo: donde una rutina dejó su propuesta, o el mensaje donde se pidió un trabajo. */
+  onThread: (id: string, message?: number) => void;
   /** Abre una idea nueva, en blanco, en el centro. */
   onNew: () => void;
   /** Lo que se señaló de una pieza para pedir un cambio: queda citado en la caja de su chat. */
@@ -235,17 +236,19 @@ function Ahora({ board, items, piece: openedPiece, timezone, onSelect, onPiece, 
         return (
           <Grupo key={key} title={title} icon={icon} tone={'tone' in rest ? rest.tone : undefined} count={here.length}>
             {here.map((each) => (
-              <Fila
-                key={each.item.id}
-                image={each.item.assets[0]}
-                icon={FORMAT_ICON[each.item.format]}
-                title={each.item.title}
-                meta={<MetaDePieza item={each.item} timezone={timezone} />}
-                line={pendingLine(each)}
-                tone={key === 'error' ? 'error' : 'advertencia'}
-                current={openedPiece === each.item.id}
-                onOpen={() => onPiece(each.item.id)}
-              />
+              <div key={each.item.id} className="sq-fila-con-trabajo">
+                <Fila
+                  image={each.item.assets[0]}
+                  icon={FORMAT_ICON[each.item.format]}
+                  title={each.item.title}
+                  meta={<MetaDePieza item={each.item} timezone={timezone} />}
+                  line={pendingLine(each)}
+                  tone={key === 'error' ? 'error' : 'advertencia'}
+                  current={openedPiece === each.item.id}
+                  onOpen={() => onPiece(each.item.id)}
+                />
+                <VerMas label={`Ver trabajo: ${each.item.title}`} onClick={() => onSelect(`pieza-${each.item.id}`)}>Ver trabajo</VerMas>
+              </div>
             ))}
           </Grupo>
         );
@@ -348,12 +351,24 @@ function Programadas({ items, profile, piece: openedPiece, timezone, onPiece }: 
   );
 }
 
-const Dicho = ({ from, about, note, children }: { from: 'persona' | 'agente'; about?: string | null; note?: string; children: ReactNode }) => (
+const Dicho = ({ from, about, note, children }: { from: 'persona' | 'agente'; about?: string | null; note?: ReactNode; children: ReactNode }) => (
   <div className={`sq-dicho sq-dicho-${from}`}>
     {about && <span className="sq-dicho-cita nota">Sobre {about}</span>}
     <div className="sq-dicho-texto cuerpo">{children}</div>
     {note && <span className="sq-dicho-nota nota">{note}</span>}
   </div>
+);
+
+/** Lo que se encargó y, si salió de un hilo, dónde. */
+const Encargado = ({ text, origin, onThread }: { text: string; origin?: PieceWork['origin']; onThread: Props['onThread'] }) => (
+  <Dicho from="persona" note={origin && <>Lo encargó el coordinador. <VerMas onClick={() => onThread(origin.thread, origin.message)}>Ver en el chat</VerMas></>}>
+    {text}
+  </Dicho>
+);
+
+/** Lo que contó quien hizo una versión. */
+const Informe = ({ version, text }: PieceWork['reports'][number]) => (
+  <Dicho from="agente" note={`Versión ${version}`}><Markdown source={text} /></Dicho>
 );
 
 /** Los pasos que ya dio: abiertos mientras trabaja y recogidos en una línea al terminar. */
@@ -389,7 +404,7 @@ function FilaPieza({ piece, line, onOpen }: { piece: { version: number; image: s
 const LAST = '?ultimos=60';
 
 /** Un trabajo por dentro: lo que se encargó, lo que se hizo, lo que se dijo y una caja para escribir. */
-function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, pulse, cited, onCited, thread: hilo, onSelect, onPiece, onChanged, onClose }: Omit<Props, 'selected' | 'failure' | 'onThread' | 'onNew'> & { id: string }) {
+function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct, pulse, cited, onCited, thread: hilo, onSelect, onPiece, onThread, onChanged, onClose }: Omit<Props, 'selected' | 'failure' | 'onNew'> & { id: string }) {
   const listed = [...(board?.running ?? []), ...(board?.waiting ?? [])].some((work) => work.id === id);
   const { value: work, error, set, reload: follow } = useWorkDetail(profile, id, String(listed));
   const waiting = board?.pending.filter(waits).find(({ item }) => `pieza-${item.id}` === id);
@@ -399,6 +414,9 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, 
   /** El subagente que se mira por dentro. */
   const [inside, setInside] = useState<string | null>(null);
   const pieceId = work?.piece?.id ?? item?.id;
+  const kept = usePieceWork(profile, /^pieza-(.+)$/.exec(id)?.[1] ?? null, `${work?.status}-${work?.piece?.version}-${item?.status}`);
+  /** Si se ven también las versiones anteriores. */
+  const [past, setPast] = useState(false);
   const base = `/profiles/${profile}/conversations/${hilo}`;
   const { thread, setThread, waiting: answering, reload } = useThread(pieceId ? base + LAST : null, pulse);
   const said = pieceId && thread ? exchangesAbout(thread.messages, pieceId) : [];
@@ -410,6 +428,7 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, 
       profile,
       work: id,
       onWork: onSelect,
+      within: id,
       onOpen: onPiece,
       onSkill: () => {},
       onChanged: () => {
@@ -444,8 +463,7 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, 
     const last = thread?.messages.at(-1);
     if (last) setThread(await api<ConversationView>(`${base}/messages/${last.id}/stop${LAST}`, 'POST'));
   };
-  // Encima de su pieza, volver es volver a ella.
-  const back = over && pieceId && pieceId === openedPiece ? onClose : () => onSelect(null);
+  const back = direct ? onClose : () => onSelect(null);
 
   if (!work && !item) {
     return (
@@ -470,6 +488,10 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, 
     );
   }
   const title = work ? workTitle(work) : (item as ItemView).title;
+  // Lo que se está haciendo, o no terminó, todavía no tiene informe.
+  const report = (work ? work.status === 'hecho' : error) ? kept?.reports[0] : undefined;
+  const earlier = (kept?.reports ?? []).filter((each) => each !== report).reverse();
+  const asked = work?.brief ?? kept?.asked;
   const [word, tone] = waiting && !active ? statusOf(waiting.item) : work ? WORK_STATUS[work.status] : ['Pendiente', 'neutra' as const];
   const problem = failure || work?.error || (item ? '' : error);
   const seen = work?.piece ?? (item && { id: item.id, version: item.iteration, image: item.assets[0] ?? null });
@@ -490,7 +512,7 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, 
       badge={<Insignia tone={tone}>{word}</Insignia>}
       onBack={back}
       onClose={onClose}
-      follow={`${work?.steps.length ?? 0}-${work?.messages.length ?? 0}-${work?.helpers.length ?? 0}-${said.map(({ reply }) => reply?.id ?? 0).join()}`}
+      follow={`${work?.steps.length ?? 0}-${work?.messages.length ?? 0}-${work?.helpers.length ?? 0}-${said.map(({ reply }) => reply?.id ?? 0).join()}-${kept?.reports.length ?? 0}`}
       footer={
         work?.can.write ? (
           <CajaTarea label={id.startsWith('pieza-') ? 'Escribe al productor' : 'Escribe sobre esto'} onSend={(text, key) => write(text, key)} onStop={work.can.stop && !busy ? () => ask('stop') : undefined} />
@@ -513,7 +535,14 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, 
         )
       }
     >
-      {work?.brief && <Dicho from="persona">{work.brief}</Dicho>}
+      {earlier.length > 0 && <div><VerMas expanded={past} onClick={() => setPast(!past)}>{past ? 'Ver solo la última versión' : 'Ver versiones anteriores'}</VerMas></div>}
+      {past && earlier.map((each) => (
+        <div key={each.version} className="sq-intercambio">
+          {each.asked && <Dicho from="persona">{each.asked}</Dicho>}
+          <Informe {...each} />
+        </div>
+      ))}
+      {asked && <Encargado text={asked} origin={work?.origin ?? kept?.origin} onThread={onThread} />}
       {active && pieceRow}
       {work && <Pasos steps={work.steps} active={active} seconds={work.seconds} />}
       {work && work.helpers.length > 0 && <Ayudantes helpers={work.helpers} onOpen={setInside} />}
@@ -523,6 +552,7 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, over, 
         </Dicho>
       ))}
       {active && work && <div role="status"><Avance work={work} /></div>}
+      {report && <Informe {...report} />}
       {!active && pieceRow}
       {!active && waiting && <p className="sq-tarea-nota cuerpo">{material ? `Falta: ${materialOf(waiting.item).toLowerCase()}.` : `${waiting.reason}.`}</p>}
       {!active && !waiting && work && work.status !== 'fallido' && <p className="sq-tarea-nota cuerpo">{workLine(work)}</p>}

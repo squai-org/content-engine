@@ -56,7 +56,7 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
   });
   await step(
     'la investigación separa lo que dice la fuente de lo supuesto y no crea piezas',
-    [['Investigación', 'Lista', 'Cuatro de cada diez cuentan a mano. Ver más'], []],
+    [['Investigación', 'Lista', 'Cuatro de cada diez cuentan a mano. Ver más', 'Ver trabajo'], []],
     async () => [await lines('Investigación'), pieces()],
   );
   const findings = await openMore(card('Investigación'));

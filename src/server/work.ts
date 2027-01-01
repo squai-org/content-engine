@@ -163,6 +163,7 @@ export function detail(ctx: Context, profile: string, id: string): WorkDetail {
   return {
     ...workOf(ctx, profile, subject, told),
     brief: assignment?.brief ?? null,
+    origin: assignment && { thread: assignment.conversation_id, message: assignment.message_id },
     steps: told.steps,
     research: assignment && researchView(ctx, assignment.id),
     helpers: helpers(ctx, owner, job),
