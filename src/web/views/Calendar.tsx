@@ -66,7 +66,8 @@ const ROOMY = 720;
 /** El ancho que le queda al Calendario entre los paneles. */
 function useAncho() {
   const box = useRef<HTMLElement>(null);
-  const [width, setWidth] = useState(Infinity);
+  // Mientras se mide, el de la ventana: en un teléfono ya es el suyo, y el mes no se dibuja primero en grande.
+  const [width, setWidth] = useState(window.innerWidth);
   useLayoutEffect(() => {
     const node = box.current;
     if (!node) return;

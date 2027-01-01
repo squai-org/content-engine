@@ -91,6 +91,7 @@ import {
 import { FIGURES_SCHEMA, figureSources, figuresIn, guestSources, sheetBacking, unsupportedFigures } from './figures.ts';
 import { fromCorrection } from './learning-cards.ts';
 import * as learnings from './learnings.ts';
+import { contextMark } from './session-store.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { prepareReferences, type References } from './referencias.ts';
@@ -997,13 +998,14 @@ function pieceSession(run: PieceRun, item: Pick<Item, 'id'>, agent: string, cont
     const { instructions, identity } = runSkills(run, agent, options.skillsKey);
     const definition = instructions ?? run.ctx.workspace.files(null).read('agents', `${agent}.md`) ?? '';
     const fingerprint = createHash('sha256').update(`${definition}\n${context}\n${epoch}${identity && `\n${identity}`}`).digest('hex');
+    const mark = contextMark(epoch, fingerprint);
     const turn = async (parts: (string | null | undefined)[], resume: ProviderSession | null, rebuilt?: string) => {
       const answer = await ask<T>(run, parts.filter(Boolean).join('\n\n'), schema, {
         ...options,
         agent,
         rebuilt,
         session: { resume: resume?.id ?? null, spentUsd: resume?.spent_usd ?? 0 },
-        onSession: (id) => sessions.open(owner, { id, context: fingerprint, spent_usd: resume?.spent_usd ?? 0 }),
+        onSession: (id) => sessions.open(owner, { id, context: mark, spent_usd: resume?.spent_usd ?? 0 }),
         onUsage: ({ cost_usd }) => sessions.spend(owner, cost_usd),
       });
       told = request;
@@ -1011,7 +1013,8 @@ function pieceSession(run: PieceRun, item: Pick<Item, 'id'>, agent: string, cont
     };
     const saved = sessions.get(owner);
     let rebuilt = saved ? 'Cambió lo que rige la pieza: sus bases, sus skills, las instrucciones del agente o la memoria.' : undefined;
-    if (saved?.context === fingerprint) {
+    // Las guardadas antes de la marca solo tienen la huella.
+    if (saved && (saved.context === mark || saved.context === fingerprint)) {
       try {
         return await turn(news && told === request ? [news] : [request, news], saved);
       } catch (error) {

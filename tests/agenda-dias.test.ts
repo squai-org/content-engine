@@ -1,7 +1,7 @@
 /** Los días que enseña el Calendario, cómo se llama lo que se mira y en qué orden va un día. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byDay, cell, dayKey, daysOf, inOrder, titleOf } from '../src/web/agenda.ts';
+import { byDay, cell, dayKey, daysOf, inOrder, spokenDay, titleOf } from '../src/web/agenda.ts';
 
 test('un mes se ve en semanas enteras, de lunes a domingo', () => {
   const days = daysOf('mes', cell('2027-01-15')).map(dayKey);
@@ -36,4 +36,14 @@ test('los huecos libres van entre las piezas, a su hora', () => {
     { at: '2027-01-04T20:00:00.000Z', item: piece },
     { at: '2027-01-04T22:00:00.000Z' },
   ]);
+});
+
+test('abrir el Calendario no crea un formato de fecha por pieza: eso trababa el toque', (t) => {
+  let made = 0;
+  t.mock.method(Intl, 'DateTimeFormat', new Proxy(Intl.DateTimeFormat, { construct: (real, args: [string, object]) => (made++, new real(...args)) }));
+  // Una zona que nadie ha usado antes: lo de las otras pruebas ya está hecho.
+  const pieces = Array.from({ length: 200 }, (_, n) => ({ scheduled_at: new Date(Date.UTC(2027, 0, 1, n)).toISOString() }));
+  byDay(pieces, 'America/Lima');
+  daysOf('mes', cell('2027-01-15')).forEach(spokenDay);
+  assert.ok(made <= 3, `creó ${made} formatos`);
 });

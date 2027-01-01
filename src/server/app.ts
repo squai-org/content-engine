@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { basename, dirname, extname, join } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
+import { etag } from 'hono/etag';
 import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
@@ -185,6 +186,14 @@ export function createApp(ctx: Context): Hono {
     }
     await next();
   });
+
+  // La interfaz pide las dos cada pocos segundos: si no cambiaron, la respuesta va vacía y el navegador usa la que tiene.
+  for (const path of ['/api/items', '/api/profiles/:id/work']) {
+    app.get(path, etag(), async (c, next) => {
+      c.header('Cache-Control', 'private, no-cache');
+      await next();
+    });
+  }
 
   app.get('/api/status', (c) =>
     c.json({
@@ -814,10 +823,15 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.get('*', (c) => {
-    const response =
-      sendFile(c, config.webDir, c.req.path === '/' ? 'index.html' : c.req.path) ??
-      sendFile(c, config.webDir, 'index.html');
-    return response ?? c.text('Ejecuta npm run build.', 503);
+    const file = c.req.path === '/' ? null : sendFile(c, config.webDir, c.req.path);
+    if (file) {
+      // El nombre de lo que compila Vite cambia con su contenido: quien ya lo tiene no lo vuelve a pedir.
+      if (c.req.path.startsWith('/assets/')) file.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      return file;
+    }
+    // La página dice qué versión de lo compilado usar: se pregunta siempre si cambió.
+    c.header('Cache-Control', 'no-cache');
+    return sendFile(c, config.webDir, 'index.html') ?? c.text('Ejecuta npm run build.', 503);
   });
 
   return app;

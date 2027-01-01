@@ -45,7 +45,7 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
         if (job.action === 'montaje') return assignments.runAssignment({ ctx, job, signal });
         if (job.action === 'video') return makeVersion({ ctx, job, signal }).then((conversation) => offerVersion(ctx, job, conversation));
         if (job.action === 'memoria') return memory.tidy({ ctx, job, signal });
-        return runJob({ ctx, job, signal });
+        return letters.settled(ctx, job, signal).then(() => runJob({ ctx, job, signal }));
       },
       finished: (job) => lifecycle.runFinished(ctx, job),
       retried: (job, error) => lifecycle.runRetried(ctx, job, error),

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { type Format, FORMAT_LABEL, type ItemView, miniature, type Network, NETWORK_LABEL, type Status } from '../api.ts';
+import { dateFormat, type Format, FORMAT_LABEL, type ItemView, miniature, type Network, NETWORK_LABEL, type Status } from '../api.ts';
 import { deliveryBadge } from '../envios.ts';
 import './Ficha.css';
 import { Icono, IconoEstado, type IconoName } from './Icono.tsx';
@@ -11,8 +11,8 @@ export const NETWORK_ICON: Record<Network, IconoName> = { instagram: 'instagram'
 
 /** Un día y su hora, como «mié 30 dic, 12:00». */
 export const dayAndTime = (iso: string, timeZone: string) =>
-  new Intl.DateTimeFormat('es', { timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)).replace(', ', ' ');
-const dayOnly = (iso: string, timeZone: string) => new Intl.DateTimeFormat('es', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso)).replace(', ', ' ');
+  dateFormat('es', { timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)).replace(', ', ' ');
+const dayOnly = (iso: string, timeZone: string) => dateFormat('es', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(iso)).replace(', ', ' ');
 
 /** Cada estado: su palabra, su tono y su ícono. */
 const STATE: Record<Status, [string, Tono, ReactNode]> = {

@@ -2,7 +2,7 @@
  * Los días del Calendario. Una celda es una fecha sin zona: un Date a medianoche local cuyo año, mes y día son los de la
  * celda. Las piezas se ubican por la fecha que marca su hora en la zona del servidor.
  */
-import { DAY_MS, localClock } from '../server/domain.ts';
+import { dateFormat, DAY_MS, localClock } from '../server/domain.ts';
 
 export type Mode = 'mes' | 'semana';
 type Dated = { scheduled_at: string | null };
@@ -38,7 +38,8 @@ export function daysOf(mode: Mode, cursor: Date): Date[] {
 export const step = (mode: Mode, cursor: Date, by: 1 | -1): Date =>
   mode === 'mes' ? new Date(cursor.getFullYear(), cursor.getMonth() + by, 1) : addDays(cursor, by * 7);
 
-const part = (date: Date, options: Intl.DateTimeFormatOptions) => date.toLocaleDateString('es', options);
+const part = (date: Date, options: Intl.DateTimeFormatOptions) =>
+  dateFormat('es', { ...options, timeZone: 'UTC' }).format(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** «Enero 2027», o «29 mar a 4 abr 2027». Corto, la semana va sin el año. */

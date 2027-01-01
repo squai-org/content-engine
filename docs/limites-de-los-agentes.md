@@ -24,7 +24,7 @@ Van en el frontmatter de cada archivo de `.claude/agents` y se cambian ahí o pi
 | Si Claude informa un modelo que no es el elegido, la respuesta se detiene | `src/server/claude.ts` · `otherModel` | Permiso: con qué modelo se responde lo decide la persona |
 | Un modelo que no recibe imágenes o PDF no los recibe | `src/server/models.ts` · `checkChoice` | Técnico |
 | `maxTurns` | `src/server/workspace.ts` · `maxTurns` | Costo |
-| `maxMinutes`: 20 si no lo dice; 5 en el chat y 10 en un encargo del chat | `src/server/claude.ts` · `DEFAULT_MINUTES` | Costo: ocupa su lugar en la cola |
+| `maxMinutes`: 20 si no lo dice; 5 en el chat, 10 en un encargo del chat y siempre 5 al responder sobre una pieza ya entregada (`src/server/piece-letters.ts` · `ANSWER_MINUTES`) | `src/server/claude.ts` · `DEFAULT_MINUTES` | Costo: ocupa su lugar en la cola |
 | `maxBudgetUsd`; sin él, `AGENT_MAX_BUDGET_USD` | `src/server/claude.ts` · `maxBudgetUsd` | Costo |
 | Sin memoria propia en el archivo del agente | `src/server/workspace.ts` · `La memoria es de cada perfil` | Seguridad: un agente trabaja para varios perfiles |
 
@@ -45,6 +45,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Una fuente solo se cita si se leyó o apareció en una búsqueda de esa ejecución | `src/server/web-sources.ts` · `webSources` | Técnico: sin eso la persona recibe direcciones inventadas |
 | El coordinador no navega: abre los enlaces que envió la persona en ese hilo, y ninguno más | `src/server/links.ts` · `sentLink` | Seguridad: tiene los datos del perfil y prepara acciones; una página podría pedirle visitar otra con esos datos en la dirección |
 | De un video de YouTube solo se lee su ficha pública: título y canal | `src/server/links.ts` · `youtubeCard` | Técnico: su página no trae el video, y YouTube no deja bajarlo ni sacar sus subtítulos sin ser su dueño ([ADR 0022](adr/0022-videos-y-youtube-en-el-chat.md)) |
+| Quien responde sobre una pieza ya entregada solo lee: el cambio es otra ejecución | `src/server/piece-letters.ts` · `tools` | Permiso: lo que la persona tiene por aprobar no cambia mientras conversa |
 | Un encargo solo lleva enlaces de la persona o de las fuentes del hilo | `src/server/links.ts` · `checkLinks` | Seguridad: quien lo recibe sí navega |
 | Un enlace a la red del servidor no se abre, tampoco por una redirección | `src/server/links.ts` · `publicAddress` | Seguridad |
 | Un plan no crea piezas: las crea la persona al elegir, y publicarlas es otro paso | `src/server/plans.ts` · `createPieces` | Permiso |

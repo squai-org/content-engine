@@ -94,8 +94,8 @@ test('en escritorio Producción va a la derecha: la lista, un trabajo por dentro
     ['tool', 'critico · Read', {}, { call: 'a1', helper: 'a' }],
     ['tool_result', '', 'texto', { call: 'a1', helper: 'a' }],
   );
-  const helpers = detail.getByRole('region', { name: 'Subagentes' });
-  await step('quien ayuda tiene su fila', true, () => helpers.getByRole('button', { name: /Crítico.*Revisando lo que encontró/s }).isVisible());
+  const helpers = detail.getByRole('list', { name: 'Lo que hizo' });
+  await step('quien ayuda es un paso más', true, () => helpers.getByRole('button', { name: /Crítico.*Revisando lo que encontró/s }).isVisible());
   await shot(page, 'trabajo-02-detalle-claro');
   await helpers.getByRole('button', { name: /Crítico/ }).click();
   const helper = page.getByRole('complementary', { name: 'Crítico', exact: true });

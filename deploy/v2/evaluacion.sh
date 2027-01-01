@@ -105,10 +105,24 @@ run() {
   echo "En marcha, sin depender de esta sesión. Seguirla: journalctl -fu $unit. Detenerla: systemctl stop $unit"
 }
 
+# Dos variantes de modelo usan el código y los datos de la misma versión: la que diga --datos.
+prepared_by() {
+  local name=${1:?falta la versión}
+  while (( $# )); do
+    case $1 in
+      --datos) name=${2:?falta la versión de --datos} ;;
+      --datos=*) name=${1#--datos=} ;;
+    esac
+    shift
+  done
+  [[ $name =~ ^[a-z0-9][a-z0-9-]*$ && -d $base/codigo/$name ]] || fail "Falta preparar $name."
+  echo "$name"
+}
+
 case $command in
   preparar) prepare "$@" ;;
   reunir) as_app aqui v2 reunir "$@" --app "$base/codigo/${1:?falta la versión}" ;;
-  producir) run "${1:?falta la versión}" producir "$@" --app "$base/codigo/$1" ;;
+  producir) code=$(prepared_by "$@"); run "$code" producir "$@" --app "$base/codigo/$code" ;;
   revisar) refresh_criteria; as_app terminal v2 revisar "$@" ;;
   informe) refresh_criteria; as_app aqui v2 informe "$@" ;;
   calificar) refresh_criteria; run v2 calificar "$@" ;;

@@ -1668,9 +1668,19 @@ export function isTime(value: unknown): value is string {
   return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
 
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** Un formato de fecha, hecho una sola vez: crearlo cuesta mucho más que usarlo, y el Calendario lo usa cientos de veces al abrir. */
+export function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify([locale, options]);
+  let format = dateFormats.get(key);
+  if (!format) dateFormats.set(key, (format = new Intl.DateTimeFormat(locale, options)));
+  return format;
+}
+
 /** La fecha, el día de la semana (0 = domingo) y la hora que marca el reloj en `timezone`. */
 export function localClock(now: Date, timezone: string): { date: string; weekday: number; time: string } {
-  const parts = new Intl.DateTimeFormat('en-CA', {
+  const parts = dateFormat('en-CA', {
     timeZone: timezone,
     year: 'numeric',
     month: '2-digit',
@@ -2694,15 +2704,16 @@ export type WorkHelper = {
 export type PieceReport = { version: number; asked: string | null; text: string; at: string };
 /**
  * Lo que la persona le escribió a quien ya entregó la pieza, y lo que respondió. `version`: la que tenía la pieza entonces.
- * `changes`: si con eso se corrigió la pieza.
+ * `changes`: si con eso se corrigió la pieza. `sin-aplicar`: respondió, pero la pieza ya no admitía el cambio que se pedía.
  */
-export type PieceLetter = { key: string; version: number; text: string; status: 'pendiente' | 'respondido' | 'fallido'; answer: string | null; changes: boolean; at: string };
+export type PieceLetter = { key: string; version: number; text: string; status: 'pendiente' | 'respondido' | 'sin-aplicar' | 'fallido'; answer: string | null; changes: boolean; at: string };
 /**
  * Lo que queda del trabajo en una pieza aunque ya no estén sus ejecuciones. `asked`: lo último que se pidió, si se sabe.
  * `origin`: el mensaje del hilo donde se pidió. `reports`: el informe de cada versión, del más nuevo al más viejo.
- * `letters`: lo que se habló después de entregarla, en orden. `writable`: si se le puede escribir ahora a quien la hizo.
+ * `letters`: lo que se habló después de entregarla, en orden. `order`: el que es lo último
+ * que se pidió, si fue uno de ellos. `writable`: si se le puede escribir ahora a quien la hizo.
  */
-export type PieceWork = { asked: string | null; origin: { thread: string; message: number } | null; reports: PieceReport[]; letters: PieceLetter[]; writable: boolean };
+export type PieceWork = { asked: string | null; origin: { thread: string; message: number } | null; reports: PieceReport[]; letters: PieceLetter[]; order: string | null; writable: boolean };
 /** Un trabajo por dentro. */
 export type WorkDetail = Work & {
   /** Lo que se encargó; null si no salió de un encargo. */

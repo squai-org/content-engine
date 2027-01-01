@@ -34,6 +34,15 @@ export function createPieceLetters(db: DatabaseSync, now: () => string) {
     answer: (key: string, answer: string, changes: boolean): void => {
       db.prepare("UPDATE piece_letters SET status = 'respondido', answer = ?, changes = ? WHERE key = ?").run(answer, Number(changes), key);
     },
+    /** Respondió, pero el cambio que pedía ya no se pudo hacer. */
+    unapplied: (key: string, answer: string): void => {
+      db.prepare("UPDATE piece_letters SET status = 'sin-aplicar', answer = ? WHERE key = ?").run(answer, key);
+    },
+    /** La ejecución que responde ahora en una pieza. */
+    attending: (item: string): string | null => {
+      const row = db.prepare("SELECT job_id FROM piece_letters WHERE item_id = ? AND status = 'pendiente'").get(item) as { job_id: string } | undefined;
+      return row?.job_id ?? null;
+    },
     fail: (key: string): void => {
       db.prepare("UPDATE piece_letters SET status = 'fallido' WHERE key = ? AND status = 'pendiente'").run(key);
     },

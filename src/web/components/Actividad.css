@@ -74,6 +74,64 @@
   color: var(--advertencia);
 }
 
+/* Alguien que ayudó: un paso más, que se abre. */
+.sq-actividad-ayuda,
+.sq-actividad-ayuda:hover {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--espacio-8);
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-4);
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+}
+
+/* El área que se toca. */
+.sq-actividad-ayuda::after {
+  position: absolute;
+  inset: calc(-1 * var(--espacio-4)) 0;
+  content: '';
+}
+
+.sq-actividad-ayuda > span:nth-of-type(1 of :not(.sq-giro)) {
+  flex: 1;
+  min-width: 0;
+}
+
+.sq-actividad-quien {
+  color: var(--acento-texto);
+  font-weight: 600;
+}
+
+.sq-actividad-ayuda:hover .sq-actividad-quien {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sq-actividad-ayuda > .sq-giro {
+  margin-top: var(--espacio-2);
+}
+
+.sq-actividad-hecho .sq-actividad-ayuda > svg:last-child {
+  color: var(--texto-2);
+}
+
+.sq-actividad-ayuda:focus-visible :is(span, svg):not(.sq-giro) {
+  color: inherit;
+}
+
 /* El trabajo ya cerrado: una línea que pesa menos que la respuesta, con el texto al ras de la raya. */
 .sq-actividad-abrir {
   justify-self: start;
@@ -145,6 +203,16 @@
 @media (pointer: coarse) {
   .sq-actividad-abrir {
     height: 44px;
+  }
+
+  .sq-actividad-ayuda,
+  .sq-actividad-ayuda:hover {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .sq-actividad-hecho .sq-actividad-ayuda > :is(svg, .sq-giro) {
+    margin-top: 0;
   }
 }
 

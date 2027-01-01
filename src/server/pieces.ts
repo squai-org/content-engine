@@ -32,8 +32,10 @@ export function requirePiece(ctx: Context, profile: string, id: unknown): Item {
 export function askedOf(item: Pick<Item, 'status' | 'annotations' | 'message' | 'spec'>, correcting = item.status === 'ajustes'): string {
   const { annotations, message } = item;
   if (!correcting || !annotations.length) return message;
-  const [{ target, text, at }] = annotations;
-  return annotations.length === 1 && target === 'general' && at === undefined ? text : annotationList(annotations, annotationUnit(item));
+  const [{ text }] = annotations;
+  // Si es de la pieza y también de su copy, se dice una vez.
+  const same = annotations.every((each) => each.text === text && (each.target === 'general' || each.target === 'copy') && each.at === undefined);
+  return same && annotations.some(({ target }) => target === 'general') ? text : annotationList(annotations, annotationUnit(item));
 }
 
 /** La versión de una acción sobre una pieza. */

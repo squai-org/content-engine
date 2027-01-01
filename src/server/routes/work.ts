@@ -21,6 +21,11 @@ export function register(app: Hono, ctx: Context): void {
     letters.write(ctx, id, c.req.param('piece'), await c.req.json());
     return c.json(pieceWork(ctx, id, c.req.param('piece')));
   });
+  app.post('/api/profiles/:id/pieces/:piece/work/messages/stop', async (c) => {
+    const { id } = profileOfRoute(ctx, c);
+    await letters.stop(ctx, id, c.req.param('piece'));
+    return c.json(pieceWork(ctx, id, c.req.param('piece')));
+  });
   app.post('/api/profiles/:id/work/:work/stop', async (c) => c.json(await work.stop(ctx, profileOfRoute(ctx, c).id, c.req.param('work'))));
   app.post('/api/profiles/:id/work/:work/messages', async (c) => c.json(work.write(ctx, profileOfRoute(ctx, c).id, c.req.param('work'), await c.req.json())));
   app.post('/api/profiles/:id/work/:work/retry', (c) => c.json(work.retry(ctx, profileOfRoute(ctx, c).id, c.req.param('work'))));
