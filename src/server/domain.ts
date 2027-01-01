@@ -830,6 +830,8 @@ export type ItemView = Item & {
   copy_reports?: Record<string, CopyReport>;
   /** Solo en el detalle: la revisión de los archivos de cada destino, por `perfil/red`. Falta con el agente `critico` apagado. */
   media_reports?: Record<string, MediaReport>;
+  /** Solo en el detalle: la pieza de la que sale y las que salieron de ella. */
+  links?: ItemLinks;
   /** Solo en el detalle, las versiones de sus láminas, de la primera a la de ahora. */
   looks?: Look[];
   /** Los canales donde la pieza puede salir, activos o no. */
@@ -2383,11 +2385,13 @@ export type Message = {
 /** Una sesión del proveedor, la huella del contexto con que se abrió y lo que ha costado hasta ahora. */
 export type ProviderSession = { id: string; context: string; spent_usd: number };
 /**
- * La sesión de un hilo y cómo quedó tras su última respuesta. `pieces`: la huella de cada pieza que ya conoce. `tokens`:
- * cuánto ocupa. `warm_until`: hasta cuándo la conserva en caché el proveedor.
+ * La sesión de un hilo y cómo quedó tras su última respuesta. `pieces`: la huella de cada pieza que ya conoce, y `work`, la de
+ * cada encargo y cada propuesta del hilo. `tokens`: cuánto ocupa. `warm_until`: hasta cuándo la conserva en caché el proveedor.
  */
 export type ThreadSession = ProviderSession & {
   pieces: Record<string, string>;
+  /** Sin él si es de antes de guardarlo. */
+  work?: Record<string, string>;
   tokens: number;
   warm_until: string;
   /** Las piezas, los recursos y los adjuntos del hilo que la sesión pudo leer. Sin él si es de antes de guardarlo. */
@@ -2477,6 +2481,11 @@ export type ResearchBudget = {
 };
 export type ResearchView = { sources: ResearchSource[]; budget: ResearchBudget };
 /** Un trabajo que el coordinador delegó en un especialista desde un mensaje. Su ejecución está en la cola. */
+/** Una pieza vinculada con otra; `version`: la del origen. */
+export type LinkedPiece = { id: string; title: string; version: number };
+/** El vínculo entre una pieza derivada y la suya de origen, visto desde cualquiera de las dos. */
+export type ItemLinks = { source: LinkedPiece | null; derived: LinkedPiece[] };
+
 export type Assignment = {
   id: string;
   profile_id: string;
@@ -2495,6 +2504,8 @@ export type Assignment = {
    * `fields`, los textos que escribe por primera vez para ese canal; entonces no parte de ninguna versión.
    */
   target: (CopyRef & { item_id: string; working: number | null; revision?: number; fields?: TextField[] }) | null;
+  /** La versión exacta del carrusel del que sale la pieza nueva, si es una derivada (derivadas.ts). */
+  source: { item_id: string; version: number } | null;
   status: 'pendiente' | 'aclaracion' | 'hecho' | 'fallido' | 'cancelado';
   job_id: string;
   /** Lo que el especialista necesita saber para seguir. */
@@ -2679,6 +2690,8 @@ export type WorkHelper = {
   /** Con qué volvió. */
   found: string | null;
 };
+/** Lo que se pidió en una versión de una pieza, si se sabe, y lo que contó quien la hizo. */
+export type PieceReport = { version: number; asked: string | null; text: string; at: string };
 /** Un trabajo por dentro. */
 export type WorkDetail = Work & {
   /** Lo que se encargó; null si no salió de un encargo. */
