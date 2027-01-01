@@ -9,6 +9,7 @@ import * as channels from './channels.ts';
 import * as connections from './connections.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
+import { linksOf } from './derivadas.ts';
 import { eventsOf, reportsOf } from './copy-review.ts';
 import { inspect, mediaReportsOf } from './output-review.ts';
 import { revertWorkspaceUpdate } from './workspace-updates.ts';
@@ -25,6 +26,7 @@ import {
   isStoryMaterial,
   isStatus,
   isTime,
+  isVideo,
   type Item,
   type ItemView,
   LOG_LEVELS,
@@ -50,6 +52,7 @@ import { AUDIO_EXTENSIONS, BACKDROP_EXTENSIONS, FOOTAGE_EXTENSIONS, mediaFolder 
 import { compositionFolder } from './composicion.ts';
 import { isProposal } from './preproduccion.ts';
 import { sharedAsset } from './media-access.ts';
+import { miniatures } from './miniaturas.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewComponent } from './rendering.ts';
 import { register as registerAttachments } from './routes/attachments.ts';
@@ -69,7 +72,7 @@ import { register as registerResources } from './routes/resources.ts';
 import { register as registerEditorial } from './routes/editorial.ts';
 import { register as registerLibrary } from './routes/library.ts';
 import { register as registerReports } from './routes/reports.ts';
-import { existingProfile, seenRevision, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
+import { existingProfile, fileIn, seenRevision, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
 import { previewDesign, register as registerTemplates } from './routes/templates.ts';
 import { isDesign } from './plantillas.ts';
 import { EFFECTS_DIR, isKind, type Kind } from './workspace.ts';
@@ -116,6 +119,7 @@ function digest(value: string): Buffer {
 export function createApp(ctx: Context): Hono {
   const { config, store, workspace } = ctx;
   const media = mediaFolder(config);
+  const thumbnails = miniatures(ctx);
   const compositions = compositionFolder(config);
   const app = new Hono();
   // Caddy quita el prefijo para el enrutamiento interno. El navegador conserva la ruta pública.
@@ -419,6 +423,7 @@ export function createApp(ctx: Context): Hono {
       jobs: store.listItemJobs(item.id),
       cost: store.itemUsage(item.id),
       looks: lifecycle.looks(ctx, item),
+      links: linksOf(ctx, item),
     } satisfies ItemView);
   });
 
@@ -795,7 +800,17 @@ export function createApp(ctx: Context): Hono {
     const shared = sharedAsset(config, path, ctx.now());
     if (!shared && !(await hasSession(c))) return c.json({ error: 'No autorizado.' }, 401);
     c.header('Cache-Control', 'private');
-    return sendFile(c, media.root, shared ?? path) ?? c.notFound();
+    // `?miniatura`: lo que enseñan las listas.
+    const source = !shared && c.req.query('miniatura') !== undefined ? fileIn(media.root, path) : null;
+    const small = source && (await thumbnails.of(source));
+    if (small) {
+      const tag = `"${basename(small, '.jpg')}"`;
+      c.header('Cache-Control', 'private, max-age=300');
+      c.header('ETag', tag);
+      return c.req.header('if-none-match') === tag ? c.body(null, 304) : sendFile(c, dirname(small), basename(small)) ?? c.notFound();
+    }
+    if (source && isVideo(source)) return c.json({ error: 'No se pudo sacar la imagen del video.' }, 404);
+    return sendFile(c, media.root, shared ?? path, true) ?? c.notFound();
   });
 
   app.get('*', (c) => {

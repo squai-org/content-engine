@@ -40,6 +40,8 @@ type Props = Lectura & {
   /** Lo que hace falta para decidir: un selector, una vista previa, un avance. */
   children?: ReactNode;
   actions?: ReactNode;
+  /** Enlaces a algo relacionado, después de las acciones. */
+  links?: ReactNode;
   /** Si toda la tarjeta es un botón. No lleva otros adentro. */
   onPress?: () => void;
   /** Con `onPress`: si lo que abre está abierto. */
@@ -116,7 +118,7 @@ function UnRenglon({ title, thumb, lead, text, full, more, children }: Renglon) 
  * frase y lo que se puede hacer. Ningún texto la alarga, porque lo que no cabe de un vistazo se abre aparte.
  * La caja, que no cambia mientras cambia lo de adentro, es `Marco`.
  */
-export function Tarjeta({ title, badge, thumb, lead, text, full, more, notes = [], items = [], error, children, actions, onPress, open, aside }: Props) {
+export function Tarjeta({ title, badge, thumb, lead, text, full, more, notes = [], items = [], error, children, actions, links, onPress, open, aside }: Props) {
   const { shown, link, dialog } = useVistazo({ title, text, full, seen: notes, more });
   const mark = badge && <Insignia tone={badge[1]}>{badge[0]}</Insignia>;
   if (onPress) {
@@ -172,10 +174,11 @@ export function Tarjeta({ title, badge, thumb, lead, text, full, more, notes = [
           {error}
         </p>
       )}
-      {(actions || (!shown && link)) && (
+      {(actions || links || (!shown && link)) && (
         <div className="sq-tarjeta-acciones">
           {actions}
-          {link}
+          {links}
+          {(actions || !shown) && link}
         </div>
       )}
       {dialog}

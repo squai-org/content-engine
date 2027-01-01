@@ -117,6 +117,7 @@ export function Preproduccion({ card, profile, trabajo, onOpen, onDone }: Props)
       notes={note ? [note] : []}
       items={items}
       error={failure || error}
+      links={trabajo(`pieza-${piece.id}`, piece.title)}
       actions={
         <>
           {sending?.button}
@@ -133,7 +134,6 @@ export function Preproduccion({ card, profile, trabajo, onOpen, onDone }: Props)
           {wantsVoice && uploading(!deciding)}
           {wantsVideo && recording.button(!deciding)}
           {!(deciding && (wantsVoice || wantsVideo)) && open(status === 'lista' || copy ? 'Revisar video' : 'Ver detalle', status === 'lista' && !sending?.button)}
-          {trabajo(`pieza-${piece.id}`, piece.title)}
         </>
       }
     >

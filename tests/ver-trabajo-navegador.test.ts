@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { activate, copies, produceNew, reelProposal, useTool, VIDEO_HTML } from './support.ts';
+import { activate, copies, produceNew, useTool, VIDEO_HTML, videoAnswer } from './support.ts';
 import { capture, closePiece, openApp, openPiece, options, step } from './web-support.ts';
 
 const TITLE = 'Faro azul';
@@ -28,7 +28,8 @@ for (const [size, viewport] of SIZES) {
           return { respuesta: 'Lo corrijo.', piezas: [] };
         }
         if (/¿Por qué abriste/.test(input.prompt)) return { respuesta: 'Porque el dato detiene el dedo.', cambia: false };
-        if (!input.writable) return structuredClone(reelProposal);
+        // El guion, la música y lo demás los responde el productor de prueba.
+        if (!input.writable) return videoAnswer(ctx.store, ctx.config.dataDir, input, null);
         input.onSession?.(input.session?.resume ?? 'productor-1');
         made += 1;
         writeFileSync(join(input.writable, 'index.html'), VIDEO_HTML);

@@ -12,6 +12,7 @@ import { DATA_ONLY, OPEN_CHARS, type Opened, readTools } from './catalog.ts';
 import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
 import { type Assignment, FORMATS, InputError, isNetwork, type Medium, type Message, NETWORKS, PROFILE_TYPES, RESOURCE_KINDS, SOUND_KINDS } from './domain.ts';
+import { type Source, sourceOf } from './derivadas.ts';
 import { LEARNING_TOOLS } from './learning-tools.ts';
 import { checkLinks, type Page, sentLink } from './links.ts';
 import { downloadSkill, readSentSkill } from './skill-install.ts';
@@ -74,8 +75,9 @@ export const originOf = ({ profile, message }: Turn) => ({ profile_id: profile, 
  * Un turno cortado se repite entero, y el agente vuelve a pedir lo mismo con otras palabras. Lo que ese mensaje ya
  * encargó se devuelve en vez de encargarse otra vez.
  */
-function once(turn: Turn, kind: string, brief: unknown, specialist: string | null): Assignment | null {
-  const same = turn.earlier.filter((assignment) => assignment.kind === kind && assignment.specialist === specialist);
+function once(turn: Turn, kind: string, brief: unknown, specialist: string | null, source?: Source): Assignment | null {
+  const same = turn.earlier.filter((assignment) => assignment.kind === kind && assignment.specialist === specialist
+    && assignment.source?.item_id === source?.item_id && assignment.source?.version === source?.version);
   const found = same.find((assignment) => assignment.brief === brief) ?? same[0];
   if (!found) return null;
   turn.earlier.splice(turn.earlier.indexOf(found), 1);
@@ -118,16 +120,18 @@ function checkBrief({ run: { ctx }, message: { conversation_id } }: Turn, brief:
 }
 
 /** Encarga un trabajo una sola vez por mensaje, con las piezas que citó la persona entre las referencias. */
-function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, { target, specialist, sources }: { target?: Assignment['target']; specialist?: string; sources?: NewSource[] } = {}) {
+function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, { target, specialist, sources, source }: { target?: Assignment['target']; specialist?: string; sources?: NewSource[]; source?: Source } = {}) {
   const { ctx } = turn.run;
-  const before = once(turn, kind, brief, specialist ?? null);
+  const before = once(turn, kind, brief, specialist ?? null, source);
   if (before) return { encargo: before.id, estado: before.status, pedido: before.brief, ya_existia: true };
   requireRoom(ctx, originOf(turn));
   checkBrief(turn, brief);
   // Las piezas que citó la persona van siempre: son su versión de trabajo.
   const cited = turn.message.refs.map(({ kind, id }) => `${kind === 'recurso' ? 'recursos' : 'piezas'}:${id}`);
-  const refs = kind === 'guion-youtube' || Object.hasOwn(videoAssignments, kind) ? asked : [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])];
-  const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target, specialist, sources });
+  const refs = kind === 'guion-youtube' || Object.hasOwn(videoAssignments, kind) ? asked : [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])]
+    // Del origen vale la versión elegida, que va aparte; por su id llegaría la de ahora.
+    .filter((id) => !source || id !== `piezas:${source.item_id}`);
+  const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target, specialist, sources, source });
   return { encargo: id, estado: status };
 }
 
@@ -257,11 +261,22 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     'Encarga una idea de contenido para este perfil. El resultado aparece solo en el hilo cuando termine.',
     'Qué quiere la persona, con sus condiciones y lo ya decidido en el hilo. El planner no ve la conversación.',
   ),
-  briefed(
-    'texto', 'encargar_texto',
-    'Encarga una pieza de texto nueva para el LinkedIn de este perfil. Queda por revisar y aparece sola en el hilo cuando termine. No sirve para cambiar una que ya existe.',
-    'Qué quiere la persona, con sus condiciones y lo ya decidido en el hilo. Quien escribe no ve la conversación.',
-  ),
+  {
+    name: 'encargar_texto',
+    description: 'Encarga una pieza de texto nueva para el LinkedIn de este perfil. Queda por revisar y aparece sola en el hilo cuando termine. No sirve para cambiar una que ya existe.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        encargo: { ...string, description: 'Qué quiere la persona, con sus condiciones y lo ya decidido en el hilo. Quien escribe no ve la conversación.' },
+        referencias: REFERENCES,
+        origen: { ...string, description: 'Si el texto sale de un carrusel del perfil, aprobado o publicado: su cita con la versión exacta, `pieza:<id>-v<número>`. La pieza nueva queda vinculada a él. Vacío si no sale de uno.' },
+      },
+      required: ['encargo', 'referencias'],
+      additionalProperties: false,
+    },
+    run: (turn, { encargo, referencias, origen }) =>
+      delegate(turn, 'texto', encargo, referencias, { source: String(origen ?? '').trim() ? sourceOf(turn.run.ctx, turn.profile, origen) : undefined }),
+  },
   {
     name: 'encargar_investigacion',
     description: 'Encarga una investigación en los materiales de este perfil y, si hace falta, en la web. Devuelve hallazgos con sus fuentes en el hilo y no crea ninguna pieza.',

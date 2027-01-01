@@ -64,14 +64,14 @@ CREATE TABLE IF NOT EXISTS shown_pieces (
 
 type Row = Record<string, unknown>;
 type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
-export type NewAssignment = Origin & Pick<Assignment, 'kind' | 'brief' | 'refs' | 'target'> & Partial<Pick<Assignment, 'specialist'>>;
+export type NewAssignment = Origin & Pick<Assignment, 'kind' | 'brief' | 'refs' | 'target'> & Partial<Pick<Assignment, 'specialist' | 'source'>>;
 export type NewProposal = Origin & Pick<ActionProposal, 'kind' | 'payload' | 'target' | 'expected_version' | 'summary' | 'item_id'>;
 /** Con qué terminó un encargo: una pieza nueva, un plan o una investigación sin piezas, o una pregunta para la persona. */
 export type Outcome = { question: string } | (({ create: () => Item } | { plan: Plan } | { montage: true; proposal?: NewProposal }) & Pick<Assignment, 'note' | 'used'>);
 
 const parsed = (value: unknown) => (value ? JSON.parse(String(value)) : null);
 const toAssignment = (row: Row) =>
-  ({ ...row, refs: parsed(row.refs), target: parsed(row.target), plan: parsed(row.plan), used: parsed(row.used) }) as unknown as Assignment;
+  ({ ...row, refs: parsed(row.refs), target: parsed(row.target), source: parsed(row.source), plan: parsed(row.plan), used: parsed(row.used) }) as unknown as Assignment;
 const toProposal = (row: Row) =>
   ({ ...row, payload: JSON.parse(String(row.payload)), summary: JSON.parse(String(row.summary)), undo: parsed(row.undo) }) as unknown as ActionProposal;
 
@@ -112,6 +112,8 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
     assignmentOfItem: (profile: string, item: string): Assignment | null => assignments(
       "profile_id = ? AND (item_id = ? OR EXISTS (SELECT 1 FROM json_each(plan, '$.ideas') WHERE json_extract(value, '$.item_id') = ?))", profile, item, item,
     )[0] ?? null,
+    /** Los encargos cuya pieza sale de `item`. */
+    derivedFrom: (profile: string, item: string): Assignment[] => assignments("profile_id = ? AND item_id IS NOT NULL AND json_extract(source, '$.item_id') = ?", profile, item),
     /** Los textos de una pieza que se están escribiendo o corrigiendo, desde cualquier hilo. */
     textsInProgress: (item: string): Assignment[] => assignments("status = 'pendiente' AND json_extract(target, '$.item_id') = ?", item),
     assignments: (conversation: string): Assignment[] => assignments('conversation_id = ?', conversation),
@@ -127,9 +129,9 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
       return transaction(() => {
         const id = randomUUID();
         db.prepare(
-          `INSERT INTO assignments (id, profile_id, conversation_id, message_id, kind, brief, refs, target, specialist, status, job_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)`,
-        ).run(id, input.profile_id, input.conversation_id, input.message_id, input.kind, input.brief, JSON.stringify(input.refs), input.target && JSON.stringify(input.target), input.specialist ?? null, enqueue(id).id, now());
+          `INSERT INTO assignments (id, profile_id, conversation_id, message_id, kind, brief, refs, target, source, specialist, status, job_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)`,
+        ).run(id, input.profile_id, input.conversation_id, input.message_id, input.kind, input.brief, JSON.stringify(input.refs), input.target && JSON.stringify(input.target), input.source ? JSON.stringify(input.source) : null, input.specialist ?? null, enqueue(id).id, now());
         return assignments('id = ?', id)[0];
       });
     },

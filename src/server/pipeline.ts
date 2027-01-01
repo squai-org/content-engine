@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tickWeekly } from './automations.ts';
 import { purgeAttachments } from './attachments.ts';
@@ -6,6 +6,7 @@ import type { Context } from './context.ts';
 import { DAY_MS, freeSlots, type Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as memory from './memory-run.ts';
+import { MINIATURES } from './miniaturas.ts';
 import { tickRoutines } from './routine-runs.ts';
 import { keepOldReports } from './work-reading.ts';
 import { queueReading } from './resource-reading.ts';
@@ -26,6 +27,9 @@ export function nextSlot(
   return freeSlots(slots, taken, now, timezone, 1)[0] ?? null;
 }
 
+/** Cuánto se conserva una miniatura. Si se vuelve a pedir, se hace otra vez. */
+const MINIATURE_MS = 60 * DAY_MS;
+
 /**
  * Vacía cada carpeta de `<dataDir>/cache/`: lo que dejó un render o una ubicación cortados a la mitad, cuyo `finally`
  * no llegó a borrarlo. Conserva las carpetas por tipo. Solo al arrancar, antes del worker: nada está en uso.
@@ -39,7 +43,11 @@ export function sweepCache(dataDir: string): void {
       rmSync(dir, { force: true });
       continue;
     }
-    for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
+    for (const name of readdirSync(dir)) {
+      // Las miniaturas sirven después de reiniciar: solo salen las viejas, de piezas que ya cambiaron o se borraron.
+      if (kind.name === MINIATURES && name.endsWith('.jpg') && !name.endsWith('.parcial.jpg') && Date.now() - statSync(join(dir, name)).mtimeMs < MINIATURE_MS) continue;
+      rmSync(join(dir, name), { recursive: true, force: true });
+    }
   }
 }
 
