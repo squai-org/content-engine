@@ -2,11 +2,10 @@ name: Diagnóstico de menús
 on:
   push:
     branches: [claude/diagnostico-menus-telefono]
-    paths-ignore: ['capturas/**']
 permissions:
-  contents: write
+  contents: read
 jobs:
-  capturas:
+  medir:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -17,16 +16,8 @@ jobs:
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
       - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg
-          npx playwright-core install --with-deps webkit chromium | tail -3
-          npm run build -- --outDir "$RUNNER_TEMP/web" | tail -3
-      - run: node diag/medir.ts
+          npx playwright-core install --with-deps chromium | tail -3
+          npm run build -- --outDir "$RUNNER_TEMP/web" --sourcemap | tail -12
+      - run: node diag/rendimiento.ts
         env:
           WEB: ${{ runner.temp }}/web
-      - run: |
-          git config user.name github-actions
-          git config user.email github-actions@users.noreply.github.com
-          git add -f capturas
-          git commit -qm 'Capturas con datos de prueba'
-          git push -q
