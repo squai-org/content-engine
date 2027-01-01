@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         rama: [v2, claude/fluidez-iphone]
-        variante: [base, sin-vidrio, sin-mascara, sin-nada]
+        variante: [base]
     runs-on: macos-15
     timeout-minutes: 14
     steps:
