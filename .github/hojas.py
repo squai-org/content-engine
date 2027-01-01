@@ -16,3 +16,5 @@ def sheet(k, group, w, cols):
 for k, (size, w, cols, n) in enumerate([('amplia', 960, 2, 2), ('mediana', 700, 3, 3), ('teléfono', 390, 4, 8)]):
     own = [x for x in names if f'-{size}-' in x]
     for j in range(0, len(own), n): sheet(k * 10 + j // n, own[j:j + n], w, cols)
+own = [x for x in names if x.startswith(('trabajo-02', 'trabajo-03', 'trabajo-05'))]
+sheet(30, own, 960, 2)
