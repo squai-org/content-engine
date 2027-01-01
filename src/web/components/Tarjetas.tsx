@@ -232,11 +232,12 @@ function Propuesta({ card, profile, trabajo, onOpen, onSkill, onDone }: Inner<Pr
       piece={piece}
       copy={copy}
       openLabel={copy ? 'Revisar pieza' : undefined}
-      other={summary.skill ? (
+      other={summary.skill && (
         <Boton tone="texto" onClick={() => onSkill(id, summary.skill!.name)}>
           {kind === 'cambio-de-skill' ? 'Ver cambios' : 'Ver contenido'}
         </Boton>
-      ) : done && trabajo(`pieza-${piece.id}`, piece.title)}
+      )}
+      links={done && trabajo(`pieza-${piece.id}`, piece.title)}
       onOpen={onOpen}
       onDone={onDone}
     >
@@ -295,7 +296,7 @@ function Encargo({ card, profile, trabajo, onOpen, onDone }: Inner<Assignment>) 
       piece={piece}
       copy={copy}
       openLabel={copy ? `Ver versión ${copy.number}` : undefined}
-      other={worked && trabajo(`encargo-${id}`, assignmentTitle(card))}
+      links={worked && status !== 'aclaracion' && trabajo(`encargo-${id}`, assignmentTitle(card))}
       onOpen={onOpen}
       onDone={onDone}
     >

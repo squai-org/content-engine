@@ -63,7 +63,7 @@ test('Dar de alta un especialista en el chat con el teclado, encargarle por su n
   const encargo = 'Encargo a «lector-de-referencias»';
   await step('el encargo espera en el hilo', [encargo, 'Espera turno', 'Empieza en un momento.'], async () => (await linesOf(encargo)()).slice(0, 3));
   await ctx.queue.work('encargo');
-  await step('el resumen llega', [encargo, 'Listo', 'La estrategia habla de inventario. Ver más'], linesOf(encargo));
+  await step('el resumen llega', [encargo, 'Listo', 'La estrategia habla de inventario. Ver más', 'Ver trabajo'], linesOf(encargo));
   const read = await openMore(card(encargo));
   await step('con la versión leída', true, async () => (await read.innerText()).includes('Estrategia, versión 2: Dice el tema'));
   await closeMore(read);

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { activate, copies, produceNew, reelProposal, useTool, VIDEO_HTML } from './support.ts';
+import { activate, copies, produceNew, useTool, VIDEO_HTML, videoAnswer } from './support.ts';
 import { capture, closePiece, openApp, openPiece, options, step } from './web-support.ts';
 
 const TITLE = 'Faro azul';
@@ -27,7 +27,8 @@ for (const [size, viewport] of SIZES) {
           await useTool(input, 'proponer_ajuste', { pieza: piece, indicacion: 'Cierre más corto', laminas: [], instantes: [], version: 0, guion: 'igual' });
           return { respuesta: 'Lo corrijo.', piezas: [] };
         }
-        if (!input.writable) return structuredClone(reelProposal);
+        // El guion, la música y lo demás los responde el productor de prueba.
+        if (!input.writable) return videoAnswer(ctx.store, ctx.config.dataDir, input, null);
         made += 1;
         writeFileSync(join(input.writable, 'index.html'), VIDEO_HTML);
         return { copies: copies('Copy'), revision: made === 1 ? 'Abrí con el dato del faro.' : 'El cierre dura un segundo menos.', learning: '', learning_scope: 'formato' };
