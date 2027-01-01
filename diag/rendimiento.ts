@@ -61,6 +61,7 @@ await cdp.send('Profiler.enable');
 await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
 for (const [name, tab] of [['Producción', 1], ['Calendario', 2], ['Biblioteca', 3], ['Estudio', 0]] as const) {
   const times: number[] = [];
+  let top: string[] = [];
   for (let round = 0; round < 4; round++) {
     if (name === 'Calendario') { await page.locator('.sq-pestana').nth(3).tap(); await page.waitForTimeout(400); }
     await page.evaluate('window.__inp.splice(0)');
@@ -72,7 +73,14 @@ for (const [name, tab] of [['Producción', 1], ['Calendario', 2], ['Biblioteca',
       const self: Record<string, number> = {};
       const by = new Map(profile.nodes.map((node) => [node.id, node]));
       profile.samples!.forEach((id, n) => { const { callFrame } = by.get(id)!; const key = `${callFrame.functionName || '(anónima)'}:${callFrame.lineNumber}:${callFrame.columnNumber}`; self[key] = (self[key] ?? 0) + profile.timeDeltas![n] / 1000; });
+      top = Object.entries(self).filter(([key]) => !/idle|program/.test(key)).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([key]) => key);
       console.log(name, Object.entries(self).filter(([key]) => !/idle|program/.test(key)).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([key, ms]) => `${key} ${Math.round(ms)}ms`).join(' | '));
+    }
+    if (round === 3 && name === 'Calendario') {
+      for (const file of readdirSync(join(WEB, 'assets')).filter((file) => file.endsWith('.js'))) {
+        const lines = readFileSync(join(WEB, 'assets', file), 'utf8').split('\n');
+        for (const key of top) { const [fn, line, column] = key.split(':'); if (Number(line) > 0 && Number(column) > 0) console.log('CODIGO', fn, lines[Number(line)]?.slice(Number(column) - 20, Number(column) + 500)); }
+      }
     }
     times.push(Math.max(...(await page.evaluate('window.__inp') as [string, number][]).map(([, ms]) => ms)));
     if (tab) { await page.locator('.sq-pestana').nth(0).tap(); await page.waitForTimeout(300); }
