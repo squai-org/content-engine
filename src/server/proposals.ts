@@ -10,7 +10,7 @@ import { replaceTemplateCites, savedTemplate } from './plantillas.ts';
 import { citedPieces, missingNotice, missingTemplates, requireCited, retiredResources, withCitedNames } from './citas.ts';
 import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, instant, isInstant, isVideo, isVisual, type Item, NETWORK_LABEL, type SkillContents, type SkillPackage, spokenSlides } from './domain.ts';
+import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, instant, isInstant, isVideo, isVisual, type Item, NETWORK_LABEL, type PieceWork, type SkillContents, type SkillPackage, spokenSlides } from './domain.ts';
 import { resolvePending } from './editorial.ts';
 import { changeFiles, settledChange } from './file-changes.ts';
 import { changeLearning, saveLearning } from './learning-cards.ts';
@@ -432,6 +432,16 @@ export function workOf(ctx: Context, proposal: ActionProposal, item: Item): Extr
   const notices = ctx.store.listEvents(item.id).filter(({ kind, at }) => kind === 'aviso' && at >= confirmed_at && (!until || at < until)).map(({ detail }) => detail);
   // Escribir la preproducción y producirla pueden avisar de lo mismo.
   return { busy: false, error: until ? null : item.error, notices: [...new Set(notices)] };
+}
+
+/** El mensaje del hilo donde se pidió por última vez que alguien trabajara en la pieza; null si no se pidió en uno. */
+export function askedIn(ctx: Context, { id, profile_id, conversation_id, message_id }: Item): PieceWork['origin'] {
+  const last = ctx.store.coordination.proposalsOfItem(profile_id, id)
+    .filter(({ kind, confirmed_at }) => confirmed_at && ACTION_KINDS[kind]?.tracksPiece)
+    .sort((a, b) => (a.confirmed_at as string).localeCompare(b.confirmed_at as string)).at(-1);
+  const thread = last?.conversation_id ?? conversation_id;
+  const message = last?.message_id ?? message_id;
+  return thread && message && ctx.store.conversations.get(profile_id, thread) ? { thread, message } : null;
 }
 
 /** El texto con que se abre en el visor una pieza terminada: el del perfil si sale en varios canales. */
