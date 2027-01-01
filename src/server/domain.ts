@@ -2338,11 +2338,13 @@ export function slidePosition(index: number, total: number): SlidePosition {
 /** Para qué se adjunta algo: solo guía, el medio que se quiere publicar, o algo que guardar en la Biblioteca. */
 export const ATTACHMENT_USES = ['referencia', 'publicar', 'recurso'] as const;
 export type AttachmentUse = (typeof ATTACHMENT_USES)[number];
+/** El uso de lo que no adjuntó la persona sino que le entregó el agente. Nadie lo elige. */
+export const DELIVERED = 'entregado';
 export const MAX_ATTACHMENTS = 10;
 /** Lo máximo de cualquier adjunto. Cloudflare rechaza peticiones de más de 100 MB; pasar de ahí pide carga por partes (#204). */
 export const ATTACHMENT_MAX_MB = 95;
 export const LINK_NOTICE = 'El agente puede leer la página. Si no lo logra, te lo dirá.';
-/** Un archivo o enlace que la persona adjuntó en el chat de un perfil. En un enlace, `name` es la dirección. */
+/** Un archivo o enlace que la persona adjuntó en el chat de un perfil, o un archivo que el agente le entregó ahí. En un enlace, `name` es la dirección. */
 export type Attachment = {
   id: string;
   profile_id: string;
@@ -2352,7 +2354,7 @@ export type Attachment = {
   name: string;
   mime: string;
   size: number;
-  use: AttachmentUse;
+  use: AttachmentUse | typeof DELIVERED;
 };
 /** Un adjunto como lo entrega la API: los usos que admite y qué no podrá leer el agente. */
 export type AttachmentView = Omit<Attachment, 'profile_id' | 'message_id'> & { uses: AttachmentUse[]; notice: string | null };

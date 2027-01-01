@@ -34,6 +34,8 @@ Todo Claude que lanza la app corre dentro de una sala de bubblewrap ([ADR 0367](
 
 Riesgos residuales: si el servidor ya sale por un proxy propio, qué red se alcanza lo decide ese proxy; el inicio de sesión de Claude existe dentro, y sin bubblewrap instalado quedan solo los permisos. V2 registra `claude.sala` al arrancar cuando pasa eso último.
 
+**Lo que sale de la sala lo copia la app**, que no está encerrada. Por eso `takeOut` (`src/server/work-folders.ts`) comprueba el archivo ya abierto y rechaza enlaces: uno puesto por Claude no puede llevarla a la base ni a las claves. Los adjuntos entran como enlaces al archivo guardado y de solo lectura.
+
 ## Lectura por perfil
 
 Cada ejecución lee la carpeta de su perfil, la de su pieza y lo General ([ADR 0007](docs/adr/0007-aislamiento-por-perfil.md)). `permissions` (`src/server/claude.ts`) permite `Read` solo en el workspace y en las carpetas que recibe la ejecución, con `--permission-mode dontAsk`, y `deniedReads` (`src/server/isolation.ts`) niega por su nombre las carpetas de los demás perfiles, su historial en `.versiones/`, lo que nadie declaró General y las carpetas donde Claude Code guarda hilos, memoria y temporales. La memoria automática está apagada salvo que el perfil tenga su carpeta, y una ejecución que arranca con otra se corta.

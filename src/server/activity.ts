@@ -115,6 +115,7 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
     done: ({ titulo }) => `Leyó ${text(titulo) ? quote(titulo) : site(url)}`,
     looks: true,
   }),
+  entregar_archivo: ({ nombre }) => acts('Entregando', 'Entregó', fileOf(nombre)),
   editar_youtube: () => orders('la edición para YouTube'),
   encargar_idea: () => orders('una idea'),
   encargar_texto: () => orders('un texto para LinkedIn'),

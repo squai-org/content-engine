@@ -184,7 +184,7 @@ export function useAttachments({ profile, draft, change, box, locked }: Args) {
       event.preventDefault();
       add(files, links);
     },
-    toSend: () => draft.attachments.map(({ id, kind, name, use }) => (kind === 'enlace' ? { url: name, use } : { id, use })),
+    toSend: () => draft.attachments.map(({ id, kind, name, use, size }) => (kind === 'enlace' ? { url: name, use } : { id, use })),
   };
 }
 
@@ -277,7 +277,7 @@ export function DraftAttachments({ files, attachments, locked, onRemoved }: Draf
   );
 }
 
-/** Los adjuntos de un mensaje enviado, cada uno con el uso que se le dio. */
+/** Los adjuntos de un mensaje enviado, cada uno con el uso que se le dio; de lo que entregó el agente, lo que pesa. */
 export function SentAttachments({ profile, attachments }: { profile: string; attachments: AttachmentView[] }) {
   if (!attachments.length) return null;
   return (
@@ -286,7 +286,7 @@ export function SentAttachments({ profile, attachments }: { profile: string; att
         <li key={id}>
           <a className="sq-adjuntos-enviado nota" href={kind === 'enlace' ? name : attachmentPath(profile, id)} target="_blank" rel="noreferrer">
             <span className="sq-adjuntos-nombre">{name}</span>
-            <span className="sq-adjuntos-detalle">{USE_LABEL[use]}</span>
+            <span className="sq-adjuntos-detalle">{use === 'entregado' ? sizeText(size) : USE_LABEL[use]}</span>
           </a>
         </li>
       ))}

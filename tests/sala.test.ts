@@ -80,9 +80,9 @@ test('una herramienta de la app tiene 15 minutos, también si tarda sin decir na
 
 test('en la sala se escribe en la carpeta del trabajo y en ninguna otra', withSala, async (t) => {
   const { home, root, paths, work } = scene(t);
-  const targets = { trabajo: join(work, 'index.html'), ana: paths.ana, general: paths.general, agente: join(root, '.claude/agents/productor.md') };
+  const targets = { trabajo: join(work, 'index.html'), adjunto: paths.suya, ana: paths.ana, general: paths.general, agente: join(root, '.claude/agents/productor.md') };
   const bin = fake(home, `answer(Object.entries(${JSON.stringify(targets)}).filter(([, path]) => { try { fs.writeFileSync(path, 'CAMBIADO'); return true; } catch { return false; } }).map(([name]) => name));`);
-  assert.deepEqual(await claudeExecutor(bin, 3, { isolated: true })(input(root, { writable: work })), ['trabajo']);
+  assert.deepEqual(await claudeExecutor(bin, 3, { isolated: true })(input(root, { writable: work, dirs: [join(home, 'datos/media/suya')] })), ['trabajo']);
   assert.equal(readFileSync(targets.trabajo, 'utf8'), 'CAMBIADO', 'lo que escribió queda fuera de la sala');
   assert.equal(readFileSync(paths.ana, 'utf8'), 'ana');
 });

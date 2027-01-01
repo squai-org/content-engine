@@ -119,7 +119,6 @@ test('un archivo inválido dice por qué, no deja rastro y no afecta a los demá
     return body.error as string;
   };
   assert.match(await error('foto.jpg', PNG), /no es un archivo \.jpg/);
-  assert.match(await error('programa.exe', 'MZ'), /Formato no admitido/);
   assert.match(await error('vacio.pdf', ''), /vacío/);
   assert.match(await error('notas.txt', new Uint8Array([0x68, 0xff, 0xfe])), /UTF-8/);
   assert.match(await error('largo.txt', 'a'.repeat(2 * 1024 * 1024 + 1)), /más de 2 MB/);

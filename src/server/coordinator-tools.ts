@@ -7,7 +7,7 @@ import type { Run } from './agents.ts';
 import { PENDING_ACTIONS } from './editorial.ts';
 import { assign, requireRoom, resume } from './assignments.ts';
 import { agendaTool } from './agenda.ts';
-import { attachmentLabel, readableFile } from './attachments.ts';
+import { attachmentLabel, deliverFile, readableFile } from './attachments.ts';
 import { DATA_ONLY, OPEN_CHARS, type Opened, readTools } from './catalog.ts';
 import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
@@ -33,13 +33,14 @@ import { propose } from './proposals.ts';
 import { RECORDED_FORMATS } from './recordings.ts';
 import { imageContent } from './resource-tools.ts';
 import { REMOVABLE } from './sound-saving.ts';
-import { readMessages, sentInThread } from './thread.ts';
+import { readMessages, sentInThread, threadFiles } from './thread.ts';
 import { requireSpecialist } from './specialists.ts';
 import { readWork } from './work-reading.ts';
 import { DAY_NAMES } from './routines.ts';
 import { channelOfPiece } from './texts.ts';
 import { footage, scriptPath } from './youtube-material.ts';
 import { VOICES } from './voiceover.ts';
+import { takeOut } from './work-folders.ts';
 
 export type Turn = {
   youtube?: boolean;
@@ -62,7 +63,9 @@ export type TurnTool = ToolDeclaration & { run(turn: Turn, args: Record<string, 
  * Lo que el coordinador puede hacer cuando nadie le escribió: leer, investigar, planear y dejar algo por confirmar. Una
  * herramienta que no está aquí actúa sobre un pedido de la persona, y una rutina no lo es.
  */
-const PROACTIVE = ['consultar_resultados', 'encargar_investigacion', 'encargar_plan', 'proponer_produccion', 'proponer_cambio'];
+/** Solo con consola: sin ella no hay de dónde sacar un archivo. */
+const DELIVERY = 'entregar_archivo';
+const PROACTIVE = ['consultar_resultados', 'encargar_investigacion', 'encargar_plan', 'proponer_produccion', 'proponer_cambio', DELIVERY];
 
 /** Una rutina trae una sola propuesta, también si su turno se repite. */
 function requireFirst({ run: { ctx }, message }: Turn): void {
@@ -202,7 +205,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       },
       additionalProperties: false,
     },
-    run: (turn, args) => readMessages(turn.run.ctx, turn.profile, turn.message, args),
+    run: (turn, args) => readMessages(turn.run.ctx, turn.profile, turn.message, args, turn.console ? threadFiles(turn.run.ctx, turn.profile, turn.message.conversation_id) : undefined),
   },
   {
     name: 'leer_trabajo',
@@ -405,6 +408,20 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     run({ run: { ctx }, profile, message }, { plan, ideas }) {
       if (ctx.store.coordination.assignment(profile, String(plan))?.conversation_id !== message.conversation_id) throw new InputError('No existe ese plan en este hilo.', 404);
       return createPieces(ctx, profile, String(plan), ideas).map(({ piece: { id, title, format, status }, before, note }) => ({ pieza: id, titulo: title, formato: format, estado: status, ya_existia: before, ...(note ? { aviso: note } : {}) }));
+    },
+  },
+  {
+    name: DELIVERY,
+    description: 'Le deja a la persona un archivo de tu carpeta de trabajo, que puede abrir o descargar con tu respuesta. Devuelve su `adjunto`: las demás herramientas lo reciben como uno enviado en el hilo.',
+    inputSchema: {
+      type: 'object',
+      properties: { ruta: string, nombre: { ...string, description: 'El nombre con que lo ve la persona, con su extensión.' } },
+      required: ['ruta', 'nombre'],
+      additionalProperties: false,
+    },
+    run({ run: { ctx }, profile, message }, { ruta, nombre }) {
+      const { id, name } = deliverFile(ctx, profile, message.id, String(nombre ?? ''), takeOut(ctx, message.conversation_id, ruta));
+      return { adjunto: id, nombre: name };
     },
   },
   {
@@ -1012,12 +1029,12 @@ export function coordinatorTools(turn: Turn): Tool[] {
   return [
     ...readTools({ ctx, profile: turn.profile, opened: turn.opened, editor: true }),
     agendaTool(ctx, turn.profile),
-    ...COORDINATOR_TOOLS.filter(tool => proactive ? PROACTIVE.includes(tool.name) : tool.name !== 'editar_youtube' || turn.youtube).map((tool) => ({
+    ...COORDINATOR_TOOLS.filter(({ name }) => turn.console || name !== DELIVERY).filter(tool => proactive ? PROACTIVE.includes(tool.name) : tool.name !== 'editar_youtube' || turn.youtube).map((tool) => ({
       ...tool,
       run(args: Record<string, unknown>) {
         // Un turno detenido no deja nada más hecho.
         signal?.throwIfAborted();
-        if (proactive && tool.name !== 'consultar_resultados') requireFirst(turn);
+        if (proactive && !['consultar_resultados', DELIVERY].includes(tool.name)) requireFirst(turn);
         return tool.run(turn, args);
       },
     })),

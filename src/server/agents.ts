@@ -123,6 +123,7 @@ import { recentPieces } from './recientes.ts';
 import { offerSkills, sameAttachments, type SkillFolder, skillsIdentity } from './skills-ofrecidas.ts';
 import { ausentes, leerReproduccion, perfilDePieza, type ProfileFiles } from './insumos.ts';
 import { askedOf } from './pieces.ts';
+import { givenFiles } from './work-folders.ts';
 
 /** Un adjunto que el agente ve como contenido del mensaje: una imagen o un PDF en base64, con la etiqueta que lo antecede. */
 export type Media = { label: string; mime: string; data: string };
@@ -901,7 +902,8 @@ export async function ask<T>(
   const folder = drafts === true ? draftsFolder(run) : drafts || null;
   // Donde no hay sala rige lo demás del pedido.
   const works = !!asked && !!folder && !!(await run.ctx.adapter()).console;
-  const message = folder ? `${prompt}\n\n${works ? workBrief(folder, drafts === true) : draftsBrief(folder)}` : prompt;
+  const given = works && drafts === true ? assignedFiles(run) : null;
+  const message = [prompt, given?.brief, folder && (works ? workBrief(folder, drafts === true) : draftsBrief(folder))].filter(Boolean).join('\n\n');
   log(run, 'prompt', agent, message, { helper });
   if (rebuilt) log(run, 'step', 'Sesión rehecha', rebuilt);
   const available = [...(servers ?? []), ...resourceServers(run)];
@@ -937,7 +939,7 @@ export async function ask<T>(
     ...(tools ? { tools } : {}),
     cwd: run.ctx.workspace.root,
     profile: run.profile,
-    ...(dirs ? { dirs } : {}),
+    ...(dirs || given ? { dirs: [...(dirs ?? []), ...(given ? [given.folder] : [])] } : {}),
     ...(writable ? { writable } : {}),
     ...(folder ? { drafts: folder } : {}),
     ...(skills ? { skills } : {}),
@@ -980,6 +982,14 @@ function draftsFolder({ ctx }: Run): string {
   const folder = join(ctx.config.dataDir, 'cache', 'borradores', randomUUID());
   mkdirSync(folder, { recursive: true });
   return folder;
+}
+
+/** Los adjuntos del hilo de donde salió un encargo, si los tiene y son del perfil para el que corre. */
+function assignedFiles({ ctx, job, profile }: Run): { folder: string; brief: string } | null {
+  const assignment = ctx.store.coordination.assignmentOfJob(job.id);
+  if (!profile || assignment?.profile_id !== profile) return null;
+  const given = givenFiles(ctx, assignment.conversation_id);
+  return given && { folder: given.folder, brief: `Adjuntos del hilo, en \`${given.folder}\` y de solo consulta: ${given.names.map((name) => `\`${name}\``).join(', ')}.` };
 }
 
 /** Solo dónde trabaja: cómo usar cada herramienta ya se lo explica Claude Code. */

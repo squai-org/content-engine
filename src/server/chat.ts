@@ -64,7 +64,7 @@ import { specialistsOf } from './specialists.ts';
 import * as preproduction from './preproduction-card.ts';
 import * as proposals from './proposals.ts';
 import { copiesForAgent, readCopyRef } from './texts.ts';
-import { attachmentsIn, recordFor, recover, workText } from './thread.ts';
+import { attachmentsIn, recordFor, recover, threadFiles, workText } from './thread.ts';
 import { workFolder } from './work-folders.ts';
 
 export const COORDINATOR = 'coordinador';
@@ -478,7 +478,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
   const adapter = await ctx.adapter();
   const { requested: model, effort, choice, offered } = modelOf(ctx, adapter, message);
   work.admits = offered?.can.media;
-  work.console = adapter.console;
+  const given = adapter.console ? threadFiles(ctx, profile, id) : undefined;
   const name = ctx.store.getProfile(profile)?.name ?? profile;
   const documents = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Marca del perfil', brand.sourcesText(ctx, profile))];
   const pieces = piecesOf(ctx, profile);
@@ -523,7 +523,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     onModel({ requested: model, effort, effective: null, substituted }, !!resume);
     const reply = await ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, {
       noTools: true,
-      ...(adapter.console ? { console: true, drafts: workFolder(ctx, id), onEvent: tracker.follow } : {}),
+      ...(adapter.console ? { console: true, drafts: workFolder(ctx, id), dirs: [given!], onEvent: tracker.follow } : {}),
       media,
       servers: [server],
       session: { resume: resume?.id ?? null, spentUsd: spent_usd },
@@ -554,7 +554,7 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
   let rebuilt = session ? staleReason(session, context, rules, pieces, sources, ctx.now()) : past.some(({ status }) => status === 'respondido') ? 'El hilo no tenía una sesión guardada.' : null;
   if (session && !rebuilt) {
     try {
-      const { lines, media } = deliver(ctx, message.attachments, work.admits);
+      const { lines, media } = deliver(ctx, message.attachments, work.admits, given);
       return await request(turn(lines, changedText(pieces, session.pieces), workText(ctx, profile, id, session.work).text), media, session);
     } catch (error) {
       if (run.signal?.aborted || error instanceof FinalError || error instanceof ProviderAuthError || error instanceof LimitReachedError) throw error;
@@ -562,8 +562,8 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     }
   }
   // El pedido actual va entero: lo anterior se reparte lo que queda aparte.
-  const { lines, media } = deliver(ctx, message.attachments, work.admits);
-  const { record, history, attachments, size } = recover(ctx, profile, id, past, work.admits);
+  const { lines, media } = deliver(ctx, message.attachments, work.admits, given);
+  const { record, history, attachments, size } = recover(ctx, profile, id, past, work.admits, given);
   const parts = [
     ...base,
     ...section('Registro del hilo', record ?? ''),
@@ -593,7 +593,7 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   const { conversation: thread, message } = turn;
   const limit = AbortSignal.timeout((ctx.workspace.agentSettings(COORDINATOR).maxMinutes ?? TURN_MINUTES) * 60_000);
   const run: Run = { ctx, job, profile: thread.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
-  const work: Turn = { run, profile: thread.profile_id, message, youtube: message.author === 'persona' && youtubeTurn(ctx, message), opened: new Map(), pages: new Map(), earlier: [] };
+  const work: Turn = { run, profile: thread.profile_id, message, youtube: message.author === 'persona' && youtubeTurn(ctx, message), opened: new Map(), pages: new Map(), earlier: [], console: (await ctx.adapter()).console };
   let ran = null as TurnModel | null;
   /** Si el último intento siguió en la sesión del hilo: entonces el mensaje quedó en ella. */
   let resumed = false;

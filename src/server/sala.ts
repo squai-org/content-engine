@@ -152,6 +152,8 @@ export async function salaProblem(): Promise<string | null> {
 }
 
 let consoleReady = false;
+/** Si ya se comprobó que aquí hay consola. */
+export const consoleOpen = (): boolean => consoleReady;
 
 /**
  * Por qué no se puede dar la consola; null si se puede. Claude Code encierra cada comando en otra sala dentro de la suya, y
