@@ -5,7 +5,7 @@
 import { extname } from 'node:path';
 import { where } from './channels.ts';
 import type { Context } from './context.ts';
-import { channelId, type ChannelKey, type FinalFile, formatIn, InputError, isSent, isVideo, type Item, copyLimitProblems, type Network, NETWORK_LABEL, type Publication, type TextField, type VideoVersion } from './domain.ts';
+import { channelId, type ChannelKey, type CommentPermission, type FinalFile, formatIn, InputError, isSent, isVideo, type Item, copyLimitProblems, type Network, NETWORK_LABEL, type Publication, type TextField, type VideoVersion } from './domain.ts';
 import { INSTAGRAM } from './laminas.ts';
 import { VIDEO_SECONDS } from './linkedin.ts';
 
@@ -36,7 +36,12 @@ export const videoLimits = (network: Network, story: boolean): VideoLimits => (s
 const INSTAGRAM_VIDEO = { codecs: ['h264', 'hevc'], width: 1920, fps: { min: 23, max: 60 }, mbps: 25, ratio: { min: 0.1, max: 10 } };
 const INSTAGRAM_IMAGE_BYTES = 8 * MB;
 const LINKEDIN_PIXELS = 36_152_320;
-const COMMENT_GRANT = 'instagram_manage_comments';
+/** Con cuál de estos permisos se escribe el primer comentario en cada red. */
+const COMMENT_GRANTS: Record<Network, string[]> = { instagram: ['instagram_manage_comments'], linkedin: ['w_member_social', 'w_organization_social'] };
+export const commentProblem = 'La cuenta no dio permiso para escribir el primer comentario: hay que reconectarla o quitarlo.';
+/** Si una cuenta con esos permisos puede escribirlo. Sin la lista de permisos no se sabe. */
+export const commentPermission = (network: Network, scopes: string[] | undefined): CommentPermission =>
+  !scopes ? 'sin-comprobar' : COMMENT_GRANTS[network].some((grant) => scopes.includes(grant)) ? 'permitido' : 'sin-permiso';
 
 /** Una duración como se lee: «2 min 30 s». */
 export function spokenSeconds(seconds: number): string {
@@ -149,10 +154,7 @@ function textProblem(publication: Publication, scopes: string[] | undefined): st
   }
   const [problem] = copyLimitProblems(copy, network);
   if (problem) return problem;
-  if (first_comment.trim() && network === 'instagram' && scopes && !scopes.includes(COMMENT_GRANT)) {
-    return 'La cuenta no dio permiso para escribir el primer comentario: hay que reconectarla o quitarlo.';
-  }
-  return null;
+  return first_comment.trim() && commentPermission(network, scopes) === 'sin-permiso' ? commentProblem : null;
 }
 
 /** Lo que falta o no encaja en cada destino por salir de un archivo terminado, o solo en uno. Vacío si se puede confirmar. */

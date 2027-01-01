@@ -76,6 +76,8 @@ type Props = {
   onThread: (thread: string, message?: number) => void;
   /** Abre en la Biblioteca el archivo de una regla. */
   onFile: (file: FileLink) => void;
+  /** Abre otra pieza del perfil. */
+  onPiece: (item: string) => void;
   /** Lleva a las cuentas de un perfil, para reconectar una. */
   onAccounts: (profile: string) => void;
 };
@@ -103,7 +105,7 @@ function EnMarcha({ item, profile, pulse }: { item: string; profile: string; pul
 type Ventana = 'programar' | 'ahora' | 'mover' | 'eliminar';
 
 /** Una pieza en el centro, en el lugar del chat, con todos sus datos: se mira, se corrige, se aprueba y se programa aquí. */
-export function Visor({ item: id, profile, timezone, target, slide, moment, run, proposal, onConfirmed, pulse, onChanged, onClose, onAsk, onWork, onThread, onFile, onAccounts }: Props) {
+export function Visor({ item: id, profile, timezone, target, slide, moment, run, proposal, onConfirmed, pulse, onChanged, onClose, onAsk, onWork, onThread, onFile, onPiece, onAccounts }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
   const [failure, setFailure] = useState('');
   const [problem, setProblem] = useState('');
@@ -719,7 +721,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
                   <Enlace key={asset} href={`${appBase}media/${asset}`}>Ver el video que recibió este canal</Enlace>
                 ))}
                 {item.format === 'carrusel' && publication.network === 'linkedin' && !oldLook && item.assets.length > 0 && (
-                  <Enlace href={`${appBase}api/items/${id}/documento.pdf`}>Documento PDF de {item.assets.length} páginas</Enlace>
+                  <Enlace href={sent && publication.document ? `${appBase}media/${publication.document}` : `${appBase}api/items/${id}/documento.pdf`}>Documento PDF de {item.assets.length} páginas</Enlace>
                 )}
               </p>
             )}
@@ -733,12 +735,14 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
           run={run}
           report={publication && !sent && inUse && !oldLook ? report : undefined}
           files={mediaReport}
+          preview={schedulable}
           material={materialFirst ? undefined : material || undefined}
           fieldsShown={status === 'idea'}
           onSave={save}
           onFormat={change as (changes: Partial<Forma>) => void}
           onAct={(what) => void act(what)}
           onFile={onFile}
+          onPiece={onPiece}
         />
         {proposal && comparing && (
           <div className="sq-visor-mas">

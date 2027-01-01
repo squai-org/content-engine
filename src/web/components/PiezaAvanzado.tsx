@@ -12,6 +12,7 @@ import { CamposDePieza, type Forma } from './PiezaCampos.tsx';
 import { Guion } from './PiezaGuion.tsx';
 import { RevisionDeArchivos } from './RevisionDeArchivos.tsx';
 import { Usados } from './Tarjetas.tsx';
+import { VistaPorCanal } from './VistaPorCanal.tsx';
 
 type Origin = Extract<Card, { type: 'encargo' }>;
 
@@ -52,6 +53,8 @@ type Props = {
   report?: CopyReport;
   /** La revisión de los archivos que recibe el canal que se ve. */
   files?: MediaReport;
+  /** Lo que se ve se puede confirmar: se muestra qué recibiría cada canal. */
+  preview?: boolean;
   /** La foto, la voz o la grabación, si la pieza la lleva y no está ya a la vista. */
   material?: ReactNode;
   /** Los campos de la pieza ya se ven fuera de aquí. */
@@ -60,11 +63,17 @@ type Props = {
   onFormat: (changes: Partial<Forma>) => void;
   onAct: (run: () => Promise<unknown>) => void;
   onFile: (file: FileLink) => void;
+  /** Abre otra pieza del perfil. */
+  onPiece: (item: string) => void;
 };
 
 /** Todo lo que se consulta de una pieza sin tener que decidir nada, en un solo lugar y cerrado. */
-export function DetallesAvanzados({ item, timezone, guardado, run, report, files, material, fieldsShown, onSave, onFormat, onAct, onFile }: Props) {
-  const { spec, jobs = [], events = [], cost } = item;
+export function DetallesAvanzados({ item, timezone, guardado, run, report, files, preview, material, fieldsShown, onSave, onFormat, onAct, onFile, onPiece }: Props) {
+  const { spec, jobs = [], events = [], cost, links } = item;
+  const linked = [
+    ...(links?.source ? [{ ...links.source, says: `Origen, versión ${links.source.version}` }] : []),
+    ...(links?.derived ?? []).map((piece) => ({ ...piece, says: `Sale de la versión ${piece.version}` })),
+  ];
   const origin = useOrigin(item.id, item.profile_id, item.message_id !== null);
   const rules = spec?.rules ?? [];
   const sounds = spec?.credits ?? [];
@@ -88,6 +97,11 @@ export function DetallesAvanzados({ item, timezone, guardado, run, report, files
       )}
       {material && <Acordeon title="Material">{material}</Acordeon>}
       {files && <RevisionDeArchivos report={files} />}
+      {preview && (
+        <Acordeon title="Vista previa por canal">
+          <VistaPorCanal item={item.id} revision={item} />
+        </Acordeon>
+      )}
       {rules.length > 0 && (
         <Acordeon title="Reglas aplicadas" fact={rules.length}>
           <ul className="sq-avanzado-lista cuerpo">
@@ -125,6 +139,20 @@ export function DetallesAvanzados({ item, timezone, guardado, run, report, files
         <Acordeon title="Origen de la idea">
           <p className="cuerpo">{planned ? planned.reason : origin.note}</p>
           {origin.used.length > 0 && <Usados used={origin.used} />}
+        </Acordeon>
+      )}
+      {linked.length > 0 && (
+        <Acordeon title="Piezas vinculadas" fact={linked.length}>
+          <ul className="sq-avanzado-lista cuerpo">
+            {linked.map(({ id, title, says }) => (
+              <li key={id}>
+                <button type="button" className="sq-avanzado-archivo cuerpo" onClick={() => onPiece(id)}>
+                  {title}
+                </button>
+                <span className="nota">{says}</span>
+              </li>
+            ))}
+          </ul>
         </Acordeon>
       )}
       {jobs.length > 0 && (

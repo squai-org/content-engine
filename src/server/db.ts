@@ -54,6 +54,7 @@ import { createResearch, RESEARCH_SCHEMA } from './research-store.ts';
 import { COPY_CHANGES_SCHEMA, createCopyChanges, watchCopies } from './copy-changes.ts';
 import { COPY_SCHEMA, createCopies, firstCopies } from './copy-store.ts';
 import { createEvidence, EVIDENCE_SCHEMA } from './evidence-store.ts';
+import { createPieceReports, PIECE_REPORTS_SCHEMA } from './piece-reports-store.ts';
 import { createMemory, MEMORY_SCHEMA } from './memory-store.ts';
 import { readSpec } from './preproduccion.ts';
 import { type Lane, laneActions } from './queue.ts';
@@ -402,7 +403,7 @@ const ZERO_USAGE: Usage = {
   duration_ms: 0,
   session_id: '',
 };
-const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'withdrawn', 'approved_account', 'format', 'external_id', 'submission'] as const;
+const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'document', 'withdrawn', 'approved_account', 'format', 'external_id', 'submission'] as const;
 export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
@@ -636,6 +637,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(CONNECTIONS_SCHEMA);
   db.exec(COPY_SCHEMA);
   db.exec(EVIDENCE_SCHEMA);
+  db.exec(PIECE_REPORTS_SCHEMA);
   db.exec(COPY_CHANGES_SCHEMA);
   addColumn(db, 'copy_versions', 'figures', 'TEXT');
   db.exec(MEMORY_SCHEMA);
@@ -733,6 +735,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'publications', 'external_id', 'TEXT');
   addColumn(db, 'publications', 'submission', 'TEXT');
   addColumn(db, 'publications', 'revision', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'publications', 'document', 'TEXT');
   watchCopies(db);
   addColumn(db, 'items', 'final_file', 'TEXT');
   addColumn(db, 'conversations', 'session_state', 'TEXT');
@@ -741,6 +744,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'assignments', 'target', 'TEXT');
   addColumn(db, 'assignments', 'plan', 'TEXT');
   addColumn(db, 'assignments', 'specialist', 'TEXT');
+  addColumn(db, 'assignments', 'source', 'TEXT');
   addColumn(db, 'action_proposals', 'undo', 'TEXT');
   addColumn(db, 'action_proposals', 'undone_at', 'TEXT');
   addColumn(db, 'action_proposals', 'resource_id', 'TEXT');
@@ -980,6 +984,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('DELETE FROM copy_versions WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM copy_reports WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM output_evidence WHERE item_id = ?').run(id);
+      db.prepare('DELETE FROM piece_reports WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM piece_sessions WHERE item_id = ?').run(id);
       db.prepare(`UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE item_id = ? AND status = 'queued'`).run(
         now(),
@@ -1720,6 +1725,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     copies: createCopies(db, now),
     /** Lo que consta de los archivos de cada pieza, por la huella de sus bytes. */
     evidence: createEvidence(db, now),
+    pieceReports: createPieceReports(db, now),
     /** Qué textos y aprobaciones cambiaron en las piezas de cada perfil, para las ventanas abiertas. */
     copyChanges: createCopyChanges(db),
     /** Lo que `run` escribe queda todo o nada. No puede esperar nada. */

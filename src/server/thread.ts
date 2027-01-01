@@ -3,6 +3,7 @@
  * encargó y, si no cabe entero, el registro de lo decidido. Nada de esto se guarda: sale cada vez de los mensajes, los
  * encargos y las propuestas, así que lo que se corrige o se retira deja de estar. Ver ADR 0041.
  */
+import { createHash } from 'node:crypto';
 import * as assignments from './assignments.ts';
 import { attachmentLabel, deliver, pointerOf, weightOf } from './attachments.ts';
 import { DATA_ONLY, OPEN_CHARS } from './catalog.ts';
@@ -50,7 +51,7 @@ function withdrawn(ctx: Context, profile: string, history: Message[]): (message:
 const resourcesOf = (ctx: Context, profile: string) => new Set(ctx.workspace.profile(profile).resources.list().map(({ id }) => id));
 
 /** Si un texto repite algo que la persona quitó de la memoria. */
-function removed(ctx: Context, profile: string): (text: string) => boolean {
+export function removed(ctx: Context, profile: string): (text: string) => boolean {
   const forgotten = ctx.store.memory.forgotten(profile);
   return (text) => forgotten.length > 0 && ideas(text).some((idea) => repeats(idea, forgotten));
 }
@@ -147,24 +148,40 @@ function workOf(ctx: Context, profile: string, id: string): Work[] {
   ].sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
-/** Cómo va lo que el hilo encargó y propuso: el coordinador responde desde aquí. Un detalle que no cabe queda por su mensaje. */
-export function workText(ctx: Context, profile: string, id: string): string {
-  return render(ctx, id, workOf(ctx, profile, id));
+const print = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 12);
+/** La clave de lo sugerido sin encargar entre las huellas de una sesión. */
+const SUGGESTED = 'sugerido';
+
+/**
+ * Cómo va lo que el hilo encargó y propuso: el coordinador responde desde aquí. De lo que su sesión ya conoce (`known`) va
+ * solo lo que cambió y, sin su detalle, lo que sigue pendiente. `prints`: lo que la sesión conoce desde ahora.
+ */
+export function workText(ctx: Context, profile: string, id: string, known: Record<string, string> = {}): { text: string; prints: Record<string, string> } {
+  const work = workOf(ctx, profile, id).slice(-MAX_WORK);
+  const suggested = suggestedIn(ctx, id);
+  const prints = Object.fromEntries([...work.map(({ id, line }) => [id, print(JSON.stringify(line))]), ...(suggested ? [[SUGGESTED, print(suggested)]] : [])]) as Record<string, string>;
+  const same = (key: string) => prints[key] === known[key];
+  const text = render(work.filter(({ id, pending }) => pending || !same(id)), same(SUGGESTED) ? '' : suggested, same);
+  if (!Object.keys(prints).some((key) => known[key])) return { text, prints };
+  return { text: text ? `Solo va lo que cambió desde tu última respuesta y lo pendiente. Cada línea reemplaza lo que sabías de eso.\n${text}` : 'Sin cambios desde tu última respuesta.', prints };
 }
 
-function render(ctx: Context, id: string, work: Work[]): string {
+/** Para que «hazlo» tenga a qué referirse aunque se pierda la sesión. */
+const suggestedIn = (ctx: Context, id: string): string =>
+  ctx.store.coordination.results(id).flatMap(({ suggestion }) => (suggestion ? [JSON.stringify({ sugerido_sin_encargar: suggestion })] : [])).at(-1) ?? '';
+
+/** Una línea por encargo o propuesta. Un detalle que no cabe, o que ya se conoce, queda por su mensaje. */
+function render(work: Work[], suggested: string, same: (id: string) => boolean = () => false): string {
   const lines: string[] = [];
   let size = 0;
-  for (const { message, line } of work.slice(-MAX_WORK).reverse()) {
+  for (const { id, message, line } of work.slice(-MAX_WORK).reverse()) {
     const whole = JSON.stringify(line);
-    const { encargo, propuesta, decision, tipo, especialista, estado, vigente, pregunta, pieza } = line;
-    const text = size + whole.length <= WORK_CHARS ? whole : JSON.stringify({ encargo, propuesta, decision, tipo, especialista, estado, vigente, pregunta, pieza, mensaje: message, aviso: 'Su detalle se lee con `leer_mensajes`.' });
+    const { encargo, propuesta, decision, tipo, especialista, titulo, estado, vigente, pregunta, pieza } = line;
+    const text = !same(id) && size + whole.length <= WORK_CHARS ? whole : JSON.stringify({ encargo, propuesta, decision, tipo, especialista, titulo, estado, vigente, pregunta, pieza, mensaje: message, aviso: 'Su detalle se lee con `leer_mensajes`.' });
     size += text.length;
     lines.unshift(text);
   }
-  // Para que «hazlo» tenga a qué referirse aunque se pierda la sesión.
-  const suggested = ctx.store.coordination.results(id).flatMap(({ suggestion }) => (suggestion ? [JSON.stringify({ sugerido_sin_encargar: suggestion })] : []));
-  return [...lines, ...suggested.slice(-1)].join('\n');
+  return [...lines, ...(suggested ? [suggested] : [])].join('\n');
 }
 
 /** Las citas de la persona que el perfil todavía puede abrir en la versión citada, desde la más reciente y una por pieza o recurso. */
@@ -289,7 +306,7 @@ type Recovered = {
 function plan(ctx: Context, profile: string, id: string, past: Message[]) {
   const messages = allowed(ctx, profile, past);
   const work = workOf(ctx, profile, id);
-  const told = render(ctx, id, work).length;
+  const told = render(work, suggestedIn(ctx, id)).length;
   const whole = recent(messages, THREAD_CHARS - told);
   if (!whole.first && work.length <= MAX_WORK) return { messages, told, record: null, text: '', kept: whole };
   const record = recordOf(ctx, profile, id, messages, work);

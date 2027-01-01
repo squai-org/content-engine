@@ -22,7 +22,9 @@ export async function videoSeconds(ffmpeg: string, video: string, signal?: Abort
 /** Deja en `target` lo que se ve en el segundo `at`; con `width`, sin agrandarlo. */
 export async function videoStill(ffmpeg: string, video: string, at: number, target: string, signal?: AbortSignal, width?: number): Promise<void> {
   const size = width ? ['-vf', `scale='min(${width},iw)':-2`, '-q:v', '4'] : ['-vf', 'scale=720:-2'];
-  const { failed, stderr } = await ffmpegRun(ffmpeg, ['-v', 'error', '-y', '-ss', String(at), '-i', video, '-frames:v', '1', ...size, target], signal);
+  // En una imagen no hay a dónde saltar: con `-ss`, FFmpeg no saca nada.
+  const from = at > 0 ? ['-ss', String(at)] : [];
+  const { failed, stderr } = await ffmpegRun(ffmpeg, ['-v', 'error', '-y', ...from, '-i', video, '-frames:v', '1', ...size, target], signal);
   if (failed || !existsSync(target)) throw new Error(`No se pudo sacar el segundo ${at} de ${video}: ${stderr.trim()}`);
 }
 
