@@ -30,6 +30,8 @@ export type App = {
   updateList: typeof import('../server/workspace-updates/index.ts');
   /** Solo existe desde v2. */
   editorial: typeof import('../server/editorial.ts') | null;
+  /** El informe del copy; una versión anterior no lo tiene. */
+  copyReview: Partial<Pick<typeof import('../server/copy-review.ts'), 'draftOf'>> | null;
 };
 
 /** El commit con que se marca cada corrida. La carpeta puede ser de otro usuario: en el servidor la clona quien compila. */
@@ -63,6 +65,7 @@ export async function loadApp(path: string): Promise<App> {
     updates: await load('workspace-updates.ts'),
     updateList: await load('workspace-updates/index.ts'),
     editorial: existsSync(file('editorial.ts')) ? await load('editorial.ts') : null,
+    copyReview: existsSync(file('copy-review.ts')) ? await load('copy-review.ts') : null,
   };
 }
 
@@ -113,8 +116,8 @@ const NEVER = 'La evaluación nunca publica.';
 const refuse = async (): Promise<never> => {
   throw new Error(NEVER);
 };
-/** Una red que no existe: cualquier uso falla. */
-const closedNetwork: NetworkClient = {
+/** Una red que no existe: cualquier uso falla. `onSend` recibe el aviso de que se intentó publicar, aunque la app se trague el error. */
+const closedNetwork = (onSend: () => void): NetworkClient => ({
   configured: () => false,
   setup: NEVER,
   redirectUri: () => '',
@@ -122,21 +125,30 @@ const closedNetwork: NetworkClient = {
     throw new Error(NEVER);
   },
   connect: refuse,
-  publish: refuse,
+  publish: () => {
+    onSend();
+    return refuse();
+  },
   find: refuse,
   insights: refuse,
   measure: refuse,
-};
+});
 
 /** El documento con los criterios de la evaluación. Quien produce la pieza no lo puede leer. */
 export const JUDGE = 'evaluador';
 export const CRITERIA_FILE = `.claude/agents/${JUDGE}.md`;
 
+/** Dónde está cada programa: no cambia lo que se pide ni lo que se permite. */
+const PLACES = /_PATH$|^CLAUDE_BIN$/;
 /** Las variables del servidor que cambian cómo se produce una pieza. Las demás, con sus llaves, no entran. */
 const PASSED = [
   'TIMEZONE', 'CLAUDE_BIN', 'AGENT_MAX_BUDGET_USD', 'CHROMIUM_PATH', 'FFMPEG_PATH', 'HEADLESS_SHELL_PATH',
   'TRANSCRIBE_MODEL', 'TRANSCRIBE_LANGUAGE', 'FUENTES_DE_SONIDO', 'FUENTES_DE_FOTOS', 'APRENDIZAJES_ACTIVOS',
 ];
+
+/** Los ajustes de la instalación con que se corre, para saber si dos corridas tuvieron los mismos. */
+export const settingsOf = (env: NodeJS.ProcessEnv = process.env): Record<string, string> =>
+  Object.fromEntries(PASSED.flatMap((key) => (env[key] && !PLACES.test(key) ? [[key, env[key]]] : [])));
 
 export type Ports = Partial<Pick<Context, 'renderer' | 'renderFolder' | 'renderSlides' | 'settlePages' | 'photos' | 'soundSource' | 'media' | 'now'>>;
 
@@ -144,7 +156,7 @@ export type Ports = Partial<Pick<Context, 'renderer' | 'renderFolder' | 'renderS
  * El servidor de `app` sobre `dataDir`, sin su reloj: no corre el programador ni las automatizaciones, y las redes
  * están cerradas. `ports` reemplaza lo que en una prueba no se puede usar de verdad.
  */
-export function isolatedContext(app: App, dataDir: string, executor: Executor, ports: Ports = {}, env: NodeJS.ProcessEnv = process.env): Context {
+export function isolatedContext(app: App, dataDir: string, executor: Executor, ports: Ports = {}, onSend: () => void = () => {}, env: NodeJS.ProcessEnv = process.env): Context {
   const config = app.config.loadConfig({
     ...Object.fromEntries(PASSED.flatMap((key) => (env[key] ? [[key, env[key]]] : []))),
     ADMIN_PASSWORD: 'evaluacion',
@@ -176,7 +188,7 @@ export function isolatedContext(app: App, dataDir: string, executor: Executor, p
     readPage: async () => { throw new Error('La evaluación no abre enlaces.'); },
     downloadFile: async () => { throw new Error('La evaluación no abre enlaces.'); },
     media: ports.media ?? app.engines.mediaTools(config),
-    networks: { instagram: closedNetwork, linkedin: closedNetwork },
+    networks: { instagram: closedNetwork(onSend), linkedin: closedNetwork(onSend) },
     monitor,
     log: app.logger.createLogger(store, () => {}),
   });
@@ -200,12 +212,12 @@ export function isolatedContext(app: App, dataDir: string, executor: Executor, p
  * Abre una copia nueva de `data` con la versión de la app, trabaja en ella y la borra: nada pasa de un intento a otro.
  * En un disco que lo permite, la copia comparte los bloques y no ocupa más.
  */
-export async function inCleanCopy<T>(app: App, data: string, base: string, executor: Executor, ports: Ports, work: (ctx: Context) => T | Promise<T>): Promise<T> {
+export async function inCleanCopy<T>(app: App, data: string, base: string, executor: Executor, ports: Ports, work: (ctx: Context) => T | Promise<T>, onSend?: () => void): Promise<T> {
   let ctx: Context | null = null;
   rmSync(base, { recursive: true, force: true });
   try {
     cpSync(data, base, { recursive: true, mode: constants.COPYFILE_FICLONE });
-    ctx = isolatedContext(app, base, executor, ports);
+    ctx = isolatedContext(app, base, executor, ports, onSend);
     return await work(ctx);
   } finally {
     ctx?.store.close();

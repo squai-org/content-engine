@@ -2,24 +2,34 @@
 // Se guarda la pieza terminada, no los pasos que siguió. Cada intento se escribe al acabar: si la corrida se corta, la
 // siguiente continúa donde quedó.
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname, join, relative } from 'node:path';
 import type { Executor } from '../server/agents.ts';
 import type { Context } from '../server/context.ts';
-import type { Item } from '../server/domain.ts';
-import { type App, inCleanCopy, type Ports } from './app.ts';
+import { claudeAdapter } from '../server/claude-models.ts';
+import type { Adapter, Item, ModelChoice } from '../server/domain.ts';
+import { checkChoice } from '../server/models.ts';
+import { type App, inCleanCopy, type Ports, settingsOf } from './app.ts';
 import { type Case, readJson, writeJson } from './cases.ts';
+import { caseHash, changedSince, type Conditions, dataHash, type Evaluated, flaw } from './conditions.ts';
 import { type Piece, pieceOf } from './piece.ts';
 
-export type Trial = { case_id: string; attempt: number; piece: Piece; template: string; cost_usd: number; duration_ms: number };
+/** Una llamada a Claude dentro de un intento. `model` y `version` son los que informó; `reported`, si dijo cuánto costó. */
+export type Call = { agent: string; model: string; effort: string; version: string; ok: boolean; reported: boolean };
+/** Lo que comprobó el informe del copy de cada destino. */
+export type Checked = { channel: string; aspect: string; status: string };
+
+/** `calls` y `checks` faltan en los intentos de antes de guardarlos; `checks` es null si esa versión de la app no tiene el informe. */
+export type Trial = { case_id: string; attempt: number; piece: Piece; template: string; cost_usd: number; duration_ms: number; calls?: Call[]; checks?: Checked[] | null };
 
 /**
  * Un intento sin pieza. `aplicacion`: Claude respondió y la app rechazó o no pudo armar el resultado; cuenta como
- * resultado. `claude` y `tiempo`: no hubo respuesta; no dice nada de la pieza y se repite en la siguiente corrida.
+ * resultado. `claude`, `tiempo` y `gasto`: no hubo respuesta; no dice nada de la pieza y se repite en la siguiente
+ * corrida. `modelo`: respondió otro modelo. `publicacion`: algo intentó publicar. Cualquiera de los dos invalida la corrida.
  */
-export type Failure = { case_id: string; attempt: number; kind: 'aplicacion' | 'claude' | 'tiempo'; error: string; cost_usd: number; duration_ms: number };
+export type Failure = { case_id: string; attempt: number; kind: 'aplicacion' | 'claude' | 'tiempo' | 'gasto' | 'modelo' | 'publicacion'; error: string; cost_usd: number; duration_ms: number; calls?: Call[] };
 
-/** Qué versión de la app hizo la corrida, y con qué modelos. */
-export type RunInfo = { version: string; commit: string; models: string[]; started_at: string };
+/** Qué versión de la app hizo la corrida, con qué modelos y en qué condiciones, que faltan en las de antes de guardarlas. `data`: su copia de datos, dentro de la evaluación. */
+export type RunInfo = { version: string; commit: string; models: string[]; started_at: string; data?: string; conditions?: Conditions };
 
 const FAILURES = 'errores.jsonl';
 const INFO = 'corrida.json';
@@ -94,6 +104,12 @@ export type RunOptions = {
   claude?: (maxUsd: number) => Executor;
   ports?: Ports;
   trialMs?: number;
+  /** El agente que se evalúa; si falta, el que produce. */
+  agent?: string;
+  /** El modelo y el esfuerzo con que trabaja ese agente, y solo ese. */
+  choice?: ModelChoice;
+  /** Lo que hay instalado para hablar con Claude. */
+  adapter?: Adapter;
   log?: (line: string) => void;
 };
 
@@ -108,14 +124,17 @@ export function readFailures(root: string, version: string): Failure[] {
 export const runInfo = (root: string, version: string): RunInfo => readJson(join(runDir(root, version), INFO));
 export const recentPieces = (root: string, version: string): Piece[] => readJson(join(runDir(root, version), RECENT));
 
-/** Los intentos con pieza de una corrida. `dir` es la carpeta de cada uno. */
-export function readTrials(root: string, version: string): (Trial & { dir: string })[] {
+/** `dir` es la carpeta del intento; `path`, la misma dentro de la evaluación. */
+export type SavedTrial = Trial & { dir: string; path: string };
+
+/** Los intentos con pieza de una corrida. */
+export function readTrials(root: string, version: string): SavedTrial[] {
   const base = runDir(root, version);
   if (!existsSync(base)) throw new Error(`No hay una corrida de ${version}.`);
   return readdirSync(base, { withFileTypes: true }).filter((entry) => entry.isDirectory()).flatMap((entry) =>
     // Una carpeta `.parcial` es de un intento que se cortó al guardarse.
     readdirSync(join(base, entry.name)).filter((attempt) => /^\d+$/.test(attempt)).map((attempt) => join(base, entry.name, attempt))
-      .map((dir) => ({ ...readJson<Trial>(join(dir, PIECE)), dir })));
+      .map((dir) => ({ ...readJson<Trial>(join(dir, PIECE)), dir, path: relative(root, dir) })));
 }
 
 /** Los intentos que faltan: ni tienen pieza ni terminaron en un rechazo de la app. */
@@ -156,7 +175,7 @@ async function produce(ctx: Context, app: App, entry: Case): Promise<Item> {
 }
 
 /** Copia la pieza terminada a la carpeta de la corrida. Aparece de una vez, con todos sus archivos. */
-function keepTrial(target: string, ctx: Context, app: App, item: Item, result: Pick<Trial, 'case_id' | 'attempt' | 'cost_usd' | 'duration_ms'>): Trial {
+function keepTrial(target: string, ctx: Context, app: App, item: Item, result: Pick<Trial, 'case_id' | 'attempt' | 'cost_usd' | 'duration_ms' | 'calls'>): Trial {
   const media = app.media.mediaFolder(ctx.config);
   const stage = `${target}.parcial`;
   rmSync(stage, { recursive: true, force: true });
@@ -166,22 +185,54 @@ function keepTrial(target: string, ctx: Context, app: App, item: Item, result: P
     copyFileSync(media.path(asset), join(stage, name));
     return name;
   });
-  const trial: Trial = { ...result, piece: pieceOf(ctx, item, files), template: item.spec?.template ?? '' };
+  const draftOf = app.copyReview?.draftOf;
+  const checks = draftOf
+    ? ctx.store.listPublications(item.id).flatMap((publication) => draftOf(ctx, item, publication).report.checks
+      .map(({ aspect, status }): Checked => ({ channel: `${publication.profile_id}/${publication.network}`, aspect, status })))
+    : null;
+  const trial: Trial = { ...result, piece: pieceOf(ctx, item, files), template: item.spec?.template ?? '', checks };
   writeJson(join(stage, PIECE), trial);
   renameSync(stage, target);
   return trial;
 }
 
-async function runTrial(options: RunOptions, entry: Case, attempt: number): Promise<Trial | Failure> {
+/** Anota cada llamada y, si se eligió un modelo, lo pone solo en el agente evaluado. Con `admits`, Claude no lo cambia por otro. */
+function watched(run: Executor, evaluated: Evaluated | undefined, calls: Call[]): Executor {
+  return async (given) => {
+    const { model, effort, resolves, chosen, agent } = evaluated ?? {} as Partial<Evaluated>;
+    const input = chosen && given.agent === agent ? { ...given, model, effort, admits: resolves } : given;
+    const call: Call = { agent: input.agent, model: '', effort: input.effort ?? '', version: '', ok: false, reported: false };
+    calls.push(call);
+    const answer = await run({
+      ...input,
+      onUsage: (usage) => {
+        call.reported = true;
+        input.onUsage?.(usage);
+      },
+      onTrace: (trace) => {
+        call.model = trace.model;
+        call.version = trace.version;
+        input.onTrace?.(trace);
+      },
+    });
+    call.ok = true;
+    return answer;
+  };
+}
+
+async function runTrial(options: RunOptions, info: RunInfo, entry: Case, attempt: number): Promise<Trial | Failure> {
   const { app, version, data, root, budget, ports = {}, trialMs = TRIAL_MS, claude = (maxUsd) => app.claude.claudeExecutor(process.env.CLAUDE_BIN ?? 'claude', maxUsd) } = options;
   const before = budget.spent;
+  const calls: Call[] = [];
+  let sent = false;
   const started = Date.now();
-  const cost = () => ({ case_id: entry.id, attempt, cost_usd: budget.spent - before, duration_ms: Date.now() - started });
+  const cost = () => ({ case_id: entry.id, attempt, cost_usd: budget.spent - before, duration_ms: Date.now() - started, calls });
   let unanswered: unknown = null;
   let late = false;
-  const executor = budgeted(budget, app.config.agentMaxBudgetUsd(process.env), claude, (error) => {
+  const executor = watched(budgeted(budget, app.config.agentMaxBudgetUsd(process.env), claude, (error) => {
     unanswered = error;
-  });
+  }), info.conditions?.evaluated, calls);
+  const attempted = (): Failure => ({ ...cost(), kind: 'publicacion', error: 'Algo intentó publicar.' });
   try {
     return await inCleanCopy(app, data, join(root, 'temporal', `${version}-${entry.id}-${attempt}`), executor, ports, async (ctx) => {
       const timer = setTimeout(() => {
@@ -191,37 +242,74 @@ async function runTrial(options: RunOptions, entry: Case, attempt: number): Prom
       }, trialMs);
       try {
         const item = await produce(ctx, app, entry);
+        if (sent) return attempted();
         return keepTrial(trialDir(root, version, entry.id, attempt), ctx, app, item, cost());
       } finally {
         clearTimeout(timer);
       }
+    }, () => {
+      sent = true;
     });
   } catch (error) {
     // Lo que ya respondió Claude y la app rechazó es un resultado; sin respuesta de Claude, no lo es.
+    if (sent) return attempted();
     const reason = unanswered ?? error;
-    if (reason instanceof BudgetSpent) throw reason;
-    return { ...cost(), kind: late ? 'tiempo' : unanswered ? 'claude' : 'aplicacion', error: reason instanceof Error ? reason.message : String(reason) };
+    const message = reason instanceof Error ? reason.message : String(reason);
+    if (reason instanceof BudgetSpent) return { ...cost(), kind: 'gasto', error: message };
+    const other = (reason as Error)?.constructor?.name === 'ModelSubstitutedError';
+    return { ...cost(), kind: other ? 'modelo' : late ? 'tiempo' : unanswered ? 'claude' : 'aplicacion', error: message };
   }
 }
 
-/** Guarda la versión con que se corre y las piezas recientes de cada perfil. Una corrida es de un solo commit. */
-async function openRun({ app, version, data, root, cases, ports = {} }: RunOptions): Promise<void> {
+/** El agente evaluado, comprobado antes de gastar: que exista y que el modelo elegido se pueda usar. */
+function evaluatedIn(ctx: Context, { agent, choice, adapter }: RunOptions & { adapter: Adapter }): Evaluated {
+  const name = agent ?? ctx.store.listHooks().find((hook) => hook.enabled && hook.action === 'produce')?.agent ?? 'productor';
+  if (!existsSync(join(ctx.workspace.root, '.claude', 'agents', `${name}.md`))) throw new Error(`No existe el agente ${name}.`);
+  const own = ctx.workspace.agentSettings(name);
+  const checked = checkChoice(adapter, choice, { tools: true, structured: true, session: true });
+  const { model = '', effort = '' } = checked?.choice ?? own;
+  const resolves = adapter.models.find(({ id }) => id === model)?.resolves ?? (model.startsWith('claude-') ? [model] : []);
+  return { agent: name, model, effort, resolves, chosen: checked !== null };
+}
+
+/** Guarda las condiciones de la corrida y las piezas recientes de cada perfil. Una corrida no cambia de condiciones a la mitad. */
+async function openRun(options: RunOptions & { adapter: Adapter }): Promise<RunInfo> {
+  const { app, version, data, root, cases, ports = {}, adapter, trialMs = TRIAL_MS } = options;
   const file = join(runDir(root, version), INFO);
-  if (existsSync(file)) {
-    const { commit } = readJson<RunInfo>(file);
-    if (commit !== app.commit) throw new Error(`La corrida ${version} es del commit ${commit.slice(0, 7)} y este código es ${app.commit.slice(0, 7)}. Usa otro nombre de versión.`);
-    return;
+  const saved = existsSync(file) ? readJson<RunInfo>(file) : null;
+  if (saved && saved.commit !== app.commit) throw new Error(`La corrida ${version} es del commit ${saved.commit.slice(0, 7)} y este código es ${app.commit.slice(0, 7)}. Usa otro nombre de versión.`);
+  // Una corrida de antes de guardar sus condiciones continúa sin ellas, pero no puede empezar a elegir modelo.
+  if (saved && !saved.conditions) {
+    if (options.choice || options.agent) throw new Error(`La corrida ${version} empezó sin elegir modelo. Usa otro nombre de versión.`);
+    return saved;
   }
-  await inCleanCopy(app, data, join(root, 'temporal', `${version}-inicio`), withoutClaude, ports, (ctx) => {
+  return inCleanCopy(app, data, join(root, 'temporal', `${version}-inicio`), withoutClaude, ports, (ctx) => {
     const absent = [...new Set(cases.map((entry) => entry.profile_id))].filter((id) => !ctx.store.getProfile(id));
     if (absent.length) throw new Error(`Los datos de ${version} no tienen estos perfiles: ${absent.join(', ')}. Quita sus casos: no se pueden comparar.`);
+    const evaluated = evaluatedIn(ctx, options);
+    const conditions: Conditions = {
+      cli: adapter.version,
+      data: dataHash(data),
+      settings: settingsOf(),
+      limits: { call_usd: app.config.agentMaxBudgetUsd(process.env), trial_ms: trialMs },
+      evaluated,
+      cases: { ...saved?.conditions?.cases, ...Object.fromEntries(cases.map((entry) => [entry.id, caseHash(entry)])) },
+    };
+    if (saved?.conditions) {
+      const changed = changedSince(saved.conditions, conditions);
+      if (changed.length) throw new Error(`La corrida ${version} empezó en otras condiciones. Cambió: ${changed.join(', ')}. Usa otro nombre de versión.`);
+      const info = { ...saved, conditions };
+      writeJson(file, info);
+      return info;
+    }
     const repeated = new Set(cases.map((entry) => entry.id));
     const items = ctx.store.listItems().filter((item) => item.iteration > 0 && !repeated.has(item.id)).sort((a, b) => b.created_at.localeCompare(a.created_at));
     writeJson(join(runDir(root, version), RECENT), [...new Set(cases.map((entry) => entry.profile_id))]
       .flatMap((profile) => items.filter((item) => item.profile_id === profile).slice(0, RECENT_PIECES)).map((item) => pieceOf(ctx, item, [])));
-    const agent = ctx.store.listHooks().find((hook) => hook.enabled && hook.action === 'produce')?.agent ?? 'productor';
-    const { model } = ctx.workspace.agentSettings(agent);
-    writeJson(file, { version, commit: app.commit, models: model ? [model] : [], started_at: new Date().toISOString() } satisfies RunInfo);
+    const models = evaluated.resolves.length ? evaluated.resolves : evaluated.model ? [evaluated.model] : [];
+    const info: RunInfo = { version, commit: app.commit, models, started_at: new Date().toISOString(), data: relative(root, data), conditions };
+    writeJson(file, info);
+    return info;
   });
 }
 
@@ -230,7 +318,9 @@ export type RunSummary = { produced: number; failed: number; pending: number; st
 /** Corre lo que falta de la corrida, de a un intento por vez, hasta terminar o agotar el gasto autorizado. */
 export async function runCases(options: RunOptions): Promise<RunSummary> {
   const { version, root, cases, attempts, budget, log = () => {} } = options;
-  await openRun(options);
+  const info = await openRun({ ...options, adapter: options.adapter ?? await claudeAdapter(process.env.CLAUDE_BIN ?? 'claude') });
+  const flawed = [...readTrials(root, version), ...readFailures(root, version)].map((entry) => flaw(info, entry)).find(Boolean);
+  if (flawed) throw new Error(`La corrida ${version} no vale: ${flawed} Usa otro nombre de versión.`);
   const pending = pendingTrials(root, version, cases, attempts);
   const errors = join(runDir(root, version), FAILURES);
   const summary: RunSummary = { produced: 0, failed: 0, pending: pending.length, stopped: null };
@@ -240,28 +330,35 @@ export async function runCases(options: RunOptions): Promise<RunSummary> {
       summary.stopped = SPENT;
       break;
     }
-    let result: Trial | Failure;
-    try {
-      result = await runTrial(options, entry, attempt);
-    } catch (error) {
-      if (!(error instanceof BudgetSpent)) throw error;
-      summary.stopped = error.message;
-      break;
-    }
+    const result = await runTrial(options, info, entry, attempt);
+    const invalid = flaw(info, result);
     const spent = `$${budget.spent.toFixed(2)} de $${budget.limit.toFixed(2)}`;
     if ('piece' in result) {
       silent = 0;
       summary.produced += 1;
       summary.pending -= 1;
       log(`${entry.title} (${entry.format}), intento ${attempt}: lista. ${spent}`);
-      continue;
+      if (!invalid) continue;
+      summary.stopped = `La corrida no vale: ${invalid}`;
+      break;
     }
-    mkdirSync(dirname(errors), { recursive: true });
-    appendFileSync(errors, `${JSON.stringify(result)}\n`);
+    // Lo que alcanzó a gastar un intento cortado también es costo de la corrida.
+    if (result.kind !== 'gasto' || result.cost_usd > 0) {
+      mkdirSync(dirname(errors), { recursive: true });
+      appendFileSync(errors, `${JSON.stringify(result)}\n`);
+    }
+    if (result.kind === 'gasto') {
+      summary.stopped = SPENT;
+      break;
+    }
     summary.failed += 1;
     if (result.kind === 'aplicacion') summary.pending -= 1;
     silent = result.kind === 'claude' ? silent + 1 : 0;
     log(`${entry.title} (${entry.format}), intento ${attempt}: ${result.error} ${spent}`);
+    if (invalid) {
+      summary.stopped = `La corrida no vale: ${invalid}`;
+      break;
+    }
     if (silent === MAX_SILENT) {
       summary.stopped = `Claude no respondió en ${MAX_SILENT} intentos seguidos: ${result.error}`;
       break;
