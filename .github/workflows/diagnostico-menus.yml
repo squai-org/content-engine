@@ -11,7 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        motor: [webkit, chromium]
+        motor: [webkit]
+        variante: [base, fondo-capa, fondo-capa-sin-velo, fondo-gradiente]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,4 +28,5 @@ jobs:
       - run: node diag/medir.ts
         env:
           MOTOR: ${{ matrix.motor }}
+          VARIANTES: ${{ matrix.variante }}
           WEB: ${{ runner.temp }}/web

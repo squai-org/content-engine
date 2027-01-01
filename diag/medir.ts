@@ -15,6 +15,9 @@ const VARIANTS: Record<string, string> = {
   'sin-fondo-borroso': '.sq-fondo > i { filter: none !important; }',
   'sin-vidrio': '*, *::backdrop { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }',
   'sin-mascara': '* { mask-image: none !important; -webkit-mask-image: none !important; }',
+  'fondo-capa': '.sq-fondo { will-change: transform; }',
+  'fondo-capa-sin-velo': '.sq-fondo { will-change: transform; } *::backdrop { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }',
+  'fondo-gradiente': '.sq-fondo > i { filter: none !important; margin: -240px; padding: 240px; box-sizing: content-box; border-radius: 0 !important; background: radial-gradient(closest-side, var(--c) calc(100% - 480px), transparent) !important; }',
   'sin-nada': '.sq-fondo > i { filter: none !important; } *, *::backdrop { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; mask-image: none !important; -webkit-mask-image: none !important; }',
 };
 
@@ -167,5 +170,5 @@ execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=10
 console.log(execFileSync('ls', ['-la', '/tmp/m']).toString());
 const only = process.env.VARIANTES?.split(',');
 for (const [name, css] of Object.entries(VARIANTS)) if (!only || only.includes(name)) await run(name, css, true).catch((error) => console.log(name, error));
-await run('base', '', false).catch((error) => console.log(error));
+if (!only) await run('base', '', false).catch((error) => console.log(error));
 process.exit(0);
