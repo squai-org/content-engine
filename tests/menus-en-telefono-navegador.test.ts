@@ -39,12 +39,11 @@ test('en el teléfono, Producción, el Calendario y la Biblioteca enseñan los v
   await page.getByRole('button', { name: 'Mostrar el menú' }).tap();
   await step('el menú lateral se abre', true, () => page.getByRole('dialog', { name: 'Perfiles y chats' }).isVisible());
   await capture(page, 'menus-telefono-cajon');
-  // El desenfoque del fondo cuesta según su área y su radio: reducido, cada lado es la octava parte y se ve del mismo tamaño.
-  const { radius, laid, seen } = await page.locator('.sq-fondo').evaluate((node) => ({
-    radius: Number(/blur\(([\d.]+)px\)/.exec(getComputedStyle(node.firstElementChild as Element).filter)?.[1]),
-    laid: (node as HTMLElement).offsetWidth,
-    seen: Math.round(node.getBoundingClientRect().width),
-  }));
-  assert.ok(radius <= 16 && laid <= 50, `el fondo desenfoca ${radius} px sobre ${laid} px de ancho`);
-  assert.ok(Math.abs(seen - 390) <= 8, `el fondo cubre ${seen} px`);
+  // El iPhone repite el desenfoque del fondo cada vez que dibuja: en el teléfono el fondo no desenfoca nada.
+  const { filters, covers } = await page.locator('.sq-fondo').evaluate((node) => {
+    const { width, height } = node.getBoundingClientRect();
+    return { filters: [node, ...node.children].map((each) => getComputedStyle(each).filter), covers: [width, height] };
+  });
+  assert.deepEqual([...new Set(filters)], ['none']);
+  assert.deepEqual(covers, [390, 844]);
 });
