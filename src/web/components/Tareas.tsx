@@ -592,7 +592,8 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct
       {newer.map((letter) => <Carta key={letter.key} letter={letter} />)}
       {!active && pieceRow}
       {!active && waiting && <p className="sq-tarea-nota cuerpo">{material ? `Falta: ${materialOf(waiting.item).toLowerCase()}.` : `${waiting.reason}.`}</p>}
-      {!active && !waiting && work && work.status !== 'fallido' && <p className="sq-tarea-nota cuerpo">{workLine(work)}</p>}
+      {/* Lo que dejó pasos ya dice arriba cuánto trabajó. */}
+      {!active && !waiting && work && (work.status === 'detenido' || (work.status === 'hecho' && !work.steps.length && !work.helpers.length)) && <p className="sq-tarea-nota cuerpo">{workLine(work)}</p>}
       {problem && <Mensaje tone="error">{problem}</Mensaje>}
       {said.map(({ said: message, reply }) => (
         <div key={message.id} className="sq-intercambio">

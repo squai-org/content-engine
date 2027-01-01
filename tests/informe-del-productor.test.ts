@@ -127,6 +127,18 @@ test('los informes de antes se guardan una vez desde la carpeta de cada pieza, s
   assert.deepEqual(ctx.store.pieceReports.of(id).map(({ version, asked, text }) => [version, asked, text.split(':')[0]]), [[2, null, 'De antes'], [1, null, 'Informe 1']]);
 });
 
+test('una versión de antes de los informes no muestra como pedido lo que está anotado para después', async () => {
+  const { ctx } = world();
+  const { id } = await reach(ctx, 'revision', { title: 'De antes', format: 'motion', message: 'Cómo orienta' });
+  await correct(ctx, id, 'Acorta el cierre');
+  ctx.store.pieceReports.of = () => [];
+  lifecycle.edit(ctx, id, { annotations: [{ target: 'general', text: 'Agrega música' }] });
+  assert.equal(ctx.store.getItem(id)?.status, 'revision');
+  assert.equal(pieceWork(ctx, 'squai', id).asked, null);
+  lifecycle.edit(ctx, id, { status: 'ajustes' });
+  assert.equal(pieceWork(ctx, 'squai', id).asked, 'Agrega música', 'al empezar a corregirla, sí es lo pedido');
+});
+
 test('un hilo que sigue en su sesión recibe de sus encargos y propuestas solo lo que cambió, y corto lo pendiente', async () => {
   const { ctx, say } = world();
   const piece = ctx.store.createItem({ title: 'Faro azul', format: 'motion', profile_id: 'squai', message: 'Cómo orienta' });

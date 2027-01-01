@@ -215,9 +215,11 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
     await box().fill('Otro tema');
     await box().press('Enter');
     await page.getByText('En cola para responder').waitFor();
+    await menu.getByRole('button', { name: /^Otro tema.*En curso$/ }).waitFor();
     await ctx.queue.work('chat');
     await page.getByRole('log').getByText('Punto 40 de la respuesta.').waitFor();
-    await menu.getByRole('button', { name: /^Otro tema/ }).waitFor();
+    // Con la respuesta, el menú deja de decir que está en curso.
+    await menu.getByRole('button', { name: 'Otro tema', exact: true }).waitFor();
     await shot('conversaciones-en-el-menu');
     await menu.getByRole('button', { name: /^Estudio/ }).click();
     await page.getByRole('log').getByText('¿Y mañana?').waitFor();
