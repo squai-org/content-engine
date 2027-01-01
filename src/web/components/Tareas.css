@@ -21,6 +21,11 @@
   color: var(--texto-2);
 }
 
+.sq-tarea-destino {
+  margin: 0 0 var(--espacio-8);
+  color: var(--texto-2);
+}
+
 .sq-tareas-nueva {
   padding: 0 var(--espacio-8);
 }

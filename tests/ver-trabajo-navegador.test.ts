@@ -27,7 +27,9 @@ for (const [size, viewport] of SIZES) {
           await useTool(input, 'proponer_ajuste', { pieza: piece, indicacion: 'Cierre más corto', laminas: [], instantes: [], version: 0, guion: 'igual' });
           return { respuesta: 'Lo corrijo.', piezas: [] };
         }
+        if (/¿Por qué abriste/.test(input.prompt)) return { respuesta: 'Porque el dato detiene el dedo.', cambia: false };
         if (!input.writable) return structuredClone(reelProposal);
+        input.onSession?.(input.session?.resume ?? 'productor-1');
         made += 1;
         writeFileSync(join(input.writable, 'index.html'), VIDEO_HTML);
         return { copies: copies('Copy'), revision: made === 1 ? 'Abrí con el dato del faro.' : 'El cierre dura un segundo menos.', learning: '', learning_scope: 'formato' };
@@ -70,6 +72,16 @@ for (const [size, viewport] of SIZES) {
       await work.getByText('Abrí con el dato del faro.').isVisible(), await work.getByText('Cómo orienta un faro').isVisible(),
     ]);
     await dark(page, `ver-trabajo-${size}-03-versiones-oscuro`);
+    // Al productor se le escribe ahí mismo, y responde sin pasar por el chat.
+    const box = work.getByRole('textbox', { name: 'Escribe al productor' });
+    await box.fill('¿Por qué abriste con un dato?');
+    await work.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await step('espera la respuesta', true, () => work.getByText('Esperando respuesta').isVisible());
+    await ctx.queue.work('chat');
+    await step('responde en el hilo, y el chat queda como estaba', [true, 0], async () => [
+      await work.getByText('Porque el dato detiene el dedo.').isVisible(), await feed.getByText('¿Por qué abriste con un dato?').count(),
+    ]);
+    await capture(page, `ver-trabajo-${size}-04-respuesta`);
     await step('nada se sale de la pantalla', true, () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
     await work.getByRole('button', { name: 'Ver en el chat' }).click();
@@ -82,7 +94,7 @@ for (const [size, viewport] of SIZES) {
     await openPiece(page, piece);
     const center = page.getByRole('dialog', { name: TITLE, exact: true });
     await center.getByRole('button', { name: 'Ver trabajo' }).waitFor();
-    await capture(page, `ver-trabajo-${size}-04-pieza`);
+    await capture(page, `ver-trabajo-${size}-05-pieza`);
     await center.getByRole('button', { name: 'Ver trabajo' }).click();
     await work.waitFor();
     await back();
@@ -92,7 +104,7 @@ for (const [size, viewport] of SIZES) {
     if (size !== 'amplia') await page.getByRole('button', { name: /^Producción/ }).first().click();
     const row = list.getByRole('region', { name: 'Por aprobar' });
     await row.getByRole('button', { name: `Ver trabajo: ${TITLE}` }).waitFor();
-    await capture(page, `ver-trabajo-${size}-05-produccion`);
+    await capture(page, `ver-trabajo-${size}-06-produccion`);
     await row.getByRole('button', { name: `Ver trabajo: ${TITLE}` }).click();
     await work.waitFor();
     await back();

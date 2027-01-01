@@ -8,7 +8,9 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import * as chat from '../src/server/chat.ts';
 import { compositionFolder } from '../src/server/composicion.ts';
 import type { Context } from '../src/server/context.ts';
+import { SessionLostError } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import * as letters from '../src/server/piece-letters.ts';
 import * as proposals from '../src/server/proposals.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { keepOldReports, pieceWork, readWork } from '../src/server/work-reading.ts';
@@ -148,7 +150,7 @@ test('un hilo que sigue en su sesión recibe de sus encargos y propuestas solo l
 test('la persona ve qué se pidió, en qué mensaje y el informe de cada versión, también sin sus ejecuciones', async () => {
   const { ctx, say } = world();
   const { id } = ctx.store.createItem({ title: 'Faro azul', format: 'motion', profile_id: 'squai', message: 'Cómo orienta' });
-  assert.deepEqual(pieceWork(ctx, 'squai', id), { asked: 'Cómo orienta', origin: null, reports: [] }, 'sin hilo no dice dónde se pidió');
+  assert.deepEqual(pieceWork(ctx, 'squai', id), { asked: 'Cómo orienta', origin: null, reports: [], letters: [], writable: false }, 'sin hilo no dice dónde se pidió');
   const piece = await reach(ctx, 'revision', { title: 'Muelle rojo', format: 'motion', message: 'Cómo llega' });
   let proposal = '';
   await say('Acorta el cierre', async (input) => { const made = await useTool(input, 'proponer_ajuste', { pieza: piece.id, indicacion: 'Cierre más corto', laminas: [], instantes: [], version: 0, guion: 'igual' }); proposal = made.propuesta; });
@@ -161,4 +163,59 @@ test('la persona ve qué se pidió, en qué mensaje y el informe de cada versió
   assert.match(seen.asked ?? '', /Cierre más corto/);
   assert.deepEqual(seen.origin, { thread: 'principal-squai', message: asked?.id });
   assert.deepEqual(seen.reports.map(({ version }) => version), [2, 1]);
+});
+
+test('a quien ya entregó se le escribe en su misma sesión: responde y, si se pide un cambio, lo hace con esas palabras', async () => {
+  const replies: { respuesta: string; cambia: boolean }[] = [];
+  const turns: ExecutorInput[] = [];
+  let lost = false;
+  const { ctx } = setup(async (input) => {
+    if (input.agent === 'coordinador') return { respuesta: 'Listo.', piezas: [] };
+    if ('cambia' in ((input.schema as { properties?: object }).properties ?? {}) && 'respuesta' in ((input.schema as { properties: object }).properties)) {
+      turns.push(input);
+      if (lost) throw new SessionLostError('No conversation found');
+      input.onUsage?.({ cost_usd: 0.1, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, turns: 1, duration_ms: 1, session_id: 'x' });
+      return replies.shift();
+    }
+    if (!input.writable) return {};
+    turns.push(input);
+    writeFileSync(join(input.writable, 'index.html'), VIDEO_HTML);
+    input.onSession?.(input.session?.resume ?? 'productor-1');
+    return { copies: copies('Copy'), revision: 'ok', learning: '', learning_scope: 'formato' };
+  });
+  const { id } = await reach(ctx, 'revision', { title: 'Una idea', format: 'motion' });
+  const send = (text: string, key = crypto.randomUUID() as string) => letters.write(ctx, 'squai', id, { text, key });
+  const seen = () => pieceWork(ctx, 'squai', id);
+  assert.equal(seen().writable, true);
+
+  // Una pregunta se responde sin tocar la pieza.
+  replies.push({ respuesta: 'Porque el dato abre mejor.', cambia: false });
+  send('¿Por qué abriste así?', 'clave-repetida');
+  send('¿Por qué abriste así?', 'clave-repetida');
+  assert.throws(() => send('Otra'), /Espera la respuesta anterior/);
+  await ctx.queue.work('chat');
+  assert.equal(turns.at(-1)?.session?.resume, 'productor-1');
+  assert.match(turns.at(-1)?.prompt ?? '', /¿Por qué abriste así\?/);
+  assert.deepEqual(seen().letters.map(({ text, answer, status, changes, version }) => [text, answer, status, changes, version]), [['¿Por qué abriste así?', 'Porque el dato abre mejor.', 'respondido', false, 1]]);
+  assert.deepEqual([ctx.store.getItem(id)?.status, ctx.store.getItem(id)?.iteration, seen().reports.length], ['revision', 1, 1]);
+
+  // Un cambio se hace con sus palabras, sin pasar por el chat.
+  replies.push({ respuesta: 'Lo acorto.', cambia: true });
+  send('Acorta el cierre');
+  await ctx.queue.work('chat');
+  assert.equal(ctx.store.getItem(id)?.status, 'ajustes');
+  assert.equal(seen().writable, false, 'mientras lo hace se le escribe a su ejecución');
+  await ctx.queue.work();
+  assert.match(turns.at(-1)?.prompt ?? '', /Acorta el cierre/);
+  assert.deepEqual([ctx.store.getItem(id)?.iteration, seen().asked, seen().origin], [2, 'Acorta el cierre', null]);
+  assert.equal(ctx.store.conversations.messages('principal-squai').length, 0, 'nada de esto entra al chat');
+  const read = readWork(ctx, 'squai', { pieza: id }) as { hablo_con_la_persona: { escribio: string }[] };
+  assert.deepEqual(read.hablo_con_la_persona.map(({ escribio }) => escribio), ['¿Por qué abriste así?', 'Acorta el cierre'], 'el coordinador lo encuentra si lo busca');
+
+  // Sin su sesión ya no hay a quién escribirle.
+  lost = true;
+  send('¿Sigues ahí?');
+  await ctx.queue.work('chat');
+  assert.deepEqual([seen().letters.at(-1)?.status, seen().writable], ['fallido', false]);
+  assert.throws(() => send('¿Hola?'), /Pídelo en el chat/);
 });
