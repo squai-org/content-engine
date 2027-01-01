@@ -82,6 +82,8 @@ jobs:
           claude=$!
           # Ubuntu no deja abrir una sala sin permisos de administrador; el servidor, que es Oracle Linux, sí.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # Su perfil de bubblewrap tampoco deja abrir la consola dentro de la sala.
+          sudo grep -lsE '^profile bwrap ' /etc/apparmor.d/* | while read -r profile; do echo "Se retira $profile"; sudo apparmor_parser -R "$profile"; done
           web="$RUNNER_TEMP/web"
           npm run build -- --outDir "$web"
           echo "CE_TEST_WEB_DIR=$web" >> "$GITHUB_ENV"
