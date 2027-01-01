@@ -47,6 +47,7 @@ export {
   principalOf,
   canActivate,
   channelId,
+  dateFormat,
   DAY_MS,
   DEFAULT_TIME,
   FORMATS,

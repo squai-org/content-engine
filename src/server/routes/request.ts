@@ -21,6 +21,8 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json',
   '.pdf': 'application/pdf',
   '.ico': 'image/x-icon',
+  // Con su tipo, Caddy las comprime: pesan la mitad.
+  '.ttf': 'font/ttf',
   ...AUDIO_MIME,
 };
 
