@@ -88,6 +88,11 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
     done: () => (text(texto) ? `Buscó ${quote(texto)} en el hilo` : 'Leyó mensajes anteriores'),
     looks: true,
   }),
+  leer_trabajo: ({ pieza }, title) => ({
+    doing: `Leyendo el trabajo de ${title(pieza)}`,
+    done: () => `Leyó el trabajo de ${title(pieza)}`,
+    looks: true,
+  }),
   abrir_adjunto: () => ({
     doing: 'Abriendo un adjunto del hilo',
     done: ({ nombre }) => `Leyó ${text(nombre) ? quote(nombre) : 'un adjunto del hilo'}`,

@@ -9,6 +9,7 @@ import * as channels from './channels.ts';
 import * as connections from './connections.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
+import { linksOf } from './derivadas.ts';
 import { eventsOf, reportsOf } from './copy-review.ts';
 import { inspect, mediaReportsOf } from './output-review.ts';
 import { revertWorkspaceUpdate } from './workspace-updates.ts';
@@ -422,6 +423,7 @@ export function createApp(ctx: Context): Hono {
       jobs: store.listItemJobs(item.id),
       cost: store.itemUsage(item.id),
       looks: lifecycle.looks(ctx, item),
+      links: linksOf(ctx, item),
     } satisfies ItemView);
   });
 

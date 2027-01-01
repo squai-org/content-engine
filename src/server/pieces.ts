@@ -1,7 +1,7 @@
 /** Una pieza del perfil del hilo, y la versión de ella que vio la persona al decidir. */
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
-import { hasBackdrop, InputError, type Item } from './domain.ts';
+import { annotationList, annotationUnit, hasBackdrop, InputError, type Item } from './domain.ts';
 import { mediaFolder } from './media.ts';
 
 /** Lo que una persona ve de una pieza al decidir: cambia con su contenido o su estado, no con sus métricas. */
@@ -26,6 +26,14 @@ export function requirePiece(ctx: Context, profile: string, id: unknown): Item {
   const item = ownPiece(ctx, profile, id);
   if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
   return item;
+}
+
+/** Lo que se le pidió a quien trabaja en la pieza: las anotaciones que aplica o, si la hace, de qué trata. */
+export function askedOf(item: Pick<Item, 'status' | 'annotations' | 'message' | 'spec'>): string {
+  const { status, annotations, message } = item;
+  if (status !== 'ajustes' || !annotations.length) return message;
+  const [{ target, text, at }] = annotations;
+  return annotations.length === 1 && target === 'general' && at === undefined ? text : annotationList(annotations, annotationUnit(item));
 }
 
 /** La versión de una acción sobre una pieza. */

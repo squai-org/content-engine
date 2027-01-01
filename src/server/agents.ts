@@ -121,6 +121,7 @@ import type { AgentSkill, Step, TemplateInfo } from './workspace.ts';
 import { recentPieces } from './recientes.ts';
 import { offerSkills, sameAttachments, type SkillFolder, skillsIdentity } from './skills-ofrecidas.ts';
 import { ausentes, leerReproduccion, perfilDePieza, type ProfileFiles } from './insumos.ts';
+import { askedOf } from './pieces.ts';
 
 /** Un adjunto que el agente ve como contenido del mensaje: una imagen o un PDF en base64, con la etiqueta que lo antecede. */
 export type Media = { label: string; mime: string; data: string };
@@ -1953,6 +1954,11 @@ function checkVideoCopy(run: Run, item: Item, copies: ChannelCopy[], answer: Nat
   if (missing.length) run.ctx.store.addEvent(item.id, FIGURES_EVENT, missing.map(({ text }) => text).join(', '));
 }
 
+/** Guarda qué se pidió en la versión y lo que contó quien la hizo. `item`: la pieza como estaba al encargarla. */
+function keepReport(ctx: Context, item: Item, { id, iteration }: Item, text: string): void {
+  if (text.trim()) ctx.store.pieceReports.keep(id, { version: iteration, asked: askedOf(item) || null, text: text.trim() });
+}
+
 /** Una versión nueva con otro copy sobre el mismo video, también de una pieza de antes: se conservan la composición y el MP4. */
 async function correctCopy(run: PieceRun, item: Item): Promise<void> {
   const { ctx } = run;
@@ -1975,6 +1981,7 @@ async function correctCopy(run: PieceRun, item: Item): Promise<void> {
   const video = videoOf(updated);
   // Una pieza de antes no tiene composición en carpeta que conservar: solo cambia su copy.
   if (previous) folder.deliver(item.id, updated.iteration, { review: String(answer?.revision ?? ''), copies, video: video ? mediaFolder(ctx.config).path(video) : null, from: item.iteration });
+  keepReport(ctx, item, updated, String(answer?.revision ?? ''));
   if (answer) proposeLearning(run, item, answer);
   log(run, 'step', 'Copy corregido', `Versión ${updated.iteration}: composición y MP4 de la versión ${item.iteration}`);
 }
@@ -2110,6 +2117,7 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
 
 Audio del MP4: ${heard}` : answer.revision;
     folder.deliver(item.id, updated.iteration, { review, copies, video: video ? mediaFolder(ctx.config).path(video) : null });
+    keepReport(ctx, item, updated, review);
     keepDelivery(ctx, updated, { declared: String(answer.revision ?? ''), heard, ...looks.video(composed) });
     looks.clear();
     if (correcting) proposeLearning(run, item, answer);
@@ -2551,6 +2559,7 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
     close();
   }
   folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies: saved.copies, video: null, without: [...unusedDrawings(dir), ...unusedTemplates(dir), ...writtenSlides(dir).filter((number) => number > version.slides.length).map(slideFile)] });
+  keepReport(ctx, item, updated, String(answer.revision ?? ''));
   const { seen, outdated } = looks.slides(updated.assets.map((asset) => printOf(mediaFolder(ctx.config).path(asset)) ?? ''));
   keepDelivery(ctx, updated, { declared: String(answer.revision ?? ''), heard: '', seconds: [], sheets: 0, outdated }, seen);
   looks.clear();

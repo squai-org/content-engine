@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
-import { channelId, type Format, type Spec, type Status } from '../src/server/domain.ts';
+import { channelId, type Format, principalOf, type Spec, type Status } from '../src/server/domain.ts';
 import { linkedinAccount, PHOTO, reelProposal, slide } from './support.ts';
 import { capture, closePiece, fillsPhone, openApp, openPiece, options, step } from './web-support.ts';
 
@@ -179,4 +179,39 @@ test('los detalles avanzados llegan cerrados, y eliminar pide confirmarlo', opti
   await page.getByRole('menuitem', { name: 'Eliminar la pieza…' }).click();
   await confirm.getByRole('button', { name: 'Eliminar' }).click();
   await step('confirmar la borra y cierra su detalle', [true, 0], async () => [!ctx.store.getItem(id(title)), await piece.count()]);
+});
+
+test('una pieza derivada y su carrusel se abren una desde la otra, con el teclado y en el teléfono', options, async (t) => {
+  const [source, derived] = ['Carrusel por aprobar', 'Texto programado'];
+  const { page, url, id, ctx } = await openCases(t, CASES);
+  const conversation_id = principalOf('squai');
+  const { id: assignment } = ctx.store.coordination.assign(
+    { profile_id: 'squai', conversation_id, message_id: 1, kind: 'texto', brief: 'Un texto', refs: [], target: null, source: { item_id: id(source), version: 1 } },
+    () => ctx.store.enqueue('encargo', 'planner', null)!,
+  );
+  ctx.store.coordination.finish(assignment, { create: () => ctx.store.getItem(id(derived))!, note: '', used: [] });
+
+  const linked = async (title: string) => {
+    const piece = detail(page, title);
+    await piece.getByRole('button', { name: 'Detalles avanzados' }).click();
+    await piece.getByRole('button', { name: /^Piezas vinculadas/ }).click();
+    return piece.getByRole('region', { name: 'Piezas vinculadas' });
+  };
+  await page.goto(`${url}/?vista=principal&perfil=squai&pieza=${id(derived)}`);
+  const origin = await linked(derived);
+  await origin.getByText('Origen, versión 1').waitFor();
+  await origin.scrollIntoViewIfNeeded();
+  await capture(page, '297-derivada');
+  await origin.getByRole('button', { name: source }).press('Enter');
+  await detail(page, source).waitFor();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const back = await linked(source);
+  await back.getByText('Sale de la versión 1').waitFor();
+  await step('no se desborda', true, () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await back.scrollIntoViewIfNeeded();
+  await capture(page, '297-origen-telefono');
+  await back.getByRole('button', { name: derived }).click();
+  await detail(page, derived).waitFor();
 });
