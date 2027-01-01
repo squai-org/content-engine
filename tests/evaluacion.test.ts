@@ -7,15 +7,17 @@ import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { before, test } from 'node:test';
 import { type App, CRITERIA_FILE, inCleanCopy, loadApp, type Ports, snapshot } from '../src/evaluation/app.ts';
-import { type Case, collectCases, estimateCost } from '../src/evaluation/cases.ts';
+import { type Case, collectCases, estimateCost, isRequired } from '../src/evaluation/cases.ts';
+import { comparisonOf } from '../src/evaluation/conditions.ts';
 import { agreement, type Criterion, judge, MIN_GRADES, parseCriteria, readCriteria } from '../src/evaluation/judge.ts';
 import { hashSimilarity, interval, pairedDifference, similarities, textSimilarity, visualHash } from '../src/evaluation/measures.ts';
 import type { Piece } from '../src/evaluation/piece.ts';
 import { renderEvaluation, type VersionResult } from '../src/evaluation/report.ts';
 import { createReview, type Grade, type Graded, openReview, type Review, reviewServer, reviewView, type Verdict } from '../src/evaluation/review.ts';
-import { Budget, readFailures, readTrials, recentPieces, runCases, type RunOptions, type Trial, withoutClaude } from '../src/evaluation/runs.ts';
+import { Budget, readFailures, readTrials, recentPieces, runCases, runInfo, type RunOptions, type Trial, withoutClaude } from '../src/evaluation/runs.ts';
 import type { Executor, ExecutorInput } from '../src/server/agents.ts';
-import { ProviderAuthError, SQUAI } from '../src/server/domain.ts';
+import { ModelSubstitutedError } from '../src/server/domain.ts';
+import { type Adapter, ProviderAuthError, SQUAI } from '../src/server/domain.ts';
 import { videoFrames } from '../src/server/video-frames.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { copies, fixtureWorkspace, proposal, standardVideo, writeSlides } from './support.ts';
@@ -121,6 +123,12 @@ before(async () => {
   });
 });
 
+/** Dos modelos simulados: ninguno existe. */
+const ADAPTER: Adapter = {
+  name: 'simulado', version: '9.9.9',
+  models: ['uno', 'dos'].map((id) => ({ id, name: id, resolves: [`simulado-${id}`], efforts: ['low', 'high'], can: { tools: true, media: ['imagen'], structured: true, session: true } })),
+};
+
 /** Los datos de una versión ya copiados, y los casos de esos datos. */
 async function prepared() {
   const root = folder();
@@ -131,7 +139,7 @@ async function prepared() {
 }
 
 const options = (base: Awaited<ReturnType<typeof prepared>>, claude: RunOptions['claude'], more: Partial<RunOptions> = {}): RunOptions =>
-  ({ app, version: 'v2', ...base, attempts: 1, budget: new Budget(100), claude, ports, ...more });
+  ({ app, version: 'v2', ...base, attempts: 1, budget: new Budget(100), claude, ports, adapter: ADAPTER, ...more });
 
 test('la copia de los datos no trae con qué publicar ni toca los de origen', async () => {
   const target = join(folder(), 'v2');
@@ -180,6 +188,7 @@ test('los casos son encargos que se produjeron, con lo que salió mal y lo que c
   assert.deepEqual(byId.get(ids.fallida)?.failed, ['La propuesta incumple reglas']);
   assert.ok((byId.get(ids.bien)?.cost_usd ?? 0) > 0);
   assert.equal(byId.get(ids.fallida)?.cost_usd, null);
+  assert.deepEqual([ids.bien, ids.ajustada, ids.fallida].map((id) => isRequired(byId.get(id) as Case)), [false, true, true], 'lo que salió mal es de regresión obligatoria');
   assert.deepEqual(byId.get(ids.bien)?.channels, [{ profile_id: 'squai', network: 'instagram' }]);
 });
 
@@ -210,6 +219,7 @@ test('el costo se estima con lo que costó cada formato y dice de cuáles no hay
   assert.equal(estimate.runs, 3);
   assert.equal(estimate.usd.toFixed(2), '0.60');
   assert.deepEqual(estimate.unknown, ['motion']);
+  assert.equal(estimate.known, 2, 'dice de cuántos casos hay importe');
 });
 
 test('una corrida produce cada caso varias veces desde cero y guarda la pieza terminada', async () => {
@@ -250,7 +260,7 @@ test('la corrida se detiene en el gasto autorizado y continúa donde quedó', as
   assert.equal(summary.produced + summary.pending, 3);
   assert.ok(summary.pending > 0);
   assert.ok(seen.every(({ maxUsd }) => maxUsd <= 0.15), 'ninguna llamada puede gastar más de lo que queda');
-  assert.deepEqual(readFailures(base.root, 'v2'), [], 'quedarse sin gasto no es un fallo de la pieza');
+  assert.ok(readFailures(base.root, 'v2').every(({ kind }) => kind === 'gasto'), 'quedarse sin gasto no es un fallo de la pieza');
   assert.equal((await runCases(options(base, claude))).pending, 0);
   assert.equal(readTrials(base.root, 'v2').length, 3);
 });
@@ -447,6 +457,12 @@ function finished(cases = 6) {
   return { root, cases: briefs, criteria: parseCriteria(DOCUMENT) };
 }
 
+/** La persona termina lo que falta de la revisión, además de elegir en cada par. */
+function answerAll(review: Review, criteria: Criterion[], accepts: (side: { version: string; trial: string }) => boolean) {
+  for (const side of [...review.pairs.flatMap((pair) => pair.sides), ...review.singles]) review.accepted[side.trial] = accepts(side);
+  for (const entry of review.pieces) entry.grades = criteria.map(({ name, fingerprint }) => ({ criterion: name, fingerprint, verdict: 'cumple', reason: '' }));
+}
+
 test('los pares son del mismo caso, con los lados al azar, y se conservan al volver a abrir', () => {
   const { root } = finished(40);
   const review = openReview(root, ['main', 'v2']);
@@ -480,6 +496,9 @@ test('la página nunca recibe qué versión hizo cada pieza y guarda cada respue
 
     assert.equal((await post('/api/eleccion', { id: pair.id, choice: 'derecha', reason: ' Arranca distinto. ' })).status, 200);
     assert.equal((await post('/api/nota', { id: view.pieces[0].id, criterion: 'Utilidad', verdict: 'cumple', reason: '' })).status, 200);
+    assert.equal((await post('/api/aceptacion', { id: pair.id, side: 0, accepted: true })).status, 200);
+    assert.equal((await post('/api/aceptacion', { id: pair.id, side: 1, accepted: true })).status, 200, 'las dos pueden servir');
+    assert.equal((await post('/api/aceptacion', { id: pair.id, side: 0, accepted: 'sí' })).status, 400);
     assert.equal((await post('/api/eleccion', { id: pair.id, choice: 'main' })).status, 400);
     assert.equal((await post('/api/nota', { id: view.pieces[0].id, criterion: 'Otro', verdict: 'cumple' })).status, 400);
     // Un formulario de otra página no puede responder.
@@ -487,6 +506,7 @@ test('la página nunca recibe qué versión hizo cada pieza y guarda cada respue
     const saved = openReview(root, ['main', 'v2']);
     assert.deepEqual(saved.pairs.filter((entry) => entry.choice).map(({ id, choice, reason }) => ({ id, choice, reason })), [{ id: pair.id, choice: 'derecha', reason: 'Arranca distinto.' }]);
     assert.equal(saved.pieces[0].grades[0].fingerprint, criteria[1].fingerprint);
+    assert.deepEqual(Object.values(saved.accepted), [true, true]);
   } finally {
     server.close();
     server.closeAllConnections();
@@ -507,6 +527,8 @@ test('el informe no dice quién va ganando hasta terminar las comparaciones, y n
   assert.match(render(), /Faltan 5 de 6 comparaciones/);
   assert.ok(!render().includes('Ventaja'));
   for (const pair of review.pairs) pair.choice = pair.sides[0].version === 'v2' ? 'izquierda' : 'derecha';
+  assert.match(render(), /Faltan 12 de 12 aceptaciones, 24 de 24 notas/);
+  answerAll(review, criteria, () => true);
   const text = render();
   assert.match(text, /\| 0 \| 6 \| 0 \| 0 \|/);
   assert.match(text, /Ventaja de v2 sobre main: \+100 puntos/);
@@ -529,4 +551,140 @@ test('la línea de comandos estima sin gastar y se niega a gastar en CI', async 
   assert.match(paid.stderr, /no corre en CI/);
   assert.ok(!existsSync(join(root, 'corridas')));
   assert.equal(readCriteria(join(root, 'datos', 'v2', 'workspace')).length, 4);
+});
+
+/** Claude falso que informa el modelo que se le pidió, o el que diga `responds`. */
+function modelClaude(responds: (input: ExecutorInput) => string = (input) => `simulado-${input.model}`, { cost = 0.1, answer = () => proposal as unknown } = {}) {
+  const seen: ExecutorInput[] = [];
+  const claude = () => async (input: ExecutorInput) => {
+    seen.push(input);
+    input.onTrace?.({ model: responds(input), version: '9.9.9', calls: [], retries: 0, cache_minutes: 5 });
+    if (cost) input.onUsage?.(usage(cost));
+    const result = answer();
+    if (result instanceof Error) throw result;
+    if (input.writable) writeSlides(input.writable, proposal.slides);
+    return result;
+  };
+  return { claude, seen };
+}
+
+const saved = (root: string, version: string): VersionResult => ({ info: runInfo(root, version), trials: readTrials(root, version), failures: readFailures(root, version), similarities: [] });
+const NAMES: [string, string] = ['con-uno', 'con-dos'];
+const reportOf = (base: { root: string; cases: Case[] }, review: Review, criteria: Criterion[]) =>
+  renderEvaluation({ cases: base.cases, results: [saved(base.root, NAMES[0]), saved(base.root, NAMES[1])], review, criteria, agreements: agreement(criteria, review.pieces, []), judged: [], judgeModel: 'otro' });
+
+test('dos modelos se comparan con lo mismo alrededor y el informe sale igual de lo guardado', async () => {
+  const all = await prepared();
+  const base = { ...all, cases: all.cases.filter(({ id }) => id !== ids.fallida) };
+  const { claude, seen } = modelClaude();
+  const choice = (model: string, effort = 'high') => ({ choice: { model, effort } });
+  for (const [version, model] of [[NAMES[0], 'uno'], [NAMES[1], 'dos']]) {
+    assert.deepEqual(await runCases(options(base, claude, { version, attempts: 2, ...choice(model) })), { produced: 4, failed: 0, pending: 0, stopped: null });
+  }
+  const { agent } = runInfo(base.root, NAMES[0]).conditions!.evaluated;
+  for (const input of seen) {
+    if (input.agent === agent) assert.ok(input.admits?.length === 1 && input.effort === 'high', 'el elegido no se puede reemplazar');
+    else assert.ok(!input.admits && !['uno', 'dos'].includes(input.model ?? ''), 'los demás agentes siguen con el suyo');
+  }
+  // Lo que cambiaría la comparación no se acepta a mitad de la corrida.
+  await assert.rejects(runCases(options(base, claude, { version: NAMES[0], ...choice('dos') })), /Cambió: el modelo/);
+  await assert.rejects(runCases(options(base, claude, { version: NAMES[0], ...choice('uno'), adapter: { ...ADAPTER, version: '10.0.0' } })), /la versión de Claude Code/);
+  await assert.rejects(runCases(options(base, claude, { version: NAMES[0], ...choice('uno'), cases: [{ ...base.cases[0], message: 'Otro pedido' }] })), /los pedidos/);
+  await assert.rejects(runCases(options(base, claude, { version: 'x', ...choice('tres') })), /no está disponible/);
+  await assert.rejects(runCases(options(base, claude, { version: 'x', ...choice('uno', 'max') })), /no admite ese esfuerzo/);
+
+  const criteria = parseCriteria(DOCUMENT);
+  const review = openReview(base.root, NAMES, criteria);
+  assert.equal(review.pairs.length, 4, 'un par por intento');
+  for (const pair of review.pairs) pair.choice = 'igual';
+  assert.match(reportOf(base, review, criteria), /Faltan 8 de 8 aceptaciones/);
+  // El primero acierta siempre; el segundo falla un intento de un caso.
+  const worse = readTrials(base.root, NAMES[1]).find((entry) => entry.case_id === ids.ajustada && entry.attempt === 2)!.path;
+  answerAll(review, criteria, ({ trial }) => trial !== worse);
+  const text = reportOf(base, review, criteria);
+  assert.equal(reportOf(base, review, criteria), text);
+  assert.match(text, /Comparación de modelos: lo demás no cambió/);
+  assert.match(text, /\| Modelo que respondió \| simulado-uno \| simulado-dos \|/);
+  assert.match(text, /\| 0 \| 0 \| 4 \| 0 \|/, 'los empates no son victoria de nadie');
+  assert.match(text, /\| Intentos aceptados \| 4 de 4 \| 3 de 4 \|/);
+  assert.match(text, /\| Casos aceptados a la primera \| 2 de 2 \| 2 de 2 \|/);
+  assert.match(text, /\| Casos aceptados en todos los intentos \| 2 de 2 \| 1 de 2 \|/);
+  assert.match(text, /\| Casos que cambian entre intentos \| 0 de 2 \| 1 de 2 \|/);
+  assert.match(text, /- Obligatorio, «Cómo empezar con agentes»: de 2 de 2 a 1 de 2/);
+  assert.match(text, /\| Regresión obligatoria \| 1 \| 2 de 2 \| 1 de 2 \|/);
+  assert.match(text, /\| carrusel en instagram \| 2 \|/);
+  assert.match(text, /Con algo sin verificar \| 4 de 4: .*tono 4/);
+  assert.match(text, /Fuera del conjunto: .*reel.*motion con voz/);
+
+  const edited = parseCriteria(DOCUMENT.replace('Que sirva.', 'Que sirva mañana.'));
+  const changed = reportOf(base, review, edited);
+  assert.match(changed, /Utilidad cambió \(de/);
+  assert.match(changed, /Faltan 8 de 16 notas/, 'lo que se calificó con el criterio anterior ya no cuenta');
+});
+
+test('cambiar modelo y esfuerzo a la vez compara configuraciones, y repetir lo mismo mide la variación', async () => {
+  const base = await prepared();
+  await runCases(options({ ...base, cases: [] }, modelClaude().claude, { choice: { model: 'uno', effort: 'high' } }));
+  const first = runInfo(base.root, 'v2');
+  const { conditions } = first;
+  const run = (model: string, effort: string) => ({ ...first, conditions: { ...conditions!, evaluated: { ...conditions!.evaluated, model, effort } } });
+  assert.match(comparisonOf(first, run('dos', 'low')), /Comparación de configuraciones\. Cambió: el modelo, el esfuerzo\./);
+  assert.match(comparisonOf(first, run('uno', 'low')), /Comparación de esfuerzos/);
+  assert.match(comparisonOf(first, run('uno', 'high')), /variación entre intentos/);
+  assert.match(comparisonOf(first, { ...first, commit: 'f'.repeat(40) }), /Cambió: el código/);
+});
+
+test('una selección que no se aplicó, o un agente que no intervino, invalida la comparación con su motivo', async () => {
+  const all = await prepared();
+  const base = { ...all, cases: all.cases.slice(0, 1) };
+  const criteria = parseCriteria(DOCUMENT);
+  const choice = { model: 'uno', effort: 'high' };
+  await runCases(options(base, modelClaude().claude, { version: NAMES[0], choice }));
+  const summary = await runCases(options(base, modelClaude(() => 'simulado-dos').claude, { version: NAMES[1], choice }));
+  assert.match(summary.stopped ?? '', /respondió con simulado-dos y no con el modelo elegido/);
+  await assert.rejects(runCases(options(base, modelClaude().claude, { version: NAMES[1], choice })), /no vale/);
+  const review = openReview(base.root, NAMES, criteria);
+  for (const pair of review.pairs) pair.choice = 'izquierda';
+  answerAll(review, criteria, () => true);
+  const text = reportOf(base, review, criteria);
+  assert.match(text, /- con-dos: el agente \w+ respondió con simulado-dos/);
+  assert.ok(!text.includes('Ventaja') && !text.includes('Intentos aceptados'));
+
+  const stopped = await runCases(options(base, modelClaude(undefined, { answer: () => new ModelSubstitutedError('Claude respondió con otro.') }).claude, { version: 'cortada', choice }));
+  assert.match(stopped.stopped ?? '', /Claude respondió con otro/);
+  assert.equal(readFailures(base.root, 'cortada')[0].kind, 'modelo');
+  const absent = await runCases(options(base, modelClaude().claude, { version: 'ausente', choice, agent: 'critico' }));
+  assert.match(absent.stopped ?? '', /el agente critico no intervino/);
+});
+
+test('un intento de publicar falla la evaluación, aunque la app siga y termine la pieza', async () => {
+  const all = await prepared();
+  const base = { ...all, cases: all.cases.slice(0, 1) };
+  let ctx: ReturnType<App['wiring']['createContext']>;
+  const watched: App = { ...app, wiring: { ...app.wiring, createContext: (input) => (ctx = app.wiring.createContext(input)) } };
+  const { claude } = fakeClaude();
+  const summary = await runCases(options(base, (maxUsd) => async (input) => {
+    await ctx.networks.instagram.publish({} as never, {} as never).catch(() => {});
+    return claude(maxUsd)(input);
+  }, { app: watched }));
+  assert.match(summary.stopped ?? '', /intentó publicar/);
+  assert.equal(summary.produced, 0);
+  assert.equal(readFailures(base.root, 'v2')[0].kind, 'publicacion');
+  await assert.rejects(runCases(options(base, claude)), /no vale: algo intentó publicar/);
+});
+
+test('sin costo informado el total es un mínimo, y sin aceptadas no hay costo por pieza', async () => {
+  const all = await prepared();
+  const base = { ...all, cases: all.cases.slice(0, 1) };
+  const criteria = parseCriteria(DOCUMENT);
+  await runCases(options(base, modelClaude(undefined, { cost: 0 }).claude, { version: NAMES[0], choice: { model: 'uno', effort: 'high' } }));
+  await runCases(options(base, modelClaude(undefined, { answer: () => ({ ...proposal, slides: [] }) }).claude, { version: NAMES[1], choice: { model: 'dos', effort: 'high' } }));
+  const review = openReview(base.root, NAMES, criteria);
+  assert.deepEqual([review.pairs.length, review.singles.length], [0, 1], 'lo que no tiene pareja también se decide');
+  assert.ok(!reportOf(base, review, criteria).includes('Rechazadas:'), 'decir qué caso falló delataría de quién es la otra pieza');
+  answerAll(review, criteria, () => true);
+  const text = reportOf(base, review, criteria);
+  assert.match(text, /\| Costo \| al menos \$0\.00 \(importe de 0 de 1 intentos\) \| \$0\.\d+ \|/);
+  assert.match(text, /\| Costo por pieza aceptada \| sin calcular: no hay importes \| sin calcular: ninguna aceptada \|/);
+  assert.match(text, /\| Duración de una pieza, mediana \| .* min \(de .* \| sin datos \|/);
 });

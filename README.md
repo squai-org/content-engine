@@ -196,7 +196,7 @@ Cada fixture mide al productor, salvo las que dicen `"agent": "revisor"`: esas t
 
 ## Evaluación creativa
 
-Compara dos versiones de la app con los mismos encargos reales: cuánto se repiten las piezas, cuál prefiere una persona sin saber de dónde sale cada una y qué criterios cumplen. Se lanza a mano, estima el costo antes de gastar y nunca publica. Ver [docs/evaluacion-creativa.md](docs/evaluacion-creativa.md).
+Compara dos versiones de la app, o dos modelos, con los mismos encargos reales: cuánto se repiten las piezas, cuál prefiere una persona sin saber de dónde sale cada una y qué criterios cumplen. Se lanza a mano, estima el costo antes de gastar y nunca publica. Ver [docs/evaluacion-creativa.md](docs/evaluacion-creativa.md).
 
 ## Pruebas
 
