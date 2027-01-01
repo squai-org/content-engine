@@ -27,4 +27,5 @@ A la vez, cada mensaje del chat llevaba completos los últimos 20 encargos y pro
 ## Consecuencias
 
 - Los pasos y lo que encontró cada subagente son de la última ejecución que se conserva. Del resto de versiones queda el informe.
+- Una pieza de solo texto, una versión restaurada y un archivo propio no tienen informe: nadie los contó al entregar.
 - Lo que la persona quitó de la memoria tampoco se lee por aquí.

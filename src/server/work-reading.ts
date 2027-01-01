@@ -6,7 +6,7 @@ import { DATA_ONLY } from './catalog.ts';
 import type { Context } from './context.ts';
 import { compositionFolder } from './composicion.ts';
 import { InputError, type Item, type PieceWork } from './domain.ts';
-import { writable } from './piece-letters.ts';
+import { orderOf, writable } from './piece-letters.ts';
 import { askedOf, requirePiece } from './pieces.ts';
 import { askedIn } from './proposals.ts';
 import { removed } from './thread.ts';
@@ -30,9 +30,9 @@ function lastRun(ctx: Context, item: Item, known: (text: string) => string | und
   if (!work) return undefined;
   return {
     estado: work.status,
-    pasos: tell(ctx, item.profile_id, job).steps.map(({ text }) => text),
+    pasos: tell(ctx, item.profile_id, job).steps.flatMap(({ text }) => known(text) ?? []),
     subagentes: helpers(ctx, item.profile_id, job).map(({ title, status, found }) => ({ titulo: title, estado: status, encontro: found === null ? undefined : known(cut(found, HELPER_CHARS)) })),
-    le_escribio_la_persona: said(ctx, job).map(({ text, read }) => ({ texto: cut(text, REPORT_CHARS), leido: read })),
+    le_escribio_la_persona: said(ctx, job).map(({ text, read }) => ({ texto: known(cut(text, REPORT_CHARS)), leido: read })),
   };
 }
 
@@ -63,11 +63,13 @@ export function pieceWork(ctx: Context, profile: string, id: string): PieceWork 
   const job = ctx.store.latestJob(item.id);
   // Lo que está en marcha o no terminó todavía no tiene informe: lo pedido es lo que dice la pieza.
   const pending = !reports.length || (job !== null && job.status !== 'done');
-  const asked = (pending ? askedOf(item, job?.action === 'revise') : reports[0].asked) || null;
+  // Una versión restaurada o con un archivo propio no la hizo nadie: el último pedido es de otra.
+  const made = pending || reports[0].version === item.iteration;
+  const asked = (pending ? askedOf(item, job?.action === 'revise') : made && reports[0].asked) || null;
   const letters = ctx.store.pieceLetters.of(item.id);
   // Lo que se le pidió directo a quien la hizo no salió del chat.
-  const direct = letters.some(({ changes, text }) => changes && text === asked);
-  return { asked, origin: direct ? null : askedIn(ctx, item), reports, letters, writable: writable(ctx, item) };
+  const direct = letters.some(({ changes, text }) => changes && asked?.includes(text));
+  return { asked, origin: direct || !made ? null : askedIn(ctx, item), reports, letters, order: orderOf(item, letters, asked)?.key ?? null, writable: writable(ctx, item) };
 }
 
 /** La marca de que los informes que estaban solo en las carpetas ya se guardaron. */

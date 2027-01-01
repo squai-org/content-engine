@@ -27,7 +27,7 @@ for (const [size, viewport] of SIZES) {
           await useTool(input, 'proponer_ajuste', { pieza: piece, indicacion: 'Cierre más corto', laminas: [], instantes: [], version: 0, guion: 'igual' });
           return { respuesta: 'Lo corrijo.', piezas: [] };
         }
-        if (/¿Por qué abriste/.test(input.prompt)) return { respuesta: 'Porque el dato detiene el dedo.', cambia: false };
+        if (/¿Por qué abriste/.test(input.prompt)) return { respuesta: 'Porque el dato detiene el dedo.', cambia: [] };
         // El guion, la música y lo demás los responde el productor de prueba.
         if (!input.writable) return videoAnswer(ctx.store, ctx.config.dataDir, input, null);
         input.onSession?.(input.session?.resume ?? 'productor-1');

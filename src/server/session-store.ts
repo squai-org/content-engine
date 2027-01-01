@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS piece_sessions (
 /** De quién es una sesión. Sin los tres datos no se encuentra: ninguna pasa a otra pieza ni a otro perfil. */
 export type SessionOwner = { item_id: string; profile_id: string; agent: string };
 
+/** Con qué se abrió una sesión. Empieza por cuántas veces se quitó algo de la memoria del perfil, para saber si recuerda algo de eso. */
+export const contextMark = (epoch: number, fingerprint: string): string => `${epoch}:${fingerprint}`;
+/** Si se abrió antes de la última vez que se quitó algo de la memoria. De las de antes de esta marca no se sabe. */
+export const remembersRemoved = (epoch: number, { context }: Pick<ProviderSession, 'context'>): boolean => (context.includes(':') ? !context.startsWith(contextMark(epoch, '')) : epoch > 0);
+
 const OWNED = 'item_id = ? AND profile_id = ? AND agent = ?';
 const key = ({ item_id, profile_id, agent }: SessionOwner) => [item_id, profile_id, agent];
 
