@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { appBase, isVideo } from '../api.ts';
+import { miniature } from '../api.ts';
 import './Avatar.css';
 
 /** Hasta dos iniciales de un nombre, sin lo que no sea letra o número. */
@@ -15,11 +15,5 @@ export function Avatar({ name, image }: { name: string; image: string | null }) 
       </span>
     );
   }
-  const source = /^https?:/.test(image) ? image : `${appBase}media/${image}`;
-  return isVideo(image) ? (
-    // Un cuadro quieto, el mismo que enseña la parrilla.
-    <video className="sq-avatar" src={`${source}#t=2.5`} aria-label={name} muted playsInline preload="metadata" onError={() => setBroken(image)} />
-  ) : (
-    <img className="sq-avatar" src={source} alt={name} onError={() => setBroken(image)} />
-  );
+  return <img className="sq-avatar" src={/^https?:/.test(image) ? image : miniature(image)} alt={name} onError={() => setBroken(image)} />;
 }

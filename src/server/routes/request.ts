@@ -50,10 +50,17 @@ export function seenRevision(body: unknown): number {
   return revision as number;
 }
 
-export function sendFile(c: Request, root: string, relative: string, stream = false): Response | null {
+/** Dónde está ese archivo de la carpeta; null si no existe o queda fuera de ella. */
+export function fileIn(root: string, relative: string): string | null {
   const base = resolve(root);
   const path = resolve(base, normalize(relative).replace(/^([/\\])+/, ''));
-  if (!path.startsWith(base) || !existsSync(path) || !statSync(path).isFile()) return null;
+  return path.startsWith(base) && existsSync(path) && statSync(path).isFile() ? path : null;
+}
+
+/** Con `stream` lo lee por partes: un video entero en memoria detiene a todos los demás mientras se lee. */
+export function sendFile(c: Request, root: string, relative: string, stream = false): Response | null {
+  const path = fileIn(root, relative);
+  if (!path) return null;
   const type = TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream';
   const buffer = stream ? null : readFileSync(path);
   const size = buffer?.length ?? statSync(path).size;

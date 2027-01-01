@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from 'react';
-import { appBase, type Format, FORMAT_LABEL, FORMATS, isVideo, isVideoFormat, type ItemView, type Network, NETWORK_LABEL, type Status, STATUS_LABEL } from '../api.ts';
+import { type Format, FORMAT_LABEL, FORMATS, isVideoFormat, type ItemView, miniature, type Network, NETWORK_LABEL, type Status, STATUS_LABEL } from '../api.ts';
 import { BotonIcono } from './BotonIcono.tsx';
 import { Boton } from './Boton.tsx';
 import { dayAndTime, FORMAT_ICON, networksOf } from './Ficha.tsx';
@@ -109,7 +109,6 @@ function Teja({ item, timezone, owned, onOpen }: TejaProps) {
     measured.set(asset, width / height);
     setRatio(width / height);
   };
-  const source = `${appBase}media/${asset}`;
   const state = STATE[status];
   const at = dateOf(item);
   const date = at ? dayAndTime(at, timezone) : 'Sin fecha';
@@ -125,10 +124,8 @@ function Teja({ item, timezone, owned, onOpen }: TejaProps) {
     >
       {!seen ? (
         <span className="titulo-3">{title}</span>
-      ) : isVideo(asset) ? (
-        <video src={`${source}#t=2.5`} muted playsInline preload="metadata" onLoadedMetadata={({ currentTarget }) => measure(currentTarget.videoWidth, currentTarget.videoHeight)} onError={() => setBroken(true)} />
       ) : (
-        <img src={source} alt="" loading="lazy" onLoad={({ currentTarget }) => measure(currentTarget.naturalWidth, currentTarget.naturalHeight)} onError={() => setBroken(true)} />
+        <img src={miniature(asset)} alt="" loading="lazy" onLoad={({ currentTarget }) => measure(currentTarget.naturalWidth, currentTarget.naturalHeight)} onError={() => setBroken(true)} />
       )}
       {state && (
         <span className={`sq-teja-sello sq-teja-estado sq-tono-${state[1]}`}>

@@ -325,7 +325,7 @@ button.sq-analitica-cuenta:hover {
   color: var(--texto-2);
 }
 
-.sq-analitica-portada > :is(img, video) {
+.sq-analitica-portada > img {
   display: block;
   width: 100%;
   height: 100%;
@@ -334,7 +334,7 @@ button.sq-analitica-cuenta:hover {
   transition: scale var(--duracion-3) var(--curva-estandar);
 }
 
-.sq-analitica-publicacion:hover > .sq-analitica-portada > :is(img, video) {
+.sq-analitica-publicacion:hover > .sq-analitica-portada > img {
   scale: 1.03;
 }
 

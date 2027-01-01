@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { appBase, type Format, FORMAT_LABEL, isVideo, type ItemView, type Network, NETWORK_LABEL, type Status } from '../api.ts';
+import { type Format, FORMAT_LABEL, type ItemView, miniature, type Network, NETWORK_LABEL, type Status } from '../api.ts';
 import { deliveryBadge } from '../envios.ts';
 import './Ficha.css';
 import { Icono, IconoEstado, type IconoName } from './Icono.tsx';
@@ -48,12 +48,11 @@ export function EstadoDePieza({ item }: { item: Pick<ItemView, 'status' | 'activ
 /** Si la fecha de algo que todavía no sale ya pasó. */
 export const isLate = (iso: string | null) => iso !== null && Date.parse(iso) < Date.now();
 
-/** Cómo se ve algo, en pequeño; mientras no tiene imagen, el ícono de lo que es. Un video enseña un cuadro quieto. */
+/** Cómo se ve algo, en pequeño; mientras no tiene imagen, el ícono de lo que es. */
 export function Cuadro({ image, icon }: { image: string | null; icon: IconoName }) {
-  const source = `${appBase}media/${image}`;
   return (
     <span className={`sq-cuadro${image ? '' : ' sq-cuadro-sin'}`} aria-hidden="true">
-      {!image ? <Icono name={icon} size={20} /> : isVideo(image) ? <video src={`${source}#t=2.5`} muted playsInline preload="metadata" /> : <img src={source} alt="" loading="lazy" />}
+      {image ? <img src={miniature(image)} alt="" loading="lazy" /> : <Icono name={icon} size={20} />}
     </span>
   );
 }

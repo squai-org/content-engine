@@ -10,7 +10,7 @@
   color: var(--texto-2);
 }
 
-.sq-cuadro > :is(img, video) {
+.sq-cuadro > img {
   display: block;
   width: 100%;
   height: 100%;
