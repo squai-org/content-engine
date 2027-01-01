@@ -34,7 +34,6 @@
   z-index: -1;
   width: calc(100% / var(--sq-reduce));
   height: calc(100% / var(--sq-reduce));
-  overflow: hidden;
   pointer-events: none;
   transform: scale(var(--sq-reduce));
   transform-origin: 0 0;
