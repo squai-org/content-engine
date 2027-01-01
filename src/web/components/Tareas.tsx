@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ACTION_LABEL, api, type ConversationView, FORMAT_LABEL, type Hook, type ItemView, type Pending, type PieceWork, takesBackdrop, takesVoice, WEEKDAYS, type Work, type WorkBoard, type WorkDetail, type WorkHelper } from '../api.ts';
 import { type DraftReference, useDraft } from '../drafts.ts';
 import { exchangesAbout, type Message, useThread } from '../hilo.ts';
@@ -366,6 +366,14 @@ const Encargado = ({ text, origin, onThread }: { text: string; origin?: PieceWor
   </Dicho>
 );
 
+/** Lo que se le escribió a quien hizo la pieza y lo que respondió. */
+const Carta = ({ letter: { text, answer, status } }: { letter: PieceWork['letters'][number] }) => (
+  <div className="sq-intercambio">
+    <Dicho from="persona" note={status === 'pendiente' ? 'Esperando respuesta' : status === 'fallido' ? 'Sin respuesta' : undefined}>{text}</Dicho>
+    {answer && <Dicho from="agente"><Markdown source={answer} /></Dicho>}
+  </div>
+);
+
 /** Lo que contó quien hizo una versión. */
 const Informe = ({ version, text }: PieceWork['reports'][number]) => (
   <Dicho from="agente" note={`Versión ${version}`}><Markdown source={text} /></Dicho>
@@ -414,7 +422,23 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct
   /** El subagente que se mira por dentro. */
   const [inside, setInside] = useState<string | null>(null);
   const pieceId = work?.piece?.id ?? item?.id;
-  const kept = usePieceWork(profile, /^pieza-(.+)$/.exec(id)?.[1] ?? null, `${work?.status}-${work?.piece?.version}-${item?.status}`);
+  const ofPiece = /^pieza-(.+)$/.exec(id)?.[1] ?? null;
+  const { value: kept, error: unkept, set: setKept, reload: readKept } = usePieceWork(profile, ofPiece, `${work?.status}-${work?.piece?.version}-${item?.status}`);
+  /** Lo señalado de la pieza se le pide al coordinador, que lo propone antes de hacerlo. */
+  const [quoting, setQuoting] = useState(false);
+  useEffect(() => {
+    if (cited && cited.id === ofPiece) setQuoting(true);
+  }, [cited, ofPiece]);
+  // Con lo que se le escribió empezó a corregirla: hay que seguirlo otra vez.
+  const corrections = kept?.letters.filter(({ changes }) => changes).length;
+  const counted = useRef(corrections);
+  useEffect(() => {
+    const before = counted.current;
+    counted.current = corrections;
+    if (before === undefined || corrections === undefined || corrections <= before) return;
+    follow();
+    onChanged();
+  }, [corrections]);
   /** Si se ven también las versiones anteriores. */
   const [past, setPast] = useState(false);
   const base = `/profiles/${profile}/conversations/${hilo}`;
@@ -488,13 +512,19 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct
     );
   }
   const title = work ? workTitle(work) : (item as ItemView).title;
+  const seen = work?.piece ?? (item && { id: item.id, version: item.iteration, image: item.assets[0] ?? null });
   // Lo que se está haciendo, o no terminó, todavía no tiene informe.
   const report = (work ? work.status === 'hecho' : error) ? kept?.reports[0] : undefined;
   const earlier = (kept?.reports ?? []).filter((each) => each !== report).reverse();
   const asked = work?.brief ?? kept?.asked;
+  // Lo que se habló de versiones que ya pasaron va con ellas. Lo que pidió la última es su encargo.
+  const letters = kept?.letters ?? [];
+  const order = letters.findLast(({ changes, text }) => changes && text === asked);
+  const newer = letters.filter((letter) => letter !== order && letter.version === seen?.version);
+  const older = letters.filter((letter) => letter !== order && !newer.includes(letter));
+  const coordinated = quoting || !kept?.writable;
   const [word, tone] = waiting && !active ? statusOf(waiting.item) : work ? WORK_STATUS[work.status] : ['Pendiente', 'neutra' as const];
   const problem = failure || work?.error || (item ? '' : error);
-  const seen = work?.piece ?? (item && { id: item.id, version: item.iteration, image: item.assets[0] ?? null });
   const show = () => seen && onPiece(seen.id, work?.copy);
   const material = item?.status === 'esperando-material';
   // Con la pieza al lado no hace falta otra entrada a ella.
@@ -512,37 +542,53 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct
       badge={<Insignia tone={tone}>{word}</Insignia>}
       onBack={back}
       onClose={onClose}
-      follow={`${work?.steps.length ?? 0}-${work?.messages.length ?? 0}-${work?.helpers.length ?? 0}-${said.map(({ reply }) => reply?.id ?? 0).join()}-${kept?.reports.length ?? 0}`}
+      follow={`${work?.steps.length ?? 0}-${work?.messages.length ?? 0}-${work?.helpers.length ?? 0}-${said.map(({ reply }) => reply?.id ?? 0).join()}-${kept?.reports.length ?? 0}-${letters.map(({ status }) => status).join()}`}
       footer={
         work?.can.write ? (
           <CajaTarea label={id.startsWith('pieza-') ? 'Escribe al productor' : 'Escribe sobre esto'} onSend={(text, key) => write(text, key)} onStop={work.can.stop && !busy ? () => ask('stop') : undefined} />
         ) : (
-          pieceId && !active && (
-            <CajaPieza
-              key={pieceId}
-              profile={profile}
-              thread={hilo}
-              piece={{ id: pieceId, title }}
-              cited={cited?.id === pieceId ? cited : null}
-              onCited={onCited}
-              onStop={answering ? () => void stopAnswer().catch((problem: Error) => setFailure(problem.message)) : undefined}
-              onSent={(sent) => {
-                setThread(sent);
-                onChanged();
+          pieceId && !active && (kept || unkept || !ofPiece) && (!coordinated ? (
+            <CajaTarea
+              label="Escribe al productor"
+              onSend={async (text, key) => {
+                setKept(await api<PieceWork>(`/profiles/${profile}/pieces/${pieceId}/work/messages`, 'POST', { text, key }));
+                readKept();
               }}
             />
-          )
+          ) : (
+            <>
+              {kept?.writable && (
+                <p className="sq-tarea-destino nota">
+                  Lo lee el coordinador. <VerMas onClick={() => setQuoting(false)}>Escribir al productor</VerMas>
+                </p>
+              )}
+              <CajaPieza
+                key={pieceId}
+                profile={profile}
+                thread={hilo}
+                piece={{ id: pieceId, title }}
+                cited={cited?.id === pieceId ? cited : null}
+                onCited={onCited}
+                onStop={answering ? () => void stopAnswer().catch((problem: Error) => setFailure(problem.message)) : undefined}
+                onSent={(sent) => {
+                  setThread(sent);
+                  onChanged();
+                }}
+              />
+            </>
+          ))
         )
       }
     >
-      {earlier.length > 0 && <div><VerMas expanded={past} onClick={() => setPast(!past)}>{past ? 'Ver solo la última versión' : 'Ver versiones anteriores'}</VerMas></div>}
+      {earlier.length + older.length > 0 && <div><VerMas expanded={past} onClick={() => setPast(!past)}>{past ? 'Ver solo la última versión' : 'Ver versiones anteriores'}</VerMas></div>}
       {past && earlier.map((each) => (
         <div key={each.version} className="sq-intercambio">
           {each.asked && <Dicho from="persona">{each.asked}</Dicho>}
           <Informe {...each} />
+          {older.filter(({ version }) => version === each.version).map((letter) => <Carta key={letter.key} letter={letter} />)}
         </div>
       ))}
-      {asked && <Encargado text={asked} origin={work?.origin ?? kept?.origin} onThread={onThread} />}
+      {order ? <Carta letter={order} /> : asked && <Encargado text={asked} origin={work?.origin ?? kept?.origin} onThread={onThread} />}
       {active && pieceRow}
       {work && <Pasos steps={work.steps} active={active} seconds={work.seconds} />}
       {work && work.helpers.length > 0 && <Ayudantes helpers={work.helpers} onOpen={setInside} />}
@@ -553,6 +599,7 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct
       ))}
       {active && work && <div role="status"><Avance work={work} /></div>}
       {report && <Informe {...report} />}
+      {newer.map((letter) => <Carta key={letter.key} letter={letter} />)}
       {!active && pieceRow}
       {!active && waiting && <p className="sq-tarea-nota cuerpo">{material ? `Falta: ${materialOf(waiting.item).toLowerCase()}.` : `${waiting.reason}.`}</p>}
       {!active && !waiting && work && work.status !== 'fallido' && <p className="sq-tarea-nota cuerpo">{workLine(work)}</p>}

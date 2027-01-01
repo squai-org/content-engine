@@ -83,6 +83,6 @@ export const useBoard = (profile: string | null, pulse: string) => usePolled<Wor
 export const useWorkDetail = (profile: string, id: string, pulse: string) =>
   usePolled<WorkDetail>(`/profiles/${profile}/work/${id}`, (work) => (work && !isActive(work) ? null : DETAIL_MS), pulse);
 
-/** Lo que queda del trabajo en una pieza: qué se pidió, dónde y el informe de cada versión. Se vuelve a leer al cambiar `pulse`. */
+/** Lo que queda del trabajo en una pieza: qué se pidió, dónde, el informe de cada versión y lo que se habló con quien la hizo. Se vuelve a leer al cambiar `pulse`, y mientras espera una respuesta. */
 export const usePieceWork = (profile: string, piece: string | null, pulse: string) =>
-  usePolled<PieceWork>(piece && `/profiles/${profile}/pieces/${piece}/work`, () => null, pulse).value;
+  usePolled<PieceWork>(piece && `/profiles/${profile}/pieces/${piece}/work`, (work) => (work?.letters.some(({ status }) => status === 'pendiente') ? DETAIL_MS : null), pulse);
