@@ -1,0 +1,41 @@
+name: Diagnóstico en el simulador de iPhone
+on:
+  push:
+    branches: [claude/diagnostico-menus-telefono]
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: |
+          npm run build -- --outDir "$RUNNER_TEMP/web" | tail -2
+          xcrun simctl list devices available | grep -i iphone | head -20
+      - name: medir
+        env:
+          WEB: ${{ runner.temp }}/web
+        run: |
+          ID=$(xcrun simctl list devices available | grep -E 'iPhone 1[67] Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b | tail -1
+          node diag/servir.ts > servidor.log 2>&1 &
+          sleep 5; mkdir -p fotos
+          for v in base sin-vidrio sin-mascara fondo-liso fondo-grande sin-nada base; do
+            rm -f "/tmp/fin-$v"
+            xcrun simctl openurl "$ID" "http://127.0.0.1:8799/?variante=$v"
+            for s in $(seq 1 90); do [ -f "/tmp/fin-$v" ] && break; [ $s = 8 ] && xcrun simctl io "$ID" screenshot "fotos/$v.png" >/dev/null 2>&1; sleep 1; done
+            xcrun simctl io "$ID" screenshot "fotos/$v-fin.png" >/dev/null 2>&1
+            xcrun simctl terminate "$ID" com.apple.mobilesafari; sleep 1
+          done
+          cat servidor.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fotos
+          path: fotos
