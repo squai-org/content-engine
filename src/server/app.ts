@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { basename, dirname, extname, join } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
+import { etag } from 'hono/etag';
 import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
@@ -185,6 +186,14 @@ export function createApp(ctx: Context): Hono {
     }
     await next();
   });
+
+  // La interfaz pide las dos cada pocos segundos: si no cambiaron, la respuesta va vacía y el navegador usa la que tiene.
+  for (const path of ['/api/items', '/api/profiles/:id/work']) {
+    app.get(path, etag(), async (c, next) => {
+      c.header('Cache-Control', 'private, no-cache');
+      await next();
+    });
+  }
 
   app.get('/api/status', (c) =>
     c.json({

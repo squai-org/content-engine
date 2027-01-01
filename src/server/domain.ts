@@ -1668,9 +1668,19 @@ export function isTime(value: unknown): value is string {
   return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
 
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** Un formato de fecha, hecho una sola vez: crearlo cuesta mucho más que usarlo, y el Calendario lo usa cientos de veces al abrir. */
+export function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify([locale, options]);
+  let format = dateFormats.get(key);
+  if (!format) dateFormats.set(key, (format = new Intl.DateTimeFormat(locale, options)));
+  return format;
+}
+
 /** La fecha, el día de la semana (0 = domingo) y la hora que marca el reloj en `timezone`. */
 export function localClock(now: Date, timezone: string): { date: string; weekday: number; time: string } {
-  const parts = new Intl.DateTimeFormat('en-CA', {
+  const parts = dateFormat('en-CA', {
     timeZone: timezone,
     year: 'numeric',
     month: '2-digit',
