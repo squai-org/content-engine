@@ -1,62 +1,27 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { type AppStatus, api, appBase, type FileLink, type ItemView, principalOf, type Profile, SQUAI, Unauthorized } from './api.ts';
 import { Ajustes } from './components/Ajustes.tsx';
 import { Analitica } from './components/Analitica.tsx';
 import { Ayuda } from './components/Ayuda.tsx';
 import { Cabecera, type CabeceraProps } from './components/Cabecera.tsx';
 import { Carga } from './components/Carga.tsx';
-import { Disposicion, Fondo } from './components/Disposicion.tsx';
+import { Disposicion } from './components/Disposicion.tsx';
 import { Esqueleto } from './components/Esqueleto.tsx';
 import { Cajon, Menu, type MenuProps, Pestanas } from './components/Menu.tsx';
 import { type Cita, Tareas, waitingIn } from './components/Tareas.tsx';
 import { useDisposicion, useTamano } from './disposicion.ts';
+import { Login } from './Login.tsx';
 import { asksAnalytics, GENERAL, LIST, NEW_PIECE, parsePlace, type Place, placeHref, sameUnder, settled, type View } from './place.ts';
 import { savedProfile, saveProfile } from './preferences.ts';
 import { useBoard } from './trabajo.ts';
-import { Icon } from './ui.tsx';
 import { type Aim, type Shell, VIEWS } from './views.tsx';
-
-function Login({ onDone }: { onDone: () => void }) {
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    try {
-      await api('/login', 'POST', { password });
-      onDone();
-    } catch (failure) {
-      setError((failure as Error).message);
-    }
-  }
-  return (
-    <>
-    <Fondo />
-    <form className="login glass" onSubmit={submit}>
-      <span className="app-mark">
-        <Icon name="sparkle" size={26} />
-      </span>
-      <h1>Contenido</h1>
-      <input
-        type="password"
-        placeholder="Contraseña"
-        value={password}
-        autoFocus
-        onChange={(event) => setPassword(event.target.value)}
-      />
-      <button className="primary" type="submit">
-        Entrar
-      </button>
-      {error && <p className="error-text">{error}</p>}
-    </form>
-    </>
-  );
-}
 
 /** Lo que cada paso del historial recuerda: de qué vista se vino, cuántos pasos después y qué abrió. */
 type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' | 'helper' | 'settings'; /** El trabajo se abrió donde Producción no estaba a la vista. */ direct?: boolean };
 
-export function App() {
-  const [status, setStatus] = useState<AppStatus | null>(null);
+/** `first`: lo que ya respondió el servidor al entrar, para no volver a preguntarlo. */
+export function App({ first }: { first: AppStatus | null }) {
+  const [status, setStatus] = useState(first);
   const [locked, setLocked] = useState(false);
   const returned = new URLSearchParams(window.location.search);
   const [place, setPlace] = useState(() => parsePlace(window.location.search));
@@ -122,10 +87,10 @@ export function App() {
     }
   }, []);
 
-  const boot = useCallback(async () => {
+  const boot = useCallback(async (current?: AppStatus | null) => {
     setBootError('');
     try {
-      setStatus(await api<AppStatus>('/status'));
+      if (!current) setStatus(await api<AppStatus>('/status'));
       setLocked(false);
       await refresh();
     } catch (failure) {
@@ -135,10 +100,10 @@ export function App() {
   }, [refresh]);
 
   useEffect(() => {
-    boot();
+    boot(first);
     // Lo que trae la vuelta de conectar una cuenta no se queda en la URL. De dónde se vino se conserva: recargar no lo cambia.
     if (window.location.search) window.history.replaceState(window.history.state, '', placeHref(parsePlace(window.location.search), appBase));
-  }, [boot]);
+  }, [boot, first]);
 
   useEffect(() => {
     const back = () => {
@@ -177,7 +142,7 @@ export function App() {
     if (signedIn) loadProfiles();
   }, [signedIn, loadProfiles]);
 
-  if (locked) return <Login onDone={boot} />;
+  if (locked) return <Login onDone={() => boot()} />;
   // El marco de la app, ya en su sitio, con esqueleto mientras responde el servidor.
   if (!status)
     return (
@@ -193,7 +158,7 @@ export function App() {
         tabs={null}
       >
         <div className="scroll">
-          <Carga label="Cargando la app" error={bootError} onRetry={boot} rows={4} />
+          <Carga label="Cargando la app" error={bootError} onRetry={() => boot()} rows={4} />
         </div>
       </Disposicion>
     );
