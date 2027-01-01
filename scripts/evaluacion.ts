@@ -1,14 +1,15 @@
 // Evaluación creativa. Se lanza a mano, nunca en CI: `producir` y `calificar` llaman a Claude Code de verdad y gastan.
 //   npm run evaluacion -- copiar <versión> <carpeta de datos>
 //   npm run evaluacion -- reunir <versión> [--maximo 30]
-//   npm run evaluacion -- producir <versión> [--app carpeta] [--veces 3] [--solo id,id] [--gasto USD]
+//   npm run evaluacion -- producir <versión> [--app carpeta] [--datos versión] [--modelo opus --esfuerzo high] [--agente productor]
+//                                  [--veces 3] [--solo id,id] [--gasto USD]
 //   npm run evaluacion -- revisar <versión> <versión> [--puerto 8790]
 //   npm run evaluacion -- calificar <versión> <versión> [--gasto USD]
 //   npm run evaluacion -- informe <versión> <versión>
 // Sin --gasto, `producir` y `calificar` solo dicen cuánto costaría. Todo queda en EVALUACION_DIR, fuera de git: son
 // encargos reales. Ver docs/evaluacion-creativa.md.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { inCleanCopy, JUDGE, loadApp, snapshot } from '../src/evaluation/app.ts';
 import { type Case, collectCases, estimateCost, MAX_CASES, readJson, writeJson } from '../src/evaluation/cases.ts';
@@ -18,6 +19,8 @@ import { type JudgedGrade, renderEvaluation, type VersionResult } from '../src/e
 import { openReview, reviewServer } from '../src/evaluation/review.ts';
 import { Budget, BudgetSpent, budgeted, pendingTrials, readFailures, readTrials, recentPieces, runCases, runInfo, withoutClaude } from '../src/evaluation/runs.ts';
 import { claudeExecutor } from '../src/server/claude.ts';
+import { claudeAdapter } from '../src/server/claude-models.ts';
+import { checkChoice } from '../src/server/models.ts';
 import { videoFrames } from '../src/server/video-frames.ts';
 import { agentSettings } from '../src/server/workspace.ts';
 
@@ -32,7 +35,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     app: { type: 'string' }, maximo: { type: 'string' }, veces: { type: 'string' }, solo: { type: 'string' },
-    gasto: { type: 'string' }, puerto: { type: 'string' },
+    gasto: { type: 'string' }, puerto: { type: 'string' }, datos: { type: 'string' }, modelo: { type: 'string' }, esfuerzo: { type: 'string' }, agente: { type: 'string' },
   },
 });
 const [command, ...args] = positionals;
@@ -58,7 +61,8 @@ function whole(value: string | undefined, fallback: number, max: number): number
 const dataOf = (name: string) => join(ROOT, 'datos', name);
 /** Los criterios vigentes: los del workspace copiado de la versión que los tiene. */
 function workspaceWithCriteria(names: string[]): string {
-  return names.map((name) => join(dataOf(name), 'workspace')).reverse().find((path) => existsSync(join(path, '.claude', 'agents', `${JUDGE}.md`)))
+  // Las variantes de un mismo modelo comparten la copia de datos: la corrida dice cuál usó.
+  return names.map((name) => join(ROOT, runInfo(ROOT, name).data ?? join('datos', name), 'workspace')).reverse().find((path) => existsSync(join(path, '.claude', 'agents', `${JUDGE}.md`)))
     ?? fail(`Ninguna copia tiene el agente «${JUDGE}», donde están los criterios. Se crea al arrancar v2: copia sus datos después.`);
 }
 
@@ -88,12 +92,17 @@ async function produce(name: string): Promise<void> {
   if (!cases.length) fail('Ningún caso coincide con --solo.');
   const attempts = whole(values.veces, 3, 10);
   const pending = pendingTrials(ROOT, name, cases, attempts);
+  const data = dataOf(version(values.datos ?? name));
+  const adapter = await claudeAdapter(process.env.CLAUDE_BIN ?? 'claude');
+  const choice = values.modelo || values.esfuerzo ? { model: values.modelo ?? '', effort: values.esfuerzo ?? '' } : undefined;
+  const checked = checkChoice(adapter, choice);
   const estimate = estimateCost(all, pending.map(({ entry }) => entry));
   console.log(`Versión ${name}, commit ${app.commit.slice(0, 7)}: ${cases.length} casos por ${attempts} intentos. Faltan ${estimate.runs}.`);
-  console.log(`Costo estimado: ${usd(estimate.usd)}, según lo que costó producir cada formato.${estimate.unknown.length ? ` No hay registro de ${estimate.unknown.join(', ')}: costará más.` : ''}`);
+  if (checked) console.log(`${checked.choice.name}, esfuerzo ${checked.choice.effort}.`);
+  console.log(`Costo estimado: ${usd(estimate.usd)}, según lo que costó producir cada formato, también cuando falló. Hay importe de ${estimate.known} de ${all.length} casos.${estimate.unknown.length ? ` No hay registro de ${estimate.unknown.join(', ')}: costará más.` : ''}`);
   const allowed = budget();
   if (!allowed) return console.log('No se ha gastado nada. Para producir, agrega --gasto con lo máximo que autorizas, en dólares.');
-  const summary = await runCases({ app, version: name, data: dataOf(name), root: ROOT, cases, attempts, budget: allowed, log: console.log });
+  const summary = await runCases({ app, version: name, data, agent: values.agente, choice, adapter, root: ROOT, cases, attempts, budget: allowed, log: console.log });
   console.log(`${summary.produced} piezas listas, ${summary.failed} intentos fallidos, ${summary.pending} por hacer. Gasto: ${usd(allowed.spent)}.`);
   if (summary.stopped) fail(`Se detuvo: ${summary.stopped} El mismo comando continúa donde quedó.`);
 }
@@ -109,10 +118,10 @@ function review(names: [string, string]): void {
 async function grade(names: [string, string]): Promise<void> {
   const workspace = workspaceWithCriteria(names);
   const criteria = readCriteria(workspace);
-  const opened = openReview(ROOT, names);
+  const opened = openReview(ROOT, names, criteria);
   const judged = readJudged();
   const trusted = new Map(agreement(criteria, opened.pieces, judged).map((entry) => [entry.criterion, entry.trusted]));
-  const trials = names.flatMap((name) => readTrials(ROOT, name).map((trial) => ({ version: name, trial, path: relative(ROOT, trial.dir) })));
+  const trials = names.flatMap((name) => readTrials(ROOT, name).map((trial) => ({ version: name, trial, path: trial.path })));
   // Mientras no coincida con la persona, el modelo solo califica lo que ella ya calificó.
   const pending = criteria.flatMap((criterion) => trials.filter(({ path }) => {
     const mine = opened.pieces.find((piece) => piece.trial === path)?.grades.some((entry) => entry.criterion === criterion.name && entry.fingerprint === criterion.fingerprint);
@@ -126,16 +135,19 @@ async function grade(names: [string, string]): Promise<void> {
   const allowed = budget();
   if (!allowed) return console.log('No se ha gastado nada. Para calificar, agrega --gasto con lo máximo que autorizas, en dólares.');
   const cases = new Map(readJson<Case[]>(CASES).map((entry) => [entry.id, entry]));
-  const run = budgeted(allowed, JUDGE_USD, (maxUsd) => claudeExecutor(process.env.CLAUDE_BIN ?? 'claude', maxUsd));
+  let model = '';
+  const call = budgeted(allowed, JUDGE_USD, (maxUsd) => claudeExecutor(process.env.CLAUDE_BIN ?? 'claude', maxUsd));
+  const run: typeof call = (input) => call({ ...input, onTrace: (trace) => { model = trace.model; } });
   let silent = 0;
   for (const { version: name, trial, path, criterion } of pending) {
     const brief = cases.get(trial.case_id);
     if (!brief) continue;
     const before = allowed.spent;
+    model = '';
     try {
       const setting = { brief, brand: brandOf(workspace, trial.piece.profile_id), recent: recentPieces(ROOT, name).filter((piece) => piece.profile_id === trial.piece.profile_id) };
       const answer = await judge(run, FFMPEG, criterion, setting, trial.piece, trial.dir);
-      appendFileSync(JUDGED, `${JSON.stringify({ ...answer, trial: path, version: name, case_id: trial.case_id, cost_usd: allowed.spent - before } satisfies JudgedGrade)}\n`);
+      appendFileSync(JUDGED, `${JSON.stringify({ ...answer, trial: path, version: name, case_id: trial.case_id, cost_usd: allowed.spent - before, model } satisfies JudgedGrade)}\n`);
       silent = 0;
     } catch (error) {
       if (error instanceof BudgetSpent) fail(`Se detuvo: ${error.message} El mismo comando continúa donde quedó.`);
@@ -169,7 +181,7 @@ async function result(name: string): Promise<VersionResult> {
 async function report(names: [string, string]): Promise<void> {
   const workspace = workspaceWithCriteria(names);
   const criteria = readCriteria(workspace);
-  const opened = openReview(ROOT, names);
+  const opened = openReview(ROOT, names, criteria);
   const judged = readJudged();
   const file = join(ROOT, 'informes', `${names.join('-y-')}.md`);
   const text = renderEvaluation({
