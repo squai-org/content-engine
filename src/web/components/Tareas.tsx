@@ -367,7 +367,7 @@ const Encargado = ({ text, origin, onThread }: { text: string; origin?: PieceWor
 );
 
 /** Lo que se le escribió a quien hizo la pieza y lo que respondió. */
-const Carta = ({ text, answer, status }: PieceWork['letters'][number]) => (
+const Carta = ({ letter: { text, answer, status } }: { letter: PieceWork['letters'][number] }) => (
   <div className="sq-intercambio">
     <Dicho from="persona" note={status === 'pendiente' ? 'Esperando respuesta' : status === 'fallido' ? 'Sin respuesta' : undefined}>{text}</Dicho>
     {answer && <Dicho from="agente"><Markdown source={answer} /></Dicho>}
@@ -585,10 +585,10 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct
         <div key={each.version} className="sq-intercambio">
           {each.asked && <Dicho from="persona">{each.asked}</Dicho>}
           <Informe {...each} />
-          {older.filter(({ version }) => version === each.version).map((letter) => <Carta key={letter.key} {...letter} />)}
+          {older.filter(({ version }) => version === each.version).map((letter) => <Carta key={letter.key} letter={letter} />)}
         </div>
       ))}
-      {order ? <Carta {...order} /> : asked && <Encargado text={asked} origin={work?.origin ?? kept?.origin} onThread={onThread} />}
+      {order ? <Carta letter={order} /> : asked && <Encargado text={asked} origin={work?.origin ?? kept?.origin} onThread={onThread} />}
       {active && pieceRow}
       {work && <Pasos steps={work.steps} active={active} seconds={work.seconds} />}
       {work && work.helpers.length > 0 && <Ayudantes helpers={work.helpers} onOpen={setInside} />}
@@ -599,7 +599,7 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct
       ))}
       {active && work && <div role="status"><Avance work={work} /></div>}
       {report && <Informe {...report} />}
-      {newer.map((letter) => <Carta key={letter.key} {...letter} />)}
+      {newer.map((letter) => <Carta key={letter.key} letter={letter} />)}
       {!active && pieceRow}
       {!active && waiting && <p className="sq-tarea-nota cuerpo">{material ? `Falta: ${materialOf(waiting.item).toLowerCase()}.` : `${waiting.reason}.`}</p>}
       {!active && !waiting && work && work.status !== 'fallido' && <p className="sq-tarea-nota cuerpo">{workLine(work)}</p>}

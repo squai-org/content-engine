@@ -102,6 +102,15 @@ for (const [size, viewport] of SIZES) {
     await work.waitFor();
     await back();
     await step('desde la pieza, a la pieza', [0, true], async () => [await work.count(), await center.getByRole('button', { name: 'Ver trabajo' }).isVisible()]);
+    // Lo que se señala de la pieza va al coordinador, y la caja dice quién lo lee.
+    await center.getByRole('button', { name: 'Pedir un cambio', exact: true }).click();
+    await step('la caja es la del coordinador', [true, true], async () => [
+      await work.getByText('Lo lee el coordinador.').isVisible(), await work.getByRole('textbox', { name: 'Escribe sobre esta pieza' }).isVisible(),
+    ]);
+    await capture(page, `ver-trabajo-${size}-07-pedir`);
+    await work.getByRole('button', { name: 'Escribir al productor' }).click();
+    await step('y se puede pasar a la del productor', true, () => box.isVisible());
+    await back();
     await closePiece(page);
 
     if (size !== 'amplia') await page.getByRole('button', { name: /^Producción/ }).first().click();
