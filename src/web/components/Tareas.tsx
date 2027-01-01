@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { ACTION_LABEL, api, type ConversationView, FORMAT_LABEL, type Hook, type ItemView, type Pending, type PieceWork, takesBackdrop, takesVoice, WEEKDAYS, type Work, type WorkBoard, type WorkDetail, type WorkHelper } from '../api.ts';
+import { ACTION_LABEL, api, type ConversationView, FORMAT_LABEL, type Hook, type ItemView, type Pending, type PieceWork, STATUS_LABEL, takesBackdrop, takesVoice, WEEKDAYS, type Work, type WorkBoard, type WorkDetail, type WorkHelper } from '../api.ts';
 import { type DraftReference, useDraft } from '../drafts.ts';
 import { exchangesAbout, type Message, useThread } from '../hilo.ts';
 import { joinCards } from '../publicaciones.ts';
@@ -370,7 +370,7 @@ const Encargado = ({ text, origin, onThread }: { text: string; origin?: PieceWor
 const Carta = ({ letter: { text, answer, status } }: { letter: PieceWork['letters'][number] }) => (
   <div className="sq-intercambio">
     <Dicho from="persona" note={status === 'pendiente' ? 'Esperando respuesta' : status === 'fallido' ? 'Sin respuesta' : undefined}>{text}</Dicho>
-    {answer && <Dicho from="agente"><Markdown source={answer} /></Dicho>}
+    {answer && <Dicho from="agente" note={status === 'sin-aplicar' ? 'El cambio no se hizo. Pídelo de nuevo.' : undefined}><Markdown source={answer} /></Dicho>}
   </div>
 );
 
@@ -514,16 +514,17 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct
   const title = work ? workTitle(work) : (item as ItemView).title;
   const seen = work?.piece ?? (item && { id: item.id, version: item.iteration, image: item.assets[0] ?? null });
   // Lo que se está haciendo, o no terminó, todavía no tiene informe.
-  const report = (work ? work.status === 'hecho' : error) ? kept?.reports[0] : undefined;
+  const report = (work ? work.status === 'hecho' : error) ? kept?.reports.find(({ version }) => version === seen?.version) : undefined;
   const earlier = (kept?.reports ?? []).filter((each) => each !== report).reverse();
   const asked = work?.brief ?? kept?.asked;
   // Lo que se habló de versiones que ya pasaron va con ellas. Lo que pidió la última es su encargo.
   const letters = kept?.letters ?? [];
-  const order = letters.findLast(({ changes, text }) => changes && text === asked);
-  const newer = letters.filter((letter) => letter !== order && letter.version === seen?.version);
-  const older = letters.filter((letter) => letter !== order && !newer.includes(letter));
+  const order = letters.find(({ key }) => key === kept?.order);
+  const older = letters.filter((letter) => letter !== order && letter.version !== seen?.version && earlier.some(({ version }) => version === letter.version));
+  const newer = letters.filter((letter) => letter !== order && !older.includes(letter));
+  const answers = letters.some(({ status }) => status === 'pendiente');
   const coordinated = quoting || !kept?.writable;
-  const [word, tone] = waiting && !active ? statusOf(waiting.item) : work ? WORK_STATUS[work.status] : ['Pendiente', 'neutra' as const];
+  const [word, tone] = waiting && !active ? statusOf(waiting.item) : work ? WORK_STATUS[work.status] : item ? [STATUS_LABEL[item.status], 'neutra' as const] : ['Pendiente', 'neutra' as const];
   const problem = failure || work?.error || (item ? '' : error);
   const show = () => seen && onPiece(seen.id, work?.copy);
   const material = item?.status === 'esperando-material';
@@ -554,6 +555,7 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct
                 setKept(await api<PieceWork>(`/profiles/${profile}/pieces/${pieceId}/work/messages`, 'POST', { text, key }));
                 readKept();
               }}
+              onStop={answers ? () => act(async () => setKept(await api<PieceWork>(`/profiles/${profile}/pieces/${pieceId}/work/messages/stop`, 'POST'))) : undefined}
             />
           ) : (
             <>
