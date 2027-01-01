@@ -34,6 +34,7 @@ import { imageContent } from './resource-tools.ts';
 import { REMOVABLE } from './sound-saving.ts';
 import { readMessages, sentInThread } from './thread.ts';
 import { requireSpecialist } from './specialists.ts';
+import { readWork } from './work-reading.ts';
 import { DAY_NAMES } from './routines.ts';
 import { channelOfPiece } from './texts.ts';
 import { footage, scriptPath } from './youtube-material.ts';
@@ -195,6 +196,20 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       additionalProperties: false,
     },
     run: (turn, args) => readMessages(turn.run.ctx, turn.profile, turn.message, args),
+  },
+  {
+    name: 'leer_trabajo',
+    description: 'Lee cómo se hizo una pieza: qué se pidió en su última versión, el informe de quien la hizo, sus pasos, con qué volvieron los subagentes y lo que la persona le escribió. Nada de eso llega en el hilo. En `otras_versiones` van las que también guardan informe: se leen con `version`.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza.' },
+        version: { type: 'integer', minimum: 1, description: 'Una versión de `otras_versiones`, en vez de la última.' },
+      },
+      required: ['pieza'],
+      additionalProperties: false,
+    },
+    run: (turn, args) => readWork(turn.run.ctx, turn.profile, args),
   },
   {
     name: 'abrir_adjunto',

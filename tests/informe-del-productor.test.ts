@@ -1,0 +1,145 @@
+// Lo que contó quien hizo una pieza se guarda por versión y sigue ahí cuando la pieza se limpia. El coordinador lo lee solo
+// cuando lo busca: no va en su contexto ni en el hilo.
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { ExecutorInput } from '../src/server/agents.ts';
+import * as chat from '../src/server/chat.ts';
+import { compositionFolder } from '../src/server/composicion.ts';
+import type { Context } from '../src/server/context.ts';
+import * as lifecycle from '../src/server/lifecycle.ts';
+import * as profiles from '../src/server/profiles.ts';
+import { keepOldReports, readWork } from '../src/server/work-reading.ts';
+import { copies, reach, setup, useTool, VIDEO_HTML } from './support.ts';
+
+type Step = (input: ExecutorInput) => unknown;
+type Reading = {
+  version_vigente: number; otras_versiones: number[]; informe?: { version: number; pedido?: string; texto?: string };
+  ultimo_trabajo?: { estado: string; pasos: string[]; subagentes: unknown[]; le_escribio_la_persona: unknown[] };
+};
+
+/** Un productor que cuenta qué hizo en cada versión y un coordinador que sigue el paso que se le dé. */
+function world() {
+  const asked: ExecutorInput[] = [];
+  const state: { step: Step | null } = { step: null };
+  let made = 0;
+  const env = setup(async (input) => {
+    if (input.agent === 'coordinador') {
+      asked.push(input);
+      input.onTrace?.({ model: 'claude-sonnet-5-5', version: '2.1.358', retries: 0, cache_minutes: 60, calls: [{ at_ms: 1, input: 100, cache_read: 0, cache_write: 9000 }] });
+      input.onUsage?.({ cost_usd: 0.01, input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, turns: 1, duration_ms: 1, session_id: 'hilo' });
+      const { step } = state;
+      state.step = null;
+      await step?.(input);
+      return { respuesta: 'Listo.', piezas: [] };
+    }
+    if (!input.writable) return {};
+    made += 1;
+    writeFileSync(join(input.writable, 'index.html'), VIDEO_HTML);
+    return { copies: copies('Copy'), revision: `Informe ${made}: abrí con el dato`, learning: '', learning_scope: 'formato' };
+  });
+  const say = async (text: string, step: Step | null = null) => {
+    state.step = step;
+    chat.send(env.ctx, 'squai', 'principal-squai', { key: crypto.randomUUID(), text });
+    await env.ctx.queue.work('chat');
+    env.clock.advance(1000);
+    return asked.at(-1) as ExecutorInput;
+  };
+  return { ...env, say };
+}
+
+async function correct(ctx: Context, id: string, text: string) {
+  lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [{ target: 'general', text }] });
+  await ctx.queue.work();
+}
+
+test('cada versión guarda lo que se pidió y lo que contó quien la hizo', async () => {
+  const { ctx } = world();
+  const { id, status, error } = await reach(ctx, 'revision', { title: 'Una idea', format: 'motion', message: 'De qué trata' });
+  assert.equal(status, 'revision', error ?? '');
+  await correct(ctx, id, 'El cierre se corta');
+  assert.deepEqual(ctx.store.pieceReports.of(id).map(({ version, asked, text }) => [version, asked, text.split(':')[0]]), [
+    [2, 'El cierre se corta', 'Informe 2'],
+    [1, 'De qué trata', 'Informe 1'],
+  ]);
+});
+
+test('el coordinador lo lee al buscarlo, y nunca le llega en un mensaje', async () => {
+  const { ctx, say } = world();
+  const { id } = await reach(ctx, 'revision', { title: 'Una idea', format: 'motion' });
+  await correct(ctx, id, 'El cierre se corta');
+  const messages = ctx.store.conversations.messages('principal-squai').length;
+
+  let last = {} as Reading, first = {} as Reading, none = {} as { error?: string };
+  const { prompt } = await say('¿Qué hizo el productor?', async (input) => {
+    last = await useTool(input, 'leer_trabajo', { pieza: id });
+    first = await useTool(input, 'leer_trabajo', { pieza: id, version: 1 });
+    none = await useTool(input, 'leer_trabajo', { pieza: id, version: 9 });
+  });
+  assert.doesNotMatch(prompt, /Informe \d/);
+  assert.deepEqual([last.version_vigente, last.informe?.version, last.informe?.pedido, last.otras_versiones], [2, 2, 'El cierre se corta', [1]]);
+  assert.match(last.informe?.texto ?? '', /Informe 2/);
+  assert.equal(last.ultimo_trabajo?.estado, 'hecho');
+  assert.match(first.informe?.texto ?? '', /Informe 1/);
+  assert.equal(first.ultimo_trabajo, undefined, 'los pasos son solo de la última vez que se trabajó');
+  assert.match(none.error ?? '', /no tiene informe de la versión 9/);
+
+  const after = ctx.store.conversations.messages('principal-squai');
+  assert.equal(after.length, messages + 2, 'leerlo no deja mensajes: solo la pregunta y su respuesta');
+  assert.doesNotMatch(JSON.stringify(after.map(({ text }) => text)), /Informe \d/);
+  assert.doesNotMatch((await say('Otra cosa')).prompt, /Informe \d/);
+});
+
+test('sigue ahí cuando la pieza sale en todos sus destinos y se limpia, y se va si la pieza se elimina', async () => {
+  const { ctx, clock, instagram } = world();
+  instagram.connected = true;
+  const { id } = await reach(ctx, 'aprobada', { title: 'Una idea', format: 'motion' });
+  clock.advance(24 * 60 * 60_000 + 60_000);
+  await lifecycle.publishDue(ctx);
+  lifecycle.purgeFinished(ctx);
+  assert.ok(ctx.store.getItem(id)?.cleaned_at);
+  assert.equal(compositionFolder(ctx.config).delivery(id, 1), null, 'su carpeta ya no está');
+  assert.match(((readWork(ctx, 'squai', { pieza: id })) as Reading).informe?.texto ?? '', /Informe 1/);
+
+  const other = await reach(ctx, 'revision', { title: 'Otra', format: 'motion' });
+  await lifecycle.remove(ctx, other.id);
+  assert.deepEqual(ctx.store.pieceReports.of(other.id), []);
+});
+
+test('el trabajo de una pieza de otro perfil no se lee', async () => {
+  const { ctx } = world();
+  profiles.create(ctx, { name: 'Ana', type: 'persona' });
+  const { id } = await reach(ctx, 'revision', { title: 'De Ana', format: 'motion', profile_id: 'ana' });
+  assert.throws(() => readWork(ctx, 'squai', { pieza: id }));
+  assert.match(((readWork(ctx, 'ana', { pieza: id })) as Reading).informe?.texto ?? '', /Informe 1/);
+});
+
+test('los informes de antes se guardan una vez desde la carpeta de cada pieza, sin decir qué se pidió', async () => {
+  const { ctx } = world();
+  const { id } = await reach(ctx, 'revision', { title: 'Una idea', format: 'motion' });
+  compositionFolder(ctx.config).deliver(id, 2, { review: 'De antes', copies: [], video: null, from: 1 });
+  ctx.store.updateItem(id, { iteration: 2 });
+  keepOldReports(ctx);
+  assert.deepEqual(ctx.store.pieceReports.of(id).map(({ version, asked, text }) => [version, asked, text.split(':')[0]]), [[2, null, 'De antes'], [1, null, 'Informe 1']]);
+});
+
+test('un hilo que sigue en su sesión recibe de sus encargos y propuestas solo lo que cambió, y corto lo pendiente', async () => {
+  const { ctx, say } = world();
+  const piece = ctx.store.createItem({ title: 'Faro azul', format: 'motion', profile_id: 'squai', message: 'Cómo orienta' });
+  let proposal = '';
+  await say('Produce el faro', async (input) => { proposal = (await useTool(input, 'proponer_produccion', { pieza: piece.id })).propuesta; });
+  assert.ok(proposal);
+
+  const told = await say('¿Cómo va?');
+  assert.equal(told.session?.resume, 'hilo');
+  assert.match(told.prompt, new RegExp(`"propuesta":"${proposal}"`), 'es nueva para la sesión');
+  const again = (await say('¿Y ahora?')).prompt;
+  assert.match(again, new RegExp(`"propuesta":"${proposal}".*"estado":"propuesta".*leer_mensajes`), 'sin cambios y pendiente, va corta');
+
+  ctx.store.coordination.settle(proposal, 'propuesta', 'descartada');
+  assert.match((await say('La descarté')).prompt, new RegExp(`"propuesta":"${proposal}".*"estado":"descartada"`));
+  const quiet = (await say('Nada nuevo')).prompt;
+  assert.doesNotMatch(quiet, new RegExp(proposal), 'cerrada y ya dicha, no se repite');
+  assert.match(quiet, /Sin cambios desde tu última respuesta/);
+});
