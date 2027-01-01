@@ -136,8 +136,8 @@ export function App() {
 
   useEffect(() => {
     boot();
-    // Lo que trae la vuelta de conectar una cuenta no se queda en la URL.
-    if (window.location.search) window.history.replaceState(null, '', placeHref(parsePlace(window.location.search), appBase));
+    // Lo que trae la vuelta de conectar una cuenta no se queda en la URL. De dónde se vino se conserva: recargar no lo cambia.
+    if (window.location.search) window.history.replaceState(window.history.state, '', placeHref(parsePlace(window.location.search), appBase));
   }, [boot]);
 
   useEffect(() => {
