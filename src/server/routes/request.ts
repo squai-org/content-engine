@@ -19,6 +19,7 @@ const TYPES: Record<string, string> = {
   '.mp4': 'video/mp4',
   '.mov': 'video/quicktime',
   '.json': 'application/json',
+  '.pdf': 'application/pdf',
   '.ico': 'image/x-icon',
   ...AUDIO_MIME,
 };

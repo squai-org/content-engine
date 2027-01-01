@@ -402,7 +402,7 @@ const ZERO_USAGE: Usage = {
   duration_ms: 0,
   session_id: '',
 };
-const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'withdrawn', 'approved_account', 'format', 'external_id', 'submission'] as const;
+const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'document', 'withdrawn', 'approved_account', 'format', 'external_id', 'submission'] as const;
 export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
@@ -733,6 +733,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'publications', 'external_id', 'TEXT');
   addColumn(db, 'publications', 'submission', 'TEXT');
   addColumn(db, 'publications', 'revision', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'publications', 'document', 'TEXT');
   watchCopies(db);
   addColumn(db, 'items', 'final_file', 'TEXT');
   addColumn(db, 'conversations', 'session_state', 'TEXT');

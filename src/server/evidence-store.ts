@@ -32,8 +32,8 @@ export type DeliveryEvidence = {
 /** Lo que vio y anotó la mirada nueva de una salida completa. */
 export type LookEvidence = { images: number; notes: string[] };
 
-/** `medidas` y `vista` son de un archivo; `entrega` y `mirada`, del conjunto que sale. `vista`: el productor recibió esos mismos bytes. */
-export type Evidence = { medidas: FileFacts; vista: true; entrega: DeliveryEvidence; mirada: LookEvidence };
+/** `medidas` y `vista` son de un archivo; `entrega`, `mirada` y `documento` (el PDF ya hecho con esas láminas), del conjunto que sale. `vista`: el productor recibió esos mismos bytes. */
+export type Evidence = { medidas: FileFacts; vista: true; entrega: DeliveryEvidence; mirada: LookEvidence; documento: { asset: string } };
 
 export function createEvidence(db: DatabaseSync, now: () => string) {
   const last = <K extends keyof Evidence>(item: string, print: string, kind: K): Evidence[K] | null => {
