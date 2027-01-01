@@ -743,6 +743,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'assignments', 'target', 'TEXT');
   addColumn(db, 'assignments', 'plan', 'TEXT');
   addColumn(db, 'assignments', 'specialist', 'TEXT');
+  addColumn(db, 'assignments', 'source', 'TEXT');
   addColumn(db, 'action_proposals', 'undo', 'TEXT');
   addColumn(db, 'action_proposals', 'undone_at', 'TEXT');
   addColumn(db, 'action_proposals', 'resource_id', 'TEXT');

@@ -9,6 +9,7 @@ import { catalogSize, identify, type Opened } from './catalog.ts';
 import type { Context } from './context.ts';
 import { type Assignment, type Item, type Figure, localClock, type ChannelKey, channelId, type CopyRef, type CopyText, InputError, isNetwork, LEARNING_SCOPES, NETWORK_LABEL, textProblems, type UsedReference } from './domain.ts';
 import { FIGURES_SCHEMA, figureSources, guestSources, unsupportedFigures } from './figures.ts';
+import { requireSource } from './derivadas.ts';
 import { perfilDePieza } from './insumos.ts';
 import { judgeText } from './copy-judgement.ts';
 import { type Judgement, keep } from './copy-review.ts';
@@ -84,20 +85,25 @@ export const usedOf = (opened: Map<string, Opened>) => [...opened.values()].map(
 export const texto: AssignmentKind = {
   async run(run, assignment, materials, opened) {
     const { ctx } = run;
-    const { id, profile_id, conversation_id, message_id, brief, refs } = assignment;
+    const { id, profile_id, conversation_id, message_id, brief, refs, source } = assignment;
     const profile = ctx.store.getProfile(profile_id);
     if (!profile) throw new InputError('El perfil ya no existe.', 404);
+    const slides = source && requireSource(ctx, profile_id, source);
     const written = await write(run, { profile_id, network: 'linkedin' }, null, refs, materials, TEXT_SCHEMA, contextBrief(ctx, run.job.agent, null, profile_id, 'texto', 'abrir'), [
       `Escribe un texto de LinkedIn para ${profile.name}, según este encargo del coordinador.`,
       section('Encargo', brief),
-      recentPieces(ctx, profile_id, { open: 'abrir' }).text,
+      source ? section('Carrusel de origen', JSON.stringify({ version: source.version, slides })) : '',
+      recentPieces(ctx, profile_id, { open: 'abrir', except: source?.item_id }).text,
     ]);
     if ('question' in written) return written;
     const { text, title, note, sources } = written;
     return {
       note,
-      used: [...usedOf(opened), ...sources],
+      // El origen ya queda en su vínculo, que no guarda su título.
+      used: [...usedOf(opened).filter(({ id: used }) => used !== `piezas:${source?.item_id}`), ...sources],
       create: () => {
+        // Pudo retirarse mientras se escribía.
+        if (source) requireSource(ctx, profile_id, source);
         const created = lifecycle.createText(
           ctx,
           { title: title || text.copy.split('\n')[0].slice(0, 80), message: brief, profile_id, conversation_id, message_id },

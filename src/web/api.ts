@@ -174,6 +174,9 @@ export class ApiError extends Error {
 
 export const appBase = import.meta.env?.BASE_URL ?? '/';
 
+/** La imagen pequeña de un archivo de la app, para las listas: el archivo entero, y más un video, se pide solo al abrirlo. */
+export const miniature = (asset: string) => `${appBase}media/${asset}?miniatura`;
+
 /** La ruta de archivos de la API vista desde un perfil; sin perfil, la de squai. */
 export function inProfile(path: string, profile?: string): string {
   return profile ? `${path}${path.includes('?') ? '&' : '?'}profile=${encodeURIComponent(profile)}` : path;

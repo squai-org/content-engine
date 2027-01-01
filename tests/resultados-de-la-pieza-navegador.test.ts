@@ -30,7 +30,7 @@ async function published(t: Parameters<typeof openApp>[0], context: Parameters<t
     ctx.store.saveChannel('squai', 'instagram', { accountId: 'squai', username: 'squai', avatar: '', token: 'tok', expiresAt: null });
     ctx.store.saveChannel('squai', 'linkedin', linkedinAccount(ctx.now()));
     ctx.store.saveChannel('ana', 'linkedin', { ...linkedinAccount(ctx.now()), accountId: 'ana' });
-    await page.route('**/media/*.jpg', (route) => route.fulfill({ contentType: 'image/jpeg', body: Buffer.from(PHOTO.split(',')[1], 'base64') }));
+    await page.route('**/media/*.jpg*', (route) => route.fulfill({ contentType: 'image/jpeg', body: Buffer.from(PHOTO.split(',')[1], 'base64') }));
     piece = ctx.store.createItem({ title: TITLE, format: 'carrusel' }, channels.map(([profile_id, network]) => ({ profile_id, network }))).id;
     ctx.store.updateItem(piece, { spec, assets: ['uno.jpg', 'dos.jpg'], iteration: 1 });
     for (const publication of ctx.store.listPublications(piece)) {
