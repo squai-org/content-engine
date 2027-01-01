@@ -54,41 +54,31 @@ await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
 await cdp.send('Performance.enable');
 const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(({ name, value }) => [name, value]));
 
-const views: Record<string, string> = {
-  estudio: '?vista=principal&perfil=squai', produccion: '?vista=principal&perfil=squai&trabajo=lista', calendario: '?vista=calendario', biblioteca: '?vista=biblioteca&perfil=squai',
-};
-for (const [name, query] of Object.entries(views)) {
-  const bytes: [string, number][] = [];
-  const listen = (response: import('playwright-core').Response) => void response.request().sizes().then(({ responseBodySize }) => bytes.push([new URL(response.url()).pathname, responseBodySize])).catch(() => {});
-  await page.coverage.startJSCoverage();
-  page.on('response', listen);
-  await page.goto(`${url}/${query}`);
-  await page.waitForTimeout(4000);
-  page.off('response', listen);
-  const used = (await page.coverage.stopJSCoverage()).filter((one) => one.url.includes('/assets/')).map(({ source, functions }) => {
-    const map = new Uint8Array(source?.length ?? 0).fill(1);
-    for (const fn of functions) for (const r of fn.ranges) map.fill(r.count ? 1 : 0, r.startOffset, r.endOffset);
-    return `${Math.round(map.reduce((a, b) => a + b, 0) / 1024)} de ${Math.round(map.length / 1024)} KB`;
-  });
-  const load = await page.evaluate('({ cls: window.__cls, long: window.__long.splice(0), dom: document.querySelectorAll("*").length, glass: [...document.querySelectorAll("*")].filter((n) => getComputedStyle(n).backdropFilter !== "none" && n.checkVisibility()).map((n) => n.className || n.tagName) })') as { glass: string[] };
-  const before = await metrics();
-  await page.waitForTimeout(24_000);
-  const after = await metrics();
-  const spent = (key: string) => Math.round((after[key] - before[key]) * 1000);
-  const api = bytes.filter(([path]) => path.startsWith('/api')).sort((a, b) => b[1] - a[1]).slice(0, 4);
-  console.log(`\n## ${name}`, JSON.stringify({ ...load, glass: load.glass.length, clases: [...new Set(load.glass)].slice(0, 12) }), `js usado ${used}`);
-  console.log(`  quieta 24 s (CPU /4): tareas ${spent('TaskDuration')} ms, js ${spent('ScriptDuration')}, estilos ${spent('RecalcStyleDuration')}, maquetación ${spent('LayoutDuration')}; largas ${JSON.stringify(await page.evaluate('window.__long.splice(0)'))}`);
-  console.log('  red', JSON.stringify(bytes.filter(([path]) => !path.startsWith('/api')).slice(0, 6)), JSON.stringify(api), `peticiones ${bytes.length}`);
-}
 // Toques, con la lista cargada.
 await page.goto(`${url}/?vista=principal&perfil=squai`);
 await page.waitForTimeout(2000);
-for (let round = 0; round < 3; round++) {
-  for (const tab of [1, 2, 3, 0]) { await page.locator('.sq-pestana').nth(tab).tap(); await page.waitForTimeout(700); }
-  await page.locator('button[aria-label="Mostrar el menú"]').tap();
-  await page.waitForTimeout(700);
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(300);
+await cdp.send('Profiler.enable');
+await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
+for (const [name, tab] of [['Producción', 1], ['Calendario', 2], ['Biblioteca', 3], ['Estudio', 0]] as const) {
+  const times: number[] = [];
+  for (let round = 0; round < 4; round++) {
+    if (name === 'Calendario') { await page.locator('.sq-pestana').nth(3).tap(); await page.waitForTimeout(400); }
+    await page.evaluate('window.__inp.splice(0)');
+    if (round === 3) await cdp.send('Profiler.start');
+    await page.locator('.sq-pestana').nth(tab).tap();
+    await page.waitForTimeout(700);
+    if (round === 3) {
+      const { profile } = await cdp.send('Profiler.stop');
+      const self: Record<string, number> = {};
+      const by = new Map(profile.nodes.map((node) => [node.id, node]));
+      profile.samples!.forEach((id, n) => { const { callFrame } = by.get(id)!; const key = `${callFrame.functionName || '(anónima)'}:${callFrame.lineNumber}:${callFrame.columnNumber}`; self[key] = (self[key] ?? 0) + profile.timeDeltas![n] / 1000; });
+      console.log(name, Object.entries(self).filter(([key]) => !/idle|program/.test(key)).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([key, ms]) => `${key} ${Math.round(ms)}ms`).join(' | '));
+    }
+    times.push(Math.max(...(await page.evaluate('window.__inp') as [string, number][]).map(([, ms]) => ms)));
+    if (tab) { await page.locator('.sq-pestana').nth(0).tap(); await page.waitForTimeout(300); }
+    else { await page.locator('.sq-pestana').nth(3).tap(); await page.waitForTimeout(300); }
+  }
+  console.log('##', name, 'toque a pintado, ms:', times.join(' '));
 }
 console.log('\ntoques', JSON.stringify(await page.evaluate('window.__inp')), 'largas', JSON.stringify(await page.evaluate('window.__long')), 'cls', await page.evaluate('window.__cls'));
 await browser.close();
