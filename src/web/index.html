@@ -20,9 +20,6 @@
       };
       applyTheme(choice);
       dark.addEventListener('change', () => applyTheme(choice));
-      // Si hay sesión se sabe cuando llega el código, no después.
-      window.asked = fetch('api/status');
-      window.asked.catch(() => {});
     </script>
   </head>
   <body>

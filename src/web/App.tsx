@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { answer, type AppStatus, api, appBase, type FileLink, type ItemView, principalOf, type Profile, SQUAI, Unauthorized } from './api.ts';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type AppStatus, api, appBase, type FileLink, type ItemView, principalOf, type Profile, SQUAI, Unauthorized } from './api.ts';
 import { Ajustes } from './components/Ajustes.tsx';
 import { Analitica } from './components/Analitica.tsx';
 import { Ayuda } from './components/Ayuda.tsx';
@@ -7,14 +7,51 @@ import { Cabecera, type CabeceraProps } from './components/Cabecera.tsx';
 import { Carga } from './components/Carga.tsx';
 import { Disposicion } from './components/Disposicion.tsx';
 import { Esqueleto } from './components/Esqueleto.tsx';
+import { Fondo } from './components/Fondo.tsx';
 import { Cajon, Menu, type MenuProps, Pestanas } from './components/Menu.tsx';
 import { type Cita, Tareas, waitingIn } from './components/Tareas.tsx';
 import { useDisposicion, useTamano } from './disposicion.ts';
-import { Login } from './Login.tsx';
 import { asksAnalytics, GENERAL, LIST, NEW_PIECE, parsePlace, type Place, placeHref, sameUnder, settled, type View } from './place.ts';
 import { savedProfile, saveProfile } from './preferences.ts';
 import { useBoard } from './trabajo.ts';
+import { Icon } from './ui.tsx';
 import { type Aim, type Shell, VIEWS } from './views.tsx';
+
+function Login({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    try {
+      await api('/login', 'POST', { password });
+      onDone();
+    } catch (failure) {
+      setError((failure as Error).message);
+    }
+  }
+  return (
+    <>
+    <Fondo />
+    <form className="login glass" onSubmit={submit}>
+      <span className="app-mark">
+        <Icon name="sparkle" size={26} />
+      </span>
+      <h1>Contenido</h1>
+      <input
+        type="password"
+        placeholder="Contraseña"
+        value={password}
+        autoFocus
+        onChange={(event) => setPassword(event.target.value)}
+      />
+      <button className="primary" type="submit">
+        Entrar
+      </button>
+      {error && <p className="error-text">{error}</p>}
+    </form>
+    </>
+  );
+}
 
 /** Lo que cada paso del historial recuerda: de qué vista se vino, cuántos pasos después y qué abrió. */
 type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' | 'helper' | 'settings'; /** El trabajo se abrió donde Producción no estaba a la vista. */ direct?: boolean };
@@ -89,10 +126,7 @@ export function App() {
   const boot = useCallback(async () => {
     setBootError('');
     try {
-      // La primera vez ya lo preguntó la página.
-      const { asked } = window;
-      window.asked = undefined;
-      setStatus(asked ? await answer<AppStatus>(await asked) : await api<AppStatus>('/status'));
+      setStatus(await api<AppStatus>('/status'));
       setLocked(false);
       await refresh();
     } catch (failure) {
