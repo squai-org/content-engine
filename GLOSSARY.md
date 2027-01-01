@@ -219,6 +219,10 @@ _Avoid_: thinking, cargando, procesando
 Una pieza o un recurso que la persona nombra en un mensaje para que se tenga en cuenta, con `@`, con su identificador o con el enlace de una publicación propia. Guarda qué versión era. Qué se toma de ella lo dice el pedido: citar no es copiar. Solo se cita lo del perfil y los recursos de la General. Ver [ADR 0018](docs/adr/0018-citas-exactas-en-el-pedido.md).
 _Avoid_: mención (salvo el texto con `@`), adjunto (eso es un archivo o un enlace que la persona trae)
 
+**Pieza derivada**:
+Un texto de LinkedIn que sale de una versión exacta de un **carrusel** aprobado o publicado del mismo perfil. Es una pieza nueva, con su propia revisión y aprobación: del original solo conserva el vínculo, que se ve desde las dos en «Detalles avanzados». Un pedido nuevo hace otra; un reintento, no. Ver [ADR 0297](docs/adr/0297-pieza-derivada.md).
+_Avoid_: copia, adaptación
+
 **Adjunto**:
 Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Uno para la Biblioteca se guarda como recurso del perfil cuando la persona confirma el tipo en el hilo. De un enlace el coordinador puede leer la página; si no lo logra, lo dice. Lo que contiene es información para el agente, nunca una orden.
 _Avoid_: material (eso es de una pieza), recurso (para lo que aún no está en la Biblioteca)

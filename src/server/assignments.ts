@@ -5,7 +5,7 @@
  */
 import { assignmentNow } from './activity.ts';
 import { type Execution, log, type Run } from './agents.ts';
-import { citeOf, missingNotice } from './citas.ts';
+import { citeOf, missingNotice, pieceCite } from './citas.ts';
 import { identify, type Opened, readTools } from './catalog.ts';
 import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
@@ -16,6 +16,7 @@ import { cleanupEdit, youtubeAssignments } from './youtube.ts';
 import { videoAssignments } from './video-analysis.ts';
 import { idea } from './ideas.ts';
 import { investigacion, plan, planView } from './plans.ts';
+import { requireSource, type Source } from './derivadas.ts';
 import { DEFAULT_MINUTES, exhaustedReason, limitsOf } from './research.ts';
 import type { NewSource } from './research-store.ts';
 import { copyDeArchivo } from './final-file-copy.ts';
@@ -73,7 +74,7 @@ export function requireRoom(ctx: Context, { conversation_id, message_id }: Origi
   if (open + more > MAX_PER_MESSAGE) throw new InputError(`Un mensaje admite hasta ${MAX_PER_MESSAGE} encargos.`);
 }
 
-export function assign(ctx: Context, origin: Origin, kind: string, input: { brief: unknown; refs: unknown; target?: Assignment['target']; specialist?: string; sources?: NewSource[] }): Assignment {
+export function assign(ctx: Context, origin: Origin, kind: string, input: { brief: unknown; refs: unknown; target?: Assignment['target']; specialist?: string; sources?: NewSource[]; source?: Source }): Assignment {
   const brief = text(input.brief, 'el encargo');
   const specialist = input.specialist ?? null;
   const asked = Array.isArray(input.refs) ? input.refs.map(String) : [];
@@ -84,8 +85,9 @@ export function assign(ctx: Context, origin: Origin, kind: string, input: { brie
   const missing = asked.filter((id) => !refs.includes(id));
   if (missing.length) throw new InputError(`No existen en este perfil: ${missing.join(', ')}. Usa los id que devuelve buscar.`);
   if (refs.length > MAX_REFS) throw new InputError(`Señala hasta ${MAX_REFS} referencias.`);
-  const { sources = [] } = input;
-  return ctx.store.coordination.assign({ ...origin, kind, brief, refs, target: input.target ?? null, specialist }, (id) => {
+  const { sources = [], source } = input;
+  if (source) requireSource(ctx, origin.profile_id, source);
+  return ctx.store.coordination.assign({ ...origin, kind, brief, refs, target: input.target ?? null, source, specialist }, (id) => {
     const job = enqueue(ctx, { kind, specialist })();
     if (sources.length) ctx.store.research.open(id, sources, limitsOf(ctx, job.agent, sources.length));
     return job;
@@ -136,11 +138,11 @@ function explain(error: unknown, late: boolean): string {
 /** Corre el encargo de una ejecución de la cola. Si ya terminó (un reinicio justo después de guardar), no repite nada. */
 /** Lo que cita el encargo, y lo que citó la persona en el mensaje que lo pidió. La pieza que se corrige ya va aparte. */
 function citedText(ctx: Context, assignment: Assignment): string {
-  const { brief, conversation_id, message_id, target, kind } = assignment;
+  const { brief, conversation_id, message_id, target, source, kind } = assignment;
   if (ASSIGNMENT_KINDS[kind].needsReferences?.(ctx, assignment) === false) return '';
   const refs = ctx.store.conversations.messages(conversation_id).find(({ id }) => id === message_id)?.refs ?? [];
   // Una idea sin producir no tiene resultado que abrir: su ficha llega con los materiales.
-  return [brief, ...refs.filter(({ kind, id, version }) => kind === 'pieza' && id !== target?.item_id && version > 0).map(citeOf)].join('\n');
+  return [brief, ...(source ? [pieceCite(source.item_id, source.version)] : []), ...refs.filter(({ kind, id, version }) => kind === 'pieza' && id !== target?.item_id && version > 0).map(citeOf)].join('\n');
 }
 
 export async function runAssignment({ ctx, job, signal }: Execution): Promise<void> {
