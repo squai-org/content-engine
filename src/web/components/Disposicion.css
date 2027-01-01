@@ -22,61 +22,6 @@
   grid-template-columns: 64px minmax(0, 1fr) var(--sq-tareas);
 }
 
-/*
- * Se dibuja ocho veces más pequeño y se amplía: se ve igual. A tamaño completo, el navegador del teléfono repetía ese
- * desenfoque en cada menú que se abría y tardaba más de un segundo.
- */
-.sq-fondo {
-  --sq-reduce: 8;
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: -1;
-  width: calc(100% / var(--sq-reduce));
-  height: calc(100% / var(--sq-reduce));
-  pointer-events: none;
-  transform: scale(var(--sq-reduce));
-  transform-origin: 0 0;
-}
-
-.sq-fondo > i {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(calc(var(--desenfoque-fondo) / var(--sq-reduce)));
-}
-
-.sq-fondo > :nth-child(1) {
-  top: -20%;
-  left: -15%;
-  width: 65%;
-  height: 70%;
-  background: var(--fondo-mancha-1);
-}
-
-.sq-fondo > :nth-child(2) {
-  top: -10%;
-  right: -15%;
-  width: 55%;
-  height: 60%;
-  background: var(--fondo-mancha-2);
-}
-
-.sq-fondo > :nth-child(3) {
-  bottom: -25%;
-  left: 10%;
-  width: 70%;
-  height: 60%;
-  background: var(--fondo-mancha-3);
-}
-
-.sq-fondo > :nth-child(4) {
-  right: -10%;
-  bottom: -10%;
-  width: 35%;
-  height: 40%;
-  background: var(--fondo-mancha-4);
-}
-
 .sq-centro {
   position: relative;
   display: flex;

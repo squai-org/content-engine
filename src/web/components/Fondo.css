@@ -1,0 +1,113 @@
+/*
+ * El fondo del kit: cuatro manchas muy desenfocadas. Cada una es un degradado con la caída de ese desenfoque y no un `filter`:
+ * el iPhone lo repetía al abrir o cerrar algo que ocupa la pantalla y se congelaba cinco segundos. Los tamaños son los de la
+ * mancha más lo que el desenfoque (120 px) la ensancha. Va en su propia capa: lo que se mueve encima no la vuelve a dibujar.
+ */
+.sq-fondo {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.sq-fondo > i {
+  position: absolute;
+  translate: -50% -50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--mancha) var(--centro), transparent),
+    color-mix(in srgb, var(--mancha) calc(0.98 * var(--centro)), transparent) 8.3%,
+    color-mix(in srgb, var(--mancha) calc(0.93 * var(--centro)), transparent) 16.7%,
+    color-mix(in srgb, var(--mancha) calc(0.81 * var(--centro)), transparent) 25.0%,
+    color-mix(in srgb, var(--mancha) calc(0.62 * var(--centro)), transparent) 33.3%,
+    color-mix(in srgb, var(--mancha) calc(0.4 * var(--centro)), transparent) 41.7%,
+    color-mix(in srgb, var(--mancha) calc(0.2 * var(--centro)), transparent) 50.0%,
+    color-mix(in srgb, var(--mancha) calc(0.08 * var(--centro)), transparent) 58.3%,
+    color-mix(in srgb, var(--mancha) calc(0.03 * var(--centro)), transparent) 66.7%,
+    color-mix(in srgb, var(--mancha) calc(0.01 * var(--centro)), transparent) 75.0%,
+    transparent
+  );
+}
+
+.sq-fondo > :nth-child(1) {
+  --mancha: var(--fondo-mancha-1);
+  --centro: 99%;
+  top: 15%;
+  left: 17.5%;
+  width: calc(302px + 133%);
+  height: calc(323px + 140%);
+}
+
+.sq-fondo > :nth-child(2) {
+  --mancha: var(--fondo-mancha-2);
+  --centro: 92%;
+  top: 20%;
+  left: 87.5%;
+  width: calc(344px + 109%);
+  height: calc(364px + 116%);
+}
+
+.sq-fondo > :nth-child(3) {
+  --mancha: var(--fondo-mancha-3);
+  --centro: 96%;
+  top: 95%;
+  left: 45%;
+  width: calc(284px + 145%);
+  height: calc(364px + 116%);
+}
+
+.sq-fondo > :nth-child(4) {
+  --mancha: var(--fondo-mancha-4);
+  --centro: 67%;
+  top: 90%;
+  left: 92.5%;
+  width: calc(464px + 61%);
+  height: calc(474px + 68%);
+}
+
+/* En el teléfono el desenfoque es mayor que las manchas: se mezclan más. */
+@media (max-width: 600px) {
+  .sq-fondo > i {
+    background: radial-gradient(
+      closest-side,
+      color-mix(in srgb, var(--mancha) var(--centro), transparent),
+      color-mix(in srgb, var(--mancha) calc(0.97 * var(--centro)), transparent) 8.3%,
+      color-mix(in srgb, var(--mancha) calc(0.89 * var(--centro)), transparent) 16.7%,
+      color-mix(in srgb, var(--mancha) calc(0.77 * var(--centro)), transparent) 25.0%,
+      color-mix(in srgb, var(--mancha) calc(0.62 * var(--centro)), transparent) 33.3%,
+      color-mix(in srgb, var(--mancha) calc(0.47 * var(--centro)), transparent) 41.7%,
+      color-mix(in srgb, var(--mancha) calc(0.33 * var(--centro)), transparent) 50.0%,
+      color-mix(in srgb, var(--mancha) calc(0.2 * var(--centro)), transparent) 58.3%,
+      color-mix(in srgb, var(--mancha) calc(0.12 * var(--centro)), transparent) 66.7%,
+      color-mix(in srgb, var(--mancha) calc(0.055 * var(--centro)), transparent) 75.0%,
+      color-mix(in srgb, var(--mancha) calc(0.02 * var(--centro)), transparent) 83.3%,
+      transparent
+    );
+  }
+
+  .sq-fondo > :nth-child(1) {
+    --centro: 65%;
+    width: calc(613px + 59%);
+    height: calc(441px + 96%);
+  }
+
+  .sq-fondo > :nth-child(2) {
+    --centro: 54%;
+    width: calc(638px + 44%);
+    height: calc(483px + 78%);
+  }
+
+  .sq-fondo > :nth-child(3) {
+    --centro: 65%;
+    width: calc(600px + 67%);
+    height: calc(483px + 78%);
+  }
+
+  .sq-fondo > :nth-child(4) {
+    --centro: 30%;
+    width: calc(683px + 19%);
+    height: calc(579px + 42%);
+  }
+}

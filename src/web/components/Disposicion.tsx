@@ -1,6 +1,7 @@
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useState } from 'react';
 import { NARROWEST, type Tamano, type useDisposicion } from '../disposicion.ts';
 import './Disposicion.css';
+import { Fondo } from './Fondo.tsx';
 
 type Layout = ReturnType<typeof useDisposicion>;
 
@@ -45,16 +46,6 @@ function Borde({ layout: { width, most, resize } }: { layout: Layout }) {
     />
   );
 }
-
-/** El fondo del kit, detrás de los paneles. */
-export const Fondo = () => (
-  <div className="sq-fondo" aria-hidden="true">
-    <i />
-    <i />
-    <i />
-    <i />
-  </div>
-);
 
 type Props = {
   size: Tamano;
