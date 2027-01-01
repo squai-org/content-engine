@@ -555,7 +555,7 @@ function Tarea({ id, profile, timezone, board, items, piece: openedPiece, direct
                 setKept(await api<PieceWork>(`/profiles/${profile}/pieces/${pieceId}/work/messages`, 'POST', { text, key }));
                 readKept();
               }}
-              onStop={answers ? () => act(async () => setKept(await api<PieceWork>(`/profiles/${profile}/pieces/${pieceId}/work/messages/stop`, 'POST'))) : undefined}
+              onStop={answers ? () => act(async () => { setKept(await api<PieceWork>(`/profiles/${profile}/pieces/${pieceId}/work/messages/stop`, 'POST')); }) : undefined}
             />
           ) : (
             <>
