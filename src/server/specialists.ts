@@ -120,6 +120,8 @@ export const especialista: AssignmentKind = {
     const tools = answersOnly(materials);
     return findings(run, prompt, opened, {
       ...tools,
+      // Con qué trabaja lo confirma la persona al crearlo, y todavía no puede pedir consola.
+      console: false,
       web,
       // Sus skills van en el mensaje: Claude Code no encuentra las del perfil.
       definition: named.length ? definition.replace(/^skills:.*\r?\n/m, '') : definition,

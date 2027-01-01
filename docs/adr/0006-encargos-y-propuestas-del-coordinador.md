@@ -6,6 +6,8 @@ Estado: aceptado (2026-12-23)
 
 **Ampliado por el [ADR 0014](0014-preproduccion-aprobada-en-el-hilo.md):** el guion y la propuesta de un video se aprueban en el hilo.
 
+**Reemplazado en parte por el [ADR 0368](0368-consola-en-el-chat.md):** el coordinador sí navega, y un encargo puede llevar un enlace que él encontró.
+
 ## Contexto
 
 Desde el chat se van a pedir ideas, producción, perfiles, rutinas y publicaciones ([spec #194](https://github.com/squai-org/content-engine/issues/194)). Cada capacidad necesita lo mismo: contexto solo del perfil, una ejecución que sobreviva a un reinicio, ninguna repetición por un reintento y una confirmación ligada a lo que la persona vio. Si cada una lo resuelve por su lado, falla distinto en cada una.

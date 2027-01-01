@@ -12,6 +12,7 @@ import { keepOldReports } from './work-reading.ts';
 import { queueReading } from './resource-reading.ts';
 import { purgeUploads } from './video-uploads.ts';
 import { purgeYoutube } from './youtube-storage.ts';
+import { purgeWorkFolders } from './work-folders.ts';
 
 
 function message(error: unknown): string {
@@ -68,6 +69,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
   queueReading(ctx);
   purgeAttachments(ctx);
   purgeUploads(ctx);
+  purgeWorkFolders(ctx);
   const worker = setInterval(async () => {
     if (paused()) return;
     try {

@@ -4,6 +4,8 @@ Estado: aceptado (2026-12-29)
 
 Amplía el [ADR 0006](0006-encargos-y-propuestas-del-coordinador.md).
 
+**Reemplazado en parte por el [ADR 0368](0368-consola-en-el-chat.md):** el coordinador sí navega.
+
 ## Contexto
 
 Un video adjunto al chat, en MOV o en cualquier otro formato, se guardaba bien, pero al coordinador solo le llegaba su nombre con el aviso de que no lo podía leer. La app ya sabía sacar fotogramas y transcribir, pero solo de una pieza preparada para publicar.

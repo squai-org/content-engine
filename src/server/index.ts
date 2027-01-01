@@ -18,7 +18,7 @@ import { fileDownloader, pageReader } from './links.ts';
 import { createLogger } from './logger.ts';
 import { createMonitor } from './monitor.ts';
 import { chromiumRenderer, pageSettler, slidesRenderer } from './render.ts';
-import { salaNotice, salaProblem } from './sala.ts';
+import { consoleProblem, salaNotice, salaProblem } from './sala.ts';
 import { createWorkspace } from './workspace.ts';
 import { applyWorkspaceUpdates } from './workspace-updates.ts';
 import { WORKSPACE_UPDATES } from './workspace-updates/index.ts';
@@ -66,7 +66,7 @@ void installedVersion(config.claudeBin).then((version) => {
   const found = versionNotice(version);
   if (found) log.warn('claude.version', found);
 });
-void salaProblem().then((problem) => {
-  const found = salaNotice(problem);
+void (async () => {
+  const found = salaNotice(await salaProblem(), await consoleProblem());
   if (found) log.warn('claude.sala', found);
-});
+})();

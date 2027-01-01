@@ -71,7 +71,7 @@ jobs:
           # Playwright también usa apt. Ambas instalaciones deben ir en serie.
           (
             sudo apt-get update
-            packages=(ffmpeg bubblewrap)
+            packages=(ffmpeg bubblewrap socat)
             if [[ ${{ matrix.shard }} == 3 ]]; then packages+=(sqlite3); fi
             sudo apt-get install -y --no-install-recommends "${packages[@]}"
             npx playwright-core install --with-deps --only-shell chromium
@@ -115,7 +115,7 @@ jobs:
           fi
           npm test 2>&1 | tee test-output.txt
           # Que ninguna prueba se salte por falta de navegador, FFmpeg, bubblewrap o Claude Code: aquí están instalados.
-          if grep -E '# SKIP .*(FFmpeg|headless shell|playwright|claude|bubblewrap)' test-output.txt; then
+          if grep -E '# SKIP .*(FFmpeg|headless shell|playwright|claude|bubblewrap|socat)' test-output.txt; then
             echo '::error::Pruebas omitidas por falta de navegador, FFmpeg, bubblewrap o Claude Code.'
             exit 1
           fi

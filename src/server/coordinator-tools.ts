@@ -53,6 +53,8 @@ export type Turn = {
   earlier: Assignment[];
   /** Lo que recibe el modelo elegido además de texto. Sin él, rige el del agente y no se limita. */
   admits?: Medium[];
+  /** Si responde con consola y web: encuentra fuentes por su cuenta. */
+  console?: boolean;
 };
 export type TurnTool = ToolDeclaration & { run(turn: Turn, args: Record<string, unknown>): unknown };
 
@@ -114,8 +116,9 @@ function openAttachment({ run: { ctx }, profile, message }: Turn, { adjunto, des
   return { content: [{ type: 'text', text: JSON.stringify(label) }, image], isError: false };
 }
 
-/** Quien recibe un encargo navega: solo lleva enlaces de la persona o de las fuentes del hilo. */
-function checkBrief({ run: { ctx }, message: { conversation_id } }: Turn, brief: unknown) {
+/** Sin web propia, el coordinador solo pasa enlaces de la persona o de las fuentes del hilo: otro lo habría inventado o leído en una página. */
+function checkBrief({ run: { ctx }, message: { conversation_id }, console }: Turn, brief: unknown) {
+  if (console) return;
   checkLinks(ctx.store.conversations.messages(conversation_id), knownLinks(ctx, conversation_id), String(brief));
 }
 

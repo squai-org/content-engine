@@ -627,7 +627,13 @@ export type ModelCapabilities = { tools: boolean; media: Medium[]; structured: b
 /** Un modelo que se puede elegir. `id`: el alias que recibe el adaptador; `resolves`: los que puede informar al usarlo. */
 export type OfferedModel = { id: string; name: string; resolves: string[]; efforts: string[]; can: ModelCapabilities };
 /** Lo que está instalado para hablar con el proveedor. Sin una versión comprobada no ofrece modelos: rige el de cada agente. */
-export type Adapter = { name: string; version: string; models: OfferedModel[] };
+export type Adapter = {
+  name: string;
+  version: string;
+  models: OfferedModel[];
+  /** Si en esta instalación un agente puede trabajar con consola, aislado del servidor. */
+  console?: boolean;
+};
 export type ModelChoice = { model: string; effort: string };
 /** Lo que se eligió para un turno, con el nombre que tenía el modelo al elegirlo. */
 export type TurnChoice = ModelChoice & { name: string };
@@ -1174,8 +1180,8 @@ export class InputError extends Error {
 }
 
 /**
- * Las únicas herramientas que puede usar un agente: leer, buscar y la web. El contenido de la web
- * no es confiable, así que nunca escribir archivos ni ejecutar comandos (ver SEGURIDAD.md).
+ * Las herramientas que un agente puede declarar en su archivo: leer, buscar y la web. Escribir archivos y la consola no se
+ * declaran: las da la app, con una carpeta y dentro de la sala (ver SEGURIDAD.md).
  */
 export const SAFE_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'];
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];

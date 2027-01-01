@@ -62,5 +62,8 @@ export function webSources(run: Run, cited: CitedSource[] = []): UsedReference[]
 /** Con qué trabaja un encargo: `server`, las herramientas de consulta del perfil, y lo que citó la persona. */
 export type Materials = { server: HttpServer; references: References };
 
-/** Cómo corre quien solo devuelve una respuesta: consulta, lee la web y escribe borradores, y nada de lo que tiene actúa. */
-export const answersOnly = ({ server, references: { dirs, servers } }: Materials) => ({ noTools: true, web: true, servers: [server, ...servers], ...(dirs.length && { dirs }), drafts: true as const });
+/**
+ * Cómo corre quien solo devuelve una respuesta: consulta, lee la web y trabaja en una carpeta que se borra. Con sala, con
+ * todo lo de Claude Code; sin ella, solo escribe borradores. Nada de lo que tiene actúa sobre la app.
+ */
+export const answersOnly = ({ server, references: { dirs, servers } }: Materials) => ({ noTools: true, console: true, web: true, servers: [server, ...servers], ...(dirs.length && { dirs }), drafts: true as const });

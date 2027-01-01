@@ -18,9 +18,9 @@ type Asked = { model: string; system?: unknown; messages: unknown[]; tools?: { n
 
 /**
  * Una API que hace que el agente use esas herramientas, una por turno, y responda. `helper` son las de un subagente, que se
- * reconoce porque sus instrucciones traen SOY-SUBAGENTE. Guarda lo que recibió de cada uno. Un `null` responde solo texto.
+ * reconoce porque sus instrucciones traen SOY-SUBAGENTE. Guarda lo que recibió de cada uno. `host`: en qué dirección de esta máquina responde. Un `null` responde solo texto.
  */
-export async function fakeApi(calls: (Call | null)[], helper: Call[] = [], inputTokens: () => number = () => 1) {
+export async function fakeApi(calls: (Call | null)[], helper: Call[] = [], inputTokens: () => number = () => 1, host = '127.0.0.1') {
   const requests: string[] = [];
   const helped: Asked[] = [];
   const steps = { main: 0, helper: 0 };
@@ -48,8 +48,8 @@ export async function fakeApi(calls: (Call | null)[], helper: Call[] = [], input
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     response.end(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''));
   });
-  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
-  return { requests, helped, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => (server.closeAllConnections(), server.close()) };
+  await new Promise<void>((ready) => server.listen(0, host, ready));
+  return { requests, helped, url: `http://${host}:${(server.address() as AddressInfo).port}`, close: () => (server.closeAllConnections(), server.close()) };
 }
 
 /** Un equipo vacío, con su `~/.claude` y un workspace, en el que corre el Claude Code de la prueba. */
