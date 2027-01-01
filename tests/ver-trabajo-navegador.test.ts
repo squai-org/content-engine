@@ -20,7 +20,7 @@ for (const [size, viewport] of SIZES) {
   test(`en una ventana ${size}, el hilo del productor se abre desde los tres sitios y dice qué se pidió y qué hizo`, options, async (t) => {
     let made = 0;
     let piece = '';
-    const { page, url, ctx } = await openApp(t, [], { viewport }, async (_page, ctx) => {
+    const { page, url, ctx } = await openApp(t, [], { viewport }, async (_page, ctx, clock) => {
       activate(ctx);
       ctx.executor = async (input: ExecutorInput) => {
         if (input.agent === 'coordinador') {
@@ -36,6 +36,8 @@ for (const [size, viewport] of SIZES) {
       piece = lifecycle.create(ctx, { title: TITLE, format: 'motion', message: 'Cómo orienta un faro', profile_id: 'squai' }).id;
       const first = await produceNew(ctx, piece);
       assert.equal(first.status, 'revision', first.error ?? '');
+      // Lo que se pida desde aquí es posterior a su aprobación.
+      clock.advance(60_000);
     });
     page.setDefaultTimeout(10_000);
     const feed = page.getByRole('log', { name: 'Mensajes' });
