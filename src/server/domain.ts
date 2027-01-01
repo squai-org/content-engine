@@ -2369,11 +2369,13 @@ export type Message = {
 /** Una sesión del proveedor, la huella del contexto con que se abrió y lo que ha costado hasta ahora. */
 export type ProviderSession = { id: string; context: string; spent_usd: number };
 /**
- * La sesión de un hilo y cómo quedó tras su última respuesta. `pieces`: la huella de cada pieza que ya conoce. `tokens`:
- * cuánto ocupa. `warm_until`: hasta cuándo la conserva en caché el proveedor.
+ * La sesión de un hilo y cómo quedó tras su última respuesta. `pieces`: la huella de cada pieza que ya conoce, y `work`, la de
+ * cada encargo y cada propuesta del hilo. `tokens`: cuánto ocupa. `warm_until`: hasta cuándo la conserva en caché el proveedor.
  */
 export type ThreadSession = ProviderSession & {
   pieces: Record<string, string>;
+  /** Sin él si es de antes de guardarlo. */
+  work?: Record<string, string>;
   tokens: number;
   warm_until: string;
   /** Las piezas, los recursos y los adjuntos del hilo que la sesión pudo leer. Sin él si es de antes de guardarlo. */
@@ -2665,6 +2667,8 @@ export type WorkHelper = {
   /** Con qué volvió. */
   found: string | null;
 };
+/** Lo que se pidió en una versión de una pieza, si se sabe, y lo que contó quien la hizo. */
+export type PieceReport = { version: number; asked: string | null; text: string; at: string };
 /** Un trabajo por dentro. */
 export type WorkDetail = Work & {
   /** Lo que se encargó; null si no salió de un encargo. */

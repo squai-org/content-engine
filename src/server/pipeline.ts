@@ -7,6 +7,7 @@ import { DAY_MS, freeSlots, type Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as memory from './memory-run.ts';
 import { tickRoutines } from './routine-runs.ts';
+import { keepOldReports } from './work-reading.ts';
 import { queueReading } from './resource-reading.ts';
 import { purgeUploads } from './video-uploads.ts';
 import { purgeYoutube } from './youtube-storage.ts';
@@ -54,6 +55,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
     details: { commit: ctx.config.commit },
   });
   lifecycle.recover(ctx);
+  keepOldReports(ctx);
   memory.recover(ctx);
   queueReading(ctx);
   purgeAttachments(ctx);

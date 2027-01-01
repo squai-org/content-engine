@@ -496,10 +496,12 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
   const base = [...documents, ...section('Piezas del perfil', piecesText(pieces)), ...(task ? [task] : [])];
   const past = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
   const connection = connections.latestForAgent(ctx, id);
-  const turn = (lines: string[], news = '') => [
+  // Se toma al empezar: lo que encargue en este turno lo cuenta el siguiente.
+  const told = workText(ctx, profile, id);
+  const turn = (lines: string[], news = '', own = told.text) => [
     ...section('Ahora', localTime(ctx, ctx.now())),
     ...section('Piezas que cambiaron desde tu última respuesta', news),
-    ...section('Encargos y propuestas del hilo', workText(ctx, profile, id)),
+    ...section('Encargos y propuestas del hilo', own),
     ...section('Especialistas de este perfil', specialistsOf(ctx, profile).map(({ name, purpose }) => `- ${name}: ${purpose}`).join('\n')),
     ...section('Rutinas del perfil', routinesText(ctx, profile)),
     ...section('Videos en el hilo', preproduction.forConversation(ctx, message)),
@@ -544,13 +546,13 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
     const seen = [...new Set([...sources, ...sourcesOf(ctx, profile, id)])];
     // La sesión que dejó otro modelo no se retoma.
     if (substituted) return { reply, session: null };
-    return { reply, session: { context, spent_usd, pieces: pieces.prints, sources: seen, tokens, warm_until: new Date(ctx.now().getTime() + cacheMinutes * 60_000).toISOString() } };
+    return { reply, session: { context, spent_usd, pieces: pieces.prints, work: told.prints, sources: seen, tokens, warm_until: new Date(ctx.now().getTime() + cacheMinutes * 60_000).toISOString() } };
   };
   let rebuilt = session ? staleReason(session, context, rules, pieces, sources, ctx.now()) : past.some(({ status }) => status === 'respondido') ? 'El hilo no tenía una sesión guardada.' : null;
   if (session && !rebuilt) {
     try {
       const { lines, media } = deliver(ctx, message.attachments, work.admits);
-      return await request(turn(lines, changedText(pieces, session.pieces)), media, session);
+      return await request(turn(lines, changedText(pieces, session.pieces), workText(ctx, profile, id, session.work).text), media, session);
     } catch (error) {
       if (run.signal?.aborted || error instanceof FinalError || error instanceof ProviderAuthError || error instanceof LimitReachedError) throw error;
       rebuilt = 'La sesión ya no estaba disponible.';
