@@ -33,7 +33,7 @@ export function printOf(path: string): string | null {
   return hash;
 }
 
-const outputPrint = (prints: (string | null)[]): string => createHash('sha256').update(JSON.stringify(prints)).digest('hex');
+export const outputPrint = (prints: (string | null)[]): string => createHash('sha256').update(JSON.stringify(prints)).digest('hex');
 const printsOf = (ctx: Context, assets: string[]) => assets.map((asset) => printOf(mediaFolder(ctx.config).path(asset)));
 
 async function measure(ctx: Context, path: string): Promise<FileFacts> {
