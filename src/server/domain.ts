@@ -1341,6 +1341,8 @@ export type Publication = {
   submission: Submission | null;
   /** La salida aprobada que envía: se fija al aprobar y se conserva en reintentos y reconexiones. `null` hasta entonces. */
   assets: string[] | null;
+  /** El PDF aprobado de un carrusel de LinkedIn: se fija y se conserva igual que `assets`. Su nombre lleva la huella de sus bytes. */
+  document: string | null;
   /** Cuál de las versiones guardadas del texto es `copy`; null si el canal todavía no tiene texto. */
   copy_version: number | null;
   /** Cambia con cada cambio del texto en uso o de su aprobación, también si sigue en la misma versión. Quien escribe dice cuál veía. */
@@ -1422,7 +1424,19 @@ export type MediaReport = Pick<CopyReport, 'fingerprint' | 'checks'>;
 /** Una cuenta donde falta que salga la pieza, con el texto exacto que recibiría. */
 /** `jpg` y `video`: ese destino recibe la copia en JPG, o esa versión del video, y no el archivo original. */
 /** `review` falta con la revisión del copy apagada y en las tarjetas guardadas antes de que existiera el informe. */
-export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean; format: Format; review?: CopyReport; jpg?: true; video?: Pick<VideoVersion, 'asset' | 'from' | 'to'> };
+/** Si la cuenta dio permiso para escribir el primer comentario. `sin-comprobar`: la red no lo informó. */
+export type CommentPermission = 'permitido' | 'sin-permiso' | 'sin-comprobar';
+/** Una cuenta que recibe la pieza. Las tarjetas guardadas antes de #296 no traen `files`, `document`, `comment` ni `problems`. */
+export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean; format: Format; review?: CopyReport; jpg?: true; video?: Pick<VideoVersion, 'asset' | 'from' | 'to'> } & {
+  /** Los archivos que recibe. */
+  files?: string[];
+  /** El PDF que recibe LinkedIn en lugar de las láminas, ya hecho. */
+  document?: string;
+  /** Solo si lleva primer comentario. */
+  comment?: CommentPermission;
+  /** Lo que impide que salga por aquí; ausente si nada. */
+  problems?: string[];
+};
 /** Lo que saldría de una pieza si la persona lo confirma: el archivo, su versión y cada cuenta con su texto. */
 export type Output = Pick<Item, 'title' | 'format' | 'iteration' | 'assets' | 'scheduled_at'> & {
   /** El perfil dueño. */

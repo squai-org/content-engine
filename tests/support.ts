@@ -154,6 +154,13 @@ export function fakeInstagram(store: Store, now: () => Date) {
 
 const DAY_MS = 86400000;
 
+/** Un JPG que se puede poner en un PDF, de 1080 × 1350, con el HTML de la lámina a la vista para reconocerla. */
+const fakeSlide = (html: string) => Buffer.concat([
+  Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 5, 70, 4, 56, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]),
+  Buffer.from(`jpg:${html}`),
+  Buffer.from([0xff, 0xd9]),
+]);
+
 /** La cuenta de LinkedIn que entrega la conexión falsa: su token vence a los 60 días, como los de LinkedIn. */
 export const linkedinAccount = (now: Date, expiresAt = now.getTime() + 60 * DAY_MS) => ({
   accountId: 'abc123',
@@ -272,7 +279,7 @@ export function setup(
       rendered.push(...jobs);
       for (const { path, html } of jobs) {
         mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, `jpg:${html}`);
+        writeFileSync(path, fakeSlide(html));
       }
     },
     // Cada lámina de la carpeta se dibuja con el HTML que dejó el productor; `failSlides` decide un problema a partir de él.
@@ -282,7 +289,7 @@ export function setup(
         // La muestra de una plantilla no es una lámina de la pieza.
         if (!dir.includes(join('cache', 'plantillas'))) rendered.push({ html, width, height, path: outputs[index] });
         mkdirSync(dirname(outputs[index]), { recursive: true });
-        writeFileSync(outputs[index], `jpg:${html}`);
+        writeFileSync(outputs[index], fakeSlide(html));
       });
       return {
         problems: pages.flatMap((html, index) => (slideFailure(html) ? [`${entries[index]} ${slideFailure(html)}.`] : [])),

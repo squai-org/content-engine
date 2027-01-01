@@ -721,7 +721,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
                   <Enlace key={asset} href={`${appBase}media/${asset}`}>Ver el video que recibió este canal</Enlace>
                 ))}
                 {item.format === 'carrusel' && publication.network === 'linkedin' && !oldLook && item.assets.length > 0 && (
-                  <Enlace href={`${appBase}api/items/${id}/documento.pdf`}>Documento PDF de {item.assets.length} páginas</Enlace>
+                  <Enlace href={sent && publication.document ? `${appBase}media/${publication.document}` : `${appBase}api/items/${id}/documento.pdf`}>Documento PDF de {item.assets.length} páginas</Enlace>
                 )}
               </p>
             )}
@@ -735,6 +735,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
           run={run}
           report={publication && !sent && inUse && !oldLook ? report : undefined}
           files={mediaReport}
+          preview={schedulable}
           material={materialFirst ? undefined : material || undefined}
           fieldsShown={status === 'idea'}
           onSave={save}

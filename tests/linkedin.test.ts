@@ -7,7 +7,7 @@ import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { AccountPost, ChannelInfo, Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { shareOnLinkedIn } from '../src/server/linkedin.ts';
+import { carouselDocument, shareOnLinkedIn } from '../src/server/linkedin.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { ChannelDisconnected } from '../src/server/networks.ts';
 import { copies, linkedinAccount, login, produceNew, proposal, reelProposal, setup, slide, seeing } from './support.ts';
@@ -424,7 +424,8 @@ test('linkedin: un carrusel sale como documento pdf con sus láminas en orden y 
     title: '5 tareas para delegar',
     caption: 'Desliza para ver las cinco.',
     mediaUrls: [],
-    files: slideFiles(SLIDES),
+    files: [],
+    document: carouselDocument(slideFiles(SLIDES)),
   });
   assert.deepEqual(result, { id: 'urn:li:share:9', permalink: 'https://www.linkedin.com/feed/update/urn:li:share:9/' });
 
@@ -458,7 +459,7 @@ test('linkedin: si linkedin no puede procesar el documento el carrusel falla con
   );
   const channel = ctx.store.saveChannel('ana', 'linkedin', linkedinAccount(ctx.now()));
   await assert.rejects(
-    ctx.networks.linkedin.publish(channel, { format: 'carrusel', title: 'Roto', caption: 'Copy', mediaUrls: [], files: slideFiles(SLIDES) }),
+    ctx.networks.linkedin.publish(channel, { format: 'carrusel', title: 'Roto', caption: 'Copy', mediaUrls: [], files: [], document: carouselDocument(slideFiles(SLIDES)) }),
     { message: 'LinkedIn no pudo procesar el documento: PDF dañado.' },
   );
   assert.ok(!calls.some((call) => call.url.endsWith('/rest/posts')));
@@ -467,8 +468,7 @@ test('linkedin: si linkedin no puede procesar el documento el carrusel falla con
 test('linkedin: reintentar un carrusel sube el mismo pdf', async () => {
   const { ctx, calls } = linkedin(documents);
   const channel = ctx.store.saveChannel('ana', 'linkedin', linkedinAccount(ctx.now()));
-  const files = slideFiles(SLIDES);
-  const publication = { format: 'carrusel' as const, title: 'Carrusel', caption: 'Copy', mediaUrls: [], files };
+  const publication = { format: 'carrusel' as const, title: 'Carrusel', caption: 'Copy', mediaUrls: [], files: [], document: carouselDocument(slideFiles(SLIDES)) };
   await ctx.networks.linkedin.publish(channel, publication);
   await ctx.networks.linkedin.publish(channel, publication);
   const uploads = calls.filter((call) => call.method === 'PUT').map((call) => call.bytes);
@@ -477,15 +477,9 @@ test('linkedin: reintentar un carrusel sube el mismo pdf', async () => {
   assert.deepEqual(uploads[0], uploads[1]);
 });
 
-test('linkedin: un carrusel de más de 300 láminas falla con el límite antes de subir nada', async () => {
-  const { ctx, calls } = linkedin(documents);
-  const channel = ctx.store.saveChannel('ana', 'linkedin', linkedinAccount(ctx.now()));
+test('linkedin: un carrusel de más de 300 láminas falla con el límite al armar su PDF', () => {
   const files = slideFiles(Array.from({ length: 301 }, (_, index) => jpeg(1080, 1350, `lamina ${index + 1}`)));
-  await assert.rejects(
-    ctx.networks.linkedin.publish(channel, { format: 'carrusel', title: 'Enorme', caption: 'Copy', mediaUrls: [], files }),
-    { message: 'LinkedIn admite documentos de hasta 300 páginas y el carrusel tiene 301.' },
-  );
-  assert.equal(calls.length, 0);
+  assert.throws(() => carouselDocument(files), { message: 'LinkedIn admite documentos de hasta 300 páginas y el carrusel tiene 301.' });
 });
 
 test('linkedin: el mismo carrusel sale como documento en linkedin y como carrusel de imágenes en instagram', async () => {
@@ -717,7 +711,7 @@ test('linkedin: imagen, documento y reel pertenecen a la página que publica', a
   for (const format of ['post', 'carrusel', 'reel'] as const) {
     const files = format === 'reel' ? [video] : slideFiles(format === 'post' ? SLIDES.slice(0, 1) : SLIDES);
     const start = calls.length;
-    await ctx.networks.linkedin.publish(channel, { format, caption: 'Acme', mediaUrls: [], files });
+    await ctx.networks.linkedin.publish(channel, { format, caption: 'Acme', mediaUrls: [], files, ...(format === 'carrusel' && { document: carouselDocument(files) }) });
     assert.equal(JSON.parse(calls[start].body).initializeUploadRequest.owner, accountId);
     assert.equal(JSON.parse(calls.at(-1)!.body).author, accountId);
   }
