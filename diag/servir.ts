@@ -48,6 +48,17 @@ outer.post('/diag', async (c) => {
   if (phase === 'final') writeFileSync(`/tmp/fin-${variant}`, '');
   return c.json({ ok: true });
 });
-outer.all('*', (c) => inner.fetch(c.req.raw));
+/** Red de un teléfono: 100 ms por petición y 3 Mbps para lo compilado, comprimido. */
+const { gzipSync } = await import('node:zlib');
+outer.all('*', async (c) => {
+  const { pathname } = new URL(c.req.url);
+  await new Promise((done) => setTimeout(done, 100));
+  const response = await inner.fetch(c.req.raw);
+  if (pathname.startsWith('/assets/')) {
+    const body = Buffer.from(await response.clone().arrayBuffer());
+    await new Promise((done) => setTimeout(done, (gzipSync(body).length * 8) / 3000));
+  }
+  return response;
+});
 serve({ fetch: outer.fetch, hostname: '127.0.0.1', port: 8799 });
 console.log('MED listo');

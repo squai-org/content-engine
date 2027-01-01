@@ -40,15 +40,18 @@
   const tab = (n) => () => document.querySelectorAll('.sq-pestana')[n].click();
   const clicks = (selector) => () => seen(selector).click();
 
-  addEventListener('load', async () => {
+  const start = async () => {
     if (!variant) return;
     if (!params.has('vista')) {
+      await until(() => seen('.login input'), 15000); await frame(); await frame();
+      await tell({ name: 'entrada a la vista', phase: 'info', ms: Math.round(performance.now()) });
       await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'clave' }) });
       location.replace(`/?vista=principal&perfil=squai&variante=${variant}`);
       return;
     }
     const style = document.createElement('style'); style.textContent = CSS[variant]; document.head.append(style);
-    await until(() => seen('.sq-chat-caja'));
+    await until(() => seen('.sq-chat-caja'), 15000); await frame(); await frame();
+    await tell({ name: 'app a la vista', phase: 'info', ms: Math.round(performance.now()) });
     await wait(1500);
     const info = { ua: navigator.userAgent, ancho: innerWidth, alto: innerHeight, dpr: devicePixelRatio, fondo: getComputedStyle(document.body).backgroundColor };
     await tell({ name: 'inicio', phase: 'info', ...info });
@@ -65,5 +68,6 @@
     } catch (error) { await tell({ name: 'error', phase: 'info', error: String(error) }); }
     sessionStorage.removeItem(key);
     await tell({ name: 'final', phase: 'final' });
-  });
+  };
+  addEventListener('DOMContentLoaded', start);
 })();

@@ -6,36 +6,44 @@ permissions:
   contents: read
 jobs:
   iphone:
+    strategy:
+      fail-fast: false
+      matrix:
+        rama: [v2, claude/fluidez-iphone]
+        variante: [base, sin-vidrio, sin-mascara, sin-nada]
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --prefer-offline --no-audit --no-fund
       - run: |
-          npm run build -- --outDir "$RUNNER_TEMP/web" | tail -2
-          xcrun simctl list devices available | grep -i iphone | head -20
+          ID=$(xcrun simctl list devices available | grep -E 'iPhone 1[67] Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}'); echo "ID=$ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$ID" &
+          git checkout -q "origin/${{ matrix.rama }}" -- src
+          npm ci --prefer-offline --no-audit --no-fund
+          npm run build -- --outDir "$RUNNER_TEMP/web" | tail -12
       - name: medir
         env:
           WEB: ${{ runner.temp }}/web
+          V: ${{ matrix.variante }}
         run: |
-          ID=$(xcrun simctl list devices available | grep -E 'iPhone 1[67] Pro \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
-          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b | tail -1
+          date; xcrun simctl bootstatus "$ID" -b | tail -1; date
           node diag/servir.ts > servidor.log 2>&1 &
           sleep 5; mkdir -p fotos
-          for v in base sin-vidrio sin-mascara fondo-liso fondo-grande sin-nada base; do
-            rm -f "/tmp/fin-$v"
-            xcrun simctl openurl "$ID" "http://127.0.0.1:8799/?variante=$v"
-            for s in $(seq 1 90); do [ -f "/tmp/fin-$v" ] && break; [ $s = 8 ] && xcrun simctl io "$ID" screenshot "fotos/$v.png" >/dev/null 2>&1; sleep 1; done
-            xcrun simctl io "$ID" screenshot "fotos/$v-fin.png" >/dev/null 2>&1
-            xcrun simctl terminate "$ID" com.apple.mobilesafari; sleep 1
-          done
+          for vez in 1 2; do
+            rm -f "/tmp/fin-$V"
+            xcrun simctl openurl "$ID" "http://127.0.0.1:8799/?variante=$V" || true
+            for s in $(seq 1 80); do [ -f "/tmp/fin-$V" ] && break; case $s in 3|15|30) xcrun simctl io "$ID" screenshot "fotos/$vez-$s.png" >/dev/null 2>&1;; esac; sleep 1; done
+            date; xcrun simctl terminate "$ID" com.apple.mobilesafari; sleep 1
+          done || true
           cat servidor.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fotos
+          name: fotos-${{ strategy.job-index }}
           path: fotos
