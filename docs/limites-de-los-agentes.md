@@ -24,7 +24,7 @@ Van en el frontmatter de cada archivo de `.claude/agents` y se cambian ahí o pi
 | Si Claude informa un modelo que no es el elegido, la respuesta se detiene | `src/server/claude.ts` · `otherModel` | Permiso: con qué modelo se responde lo decide la persona |
 | Un modelo que no recibe imágenes o PDF no los recibe | `src/server/models.ts` · `checkChoice` | Técnico |
 | `maxTurns` | `src/server/workspace.ts` · `maxTurns` | Costo |
-| `maxMinutes`: 20 si no lo dice; 5 en el chat y 10 en un encargo del chat | `src/server/claude.ts` · `DEFAULT_MINUTES` | Costo: ocupa su lugar en la cola |
+| `maxMinutes`: 20 si no lo dice; 5 en el chat, 10 en un encargo del chat y siempre 5 al responder sobre una pieza ya entregada (`src/server/piece-letters.ts` · `ANSWER_MINUTES`) | `src/server/claude.ts` · `DEFAULT_MINUTES` | Costo: ocupa su lugar en la cola |
 | `maxBudgetUsd`; sin él, `AGENT_MAX_BUDGET_USD` | `src/server/claude.ts` · `maxBudgetUsd` | Costo |
 | Sin memoria propia en el archivo del agente | `src/server/workspace.ts` · `La memoria es de cada perfil` | Seguridad: un agente trabaja para varios perfiles |
 
@@ -45,6 +45,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Una fuente solo se cita si se leyó o apareció en una búsqueda de esa ejecución | `src/server/web-sources.ts` · `webSources` | Técnico: sin eso la persona recibe direcciones inventadas |
 | El coordinador no navega: abre los enlaces que envió la persona en ese hilo, y ninguno más | `src/server/links.ts` · `sentLink` | Seguridad: tiene los datos del perfil y prepara acciones; una página podría pedirle visitar otra con esos datos en la dirección |
 | De un video de YouTube solo se lee su ficha pública: título y canal | `src/server/links.ts` · `youtubeCard` | Técnico: su página no trae el video, y YouTube no deja bajarlo ni sacar sus subtítulos sin ser su dueño ([ADR 0022](adr/0022-videos-y-youtube-en-el-chat.md)) |
+| Quien responde sobre una pieza ya entregada solo lee: el cambio es otra ejecución | `src/server/piece-letters.ts` · `tools` | Permiso: lo que la persona tiene por aprobar no cambia mientras conversa |
 | Un encargo solo lleva enlaces de la persona o de las fuentes del hilo | `src/server/links.ts` · `checkLinks` | Seguridad: quien lo recibe sí navega |
 | Un enlace a la red del servidor no se abre, tampoco por una redirección | `src/server/links.ts` · `publicAddress` | Seguridad |
 | Un plan no crea piezas: las crea la persona al elegir, y publicarlas es otro paso | `src/server/plans.ts` · `createPieces` | Permiso |
@@ -113,7 +114,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | 60.000 tokens para seguir en la sesión del hilo cuando cambian piezas, y solo mientras el proveedor la conserva en caché: 5 minutos (`DEFAULT_CACHE_MINUTES`) si no dice cuánto | `src/server/chat.ts` · `SESSION_TOKENS` | Costo: más grande o ya fuera de caché, releerla cuesta más que rehacerla |
 | 40.000 caracteres de lo anterior del hilo al rehacer su sesión, con los adjuntos incluidos: hasta 14.000 de encargos con su detalle (`WORK_CHARS`) y 8.000 del registro del hilo (`RECORD_CHARS`) | `src/server/thread.ts` · `THREAD_CHARS` | Costo: lo demás se lee por referencia |
 | Los 20 encargos y propuestas más recientes del hilo, y 300 caracteres por texto en el registro (`MAX_EXCERPT`) | `src/server/thread.ts` · `MAX_WORK` | Costo: lo demás se lee en su mensaje |
-| Del trabajo de una pieza, 4.000 caracteres por informe, por pedido y por mensaje, y 800 de lo que encontró cada subagente (`HELPER_CHARS`) | `src/server/work-reading.ts` · `REPORT_CHARS` | Costo: solo se lee al buscarlo, una versión a la vez |
+| Del trabajo de una pieza, 4.000 caracteres por informe, por pedido y por mensaje, y 800 de lo que encontró cada subagente (`HELPER_CHARS`), con los últimos 10 mensajes que se cruzaron con la persona (`MAX_LETTERS`) | `src/server/work-reading.ts` · `REPORT_CHARS` | Costo: solo se lee al buscarlo, una versión a la vez |
 | De los adjuntos anteriores del hilo se abren los textos y las imágenes; un PDF solo llega con el mensaje que lo adjunta | `src/server/coordinator-tools.ts` · `openAttachment` | Técnico: el resultado de una herramienta lleva texto e imágenes |
 | Un video adjunto llega como fotogramas y transcripción, cuando el coordinador los pide | `src/server/final-file-look.ts` · `watchAttachment` | Técnico: Claude recibe imágenes, texto y PDF, no video ni audio |
 | 3 minutos para transcribir un video dentro de una respuesta del chat | `src/server/final-file-look.ts` · `LISTEN_MS` | Técnico: la respuesta entera dura 5; pasado ese tiempo todavía puede mirarlo |

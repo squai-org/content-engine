@@ -4,11 +4,11 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { extname, join, relative } from 'node:path';
+import { extname, join } from 'node:path';
 import { type Case, readJson, writeJson } from './cases.ts';
 import type { Criterion } from './judge.ts';
 import { reviewPage } from './page.ts';
-import { readTrials, type Trial } from './runs.ts';
+import { readTrials, type SavedTrial, type Trial } from './runs.ts';
 
 export const CHOICES = ['izquierda', 'derecha', 'igual', 'ninguna'] as const;
 export type Choice = (typeof CHOICES)[number];
@@ -21,7 +21,13 @@ export type Pair = { id: string; case_id: string; sides: [Side, Side]; choice: C
 /** Una nota sobre un criterio. `fingerprint` es la del criterio con que se puso: si cambia, la nota ya no vale. */
 export type Grade = { criterion: string; fingerprint: string; verdict: Verdict; reason: string };
 export type Graded = Side & { id: string; case_id: string; grades: Grade[] };
-export type Review = { versions: [string, string]; pairs: Pair[]; pieces: Graded[] };
+/** Una pieza sin pareja: la otra versión no la terminó. Solo se acepta o no. */
+export type Single = Side & { id: string; case_id: string };
+/**
+ * `accepted`: si cada pieza, por su carpeta, se publicaría así. No depende de cuál se prefiere en el par: pueden servir las dos
+ * o ninguna. `criteria`: los criterios con que empezó la revisión.
+ */
+export type Review = { versions: [string, string]; pairs: Pair[]; pieces: Graded[]; singles: Single[]; accepted: Record<string, boolean>; criteria: Pick<Criterion, 'name' | 'fingerprint'>[] };
 
 /** Cuántas piezas califica la persona: alcanzan para comparar al modelo con ella (`MIN_GRADES`) aunque alguna no se pueda juzgar. */
 export const PIECES_TO_GRADE = 24;
@@ -36,33 +42,36 @@ function shuffle<T>(list: T[]): T[] {
 }
 
 /**
- * Prepara la revisión: hasta `perCase` pares por caso, cada uno con sus lados y su turno al azar, y las piezas que se
- * califican, mitad de cada versión.
+ * Prepara la revisión: un par por intento de cada caso, con sus lados y su turno al azar, las piezas que quedaron sin
+ * pareja y las que se califican, mitad de cada versión.
  */
-export function createReview(root: string, versions: [string, string], perCase = 1): Review {
-  const [left, right] = versions.map((version) => readTrials(root, version).map((trial) => ({ ...trial, side: { version, trial: relative(root, trial.dir) } })));
+export function createReview(root: string, versions: [string, string], criteria: Criterion[] = []): Review {
+  const [left, right] = versions.map((version) => readTrials(root, version).map((trial: SavedTrial) => ({ ...trial, side: { version, trial: trial.path } })));
   const byAttempt = (a: Trial, b: Trial) => a.attempt - b.attempt;
   const cases = [...new Set(left.map((trial) => trial.case_id))];
   const pairs = cases.flatMap((case_id): Pair[] => {
     const a = left.filter((trial) => trial.case_id === case_id).sort(byAttempt);
     const b = right.filter((trial) => trial.case_id === case_id).sort(byAttempt);
-    return Array.from({ length: Math.min(perCase, a.length, b.length) }, (_, index) => {
+    return Array.from({ length: Math.min(a.length, b.length) }, (_, index) => {
       const sides: [Side, Side] = randomInt(2) ? [a[index].side, b[index].side] : [b[index].side, a[index].side];
       return { id: randomUUID(), case_id, sides, choice: null, reason: '' };
     });
   });
-  if (!pairs.length) throw new Error(`${versions.join(' y ')} no tienen piezas del mismo caso.`);
+  if (!left.length && !right.length) throw new Error(`${versions.join(' y ')} no tienen piezas.`);
+  const paired = new Set(pairs.flatMap((pair) => pair.sides.map((side) => side.trial)));
+  const singles = [...left, ...right].filter((trial) => !paired.has(trial.path)).map((trial): Single => ({ ...trial.side, id: randomUUID(), case_id: trial.case_id }));
   const pieces = [left, right].flatMap((trials) => shuffle(trials).slice(0, PIECES_TO_GRADE / 2))
     .map((trial): Graded => ({ ...trial.side, id: randomUUID(), case_id: trial.case_id, grades: [] }));
-  return { versions, pairs: shuffle(pairs), pieces: shuffle(pieces) };
+  return { versions, pairs: shuffle(pairs), pieces: shuffle(pieces), singles: shuffle(singles), accepted: {}, criteria: criteria.map(({ name, fingerprint }) => ({ name, fingerprint })) };
 }
 
 export const reviewFile = (root: string, [a, b]: [string, string]) => join(root, 'revisiones', `${a}-y-${b}.json`);
 
-export function openReview(root: string, versions: [string, string], perCase?: number): Review {
+export function openReview(root: string, versions: [string, string], criteria: Criterion[] = []): Review {
   const file = reviewFile(root, versions);
-  if (existsSync(file)) return readJson<Review>(file);
-  const review = createReview(root, versions, perCase);
+  // Una revisión de antes de pedir la aceptación continúa: le faltan esas respuestas.
+  if (existsSync(file)) return { singles: [], accepted: {}, criteria: [], ...readJson<Partial<Review>>(file) } as Review;
+  const review = createReview(root, versions, criteria);
   writeJson(file, review);
   return review;
 }
@@ -79,11 +88,12 @@ export function reviewView(root: string, review: Review, cases: Case[], criteria
   };
   const piece = (trial: string, address: string) => {
     const { piece: shown } = readJson<Trial>(join(root, trial, 'pieza.json'));
-    return { copies: shown.copies, script: shown.script, files: shown.files.map((name, index) => ({ url: `/medios/${address}/${index}`, video: extname(name) === '.mp4' })) };
+    return { accepted: review.accepted[trial] ?? null, copies: shown.copies, script: shown.script, files: shown.files.map((name, index) => ({ url: `/medios/${address}/${index}`, video: extname(name) === '.mp4' })) };
   };
   return {
     criteria: criteria.map(({ name, text }) => ({ name, text })),
     pairs: review.pairs.map((pair) => ({ id: pair.id, brief: brief(pair.case_id), choice: pair.choice, reason: pair.reason, sides: pair.sides.map((side, index) => piece(side.trial, `${pair.id}/${index}`)) })),
+    singles: review.singles.map((entry) => ({ id: entry.id, brief: brief(entry.case_id), piece: piece(entry.trial, `${entry.id}/0`) })),
     pieces: review.pieces.map((entry) => ({
       id: entry.id,
       brief: brief(entry.case_id),
@@ -109,7 +119,7 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
 
 /** La página de revisión, solo para esta máquina. Cada respuesta se guarda al darla. */
 export function reviewServer(root: string, versions: [string, string], cases: Case[], criteria: Criterion[]): Server {
-  const review = openReview(root, versions);
+  const review = openReview(root, versions, criteria);
   const save = () => writeJson(reviewFile(root, versions), review);
   const send = (response: ServerResponse, status: number, type: string, content: string) => {
     response.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
@@ -118,7 +128,7 @@ export function reviewServer(root: string, versions: [string, string], cases: Ca
   const json = (response: ServerResponse, status: number, value: unknown) => send(response, status, 'application/json; charset=utf-8', JSON.stringify(value));
 
   function trialOf(id: string, side: number): string | undefined {
-    return review.pairs.find((pair) => pair.id === id)?.sides[side]?.trial ?? review.pieces.find((piece) => piece.id === id && side === 0)?.trial;
+    return review.pairs.find((pair) => pair.id === id)?.sides[side]?.trial ?? [...review.pieces, ...review.singles].find((piece) => piece.id === id && side === 0)?.trial;
   }
 
   function media(request: IncomingMessage, response: ServerResponse, id: string, side: number, index: number): void {
@@ -155,6 +165,13 @@ export function reviewServer(root: string, versions: [string, string], cases: Ca
     return true;
   }
 
+  function accept(input: Record<string, unknown>): boolean {
+    const trial = trialOf(String(input.id), Number(input.side));
+    if (!trial || typeof input.accepted !== 'boolean') return false;
+    review.accepted[trial] = input.accepted;
+    return true;
+  }
+
   function grade(input: Record<string, unknown>): boolean {
     const piece = review.pieces.find((entry) => entry.id === input.id);
     const criterion = criteria.find((entry) => entry.name === input.criterion);
@@ -175,7 +192,7 @@ export function reviewServer(root: string, versions: [string, string], cases: Ca
       if (request.method === 'GET' && area) return media(request, response, id, Number(side), Number(index));
       if (request.method === 'GET' && url.pathname === '/') return send(response, 200, 'text/html; charset=utf-8', reviewPage());
       if (request.method === 'GET' && url.pathname === '/api/revision') return json(response, 200, reviewView(root, review, cases, criteria));
-      const action = { '/api/eleccion': choose, '/api/nota': grade }[url.pathname];
+      const action = { '/api/eleccion': choose, '/api/aceptacion': accept, '/api/nota': grade }[url.pathname];
       if (request.method !== 'POST' || !action) return json(response, 404, { error: 'No existe.' });
       if (!/^application\/json\b/.test(request.headers['content-type'] ?? '')) return json(response, 415, { error: 'Se espera JSON.' });
       if (!action(await body(request))) return json(response, 400, { error: 'La respuesta no es válida.' });

@@ -57,13 +57,15 @@ test('la revisión a ciegas se responde en el navegador y cabe en un teléfono',
   await shot('comparar');
 
   await page.getByRole('button', { name: 'Derecha' }).click();
+  for (const side of ['Izquierda', 'Derecha']) await page.getByRole('group', { name: side }).getByRole('button', { name: 'Sirve', exact: true }).click();
   await page.getByRole('button', { name: 'Comparar 1 de 2' }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Derecha' }).getAttribute('aria-pressed'), 'true');
   // El motivo que se escribe después de elegir se guarda al pasar a la siguiente.
   await page.getByLabel('Motivo (opcional)').fill('Arranca distinto.');
   await page.getByRole('button', { name: 'Siguiente' }).click();
   await page.getByText('2 de 2').waitFor();
-  await page.getByRole('button', { name: 'Ninguna sirve' }).click();
+  await page.getByRole('button', { name: 'Ninguna' }).click();
+  for (const side of ['Izquierda', 'Derecha']) await page.getByRole('group', { name: side }).getByRole('button', { name: 'No sirve' }).click();
   await page.getByRole('button', { name: 'Comparar 2 de 2' }).waitFor();
 
   await page.getByRole('button', { name: /^Calificar/ }).click();
@@ -74,5 +76,6 @@ test('la revisión a ciegas se responde en el navegador y cabe en un teléfono',
 
   const saved = openReview(root, ['main', 'v2']);
   assert.deepEqual(saved.pairs.map(({ choice, reason }) => ({ choice, reason })), [{ choice: 'derecha', reason: 'Arranca distinto.' }, { choice: 'ninguna', reason: '' }]);
+  assert.deepEqual(Object.values(saved.accepted).sort(), [false, false, true, true], 'se decide aparte de cuál se prefiere');
   assert.deepEqual(saved.pieces.flatMap((piece) => piece.grades).map((grade) => grade.verdict), ['no cumple']);
 });

@@ -14,6 +14,15 @@ test('la URL dice la vista, el perfil y el hilo, bajo la ruta pública', () => {
   assert.deepEqual(parsePlace('?vista=aprendizajes&perfil=squai'), { view: 'biblioteca', profile: 'squai', thread: undefined, section: 'memoria' });
 });
 
+test('el subagente que se mira queda en la URL, solo dentro de su trabajo', () => {
+  const place = { view: 'chat', profile: 'squai', thread: 'h-12', work: 'pieza-a1', helper: 'toolu_01A-b' } as const;
+  assert.equal(placeHref(place, '/'), '/?vista=chat&perfil=squai&hilo=h-12&trabajo=pieza-a1&subagente=toolu_01A-b');
+  assert.deepEqual(parsePlace('?vista=chat&perfil=squai&hilo=h-12&trabajo=pieza-a1&subagente=toolu_01A-b'), place);
+  assert.equal(parsePlace('?vista=chat&subagente=toolu_01A').helper, undefined);
+  assert.equal(parsePlace('?vista=chat&trabajo=pieza-a1&subagente=../x').helper, undefined);
+  assert.equal(settled({ ...place, work: undefined }).helper, undefined);
+});
+
 test('la ventana de Ajustes queda en la URL, encima de la vista en la que se abrió', () => {
   const place = { view: 'calendario', profile: undefined, thread: undefined, settings: 'perfiles', settingsProfile: 'ana-ruiz' } as const;
   assert.equal(placeHref(place, '/'), '/?vista=calendario&ajustes=perfiles&ajustes-perfil=ana-ruiz');

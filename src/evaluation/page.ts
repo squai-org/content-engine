@@ -27,10 +27,10 @@ label { display: block; margin-bottom: 6px; }
 `;
 
 const SCRIPT = `
-const LABELS = { izquierda: 'Izquierda', derecha: 'Derecha', igual: 'Igual de buenas', ninguna: 'Ninguna sirve' };
+const LABELS = { izquierda: 'Izquierda', derecha: 'Derecha', igual: 'Iguales', ninguna: 'Ninguna' };
 const VERDICTS = { cumple: 'Cumple', 'no cumple': 'No cumple', 'no se puede saber': 'No se puede saber' };
 const main = document.querySelector('main');
-let data, view = 'pairs', at = { pairs: 0, pieces: 0 };
+let data, view = 'pairs', at = { pairs: 0, singles: 0, pieces: 0 };
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -38,7 +38,7 @@ function el(tag, props = {}, ...children) {
   node.append(...children.filter((child) => child !== null));
   return node;
 }
-const done = { pairs: (pair) => pair.choice !== null, pieces: (piece) => piece.grades.every((grade) => grade.verdict !== null) };
+const done = { pairs: (pair) => pair.choice !== null && pair.sides.every((side) => side.accepted !== null), singles: ({ piece }) => piece.accepted !== null, pieces: (piece) => piece.grades.every((grade) => grade.verdict !== null) };
 
 async function save(path, body) {
   const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -50,13 +50,19 @@ async function attempt(work) {
 function brief({ title, message, profile, format }) {
   return el('header', {}, el('h1', { textContent: title }), el('p', { className: 'suave', textContent: profile + ' · ' + format }), message ? el('p', { textContent: message }) : null);
 }
-function card(piece, title) {
+function acceptance(piece, id, side, label) {
+  return el('div', { className: 'botones', role: 'group', 'aria-label': label }, ...[[true, 'Sirve'], [false, 'No sirve']].map(([accepted, text]) => el('button', {
+    type: 'button', textContent: text, 'aria-pressed': String(piece.accepted === accepted),
+    onclick: () => attempt(async () => { await save('/api/aceptacion', { id, side, accepted }); piece.accepted = accepted; }),
+  })));
+}
+function card(piece, title, decide = null) {
   return el('section', { className: 'tarjeta' },
     title ? el('h2', { textContent: title }) : null,
     piece.files.length ? el('div', { className: 'medios' }, ...piece.files.map((file, index) => file.video
       ? el('video', { src: file.url, controls: true, preload: 'metadata' })
       : el('img', { src: file.url, alt: 'Lámina ' + (index + 1) }))) : null,
-    ...piece.copies.flatMap((copy) => [el('h2', { textContent: 'Texto en ' + copy.channel }), el('p', { textContent: copy.copy })]));
+    ...piece.copies.flatMap((copy) => [el('h2', { textContent: 'Texto en ' + copy.channel }), el('p', { textContent: copy.copy })]), decide);
 }
 // Un motivo escrito después de elegir se guarda al salir del campo. No se redibuja: el botón que se está pulsando desaparecería.
 function reason(entry, id, saveAgain) {
@@ -68,12 +74,15 @@ function reason(entry, id, saveAgain) {
 function pairView(pair) {
   const keep = (choice) => save('/api/eleccion', { id: pair.id, choice, reason: pair.reason });
   return [brief(pair.brief),
-    el('div', { className: 'lados' }, card(pair.sides[0], 'Izquierda'), card(pair.sides[1], 'Derecha')),
+    el('div', { className: 'lados' }, ...['Izquierda', 'Derecha'].map((label, side) => card(pair.sides[side], label, acceptance(pair.sides[side], pair.id, side, label)))),
     reason(pair, 'motivo', async () => { if (pair.choice) await keep(pair.choice); }),
     el('div', { className: 'botones' }, ...Object.keys(LABELS).map((choice) => el('button', {
       type: 'button', textContent: LABELS[choice], 'aria-pressed': String(pair.choice === choice),
       onclick: () => attempt(async () => { await keep(choice); pair.choice = choice; }),
     })))];
+}
+function singleView(entry) {
+  return [brief(entry.brief), el('div', { className: 'lados' }, card(entry.piece, '', acceptance(entry.piece, entry.id, 0, 'Pieza')))];
 }
 function pieceView(entry) {
   return [brief(entry.brief), el('div', { className: 'lados' }, card(entry.piece, '')),
@@ -88,18 +97,20 @@ function pieceView(entry) {
         }))));
     })];
 }
+const tabs = () => [['pairs', 'Comparar'], ['singles', 'Sin pareja'], ['pieces', 'Calificar']].filter(([name]) => data[name].length);
 function draw() {
   const list = data[view], index = at[view];
   const tab = (name, label) => el('button', { type: 'button', textContent: label + ' ' + data[name].filter(done[name]).length + ' de ' + data[name].length, ...(view === name ? { 'aria-current': 'page' } : {}), onclick: () => { view = name; draw(); scrollTo(0, 0); } });
   const move = (label, step) => el('button', { type: 'button', textContent: label, disabled: !list[index + step], onclick: () => { at[view] += step; draw(); scrollTo(0, 0); } });
-  main.replaceChildren(el('nav', { 'aria-label': 'Revisión' }, tab('pairs', 'Comparar'), tab('pieces', 'Calificar')),
-    ...(view === 'pairs' ? pairView(list[index]) : pieceView(list[index])),
+  main.replaceChildren(el('nav', { 'aria-label': 'Revisión' }, ...tabs().map(([name, label]) => tab(name, label))),
+    ...({ pairs: pairView, singles: singleView, pieces: pieceView })[view](list[index]),
     el('p', { id: 'aviso', role: 'alert' }),
     el('div', { className: 'botones' }, move('Anterior', -1), move('Siguiente', 1), el('span', { className: 'suave', textContent: (index + 1) + ' de ' + list.length })));
 }
 fetch('/api/revision').then((response) => response.json()).then((value) => {
   data = value;
-  for (const name of ['pairs', 'pieces']) at[name] = Math.max(0, data[name].findIndex((entry) => !done[name](entry)));
+  view = tabs()[0][0];
+  for (const [name] of tabs()) at[name] = Math.max(0, data[name].findIndex((entry) => !done[name](entry)));
   draw();
 }).catch((error) => { main.textContent = 'No se pudo abrir la revisión: ' + error.message; });
 `;

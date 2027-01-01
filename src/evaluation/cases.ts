@@ -19,7 +19,12 @@ export type Case = Omit<Fixture, 'agent' | 'proposal' | 'annotations'> & {
   failed: string[];
   /** Lo que costaron sus producciones, sin los ajustes; `null` si no quedó registro. */
   cost_usd: number | null;
+  /** Si es de regresión obligatoria o de exploración creativa. Al reunir, lo es el que salió mal; se cambia en `casos.json`. */
+  required?: boolean;
 };
+
+/** En los casos reunidos antes de separarlos, obligatorio es el que salió mal. */
+export const isRequired = (entry: Case): boolean => entry.required ?? Boolean(entry.failed?.length);
 
 /** Anthropic recomienda empezar con 20 a 50 tareas sacadas de fallos reales. */
 export const MIN_CASES = 20;
@@ -38,6 +43,11 @@ function repeatable(item: Item): boolean {
 function toCase(store: Context['store'], item: Item): Case {
   const jobs = store.listItemJobs(item.id);
   const produced = jobs.filter((job) => job.action === 'produce').reduce((sum, job) => sum + job.cost_usd, 0);
+  const failed = [
+    ...store.listEvents(item.id).filter((event) => CORRECTIONS.includes(event.kind) && event.detail).map((event) => event.detail).reverse(),
+    // Los errores del historial incluyen los de las redes: aquí solo cuentan los de producir la pieza.
+    ...jobs.flatMap((job) => (job.status === 'failed' && job.error ? [job.error] : [])),
+  ];
   return {
     id: item.id,
     origen: 'produccion',
@@ -54,11 +64,8 @@ function toCase(store: Context['store'], item: Item): Case {
     channels: store.listPublications(item.id).map(({ profile_id, network }) => ({ profile_id, network })),
     scheduled_at: item.scheduled_at,
     target_seconds: item.target_seconds,
-    failed: [
-      ...store.listEvents(item.id).filter((event) => CORRECTIONS.includes(event.kind) && event.detail).map((event) => event.detail).reverse(),
-      // Los errores del historial incluyen los de las redes: aquí solo cuentan los de producir la pieza.
-      ...jobs.flatMap((job) => (job.status === 'failed' && job.error ? [job.error] : [])),
-    ],
+    failed,
+    required: failed.length > 0,
     cost_usd: produced || null,
   };
 }
@@ -105,7 +112,7 @@ export function collectCases(store: Context['store'], limit: number): Collected 
   };
 }
 
-export type Estimate = { runs: number; usd: number; unknown: Format[] };
+export type Estimate = { runs: number; usd: number; unknown: Format[]; /** De cuántos casos se sabe lo que costaron. */ known: number };
 
 /**
  * Lo que costaría producir `runs`, un caso por intento, según lo que costó de verdad cada formato. `unknown` son los
@@ -118,6 +125,7 @@ export function estimateCost(history: Case[], runs: Case[]): Estimate {
   }
   return {
     runs: runs.length,
+    known: history.filter((entry) => entry.cost_usd !== null).length,
     usd: runs.reduce((sum, entry) => sum + (average.get(entry.format) ?? 0), 0),
     unknown: [...new Set(runs.map((entry) => entry.format))].filter((format) => !average.has(format)),
   };

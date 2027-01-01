@@ -1,0 +1,13 @@
+/* El principio de un texto largo, en líneas de 20 px. Se desvanece para que se note que sigue. */
+.sq-extenso {
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+}
+
+.sq-extenso-4 {
+  max-height: 80px;
+}
+
+.sq-extenso-8 {
+  max-height: 160px;
+}

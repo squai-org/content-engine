@@ -53,7 +53,7 @@ function Login({ onDone }: { onDone: () => void }) {
 }
 
 /** Lo que cada paso del historial recuerda: de qué vista se vino, cuántos pasos después y qué abrió. */
-type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' | 'settings'; /** El trabajo se abrió donde Producción no estaba a la vista. */ direct?: boolean };
+type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' | 'helper' | 'settings'; /** El trabajo se abrió donde Producción no estaba a la vista. */ direct?: boolean };
 
 export function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
@@ -136,8 +136,8 @@ export function App() {
 
   useEffect(() => {
     boot();
-    // Lo que trae la vuelta de conectar una cuenta no se queda en la URL.
-    if (window.location.search) window.history.replaceState(null, '', placeHref(parsePlace(window.location.search), appBase));
+    // Lo que trae la vuelta de conectar una cuenta no se queda en la URL. De dónde se vino se conserva: recargar no lo cambia.
+    if (window.location.search) window.history.replaceState(window.history.state, '', placeHref(parsePlace(window.location.search), appBase));
   }, [boot]);
 
   useEffect(() => {
@@ -205,7 +205,7 @@ export function App() {
     // Se recuerda de qué vista se viene, para que el chat ofrezca volver a ella. Abrir algo en la misma no lo cambia, y una
     // pieza abierta desde otra vista tampoco: al cerrarla se vuelve a esa vista, y lo que se abra desde ella viene de allí.
     const now = step();
-    const opened = next.settings && !place.settings ? 'settings' : next.piece && next.piece !== place.piece ? 'piece' : next.view === place.view && next.work && next.work !== place.work ? 'work' : undefined;
+    const opened = next.settings && !place.settings ? 'settings' : next.piece && next.piece !== place.piece ? 'piece' : next.view === place.view && next.work && next.work !== place.work ? 'work' : next.helper && next.helper !== place.helper ? 'helper' : undefined;
     const kept = (next.view === place.view && opened) || (now.opened === 'piece' && now.from !== place.view);
     const direct = next.work !== undefined && (next.work === place.work ? now.direct : next.work !== LIST && !listed);
     const from: Step = kept ? { from: now.from, depth: (now.depth ?? 0) + 1, opened, direct } : { from: place.view, opened, direct };
@@ -222,7 +222,7 @@ export function App() {
     setPlace(next);
   };
   /** Cierra lo último que se abrió con un paso atrás: así el botón de volver del teléfono también lo cierra. */
-  const shut = (what: 'piece' | 'work' | 'settings') => {
+  const shut = (what: 'piece' | 'work' | 'helper' | 'settings') => {
     if (step().opened === what) return window.history.back();
     adjust({ [what]: undefined, ...(what === 'settings' && { settingsProfile: undefined }) });
     window.history.replaceState({ ...step(), opened: undefined }, '');
@@ -257,8 +257,8 @@ export function App() {
     remember(false);
     if (work === LIST) window.history.replaceState({ ...step(), direct: false }, '');
     // De un trabajo a otro se sigue en el mismo paso.
-    if (place.work && work !== place.work) adjust({ work });
-    else if (work !== LIST || size !== 'amplia' || !chatting) go({ ...place, work });
+    if (place.work && work !== place.work) adjust({ work, helper: undefined });
+    else if (work !== LIST || size !== 'amplia' || !chatting) go({ ...place, work, helper: undefined });
   };
   const closeTasks = () => {
     remember(true);
@@ -369,6 +369,8 @@ export function App() {
               selected={!place.work || place.work === LIST ? null : place.work}
               piece={place.piece}
               direct={step().direct}
+              helper={place.helper}
+              onHelper={(helper) => (helper ? go({ ...place, helper }) : shut('helper'))}
               pulse={`${pulse}/${changes}`}
               onSelect={(work) => showTasks(work ?? LIST)}
               onPiece={(item, copy, slide, moment) => openPiece({ item, copy, slide, moment })}

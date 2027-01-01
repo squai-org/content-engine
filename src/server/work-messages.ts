@@ -44,15 +44,27 @@ export function mailbox(ctx: Context, job: string): Mailbox {
   };
 }
 
-/** Guarda lo escrito y, si quien trabaja puede recibirlo ya, se lo entrega. `about`: el subagente del que se habla. */
-export function say(ctx: Context, job: Job, body: unknown, about: string | null): void {
-  const { text, key } = (body ?? {}) as Record<string, unknown>;
+/** Lo que escribió la persona. */
+export function textOf(body: unknown): string {
+  const { text } = (body ?? {}) as Record<string, unknown>;
   if (typeof text !== 'string' || !text.trim()) throw new InputError('Escribe un mensaje.');
   if (text.length > MAX_TEXT) throw new InputError(`El mensaje supera los ${MAX_TEXT} caracteres.`);
+  return text.trim();
+}
+
+/** Con qué se reconoce un envío repetido. */
+export function keyOf(body: unknown): string {
+  const { key } = (body ?? {}) as Record<string, unknown>;
   if (typeof key !== 'string' || !/^[a-z0-9-]{8,64}$/i.test(key)) throw new InputError('Falta la clave del mensaje.');
+  return key;
+}
+
+/** Guarda lo escrito y, si quien trabaja puede recibirlo ya, se lo entrega. `about`: el subagente del que se habla. */
+export function say(ctx: Context, job: Job, body: unknown, about: string | null): void {
+  const [text, key] = [textOf(body), keyOf(body)];
   if (job.status !== 'running') throw new InputError('Ya no está trabajando en eso. Pídelo en el chat.', 409);
   // Un envío repetido no lo duplica.
   if (messagesOf(ctx.store.listJobEvents(job.id)).some((said) => said.key === key)) return;
-  ctx.store.addJobEvent(job.id, SAID, about ?? '', text.trim(), { call: key });
-  open.get(job.id)?.at(-1)?.(letter({ key, about, text: text.trim() }));
+  ctx.store.addJobEvent(job.id, SAID, about ?? '', text, { call: key });
+  open.get(job.id)?.at(-1)?.(letter({ key, about, text }));
 }

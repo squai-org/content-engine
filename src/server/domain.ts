@@ -2703,10 +2703,17 @@ export type WorkHelper = {
 /** Lo que se pidió en una versión de una pieza, si se sabe, y lo que contó quien la hizo. */
 export type PieceReport = { version: number; asked: string | null; text: string; at: string };
 /**
+ * Lo que la persona le escribió a quien ya entregó la pieza, y lo que respondió. `version`: la que tenía la pieza entonces.
+ * `changes`: si con eso se corrigió la pieza. `sin-aplicar`: respondió, pero la pieza ya no admitía el cambio que se pedía.
+ */
+export type PieceLetter = { key: string; version: number; text: string; status: 'pendiente' | 'respondido' | 'sin-aplicar' | 'fallido'; answer: string | null; changes: boolean; at: string };
+/**
  * Lo que queda del trabajo en una pieza aunque ya no estén sus ejecuciones. `asked`: lo último que se pidió, si se sabe.
  * `origin`: el mensaje del hilo donde se pidió. `reports`: el informe de cada versión, del más nuevo al más viejo.
+ * `letters`: lo que se habló después de entregarla, en orden. `order`: el que es lo último
+ * que se pidió, si fue uno de ellos. `writable`: si se le puede escribir ahora a quien la hizo.
  */
-export type PieceWork = { asked: string | null; origin: { thread: string; message: number } | null; reports: PieceReport[] };
+export type PieceWork = { asked: string | null; origin: { thread: string; message: number } | null; reports: PieceReport[]; letters: PieceLetter[]; order: string | null; writable: boolean };
 /** Un trabajo por dentro. */
 export type WorkDetail = Work & {
   /** Lo que se encargó; null si no salió de un encargo. */
