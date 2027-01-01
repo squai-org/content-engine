@@ -53,7 +53,7 @@ function Login({ onDone }: { onDone: () => void }) {
 }
 
 /** Lo que cada paso del historial recuerda: de qué vista se vino, cuántos pasos después y qué abrió. */
-type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' | 'settings' };
+type Step = { from?: View; depth?: number; opened?: 'piece' | 'work' | 'settings'; /** El trabajo se abrió donde Producción no estaba a la vista. */ direct?: boolean };
 
 export function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
@@ -207,7 +207,8 @@ export function App() {
     const now = step();
     const opened = next.settings && !place.settings ? 'settings' : next.piece && next.piece !== place.piece ? 'piece' : next.view === place.view && next.work && next.work !== place.work ? 'work' : undefined;
     const kept = (next.view === place.view && opened) || (now.opened === 'piece' && now.from !== place.view);
-    const from: Step = kept ? { from: now.from, depth: (now.depth ?? 0) + 1, opened } : { from: place.view, opened };
+    const direct = next.work !== undefined && (next.work === place.work ? now.direct : next.work !== LIST && !listed);
+    const from: Step = kept ? { from: now.from, depth: (now.depth ?? 0) + 1, opened, direct } : { from: place.view, opened, direct };
     if (href !== window.location.pathname + window.location.search) window.history.pushState(from, '', href);
     if (!sameUnder(place, next)) setFile(undefined);
     // Solo sigue detrás de la pieza que se abrió desde ella.
@@ -254,6 +255,7 @@ export function App() {
   const remember = (closed: boolean) => size === 'amplia' && chatting && layout.close(closed);
   const showTasks = (work = LIST) => {
     remember(false);
+    if (work === LIST) window.history.replaceState({ ...step(), direct: false }, '');
     // De un trabajo a otro se sigue en el mismo paso.
     if (place.work && work !== place.work) adjust({ work });
     else if (work !== LIST || size !== 'amplia' || !chatting) go({ ...place, work });
@@ -366,11 +368,11 @@ export function App() {
               items={items}
               selected={!place.work || place.work === LIST ? null : place.work}
               piece={place.piece}
-              over={size !== 'amplia'}
+              direct={step().direct}
               pulse={`${pulse}/${changes}`}
               onSelect={(work) => showTasks(work ?? LIST)}
               onPiece={(item, copy, slide, moment) => openPiece({ item, copy, slide, moment })}
-              onThread={(thread) => go({ view: 'chat', profile, thread })}
+              onThread={(thread, message) => go({ view: 'chat', profile, thread, message, work: size === 'amplia' ? place.work : undefined })}
               onNew={() => openPiece({ item: NEW_PIECE })}
               cited={cited}
               onCited={() => setCited(null)}

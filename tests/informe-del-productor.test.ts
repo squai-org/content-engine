@@ -9,8 +9,9 @@ import * as chat from '../src/server/chat.ts';
 import { compositionFolder } from '../src/server/composicion.ts';
 import type { Context } from '../src/server/context.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import * as proposals from '../src/server/proposals.ts';
 import * as profiles from '../src/server/profiles.ts';
-import { keepOldReports, readWork } from '../src/server/work-reading.ts';
+import { keepOldReports, pieceWork, readWork } from '../src/server/work-reading.ts';
 import { copies, reach, setup, useTool, VIDEO_HTML } from './support.ts';
 
 type Step = (input: ExecutorInput) => unknown;
@@ -142,4 +143,22 @@ test('un hilo que sigue en su sesión recibe de sus encargos y propuestas solo l
   const quiet = (await say('Nada nuevo')).prompt;
   assert.doesNotMatch(quiet, new RegExp(proposal), 'cerrada y ya dicha, no se repite');
   assert.match(quiet, /Sin cambios desde tu última respuesta/);
+});
+
+test('la persona ve qué se pidió, en qué mensaje y el informe de cada versión, también sin sus ejecuciones', async () => {
+  const { ctx, say } = world();
+  const { id } = ctx.store.createItem({ title: 'Faro azul', format: 'motion', profile_id: 'squai', message: 'Cómo orienta' });
+  assert.deepEqual(pieceWork(ctx, 'squai', id), { asked: 'Cómo orienta', origin: null, reports: [] }, 'sin hilo no dice dónde se pidió');
+  const piece = await reach(ctx, 'revision', { title: 'Muelle rojo', format: 'motion', message: 'Cómo llega' });
+  let proposal = '';
+  await say('Acorta el cierre', async (input) => { const made = await useTool(input, 'proponer_ajuste', { pieza: piece.id, indicacion: 'Cierre más corto', laminas: [], instantes: [], version: 0, guion: 'igual' }); proposal = made.propuesta; });
+  assert.ok(proposal);
+  const asked = ctx.store.conversations.messages('principal-squai').find(({ text }) => text === 'Acorta el cierre');
+  await proposals.confirm(ctx, 'squai', proposal, 'persona');
+  assert.match(pieceWork(ctx, 'squai', piece.id).asked ?? '', /Cierre más corto/, 'mientras se corrige, lo que se está corrigiendo');
+  await ctx.queue.work();
+  const seen = pieceWork(ctx, 'squai', piece.id);
+  assert.match(seen.asked ?? '', /Cierre más corto/);
+  assert.deepEqual(seen.origin, { thread: 'principal-squai', message: asked?.id });
+  assert.deepEqual(seen.reports.map(({ version }) => version), [2, 1]);
 });

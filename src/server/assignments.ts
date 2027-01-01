@@ -207,11 +207,13 @@ export function card(ctx: Context, assignment: Assignment): Card {
   const { id, kind, brief, status, question, note, error, job_id, item_id, profile_id } = assignment;
   const piece = pieceOf(ctx, profile_id, item_id);
   const written = piece && ctx.store.copies.ofAssignment(id);
-  const job = status === 'pendiente' ? ctx.store.getJob(job_id) : null;
+  const last = ctx.store.getJob(job_id);
+  const job = status === 'pendiente' ? last : null;
   return {
     type: 'encargo',
     id, kind, specialist: assignment.specialist, brief, status, question, note, error,
     running: job?.status === 'running',
+    worked: last !== null,
     now: job?.status === 'running' ? assignmentNow(ctx, assignment.target?.profile_id ?? profile_id, job) : null,
     progress: job && ofAssignment(ctx, assignment),
     piece,

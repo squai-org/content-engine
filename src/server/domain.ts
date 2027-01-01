@@ -2702,10 +2702,17 @@ export type WorkHelper = {
 };
 /** Lo que se pidió en una versión de una pieza, si se sabe, y lo que contó quien la hizo. */
 export type PieceReport = { version: number; asked: string | null; text: string; at: string };
+/**
+ * Lo que queda del trabajo en una pieza aunque ya no estén sus ejecuciones. `asked`: lo último que se pidió, si se sabe.
+ * `origin`: el mensaje del hilo donde se pidió. `reports`: el informe de cada versión, del más nuevo al más viejo.
+ */
+export type PieceWork = { asked: string | null; origin: { thread: string; message: number } | null; reports: PieceReport[] };
 /** Un trabajo por dentro. */
 export type WorkDetail = Work & {
   /** Lo que se encargó; null si no salió de un encargo. */
   brief: string | null;
+  /** El mensaje del hilo donde se encargó; null si no salió de un encargo. */
+  origin: PieceWork['origin'];
   /** Lo que ya hizo, en palabras de la persona. */
   steps: ActivityStep[];
   /** Sus fuentes y su saldo, si es una investigación con una lista fija. */
@@ -2798,6 +2805,8 @@ export type Card =
       type: 'encargo';
       /** Si ya empezó o espera su turno; solo mientras está `pendiente`. */
       running: boolean;
+      /** Si queda con qué ver cómo se trabajó. */
+      worked: boolean;
       /** Qué hace ahora quien lo recibió; null si no está en marcha. */
       now: string | null;
       /** Mientras está `pendiente`. */

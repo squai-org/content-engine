@@ -41,6 +41,7 @@ import type { Cita } from './Tareas.tsx';
 import { TextoDeCanal } from './TextoDeCanal.tsx';
 import { type Toma, Tomas } from './Tomas.tsx';
 import { Avance } from './Trabajo.tsx';
+import { VerMas } from './VerMas.tsx';
 import { Comparacion, Versiones } from './Versiones.tsx';
 import './Visor.css';
 
@@ -70,7 +71,7 @@ type Props = {
   onClose: () => void;
   /** Abre su chat al lado con lo que se mira citado: la versión del texto y, si hay varias, la lámina, o un instante del video. */
   onAsk: (about: Cita) => void;
-  /** Abre su chat al lado, para escribirle a quien la está haciendo. */
+  /** Abre su hilo al lado: cómo se trabajó y, mientras se hace, una caja para escribirle a quien la hace. */
   onWork: () => void;
   /** Va a la conversación donde se pidió. */
   onThread: (thread: string, message?: number) => void;
@@ -582,6 +583,7 @@ export function Visor({ item: id, profile, timezone, target, slide, moment, run,
             {FORMAT_LABEL[item.format]}
           </span>
           {item.iteration > 0 && looks.length < 2 && <span className="sq-visor-version cuerpo">Versión {item.iteration}</span>}
+          {(lastJob || item.iteration > 0) && <VerMas onClick={onWork}>Ver trabajo</VerMas>}
         </div>
         {looks.length > 1 && look && (
           <Versiones

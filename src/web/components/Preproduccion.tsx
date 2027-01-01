@@ -7,7 +7,7 @@ import { useEnvio } from './Destinos.tsx';
 import { useGrabacion } from './Grabacion.tsx';
 import type { Tono } from './Insignia.tsx';
 import { Mosaico, Tarjeta } from './Tarjeta.tsx';
-import type { OpenPiece } from './Tarjetas.tsx';
+import type { OpenPiece, VerTrabajo } from './Tarjetas.tsx';
 import { Miniatura } from './Trabajo.tsx';
 
 type Preproduction = Extract<Card, { type: 'preproduccion' }>;
@@ -43,10 +43,10 @@ function materialNote({ status, material }: Preproduction): string | null {
 /** Cómo se nombra su tarjeta para quien no la ve. */
 export const preproductionLabel = ({ piece }: Pick<Preproduction, 'piece'>) => `Guion y propuesta de «${piece.title}»`;
 
-type Props = { card: Preproduction; profile: string; onOpen: OpenPiece; onDone: () => void };
+type Props = { card: Preproduction; profile: string; trabajo: VerTrabajo; onOpen: OpenPiece; onDone: () => void };
 
 /** El guion y la propuesta de un video, con su única aprobación, y lo que quedó. Mientras alguien trabaja en él, el hilo muestra su `TarjetaDeTrabajo`. */
-export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
+export function Preproduccion({ card, profile, trabajo, onOpen, onDone }: Props) {
   const { piece, kind, status, version, guion, tomas, parts, material, error, copy } = card;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
@@ -117,6 +117,7 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
       notes={note ? [note] : []}
       items={items}
       error={failure || error}
+      links={trabajo(`pieza-${piece.id}`, piece.title)}
       actions={
         <>
           {sending?.button}

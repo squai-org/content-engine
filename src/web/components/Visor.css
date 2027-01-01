@@ -88,6 +88,16 @@
   margin: 0;
 }
 
+/* Se toca en todo su alto sin alargar la línea ni salirse de ella. */
+.sq-visor-linea > .sq-ver-mas {
+  height: 40px;
+  margin: calc(-1 * var(--espacio-8)) 0 calc(-1 * var(--espacio-8)) auto;
+}
+
+.sq-visor-linea > .sq-ver-mas::after {
+  inset: 0;
+}
+
 .sq-visor-tipo {
   display: inline-flex;
   align-items: center;
