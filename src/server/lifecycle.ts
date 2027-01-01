@@ -77,7 +77,9 @@ import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
 import { filesFor, missing, updateFile } from './final-files.ts';
 import * as reviews from './copy-review.ts';
-import { inspect, mediaProblem } from './output-review.ts';
+import { inspect } from './output-review.ts';
+import { destinationProblems } from './capabilities.ts';
+import { documentBytes, documentFor } from './documents.ts';
 import * as facts from './memory-facts.ts';
 import { MEMORY_AGENT } from './memory-notes.ts';
 import { storyPhotoHtml } from './render.ts';
@@ -666,6 +668,13 @@ export const approvedFor = ({ approved_account }: Pick<Publication, 'approved_ac
 /** Lo que queda aprobado en un destino: su texto de ahora, para la cuenta que tiene ahora. */
 const approval = (ctx: Context, publication: Publication) => ({ withdrawn: false, approved_account: accountOf(ctx, publication) });
 
+/** El PDF que queda fijado para un destino con esas láminas; null si no recibe uno. */
+function documentToSend(ctx: Context, item: Item, publication: Publication, assets: string[]): string | null {
+  const made = documentFor(ctx, item, publication, assets);
+  if (made && 'problem' in made) throw new LifecycleError(made.problem, 409);
+  return made?.asset ?? null;
+}
+
 /**
  * Aprobar vincula cada publicación pendiente a la salida aprobada y vuelve a programar las que fallaron; las que
  * salieron, o pudieron salir, conservan su archivo y no se repiten.
@@ -673,8 +682,10 @@ const approval = (ctx: Context, publication: Publication) => ({ withdrawn: false
 function linkOutput(ctx: Context, item: Item): void {
   for (const publication of ctx.store.listPublications(item.id)) {
     if (isSent(publication)) continue;
+    const assets = filesFor(item, publication);
     ctx.store.updatePublication(item.id, publication.profile_id, publication.network, {
-      assets: filesFor(item, publication),
+      assets,
+      document: documentToSend(ctx, item, publication, assets),
       ...approval(ctx, publication),
       ...(publication.status === 'error' ? { status: 'programada', error: null } : {}),
     });
@@ -704,12 +715,12 @@ function requireComplete(ctx: Context, item: Item): void {
   }
   const pending = ctx.store.listPublications(item.id).filter((publication) => !isSent(publication));
   for (const publication of pending) {
-    const problem = mediaProblem(ctx, item, publication);
+    const [problem] = destinationProblems(ctx, item, publication).file;
     if (problem) throw new LifecycleError(about(ctx, item, publication, problem), 409);
   }
   if (item.final_file || item.format === 'story') return;
   for (const publication of pending.filter(({ copy }) => copy.trim())) {
-    const [problem] = reviews.technicalProblems(item, publication);
+    const [problem] = destinationProblems(ctx, item, publication).text;
     if (problem) throw new LifecycleError(about(ctx, item, publication, problem), 409);
   }
   const empty = pending.filter((publication) => !publication.copy.trim());
@@ -1055,6 +1066,9 @@ export async function publishDue(ctx: Context): Promise<void> {
       note({ status: 'publicando', attempts: publication.attempts + 1, assets });
       try {
         if (!ctx.store.getItem(item.id)) break;
+        // Lo aprobado antes de #296 no trae su PDF: se hace aquí y desde entonces es el que se reintenta.
+        const document = publication.document ?? documentToSend(ctx, publishing, publication, assets);
+        if (document !== publication.document) note({ document });
         const result = await ctx.networks[publication.network].publish(channel, {
           format: formatIn(publishing, publication),
           title: publishing.title,
@@ -1062,6 +1076,7 @@ export async function publishDue(ctx: Context): Promise<void> {
           firstComment: publication.first_comment,
           mediaUrls: assets.map((asset) => sharedMediaUrl(ctx.config, asset, ctx.now())),
           files: assets.map(media.path),
+          ...(document && { document: documentBytes(ctx, document) }),
         }, (ref) => {
           // La borraron mientras se subía el archivo: todavía se puede no publicar.
           if (!ctx.store.getItem(item.id)) throw new Error('La pieza se borró antes de enviarla.');
@@ -1103,8 +1118,8 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
   if (publication.status === 'por-comprobar') throw new LifecycleError(UNCERTAIN, 409);
   if (publication.status !== 'error' && recoveryOf(ctx, item, publication) !== 'reintentar') throw new LifecycleError('Solo se reintenta una publicación que no salió.', 409);
   if (isStale(ctx, item)) throw new LifecycleError(EXPIRED, 409);
-  const text = item.final_file ? missing(ctx, item, publication) : reviews.technicalProblems(item, publication);
-  const problem = text.join(' ') || mediaProblem(ctx, item, publication, publication.assets ?? undefined);
+  const { text, file } = destinationProblems(ctx, item, publication, publication);
+  const problem = text.join(' ') || file[0];
   if (problem) throw new LifecycleError(problem, 409);
   // Con otro video elegido, reintentar sacaría el que ya no quiere: se confirma en su tarjeta.
   if (item.final_file && publication.assets && publication.assets.join() !== filesFor(item, publication).join()) {
@@ -1532,7 +1547,7 @@ function clean(ctx: Context, item: Item, video: boolean): void {
   discardSketches(ctx, item.id);
   compositionFolder(ctx.config).remove(item.id);
   ctx.store.sessions.forgetPiece(item.id);
-  media.keepOnly(item.id, [...assets, ...received, ...ctx.store.mediaSharedWithOthers(item.id)]);
+  media.keepOnly(item.id, [...assets, ...received, ...publications.flatMap(({ document }) => document ?? []), ...ctx.store.mediaSharedWithOthers(item.id)]);
   ctx.store.updateItem(item.id, { cleaned_at: ctx.now().toISOString() });
   ctx.store.addEvent(
     item.id,
@@ -1610,9 +1625,9 @@ function saveCopies(ctx: Context, id: string, copies: ChannelCopy[], declared?: 
   }
 }
 
-/** Las salidas aprobadas que tienen vinculadas las publicaciones de la pieza. */
+/** Las salidas aprobadas que tienen vinculadas las publicaciones de la pieza, con su PDF. */
 function publicationAssets(ctx: Context, id: string): string[] {
-  return ctx.store.listPublications(id).flatMap((publication) => publication.assets ?? []);
+  return ctx.store.listPublications(id).flatMap(({ assets, document }) => [...(assets ?? []), ...(document ? [document] : [])]);
 }
 
 /** Lo que se preparó de un archivo terminado para las redes que no reciben el original. */

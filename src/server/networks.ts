@@ -6,6 +6,8 @@ export type PublishRequest = {
   mediaUrls: string[];
   /** Los mismos archivos en el disco del servidor, para la red que recibe los bytes y no una URL. */
   files: string[];
+  /** El PDF aprobado de un carrusel, para la red que lo recibe en lugar de las láminas. */
+  document?: Buffer;
   firstComment?: string;
   /** El título de la pieza: el de un documento en LinkedIn. */
   title?: string;

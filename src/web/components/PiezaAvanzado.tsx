@@ -12,6 +12,7 @@ import { CamposDePieza, type Forma } from './PiezaCampos.tsx';
 import { Guion } from './PiezaGuion.tsx';
 import { RevisionDeArchivos } from './RevisionDeArchivos.tsx';
 import { Usados } from './Tarjetas.tsx';
+import { VistaPorCanal } from './VistaPorCanal.tsx';
 
 type Origin = Extract<Card, { type: 'encargo' }>;
 
@@ -52,6 +53,8 @@ type Props = {
   report?: CopyReport;
   /** La revisión de los archivos que recibe el canal que se ve. */
   files?: MediaReport;
+  /** Lo que se ve se puede confirmar: se muestra qué recibiría cada canal. */
+  preview?: boolean;
   /** La foto, la voz o la grabación, si la pieza la lleva y no está ya a la vista. */
   material?: ReactNode;
   /** Los campos de la pieza ya se ven fuera de aquí. */
@@ -65,7 +68,7 @@ type Props = {
 };
 
 /** Todo lo que se consulta de una pieza sin tener que decidir nada, en un solo lugar y cerrado. */
-export function DetallesAvanzados({ item, timezone, guardado, run, report, files, material, fieldsShown, onSave, onFormat, onAct, onFile, onPiece }: Props) {
+export function DetallesAvanzados({ item, timezone, guardado, run, report, files, preview, material, fieldsShown, onSave, onFormat, onAct, onFile, onPiece }: Props) {
   const { spec, jobs = [], events = [], cost, links } = item;
   const linked = [
     ...(links?.source ? [{ ...links.source, says: `Origen, versión ${links.source.version}` }] : []),
@@ -94,6 +97,11 @@ export function DetallesAvanzados({ item, timezone, guardado, run, report, files
       )}
       {material && <Acordeon title="Material">{material}</Acordeon>}
       {files && <RevisionDeArchivos report={files} />}
+      {preview && (
+        <Acordeon title="Vista previa por canal">
+          <VistaPorCanal item={item.id} revision={item} />
+        </Acordeon>
+      )}
       {rules.length > 0 && (
         <Acordeon title="Reglas aplicadas" fact={rules.length}>
           <ul className="sq-avanzado-lista cuerpo">

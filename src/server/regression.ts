@@ -113,7 +113,7 @@ function publicationOf(fixture: Fixture): Publication {
     permalink: null,
     error: null,
     attempts: 0, external_id: null, submission: null,
-    assets: null, copy_version: null, revision: 0, withdrawn: false, format: null, approved_account: null, published_account: null,
+    assets: null, document: null, copy_version: null, revision: 0, withdrawn: false, format: null, approved_account: null, published_account: null,
     created_at: AT,
     updated_at: AT,
   };
