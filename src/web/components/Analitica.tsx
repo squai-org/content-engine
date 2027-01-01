@@ -1,5 +1,5 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
-import { type AccountPost, type AccountResults, ANALYTICS_DAYS, api, ApiError, appBase, type ChannelKey, isVideo, type Metric, type Network, NETWORK_LABEL, type Profile } from '../api.ts';
+import { type AccountPost, type AccountResults, ANALYTICS_DAYS, api, ApiError, type ChannelKey, type Metric, miniature, type Network, NETWORK_LABEL, type Profile } from '../api.ts';
 import { useCarga } from '../carga.ts';
 import { CIFRAS, spokenNumber, UNMEASURED } from '../cifras.ts';
 import './Analitica.css';
@@ -37,13 +37,11 @@ const byReach = (a: AccountPost, b: AccountPost) => (b.metrics.reach ?? -1) - (a
 /** La portada de una publicación: la de su pieza o la que entrega la red, y si no hay, el ícono de lo que es. */
 function Portada({ post }: { post: AccountPost }) {
   const [failed, setFailed] = useState(false);
-  const source = post.cover ? `${appBase}media/${post.cover}` : post.thumbnail;
+  const source = post.cover ? miniature(post.cover) : post.thumbnail;
   return (
     <span className="sq-analitica-portada">
       {!source || failed ? (
         <Icono name={post.format ? FORMAT_ICON[post.format] : 'imagen'} size={24} />
-      ) : post.cover && isVideo(post.cover) ? (
-        <video src={`${source}#t=2.5`} muted playsInline preload="metadata" onError={() => setFailed(true)} />
       ) : (
         <img src={source} alt="" loading="lazy" onError={() => setFailed(true)} />
       )}

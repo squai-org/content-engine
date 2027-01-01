@@ -37,7 +37,7 @@ const open = (t: Parameters<typeof openApp>[0]) =>
       ctx.store.setStatus(id, status, null);
       if (title === 'Sale el miércoles') ctx.store.addLearning({ text: 'Cierra con una pregunta.', profile_id: 'squai', status: 'pendiente', scope: { kind: 'global', value: '' }, item_id: id, reason: 'Lo pidió la corrección.' });
     }
-    await page.route('**/media/*.svg', (route) => route.fulfill({ contentType: 'image/svg+xml', body: picture(new URL(route.request().url()).pathname.split('/').at(-1)!) }));
+    await page.route('**/media/*.svg*', (route) => route.fulfill({ contentType: 'image/svg+xml', body: picture(new URL(route.request().url()).pathname.split('/').at(-1)!) }));
   });
 
 const titles = (page: Page, group: string) => async () =>

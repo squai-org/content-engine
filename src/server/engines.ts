@@ -334,7 +334,7 @@ export function mediaTools(config: Config): MediaTools {
 
     glance: (video, folder) => videoFrames(config.ffmpegPath, video, folder),
     seconds: (video, signal) => videoSeconds(config.ffmpegPath, video, signal),
-    still: (video, at, target, signal) => videoStill(config.ffmpegPath, video, at, target, signal),
+    still: (video, at, target, signal, width) => videoStill(config.ffmpegPath, video, at, target, signal, width),
 
     async cuts(path, signal) {
       // Reducido basta para comparar cuadros, y un video largo se recorre mucho antes.

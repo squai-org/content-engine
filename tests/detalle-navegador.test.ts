@@ -49,7 +49,7 @@ async function openCases(t: Parameters<typeof openApp>[0], cases: Case[]) {
     ctx.store.saveChannel('squai', 'linkedin', linkedinAccount(ctx.now()));
     for (const { id } of ctx.store.listHooks()) ctx.store.updateHook(id, { enabled: false });
     // Las imágenes no se guardan: basta con que se pidan.
-    await page.route('**/media/*.jpg', (route) => route.fulfill({ contentType: 'image/jpeg', body: Buffer.from(PHOTO.split(',')[1], 'base64') }));
+    await page.route('**/media/*.jpg*', (route) => route.fulfill({ contentType: 'image/jpeg', body: Buffer.from(PHOTO.split(',')[1], 'base64') }));
     for (const { title, format, status, spec = null, assets = [], error = null } of cases) {
       const { id } = ctx.store.createItem({ title, format, scheduled_at: DATE }, [{ profile_id: 'squai', network: format === 'texto' ? 'linkedin' : 'instagram' }]);
       const made = !['idea', 'preproduccion', 'esperando-material'].includes(status);
