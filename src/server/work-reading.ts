@@ -63,9 +63,11 @@ export function pieceWork(ctx: Context, profile: string, id: string): PieceWork 
   const job = ctx.store.latestJob(item.id);
   // Lo que está en marcha o no terminó todavía no tiene informe: lo pedido es lo que dice la pieza.
   const pending = !reports.length || (job !== null && job.status !== 'done');
+  // Una corrección de antes de que se guardaran los informes: no se sabe qué se pidió, y lo que esté anotado ahora es para después.
+  const unknown = !reports.length && job?.action === 'revise' && job.status === 'done';
   // Una versión restaurada o con un archivo propio no la hizo nadie: el último pedido es de otra.
   const made = pending || reports[0].version === item.iteration;
-  const asked = (pending ? askedOf(item, job?.action === 'revise') : made && reports[0].asked) || null;
+  const asked = unknown ? null : (pending ? askedOf(item, job?.action === 'revise') : made && reports[0].asked) || null;
   const letters = ctx.store.pieceLetters.of(item.id);
   // Lo que se le pidió directo a quien la hizo no salió del chat.
   const direct = letters.some(({ changes, text }) => changes && asked?.includes(text));
